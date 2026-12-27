@@ -164,7 +164,7 @@ pub trait Undo {
 const MAX_TEXT: usize = 100_000;
 const MAX_DEPTH: usize = 64;
 const MAX_NAME: usize = 80;
-const KEEP: usize = 8;
+const KEEP: usize = 100;
 const POLL: Duration = Duration::from_millis(20);
 
 struct Capture<N> {
@@ -176,6 +176,8 @@ struct Capture<N> {
     /// The choice the action picks, when it picks one.
     picks: Option<String>,
     password: bool,
+    /// The window it is in, for this target: another one can have its title.
+    window: Option<(UndoTarget, N)>,
 }
 
 /// The captures of a session, and how long to wait for things.
@@ -205,8 +207,9 @@ pub struct Bound<'a, D: Desk> {
     pub reader: &'a mut Reader<D::Node>,
 }
 
-enum Place {
+enum Place<N> {
     At {
+        top: N,
         window: String,
         path: String,
     },
@@ -250,6 +253,38 @@ fn holds(typed: &str, value: &str) -> bool {
     let core = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).collect::<String>();
     let t = core(&t);
     !t.is_empty() && core(&v).contains(&t)
+}
+
+/// Is the new text the old one with exactly what was typed in one place, or in
+/// place of one stretch? For a key (`typed` None): one stretch less, or spaces
+/// and lines in one place. Anything more may be what the user typed at the same
+/// moment, and putting the old text back would lose it.
+fn only_ours(before: &str, typed: Option<&str>, now: &str) -> bool {
+    let plain = |s: &str| {
+        s.replace("\r\n", "\n")
+            .replace('\r', "\n")
+            .replace('\u{a0}', " ")
+            .replace(['\u{201c}', '\u{201d}'], "\"")
+            .replace(['\u{2018}', '\u{2019}'], "'")
+            .into_bytes()
+    };
+    let (old, new) = (plain(before), plain(now));
+    let head = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
+    let tail = old
+        .iter()
+        .rev()
+        .zip(new.iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    let Some(typed) = typed else {
+        let rest = tail.min(old.len() - head).min(new.len() - head);
+        return new[head..new.len() - rest].iter().all(u8::is_ascii_whitespace);
+    };
+    let ours = plain(typed);
+    let Some(kept) = new.len().checked_sub(ours.len()) else {
+        return false;
+    };
+    kept <= old.len() && (kept.saturating_sub(tail)..=head.min(kept)).any(|at| new[at..at + ours.len()] == ours[..])
 }
 
 fn options<N: Node>(group: &N) -> Vec<(N, Info)> {
@@ -318,7 +353,7 @@ fn too_long(v: &UndoValue) -> bool {
 
 /// Where a control sits: its window's title, and the child numbers from the
 /// window down.
-fn place<N: Node>(n: &N, late: &dyn Fn() -> bool) -> Place {
+fn place<N: Node>(n: &N, late: &dyn Fn() -> bool) -> Place<N> {
     let mut steps = Vec::new();
     let mut at = n.clone();
     for _ in 0..MAX_DEPTH {
@@ -331,6 +366,7 @@ fn place<N: Node>(n: &N, late: &dyn Fn() -> bool) -> Place {
         if i.window {
             steps.reverse();
             return Place::At {
+                top: at,
                 window: i.name,
                 path: steps.join("."),
             };
@@ -486,7 +522,7 @@ impl<D: Desk> Bound<'_, D> {
             // Keys in a list of choices too: the brain would put it back as text.
             _ => return Err(no(id, "not_supported", None, Some(facts))),
         };
-        match place(&holder, &late) {
+        let top = match place(&holder, &late) {
             Place::Secret => {
                 cap.password = true;
                 return Err(secret(&to));
@@ -495,11 +531,12 @@ impl<D: Desk> Bound<'_, D> {
                 let why = if late() { "timeout" } else { "not_read" };
                 return Err(no(id, why, None, Some(facts)));
             }
-            Place::At { window, path } => {
+            Place::At { top, window, path } => {
                 to.window = window;
                 to.path = path;
+                top
             }
-        }
+        };
         to.role = hi.role.clone();
         to.label = label(&holder, &hi);
         to.identifier = hi.identifier.clone();
@@ -532,6 +569,7 @@ impl<D: Desk> Bound<'_, D> {
             return refuse("timeout", &facts);
         }
         cap.held = Some((kind, holder, before.clone()));
+        cap.window = Some((to.clone(), top));
         Ok(UndoPrepared {
             id: id.to_string(),
             restorable: true,
@@ -570,7 +608,21 @@ impl<D: Desk> Bound<'_, D> {
             let i = n.info()?;
             (!i.secure && i.role == t.role && i.identifier == t.identifier && label(&n, &i) == t.label).then_some(n)
         };
-        let mut found = self.desk.windows(who.binding.pid).into_iter().filter_map(at);
+        // The window it was in, while that is known: a new one with the same
+        // title is not it. Used in two such windows: nobody knows which.
+        let mut known = self
+            .reader
+            .captures
+            .iter()
+            .filter_map(|c| c.window.as_ref())
+            .filter(|(to, _)| to == t);
+        let first = known.next().map(|(_, w)| w);
+        if first.is_some_and(|w| known.any(|(_, other)| !other.same(w))) {
+            return None;
+        }
+        let mut found = (self.desk.windows(who.binding.pid).into_iter())
+            .filter(|w| first.is_none_or(|k| k.same(w)))
+            .filter_map(at);
         let one = found.next()?;
         found.next().is_none().then_some(one)
     }
@@ -621,6 +673,7 @@ impl<D: Desk> Undo for Bound<'_, D> {
             acted: None,
             picks: None,
             password: false,
+            window: None,
         };
         let out = self.capture(target, subject, &mut cap).unwrap_or_else(|no| *no);
         let all = &mut self.reader.captures;
@@ -695,7 +748,14 @@ impl<D: Desk> Undo for Bound<'_, D> {
                     _ => false,
                 };
                 if done {
-                    return say(Happened::Done, now);
+                    // Told only when undo would take back nothing of the user's.
+                    let told = match (before, v) {
+                        (UndoValue::Text(old), UndoValue::Text(new)) if *kind == RestoreKind::Text => {
+                            only_ours(old, did.typed, new)
+                        }
+                        _ => true,
+                    };
+                    return say(Happened::Done, now.filter(|_| told));
                 }
             }
             last = now;

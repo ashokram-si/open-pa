@@ -255,6 +255,12 @@ class Journal:
         """The task's actions, oldest first."""
         return self._select("WHERE task=?", (task,))
 
+    def since(self, action: Action) -> list[Action]:
+        """What came after it, in any task, oldest first."""
+        return self._select(
+            "WHERE action IN (SELECT action FROM events GROUP BY action HAVING MIN(seq) > ?)", (action.seq,)
+        )
+
     def last_task(self) -> str | None:
         """The newest task that still has something to undo."""
         action = self.last_undoable()
