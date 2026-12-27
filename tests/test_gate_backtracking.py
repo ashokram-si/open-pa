@@ -36,7 +36,8 @@ FLOOR_MS = 0.5
 # Linear growth doubles the time when the input doubles; quadratic is 4x.
 MAX_RATIO = 3.0
 # Python 3.11 to 3.13 on an M-series Mac: the slowest unit takes about 2.5 ms.
-CAP_MS = 10.0
+# Slow laptops go over 10 ms (freefall 2253); growth is what the checks above judge.
+CAP_MS = 40.0
 # A search this slow at a small size is exponential: fail before larger ones.
 ABORT_MS = 200.0
 

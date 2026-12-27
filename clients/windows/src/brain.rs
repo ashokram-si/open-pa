@@ -325,6 +325,10 @@ mod tests {
         TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap()
     }
 
+    /// For a brain that must never listen: nothing listens on port 1, and no
+    /// other test can take it, as it can a port free_addr gave back.
+    const SILENT: &str = "127.0.0.1:1";
+
     #[test]
     fn the_bundled_python_is_one_folder_above_bin() {
         let root = std::env::temp_dir().join(format!("openpa-brain-layout-{}", std::process::id()));
@@ -422,7 +426,7 @@ mod tests {
     #[test]
     fn a_brain_that_exits_at_once_reports_its_own_output() {
         let cmd = sh("echo 'brain python: test'; echo 'ModuleNotFoundError: No module named openpa' >&2; exit 3");
-        let addr = free_addr();
+        let addr = SILENT.parse().unwrap();
         let err = StartedBrain::start(cmd, addr, START_WAIT, None).err().unwrap();
         assert!(
             err.starts_with(&format!("the brain exited (exit code 3) before it listened on {addr}.")),
@@ -439,7 +443,7 @@ mod tests {
     #[test]
     fn a_silent_brain_that_never_listens_is_stopped() {
         let start = Instant::now();
-        let err = StartedBrain::start(sh("exec sleep 30"), free_addr(), Duration::from_millis(500), None)
+        let err = StartedBrain::start(sh("exec sleep 30"), SILENT.parse().unwrap(), Duration::from_millis(500), None)
             .err()
             .unwrap();
         assert!(err.contains("did not listen"), "{err}");
