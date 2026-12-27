@@ -443,9 +443,14 @@ mod tests {
     #[test]
     fn a_silent_brain_that_never_listens_is_stopped() {
         let start = Instant::now();
-        let err = StartedBrain::start(sh("exec sleep 30"), SILENT.parse().unwrap(), Duration::from_millis(500), None)
-            .err()
-            .unwrap();
+        let err = StartedBrain::start(
+            sh("exec sleep 30"),
+            SILENT.parse().unwrap(),
+            Duration::from_millis(500),
+            None,
+        )
+        .err()
+        .unwrap();
         assert!(err.contains("did not listen"), "{err}");
         assert!(err.ends_with("It printed nothing."), "{err}");
         assert!(start.elapsed() < Duration::from_secs(10), "stopped, not waited out");
