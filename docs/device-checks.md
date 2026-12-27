@@ -15,6 +15,17 @@ About 10 minutes, on a Mac account that never had Open PA.
 1. **First open**: download `OpenPA.dmg` with a browser and follow [install-mac.md](install-mac.md) word for word. Every message and button is there under that name, and Open PA opens at the end. Note the macOS version and any difference.
 2. **Works on its own**: without Python or any developer tool on that account, ask for one harmless thing. The brain starts and answers.
 
+### Apps Open PA never touches
+
+About 5 minutes. In Settings, Privacy, add Notes to the list and open a note.
+
+1. Share the whole screen and ask: `type hello in Notes`. It refuses and says the app is on your list. The note stays empty. Do it in Background and in Drive.
+2. Ask: `open Notes`. It refuses.
+3. Ask what it sees. It doesn't describe the note, and Notes is black in the picture (with **Let the model see Open PA** off or on).
+4. Put Notes in front and ask for a click in its menu bar. It refuses.
+5. Do steps 1 and 3 with Keychain Access, which was never added. The same happens.
+6. Take Notes off the list. Step 1 works again.
+
 ### Permissions after an update
 
 About 15 minutes. You need two versions of the app, built with `make dmg`, the second one after any small change.

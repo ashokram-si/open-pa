@@ -590,6 +590,7 @@ def test_unmatched_text_still_goes_to_the_model(monkeypatch):
         ("Open Notes.", 'open "Notes"', "open_not_found", "no app or folder"),
         ("Open Amazon.com.", 'open "https://Amazon.com"', "open_not_found", "no app or folder"),
         ("open YouTube", 'open "YouTube"', "off_target_app", "only acts in its target app"),
+        ("open Bitwarden", 'open "Bitwarden"', "never_touch", "on your list of apps Open PA never touches"),
     ],
 )
 def test_open_refusals_stay_instant_and_never_call_planner(

@@ -4,7 +4,7 @@
 
 use std::ffi::c_void;
 
-use openpa_client_core::privacy::{ProcessProbe, WindowInfo};
+use openpa_client_core::privacy::{ProcessProbe, WindowInfo, is_never_touch};
 use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, HWND, LPARAM, RECT, WAIT_TIMEOUT};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
 use windows::Win32::System::Threading::{
@@ -257,6 +257,25 @@ impl ProcessProbe for WinProbe {
     fn start_time(&self, pid: u32) -> Option<u64> {
         start_time(pid)
     }
+    fn never_touch(&self, pid: u32) -> bool {
+        never_touch(pid)
+    }
+}
+
+/// A process Open PA leaves alone: itself, a password manager, an app the
+/// user added, or one that shows a system password window. A running process
+/// whose program cannot be read counts too.
+pub fn never_touch(pid: u32) -> bool {
+    if pid == std::process::id() {
+        return true;
+    }
+    let Some(exe) = image_path(pid) else {
+        return start_time(pid).is_some();
+    };
+    is_never_touch(&exe, "")
+        || raw_windows()
+            .iter()
+            .any(|w| w.visible && !w.cloaked && winlist::owner(w).0 == pid && is_never_touch(&exe, &title(w.hwnd)))
 }
 
 #[cfg(test)]

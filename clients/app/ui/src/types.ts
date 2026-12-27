@@ -129,6 +129,7 @@ export const emptyOverlay: OverlayModel = {
 }
 
 export interface Settings {
+  never_touch: string[]
   language: '' | 'en' | 'nl'
   onboarded: boolean
   onboarding_step: string

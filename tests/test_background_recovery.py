@@ -20,7 +20,10 @@ import pytest
 from openpa.brain.prompt import BACKGROUND_HINT, system_prompt
 from openpa.decide.fake import FakeDecider
 from openpa.providers.fake import FakeProvider
-from openpa.server.dispatch import CLIPBOARD_NOTICE, MAX_RECOVERIES, RECOVERY_HINTS, recoverable
+from openpa.commands import parse_line
+from openpa.server.dispatch import (
+    CLIPBOARD_NOTICE, MAX_RECOVERIES, NEVER_TOUCH, RECOVERY_HINTS, REFUSED_FIRST, recoverable, refused_because,
+)  # fmt: skip
 from openpa.server.session import HISTORY_END, HISTORY_START, HISTORY_TTL_S, history_hint
 from brain_host import as_brain_host
 from test_server import ack, client, send, until
@@ -30,7 +33,7 @@ from io import BytesIO
 
 from PIL import Image
 
-from openpa.commands import GUIDE_VERBS, MUTATING, Command, grid_to_frame, parse_line
+from openpa.commands import GUIDE_VERBS, MUTATING, Command, grid_to_frame
 
 
 def planner(monkeypatch, turns, seen):
@@ -174,6 +177,7 @@ def test_refusals_in_a_row_are_capped(monkeypatch):
         ("drive", "background_focus: focusing would steal the foreground"),  # never recovered in Drive
         ("background", "target_changed"),  # held input was released: not something to retry blindly
         ("background", "something new"),
+        ("background", "never_touch"),  # the user's own list: no second way is looked for
     ],
 )
 def test_everything_else_still_stops_the_task(monkeypatch, mode, error):
@@ -191,6 +195,11 @@ def test_everything_else_still_stops_the_task(monkeypatch, mode, error):
 
     asyncio.run(run())
     assert len(seen) == 1
+
+
+def test_a_never_touch_refusal_is_said_in_words_and_changed_nothing():
+    assert refused_because(parse_line('open "Bank"'), "never_touch").endswith(f"({NEVER_TOUCH})")
+    assert "never_touch" in REFUSED_FIRST
 
 
 def test_recoverable_table_and_prompts():

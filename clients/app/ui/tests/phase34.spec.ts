@@ -192,6 +192,19 @@ describe('SettingsView', () => {
     expect(w.get('[data-testid="notes"]').text()).toContain('Sign with Best')
   })
 
+  it('apps never touched: the user adds and removes their own, never a password manager', async () => {
+    const { api, w } = mountIt({ listApps: vi.fn(async () => [{ name: 'Bank', pid: 1 }, { name: 'Mail', pid: 2 }]) }, view({}, { never_touch: ['Mail'] }))
+    await flushPromises()
+    expect(w.get('[data-testid="never-always"]').text()).toContain('Bitwarden')
+    expect(w.get('[data-testid="never-list"]').findAll('button')).toHaveLength(1)
+    expect(w.get('[data-testid="never-pick"]').findAll('option').map((o) => o.text())).toEqual(['Choose a running app', 'Bank'])
+    await w.get('[data-testid="never-pick"]').setValue('Bank')
+    await w.get('[data-testid="never-add"]').trigger('click')
+    expect(api.settingsSet).toHaveBeenCalledWith({ never_touch: ['Mail', 'Bank'] })
+    await w.get('[aria-label="Remove Mail from the list"]').trigger('click')
+    expect(api.settingsSet).toHaveBeenLastCalledWith({ never_touch: [] })
+  })
+
   it('a refused setting shows the reason', async () => {
     const { w } = mountIt({ settingsSet: vi.fn(async () => { throw 'unknown talk shortcut' }) })
     await w.get('#lang').setValue('nl')

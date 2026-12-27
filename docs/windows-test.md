@@ -143,3 +143,4 @@ The tests check these with stand-ins for Windows. Only a real PC proves them.
 | 48 | Make a long name, `A very long report name.txt`, in Documents. Ask to move it to the Recycle Bin, then undo | It comes back to the same place with the same name |
 | 49 | Ask the same for a file on a USB stick | Refused: that drive has no Recycle Bin. The file is still there and Windows asks nothing |
 | 50 | Download any `.exe` or Word file. Ask to copy it, then look at Properties of the copy | The copy still says it came from another computer (**Unblock**), as the original does |
+| 51 | Settings, Privacy: add Notepad to **Apps Open PA never touches**. Open Notepad, share the whole screen and ask what it sees; then pick Notepad as the only app and ask it to type | Notepad is black in the picture and nothing of its text is told. The app refuses at once, and Notepad stays empty. Take it off the list and it works again. A password manager is refused without being added |

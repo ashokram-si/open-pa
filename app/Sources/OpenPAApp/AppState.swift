@@ -221,11 +221,13 @@ final class AppState: ObservableObject {
     @Published var followCursor: Bool { didSet { defaults.set(followCursor, forKey: "followCursor"); overlay.model.followPointer = followCursor } }
     @Published var speed: Double { didSet { defaults.set(speed, forKey: "speed") } }
     @Published var letModelSeeOpenPA: Bool { didSet { defaults.set(letModelSeeOpenPA, forKey: "seeOpenPA") } }
-    /// Settings > Privacy: black out password manager windows in every frame (on by default).
-    @Published var hidePasswordManagers: Bool {
+    /// Settings > Privacy: the apps the user added to the ones Open PA never
+    /// touches. It counts at once, also for a task that runs.
+    @Published var neverTouch: [PasswordManagers.App] {
         didSet {
-            defaults.set(hidePasswordManagers, forKey: "hidePasswordManagers")
-            captureChanged(oldValue != hidePasswordManagers)
+            PasswordManagers.others = neverTouch
+            PasswordManagers.save(neverTouch, defaults)
+            captureChanged(oldValue != neverTouch)
         }
     }
     /// Drawings (Settings > General): the model may draw on screen, sees its
@@ -683,7 +685,9 @@ final class AppState: ObservableObject {
         followCursor = d.object(forKey: "followCursor") as? Bool ?? true
         speed = d.object(forKey: "speed") as? Double ?? 0.5
         letModelSeeOpenPA = d.bool(forKey: "seeOpenPA")
-        hidePasswordManagers = d.object(forKey: "hidePasswordManagers") as? Bool ?? true
+        let listed = PasswordManagers.load(d)
+        PasswordManagers.others = listed
+        neverTouch = listed
         drawingOn = d.object(forKey: "drawingOn") as? Bool ?? true
         drawingsVisible = d.object(forKey: "drawingsVisible") as? Bool ?? true
         cursorSpeed = Theme.Buddy.Speed(rawValue: d.string(forKey: "cursorSpeed") ?? "") ?? .normal
@@ -860,6 +864,7 @@ final class AppState: ObservableObject {
         let own = ProcessInfo.processInfo.processIdentifier
         let names = NSWorkspace.shared.runningApplications
             .filter { $0.activationPolicy == .regular && $0.processIdentifier != own }
+            .filter { !PasswordManagers.matches(bundleID: $0.bundleIdentifier, appName: $0.localizedName, title: nil) }
             .compactMap(\.localizedName)
         return Array(Set(names)).sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
     }
@@ -1192,7 +1197,6 @@ final class AppState: ObservableObject {
         cfg.captureEnabled = disclosureAccepted
         cfg.pointerTolerance = pointerTolerance
         cfg.capture.includeOwnWindows = letModelSeeOpenPA
-        cfg.capture.hidePasswordManagers = hidePasswordManagers
         cfg.drawingsVisible = drawingsVisible
         cfg.speakLive = liveVoice
         cfg.speech = speechSettings

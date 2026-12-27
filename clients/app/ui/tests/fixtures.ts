@@ -3,6 +3,7 @@ import type { Api } from '../src/api'
 import { emptyReceipts, type AiRoute, type AiView, type Settings, type SettingsView } from '../src/types'
 
 export const settings = (over: Partial<Settings> = {}): Settings => ({
+  never_touch: [],
   language: '', onboarded: true, onboarding_step: 'agent', default_mode: 'dry-run',
   talk_shortcut: 'ctrl+space', voice_on: false, voice_rate: 0.5, stt: '', stt_language: '', auto_start_brain: true,
   launch_at_login: false, consent_given: true, private_app: '', drive_consent: false, mic_device: '', ...over,

@@ -1898,3 +1898,48 @@ fn fifty_stops_with_a_frozen_brain_let_everything_go() {
     }
     drill_report("frozen brain", ms);
 }
+
+/// OPA-oth-8: nothing is done in an app on the list of apps never touched, its
+/// controls are not sent, and an undo leaves it alone too.
+#[test]
+fn an_app_on_the_never_touch_list_is_neither_read_nor_touched() {
+    let (mut c, mut brain, h) = session(Mode::Background, true);
+    *h.tree.borrow_mut() = vec![button("Pay", [10, 10, 80, 20], true)];
+    assert!(c.capture_once().unwrap());
+    brain.expect("media");
+    brain.expect("media.frame.meta");
+    assert_eq!(
+        brain.expect("ax.elements")["elements"].as_array().unwrap().len(),
+        1,
+        "not on the list yet"
+    );
+    h.listed.borrow_mut().push(APP.pid); // the user adds it while the task runs
+    let lines = [
+        "click 20 20",
+        "type \"hello\"",
+        "press cmd+a",
+        "press #1",
+        "scroll 20 20 0 -3",
+    ];
+    for (i, line) in lines.iter().enumerate() {
+        let r = command(
+            &mut brain,
+            &mut c,
+            json!([{"cmd_id": format!("c{i}"), "line": line, "frame_seq": 1, "confirmed": true,
+                    "element": {"table": "t1", "n": 1}}]),
+        );
+        assert_eq!(r[0]["error"], json!("never_touch"), "{line}: {r:?}");
+    }
+    assert!(h.posted.borrow().is_empty() && h.acted.borrow().is_empty());
+    let r = command(
+        &mut brain,
+        &mut c,
+        json!([{"cmd_id": "r", "line": "release all", "frame_seq": 1}]),
+    );
+    assert_eq!(r[0]["ok"], json!(true), "letting go always works");
+    h.ax_reads.borrow_mut().clear();
+    brain.say("ax.query", json!({"query_id": "q"}));
+    c.pump(T).unwrap();
+    assert_eq!(brain.expect("ax.result")["elements"], json!([]));
+    assert!(h.ax_reads.borrow().is_empty(), "it is not even read");
+}

@@ -2256,6 +2256,7 @@ class Session:
         "open_invalid_url": "check the link or mail address",
         "open_not_found": "no app or folder by that name",
         "off_target_app": "this session only acts in its target app",
+        "never_touch": "that app is on your list of apps Open PA never touches",
         "stale_target": "the screen changed; try again",
         "mode_unavailable": "that mode is not available",
         "guide_mode": "Guide mode never acts; switch to Background or Drive to run it",

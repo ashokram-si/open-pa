@@ -45,6 +45,9 @@ pub struct Settings {
     /// "Allow Drive mode": Drive uses the real pointer and keyboard. Off by
     /// default; only the user's explicit action in Settings turns it on.
     pub drive_consent: bool,
+    /// Apps the user added to the ones Open PA never touches, by the name in
+    /// the app list. Password managers and Open PA itself are always on it.
+    pub never_touch: Vec<String>,
 }
 
 impl Default for Settings {
@@ -67,6 +70,7 @@ impl Default for Settings {
             private_app: String::new(),
             mic_device: String::new(),
             drive_consent: false,
+            never_touch: Vec::new(),
         }
     }
 }
@@ -132,6 +136,14 @@ impl Settings {
         if self.private_app.chars().count() > 100 || self.private_app.chars().any(char::is_control) {
             return Err("bad app name".into());
         }
+        if self.never_touch.len() > 100
+            || self
+                .never_touch
+                .iter()
+                .any(|a| a.trim().is_empty() || a.chars().count() > 100 || a.chars().any(char::is_control))
+        {
+            return Err("bad name in the list of apps never touched".into());
+        }
         if !["demo", "agent", "share", "permissions", "voice", "practice", "done"]
             .contains(&self.onboarding_step.as_str())
         {
@@ -187,8 +199,17 @@ impl SettingsStore {
             .and_then(|t| serde_json::from_str(&t).ok())
             .unwrap_or_default();
         if s.validate().is_err() {
-            s = Settings::default();
+            // The rest falls back to the defaults, but no app leaves the list.
+            let mut kept = Settings {
+                never_touch: std::mem::take(&mut s.never_touch),
+                ..Settings::default()
+            };
+            if kept.validate().is_err() {
+                kept.never_touch.clear();
+            }
+            s = kept;
         }
+        openpa_client_core::privacy::set_never_touch(&s.never_touch);
         SettingsStore {
             path: Some(path),
             value: Arc::new(Mutex::new(s)),
@@ -208,6 +229,7 @@ impl SettingsStore {
         if let Some(path) = &self.path {
             write_private(path, &serde_json::to_vec_pretty(&next).map_err(|e| e.to_string())?)?;
         }
+        openpa_client_core::privacy::set_never_touch(&next.never_touch);
         *guard = next.clone();
         Ok(next)
     }

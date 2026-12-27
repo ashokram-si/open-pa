@@ -28,6 +28,9 @@ steps for that first run are in [docs/windows-test.md](../../docs/windows-test.m
 - Drive mode (the real pointer and keyboard) is locked: `DRIVE_VERIFIED` in
   `shell/src/main.rs` becomes true only after it was checked on a real Windows
   desktop. Even then the user must allow it in Settings.
+- Apps it never touches: password managers, Open PA itself and the apps you add in
+  Settings, Privacy. It refuses every action in them where it would act, their
+  windows are black in the picture and their controls are not listed.
 - There is no updater.
 
 ## Smart App Control
