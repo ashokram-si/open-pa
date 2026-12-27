@@ -149,3 +149,33 @@ def test_the_config_wins_only_on_the_same_company(tmp_path, app, config, wins):
     cfg = load_config(config_file(tmp_path, f'provider = "{config}"\n'), app_provider=app)
     assert cfg.provider == (config if wins else app)
     assert ("on another service" in cfg.provider_note) is not wins
+
+
+def test_the_apps_list_wins_over_a_planner_in_the_config_file(tmp_path, monkeypatch):
+    monkeypatch.delenv("OPENPA_PROVIDER", raising=False)
+    path = tmp_path / "config.toml"
+    path.write_text('provider = "openai:gpt-6-luna"\n', encoding="utf-8")
+    cfg = load_config(path, app_provider="routes:")
+    assert cfg.provider == "routes:"
+    assert "openai:gpt-6-luna" in cfg.provider_note and "your AI list" in cfg.provider_note
+
+
+def test_a_hosted_planner_named_directly_says_the_list_does_not_apply():
+    from openpa.cli import direct_note
+    from openpa.config import Config
+
+    note = direct_note(Config(provider="openai:gpt-6-luna"))
+    assert "openai:gpt-6-luna" in note and "do not apply" in note and "routes:" in note
+    for spec in ("routes:", "ollama:qwen3-vl:4b", "fake:demo"):
+        assert direct_note(Config(provider=spec)) == ""
+
+
+def test_doctor_names_the_ai_list(tmp_path):
+    from openpa import route_settings
+    from openpa.cli import ai_list_report
+    from openpa.config import Config
+
+    cfg = Config(data_dir=str(tmp_path))
+    assert "OpenRouter (not allowed yet)" in ai_list_report(cfg)[0]
+    route_settings.open_ledger(cfg).accept(route_settings.one("openrouter", {}, cfg).route)
+    assert "OpenRouter (allowed)" in ai_list_report(cfg)[0]

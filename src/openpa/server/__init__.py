@@ -147,6 +147,12 @@ class Hub:
                     # session, so no planning on the user's keys and no notes.
                     await ws.close(1008, "this brain serves only the app that started it")
                     return
+                if first["data"].get("purpose") == "settings":
+                    if proof is None:
+                        await ws.close(1008, "only the app that started this brain can open its settings")
+                        return
+                    await self.settings(ws, proof)
+                    return
                 s.owner = proof is not None
                 s.owner_proof = proof
                 await s.create(first["data"])
@@ -191,6 +197,17 @@ class Hub:
         finally:
             self.sessions.discard(s)
             await s.close()
+
+    async def settings(self, ws, proof: str) -> None:
+        """The settings screen's own connection. Not in `sessions`: it runs no
+        task, so it is not an app that the control channel could drive."""
+        from .settings_session import SettingsSession
+
+        link = SettingsSession(self.cfg, ws, proof)
+        try:
+            await link.run()
+        finally:
+            await link.close()
 
     async def control(self, reader, writer, *, token=None):
         # Tracked so a brain shutdown can cancel it (cancel_control).

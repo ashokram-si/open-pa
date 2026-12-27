@@ -6,31 +6,26 @@ import SwiftUI
 /// (4.5:1) in light and dark. The colours are hex pairs so the contrast test
 /// can check the exact values drawn.
 enum OB {
-    struct Pair: Equatable { let light: UInt32, dark: UInt32 }
+    typealias Pair = Theme.Pair
 
     // Text and surfaces
-    static let inkHex = Pair(light: 0x15171C, dark: 0xF3F4F7)
-    static let ink2Hex = Pair(light: 0x50555F, dark: 0xB4B9C4)
-    static let surfaceHex = Pair(light: 0xFFFFFF, dark: 0x17191F)
-    static let cardHex = Pair(light: 0xF6F7F9, dark: 0x22252D)
-    static let cardOnHex = Pair(light: 0xFFF3EE, dark: 0x3A2620)
+    static let inkHex = Theme.Hex.ink
+    static let ink2Hex = Theme.Hex.ink2
+    static let surfaceHex = Pair(0xFFFFFF, 0x17191F)
+    static let cardHex = Pair(0xF6F7F9, 0x22252D)
+    static let cardOnHex = Pair(0xFFF3EE, 0x3A2620)
     /// Buttons and the selected border. White text on it passes AA in both modes.
-    static let actionHex = Pair(light: 0xC93C12, dark: 0xC93C12)
-    static let actionTextHex = Pair(light: 0xFFFFFF, dark: 0xFFFFFF)
+    static let actionHex = Theme.Hex.accentFill
+    static let actionTextHex = Theme.Hex.onAccent
     /// Accent text (links, "Selected"): on surface and card.
-    static let accentTextHex = Pair(light: 0xB33A10, dark: 0xFF9A78)
+    static let accentTextHex = Theme.Hex.accent
     /// Granted.
-    static let okHex = Pair(light: 0x137A50, dark: 0x4FD39A)
-    static let lineHex = Pair(light: 0xD5D8DE, dark: 0x3A3E48)
+    static let okHex = Theme.Hex.landed
+    static let lineHex = Pair(0xD5D8DE, 0x3A3E48)
     /// Hero text on the sky band.
-    static let heroInkHex = Pair(light: 0x15171C, dark: 0xFFFFFF)
+    static let heroInkHex = Pair(0x15171C, 0xFFFFFF)
 
-    static func color(_ p: Pair) -> Color {
-        Color(nsColor: NSColor(name: nil) { app in
-            let dark = app.bestMatch(from: [.darkAqua, .vibrantDark, .accessibilityHighContrastDarkAqua]) != nil
-            return NSColor(hex: dark ? p.dark : p.light)
-        })
-    }
+    static func color(_ p: Pair) -> Color { p.color }
 
     static let ink = color(inkHex)
     static let ink2 = color(ink2Hex)
@@ -63,21 +58,6 @@ enum OB {
     static func sky(_ scheme: ColorScheme) -> LinearGradient {
         LinearGradient(colors: (scheme == .dark ? skyDark : skyLight).map { Color(nsColor: NSColor(hex: $0)) },
                        startPoint: .top, endPoint: .bottom)
-    }
-
-    // MARK: - WCAG
-
-    static func luminance(_ hex: UInt32) -> Double {
-        func ch(_ v: UInt32) -> Double {
-            let c = Double(v) / 255
-            return c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
-        }
-        return 0.2126 * ch((hex >> 16) & 0xFF) + 0.7152 * ch((hex >> 8) & 0xFF) + 0.0722 * ch(hex & 0xFF)
-    }
-
-    static func contrast(_ a: UInt32, _ b: UInt32) -> Double {
-        let la = luminance(a), lb = luminance(b)
-        return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
     }
 }
 
@@ -157,55 +137,6 @@ struct OBTextButton: ButtonStyle {
             .padding(.vertical, 6).padding(.horizontal, 4)
             .opacity(enabled ? (configuration.isPressed ? 0.6 : 1) : 0.45)
             .contentShape(Rectangle())
-    }
-}
-
-/// A selectable card: icon, title, one line, and who gets the data. The
-/// selected card has a thick border and a "Selected" tag, not colour alone.
-struct OBChoiceCard: View {
-    let icon: String
-    let title: String
-    let line: String
-    var footnote: String?
-    let selected: Bool
-    var enabled = true
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 10) {
-                    Image(systemName: icon).font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(selected ? OB.actionText : OB.ink)
-                        .frame(width: 30, height: 30)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(selected ? OB.action : OB.surface))
-                        .accessibilityHidden(true)
-                    Text(title).font(.system(.title3, weight: .semibold)).foregroundStyle(OB.ink)
-                    Spacer(minLength: 4)
-                    if selected {
-                        Label("Selected", systemImage: "checkmark.circle.fill")
-                            .font(.system(.callout, weight: .semibold)).foregroundStyle(OB.accentText)
-                            .labelStyle(.titleAndIcon)
-                    }
-                }
-                Text(line).font(.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
-                if let footnote {
-                    Text(footnote).font(.system(.callout, weight: .semibold)).foregroundStyle(OB.ink)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .padding(12)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(RoundedRectangle(cornerRadius: 14).fill(selected ? OB.cardOn : OB.card))
-            .overlay(RoundedRectangle(cornerRadius: 14).stroke(selected ? OB.action : OB.line, lineWidth: selected ? 2.5 : 1))
-            .contentShape(RoundedRectangle(cornerRadius: 14))
-            .opacity(enabled ? 1 : 0.6)
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .ignore)
-        .obControl(title, hint: [line, footnote].compactMap { $0 }.joined(separator: ". "),
-                   value: selected ? "Selected" : "Not selected")
-        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }
 }
 

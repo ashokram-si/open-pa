@@ -511,6 +511,32 @@ def app_selection(run=_run_quiet) -> tuple[str | None, bool | None]:
     return name, (None if k is None else k.returncode == 0)
 
 
+def direct_note(cfg: Config) -> str:
+    """A hosted planner named directly, not through the user's AI list."""
+    from .providers.routed import is_routes
+    from .safety import egress
+
+    if is_routes(cfg.provider) or egress.is_local("provider", cfg.provider, cfg):
+        return ""
+    return (
+        f"you named {cfg.provider} directly, so your AI list's permission and daily limits do not apply: "
+        "each request goes to it. Use --provider routes: to use the list"
+    )
+
+
+def ai_list_report(cfg: Config) -> list[str]:
+    """The AI list the app and `routes:` use: which are on, and allowed or not."""
+    from . import route_settings
+
+    try:
+        ledger = route_settings.open_ledger(cfg)
+        built = route_settings.build(route_settings.open_settings(cfg), cfg)
+    except (OSError, ValueError):
+        return ["The AI list could not be read."]
+    rows = [f"{b.route.label} ({'allowed' if ledger.accepted(b.route) else 'not allowed yet'})" for b in built]
+    return ["AI list (Settings > Models in the app, routes: here): " + (", ".join(rows) or "nothing is turned on")]
+
+
 def selected_key_report(cfg: Config, app_provider: str | None, app_key_saved: bool | None) -> list[str]:
     """Plain words: the selected model, and whether its key is available. Never a key value."""
     lines = []
@@ -935,7 +961,7 @@ def cmd_doctor(args) -> int:
     print()
     print_report(f"Configured: provider={cfg.provider} decider={cfg.decider} stt={cfg.stt}", rest="  ")
     selection = (None, None) if sys.platform == "win32" else app_selection()
-    for line in selected_key_report(cfg, *selection):
+    for line in [*selected_key_report(cfg, *selection), *ai_list_report(cfg)]:
         print_report(line, rest="  ")
     brain_up = _port_open("127.0.0.1", 8765)
     if sys.platform == "win32":
@@ -1041,8 +1067,9 @@ async def _run_async(args, cfg: Config) -> int:
 
     cfg = session_config(cfg)
     provider = get_provider(cfg.provider, cfg)
-    for note in cfg.kept_local:
-        out(f"note: {note}")
+    for note in [*cfg.kept_local, direct_note(cfg)]:
+        if note:
+            out(f"note: {note}")
     decider_spec = cfg.decider
     if not _vendor_has_key(cfg, decider_spec):
         out(f"decider {decider_spec}: key missing, using offline 'local' decider")
@@ -1900,7 +1927,7 @@ def cmd_demo_undo(args) -> int:
     removed at the end. Your files and data folder are not touched."""
     import tempfile
 
-    from .undo.demo import demo
+    from .undo.demo import demo, moved_words, undone_words
     from .undo.journal import Journal
 
     async def show() -> bool:
@@ -1915,15 +1942,16 @@ def cmd_demo_undo(args) -> int:
                         case "plan":
                             print(f"Plan: {detail}")
                         case "moved":
-                            print(f"Moved {detail} files.")
+                            print(moved_words(detail))
                         case "receipt":
                             print("\n" + detail.as_text() + "\n")
                         case "undone":
                             exact = detail["exact"]
-                            print(f"Undid {detail['undone']} changes.")
+                            print(undone_words(detail))
             finally:
                 journal.close()
-        print("Every file is back exactly as it was." if exact else "Not everything went back. Please report this.")
+        if not exact:
+            print("Please report this.")
         return exact
 
     return 0 if asyncio.run(show()) else 1
@@ -2031,11 +2059,15 @@ def _notes_json(args, cfg, store) -> int:
 
 def serve_notes(cfg: Config) -> list[str]:
     """Adjust cfg for an unattended brain and say what changed, in plain words."""
+    from .providers.routed import is_routes
+
     notes = list(cfg.kept_local)  # public #1220, applied by load_config
     if not _vendor_has_key(cfg, cfg.decider):
         notes.append(f"safety checker {cfg.decider} has no key, using the offline 'local' checker")
         cfg.decider = "local"
-    if not _vendor_has_key(cfg, cfg.stt):
+    if not _vendor_has_key(cfg, cfg.stt) and not is_routes(cfg.provider):
+        # With the AI list, voice_routes refuses it until the user allows it,
+        # and the app brings the key only then: the list has to name it.
         # As the checker above: a speech-to-text without its key is never
         # reported in session.created as a company the app must name (public
         # #1250), and push to talk says to pick a speech model instead.
@@ -2222,8 +2254,9 @@ def cmd_serve(args):
     print(interpreter_line(), flush=True)
     if cfg.provider_note:
         print(f"note: {cfg.provider_note}", flush=True)
-    for note in serve_notes(cfg):
-        print(f"note: {note}", flush=True)
+    for note in [*serve_notes(cfg), direct_note(cfg)]:
+        if note:
+            print(f"note: {note}", flush=True)
     if os.environ.get("OPENPA_EXIT_WITH_APP") == "1":
         exit_with_app()
     from .audio import local_speech

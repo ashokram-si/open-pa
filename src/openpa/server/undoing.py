@@ -981,7 +981,7 @@ class SessionUndo:
 
     async def demo(self) -> None:
         """demo.start: each step as a sentence, then the receipt and the undo."""
-        from ..undo.demo import demo
+        from ..undo.demo import demo, moved_words, undone_words
 
         s = self.s
         if self.journal is None:
@@ -994,15 +994,14 @@ class SessionUndo:
                 case "plan":
                     await s.emit("say", text=str(detail))
                 case "moved":
-                    await s.emit("say", text=f"Moved {detail} files. Now I undo everything.")
+                    await s.emit("say", text=f"{moved_words(detail)} Now I undo everything.")
                 case "receipt":
                     task = detail.task
                 case "undone":
-                    n, exact = detail["undone"], detail["exact"]
-                    await s.emit("undo.report", task=task or "none", undone=n, stopped=not exact, rows=[])
+                    n, stopped = detail["undone"], not detail["exact"]
+                    await s.emit("undo.report", task=task or "none", undone=n, stopped=stopped, rows=[])
                     await self.show(task)
-                    end = "Every file is back exactly as it was." if exact else "Not everything went back."
-                    await s.emit("say", text=f"Undid {n} changes. {end}")
+                    await s.emit("say", text=undone_words(detail))
 
     def keep(self, task: str) -> None:
         if self.journal is not None:

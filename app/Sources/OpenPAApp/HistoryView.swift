@@ -53,7 +53,7 @@ struct HistoryView: View {
                 Text(Self.searchTerm(query).isEmpty ? "No tasks yet" : "No tasks match your search").font(T.body).foregroundStyle(P.ink2)
             }
         }
-        .tint(P.canopy)
+        .tint(P.canopyFill)
         .frame(width: 780, height: 520)
         .onAppear {
             if selection == nil { selection = Self.detailTask(from: state.tasks, matching: query, selection: nil)?.id }
@@ -135,7 +135,7 @@ struct HistoryView: View {
     }
 
     static let clockNames = ["See", "Send", "Think", "Act", "App", "Check"]
-    static let clockColors: [Color] = [P.ink3, P.ink3.opacity(0.5), P.canopy, P.canopyHi.opacity(0.6), P.sky, P.sky.opacity(0.45)]
+    static let clockColors: [Color] = [P.ink3, P.ink3.opacity(0.5), P.canopy, P.canopy.opacity(0.5), P.sky, P.sky.opacity(0.45)]
 
     var legend: some View {
         HStack(spacing: 12) {

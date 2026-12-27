@@ -101,6 +101,8 @@ public struct SessionEvents {
     public var clock: (ClockReport) -> Void = { _ in }
     public var say: (String) -> Void = { _ in }
     public var error: (ErrorEvent) -> Void = { _ in }
+    /// The AI may run out before the task ends (`providers.notice`).
+    public var notice: (ProvidersNotice) -> Void = { _ in }
     public var commandDone: (WireCommand, ExecOutcome) -> Void = { _, _ in }
     public var safety: (SafetyEvent, Bool) -> Void = { _, _ in }  // (event, finished)
     public var frame: (CapturedFrame) -> Void = { _ in }
@@ -1342,6 +1344,8 @@ public final class ClientSession {
             }
         case EventType.clockReport:
             if let c = try? env.payload(ClockReport.self) { events.clock(c) }
+        case EventType.providersNotice:
+            if let n = try? env.payload(ProvidersNotice.self) { events.notice(n) }
         case EventType.error:
             if let e = try? env.payload(ErrorEvent.self) {
                 if e.code == "audio", e.speech_fallback == true, config.onDeviceSpeech != nil {
@@ -1500,7 +1504,7 @@ public final class ClientSession {
         let w = i.params["w"]?.double ?? i.params["r"].map { ($0.double ?? 10) * 2 } ?? 40
         let h = i.params["h"]?.double ?? w
         let a = m.toGlobal(x, y), b = m.toGlobal(x + w, y + h)
-        let color = Theme.Palette.canopy
+        let color = Theme.Palette.canopyFill
         o.model.draw(.init(shape: i.shape, rect: CGRect(x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y), color: color,
                            until: BuddyModel.now + Double(i.ttl_ms ?? 1200) / 1000, text: i.params["text"]?.string,
                            clip: inkClip(m)))

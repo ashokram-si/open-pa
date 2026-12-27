@@ -13,8 +13,8 @@ private func signInState(after: ChatGPTPlan.SignIn) -> (AppState, () -> [CodexLa
     let suite = "io.github.ashokram-si.openpa.chatgpt-sign-in-tests"
     let store = UserDefaults(suiteName: suite)!
     store.removePersistentDomain(forName: suite)
-    store.set("OpenAI", forKey: "provider")
     let s = AppState(store: store)
+    s.ai.received(Shots.aiList(accepted: ["openai"], keys: ["openai"], on: ["openai"]))
     s.keyIsSaved = { _ in false }
     s.chatgptSignIn = .signedOut
     s.findCodex = { launch }
@@ -33,27 +33,30 @@ private func signInState(after: ChatGPTPlan.SignIn) -> (AppState, () -> [CodexLa
 }
 
 /// The user pressed "Sign in with ChatGPT": `codex login` ran, the status now
-/// says ChatGPT, and the plan is selected at once, with no Terminal step.
-@MainActor @Test func aSuccessfulSignInSelectsTheChatGPTPlan() {
+/// says ChatGPT, and the plan goes first in the list at once, with no Terminal
+/// step. It still waits for the user's yes: nothing is allowed for them.
+@MainActor @Test func aSuccessfulSignInPutsTheChatGPTPlanFirst() {
     let (s, runs) = signInState(after: .chatgpt)
+    var sent: [Envelope] = []
+    s.ai.transport = { sent.append($0) }
     s.signInToChatGPT()
     #expect(runs() == [launch])
     #expect(s.chatgptSigningIn == .idle)
-    #expect(s.provider == ChatGPTPlan.providerName)
-    #expect(s.providerSpec == "chatgpt:default")
+    let changes = sent.compactMap { try? $0.payload(ProvidersSet.self) }
+    #expect(changes.first == ProvidersSet(id: "codex", enabled: true) && changes.last?.order?.first == "codex")
+    #expect(!sent.contains { $0.type == EventType.providersConsent })
 }
 
 /// Already on the plan (public #1533): the brain keeps a signed-out Codex
 /// app-server, so it restarts and the next request reads the new sign-in.
 @MainActor @Test func aSignInWhileOnThePlanRestartsTheBrainSoItIsUsedAtOnce() {
     let (s, _) = signInState(after: .chatgpt)
-    s.provider = ChatGPTPlan.providerName
+    s.ai.received(Shots.aiList(accepted: ["codex"], on: ["codex"]))
     s.brainIsRunning = { true }
     var restarts = 0
     s.restartBrainForNewSignIn = { restarts += 1 }
     s.signInToChatGPT()
     #expect(restarts == 1)
-    #expect(s.provider == ChatGPTPlan.providerName)
 }
 
 @MainActor @Test func aSignInThatDidNotWorkSaysSoAndKeepsTheModel() {
@@ -64,7 +67,7 @@ private func signInState(after: ChatGPTPlan.SignIn) -> (AppState, () -> [CodexLa
     }
     s.signInToChatGPT()
     #expect(s.chatgptSigningIn == .failed("Codex could not finish signing in (exit 1). Try again."))
-    #expect(s.provider == "OpenAI")
+    #expect(s.ai.active?.id == "openai")
 }
 
 @MainActor @Test func cancelStopsCodexLoginAndSaysSo() {
@@ -104,7 +107,7 @@ private func signInState(after: ChatGPTPlan.SignIn) -> (AppState, () -> [CodexLa
     #expect(s.cancelChatGPTSignIn == nil)
     lateAnswer?()
     #expect(s.chatgptSigningIn == .failed("Sign-in cancelled."))
-    #expect(s.provider == "OpenAI", "a cancelled sign-in never switches the model")
+    #expect(s.ai.active?.id == "openai", "a cancelled sign-in never switches the model")
 }
 
 @MainActor @Test func withoutCodexNothingRunsAndTheMessageSaysWhatToInstall() {

@@ -14,7 +14,7 @@ from dataclasses import asdict, replace
 from io import BytesIO
 from pathlib import Path
 
-from .. import draw, instant
+from .. import draw, instant, voice_routes
 from ..app_notes import AppNotes
 from ..audio import heard as heard_text
 from ..audio import local_speech
@@ -977,7 +977,7 @@ class Session:
             raise self.speech_error
         self.speech_error = None
         try:
-            return make_stt(self.cfg.stt, self.cfg)
+            return voice_routes.speech(make_stt(self.cfg.stt, self.cfg), self.cfg)
         except LocalURLError as exc:  # a local Whisper URL that is not loopback
             self.speech_error = SpeechSetting(LOCAL_URL_SHORT, setting_detail(str(exc), raw_url), key)
         except ValueError as exc:  # an unknown vendor, or an unusable base URL
@@ -2571,6 +2571,11 @@ class Session:
                 error=f"{why}: Live mode would stream your voice to its model",
             )
             raise ValueError("live mode is off while voice stays on this Mac")
+        try:
+            allowed = voice_routes.check(voice_routes.LIVE, spec, cfg)
+        except voice_routes.VoiceNotAllowed as exc:
+            await self.emit("live.state", on=False, provider=redact(spec[:256]), error=exc.detail)
+            raise LiveStartError(exc.detail) from None
         # The chosen model first, then the same company's fallbacks (a model
         # out of quota or not served yet). A client other than the app gets a
         # fallback only when the brain's config allows it too.
@@ -2586,11 +2591,12 @@ class Session:
         for n, candidate in enumerate(candidates):
             backend = None
             try:
+                voice_routes.count(allowed, cfg)
                 backend = make_backend(candidate, cfg, silence_ms=cfg.live_silence_ms, speak=speak)
                 grounder = None
-                if cfg.grounder:
+                if helper := voice_routes.grounder(cfg.grounder, candidate, cfg):
                     try:
-                        grounder = ProviderGrounder(cfg.grounder, cfg)
+                        grounder = ProviderGrounder(helper, cfg)
                     except Exception:
                         grounder = None
                 ax = self.ax_query if "ax.query" in self.capabilities else None

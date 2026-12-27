@@ -10,19 +10,20 @@ import Testing
 /// session before sending anything to a company the user has not accepted.
 @MainActor
 struct BrainReportedRecipientsTests {
-    /// The app on `provider`/`model`, with consent for exactly what its own
-    /// settings name, and a session that reports `created`.
-    func connected(_ created: SessionCreated, provider: String = "Local", model: String = "qwen2.5vl:7b")
+    /// The app with nothing allowed yet, a session to a brain (`ours`: the one
+    /// the app started) that reports `created`.
+    func connected(_ created: SessionCreated, ours: Bool = false)
         -> (AppState, ClientSession, () -> Int) {
         let state = onboardingState()
-        state.provider = provider
-        state.model = model
-        state.consent = Disclosure.Consent(accepted: Set(state.recipients(includeLive: false)))
+        state.ai.received(Shots.aiList(accepted: [], keys: [], on: ["ollama"]))
+        state.consent = Disclosure.Consent(accepted: [])
         #expect(state.disclosureAccepted)
         var disclosed = 0
         state.showDisclosure = { disclosed += 1 }
         state.pendingText = ["open Notes"]
-        let s = ClientSession(config: SessionConfig())
+        var config = SessionConfig()
+        if ours { config.ownerToken = "token" }
+        let s = ClientSession(config: config)
         state.session = s
         state.status = .connecting
         state.wire(s)
@@ -53,17 +54,19 @@ struct BrainReportedRecipientsTests {
         #expect(state.session == nil)
     }
 
-    /// The default setup: OpenRouter with its key saved, no OpenAI key, voice
-    /// not on this Mac. The brain the app starts turns the checker and
-    /// speech-to-text it has no key for off (serve_notes), so it reports
-    /// nothing the consent does not already cover.
-    @Test func theDefaultSetupConnectsWithoutAskingAgain() {
-        let (state, s, disclosed) = connected(SessionCreated(
-            session: "s-app", provider: "openrouter:google/gemini-3.1-flash-lite", decider: "local",
-            stt: "off", voice_local: false), provider: "OpenRouter", model: "google/gemini-3.1-flash-lite")
-        #expect(state.recipients(includeLive: false) == ["OpenRouter (Google model)"])
+    /// The app's own brain runs the user's list. It sends nothing without a yes
+    /// of its own for each AI and voice service, so nothing it reports asks again.
+    @Test func theAppsOwnBrainConnectsWithoutAskingAgain() {
+        let created = SessionCreated(session: "s-app", provider: AIList.spec, decider: "local",
+                                     stt: "openai:gpt-4o-mini-transcribe", voice_local: false)
+        let (state, s, disclosed) = connected(created, ours: true)
+        #expect(state.recipients(includeLive: false).isEmpty)
         #expect(state.disclosureAccepted && disclosed() == 0)
         #expect(state.status == .connected && state.session === s)
+        // The same words from a brain someone else started are not trusted.
+        let (other, _, asked) = connected(created)
+        #expect(other.recipients(includeLive: false) == [Disclosure.otherBrainsList, "OpenAI"])
+        #expect(other.session == nil && asked() == 1)
     }
 
     @Test func aBrainThatStaysHereConnects() {
@@ -81,8 +84,7 @@ struct BrainReportedRecipientsTests {
     @Test func cloudSpeechToTextAloneReadsAsVoice() {
         func voice(screenLocal: Bool?, decider: String = "local", brain: String = OpenPA.defaultBrainURL) -> AppState {
             let state = onboardingState()
-            state.provider = "Local"
-            state.model = "qwen2.5vl:7b"
+            state.ai.received(Shots.aiList(accepted: [], keys: [], on: ["ollama"]))
             state.voiceOn = false
             state.consent = Disclosure.Consent(accepted: ["OpenAI"])
             var config = SessionConfig()

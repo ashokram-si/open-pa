@@ -123,12 +123,11 @@ struct PrimaryButton: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 12.5, weight: .semibold))
-            .foregroundStyle(.white)
+            .foregroundStyle(P.onCanopy)
             .padding(.horizontal, 12)
             .frame(height: 28)
-            .background(RoundedRectangle(cornerRadius: Theme.Radius.button)
-                .fill(LinearGradient(colors: [P.canopyHi, configuration.isPressed ? P.canopyDeep : P.canopy], startPoint: .top, endPoint: .bottom)))
-            .shadow(color: P.canopy.opacity(0.35), radius: 4, y: 2)
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.button).fill(P.canopyFill))
+            .brightness(configuration.isPressed ? -0.08 : 0)
     }
 }
 
@@ -161,7 +160,7 @@ struct CanopySwitch: ToggleStyle {
             Spacer()
             Button { configuration.isOn.toggle() } label: {
                 ZStack(alignment: configuration.isOn ? .trailing : .leading) {
-                    Capsule().fill(configuration.isOn ? P.canopy : P.ink.opacity(0.12)).frame(width: 32, height: 19)
+                    Capsule().fill(configuration.isOn ? P.canopyFill : P.ink.opacity(0.18)).frame(width: 32, height: 19)
                     Circle().fill(.white).shadow(color: .black.opacity(0.2), radius: 1, y: 0.5).frame(width: 17, height: 17).padding(1)
                 }
                 .animation(Theme.Motion.snappy, value: configuration.isOn)

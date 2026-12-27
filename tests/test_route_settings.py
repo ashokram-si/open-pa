@@ -308,3 +308,10 @@ def test_the_data_files_ship_with_the_package():
         assert f'"{name}"' in toml
         data = json.loads((Path(route_settings.__file__).parent / name).read_text())
         assert data["checked"]
+
+
+def test_a_key_that_cannot_be_checked_is_saved_not_checked(ai, tmp_path, monkeypatch):
+    monkeypatch.setenv("AI_GATEWAY_API_KEY", KEY)
+    cfg = ai.config(tmp_path)
+    c = run(key_check.check("vercel", cfg, route_settings.open_settings(cfg)))
+    assert c.status == "unknown" and c.message.startswith("Saved, not checked: ") and ai.asked == []
