@@ -105,7 +105,14 @@ enum DrawMetrics {
 extension DrawItem {
     var color: Color {
         if let c = DrawColor.rgba(spec.color) { return Color(.sRGB, red: c.r, green: c.g, blue: c.b, opacity: c.a) }
-        return Theme.Palette.canopy
+        return Theme.Palette.canopyFill
+    }
+
+    /// Words on `color`: white, or black where white is hard to read.
+    var words: Color {
+        guard let c = DrawColor.rgba(spec.color) else { return Theme.Palette.onCanopy }
+        let hex = [c.r, c.g, c.b].reduce(UInt32(0)) { $0 << 8 | UInt32(($1 * 255).rounded()) }
+        return Color(nsColor: NSColor(hex: Theme.words(on: hex)))
     }
 
     var lineWidth: CGFloat {
@@ -198,7 +205,7 @@ struct DrawLayerContent: View {
                 let k = item.progress(at: time, reduceMotion: reduceMotion)
                 Group {
                     if item.spec.shape == .answer {
-                        AnswerCard(text: item.spec.text ?? "", icon: item.spec.icon, accent: item.color,
+                        AnswerCard(text: item.spec.text ?? "", icon: item.spec.icon, accent: item.color, words: item.words,
                                    onClose: { onDismiss(item.id) })
                     } else {
                         NoteCard(text: item.spec.text ?? "", icon: item.spec.icon, accent: item.color)
@@ -233,9 +240,9 @@ enum DrawRenderer {
         case .step:
             badge(item, in: &c, progress: k, reduce: reduce, bounds: bounds)
         case .label:
-            pill(item.spec.text ?? "", icon: item.spec.icon, at: item.place.anchor, color: color, in: &c)
+            pill(item.spec.text ?? "", icon: item.spec.icon, at: item.place.anchor, color: color, words: item.words, in: &c)
         case .text:
-            text(item.spec.text ?? "", at: item.place.anchor, color: color, in: &c)
+            text(item.spec.text ?? "", at: item.place.anchor, color: color, words: item.words, in: &c)
         default:
             guard let full = item.path else { break }
             let path = k < 1 ? full.trimmedPath(from: 0, to: k) : full
@@ -261,7 +268,7 @@ enum DrawRenderer {
             if let label = item.spec.text, !label.isEmpty, k > 0.6 {
                 var l = c
                 l.opacity = alpha * min(1, (k - 0.6) / 0.4)
-                pill(label, icon: nil, at: DrawMetrics.labelAnchor(for: item, bounds: bounds), color: color, in: &l)
+                pill(label, icon: nil, at: DrawMetrics.labelAnchor(for: item, bounds: bounds), color: color, words: item.words, in: &l)
             }
         }
         if hover { closeButton(DrawMetrics.closeRect(for: item), in: &ctx) }
@@ -281,7 +288,7 @@ enum DrawRenderer {
         c.fill(tip, with: .color(color))
     }
 
-    static func pill(_ text: String, icon: String?, at anchor: CGPoint, color: Color, in c: inout GraphicsContext) {
+    static func pill(_ text: String, icon: String?, at anchor: CGPoint, color: Color, words: Color, in c: inout GraphicsContext) {
         guard !text.isEmpty else { return }
         let r = DrawMetrics.labelRect(text, icon: icon, at: anchor)
         let shape = Path(roundedRect: r, cornerRadius: r.height / 2)
@@ -291,19 +298,19 @@ enum DrawRenderer {
         }
         c.stroke(shape, with: .color(.white.opacity(0.85)), lineWidth: 1)
         var x = r.minX + 8
-        mark(at: CGPoint(x: x + DrawMetrics.mark / 2, y: r.midY), disc: .white, ink: color, in: &c)
+        mark(at: CGPoint(x: x + DrawMetrics.mark / 2, y: r.midY), disc: words, ink: color, in: &c)
         x += DrawMetrics.markSpan + 2
         if let icon {
             let img = c.resolve(Image(systemName: icon))
             c.draw(img, in: CGRect(x: x, y: r.midY - 7, width: 14, height: 14))
             x += 18
         }
-        let t = c.resolve(Text(text).font(Font(DrawMetrics.labelFont)).foregroundColor(.white))
+        let t = c.resolve(Text(text).font(Font(DrawMetrics.labelFont)).foregroundColor(words))
         c.draw(t, at: CGPoint(x: x, y: r.midY), anchor: .leading)
     }
 
-    static func text(_ s: String, at p: CGPoint, color: Color, in c: inout GraphicsContext) {
-        mark(at: CGPoint(x: p.x + DrawMetrics.mark / 2, y: p.y), disc: color, ink: .white, in: &c)
+    static func text(_ s: String, at p: CGPoint, color: Color, words: Color, in c: inout GraphicsContext) {
+        mark(at: CGPoint(x: p.x + DrawMetrics.mark / 2, y: p.y), disc: color, ink: words, in: &c)
         var l = c
         l.addFilter(.shadow(color: .black.opacity(0.55), radius: 2))
         l.draw(l.resolve(Text(s).font(Font(DrawMetrics.textFont)).foregroundColor(color)),
@@ -330,12 +337,12 @@ enum DrawRenderer {
             l.fill(Path(ellipseIn: r), with: .color(item.color))
         }
         c.stroke(Path(ellipseIn: r), with: .color(.white), lineWidth: 2)
-        let n = c.resolve(Text("\(item.spec.step ?? 1)").font(.system(size: 13 * s, weight: .bold, design: .rounded)).foregroundColor(.white))
+        let n = c.resolve(Text("\(item.spec.step ?? 1)").font(.system(size: 13 * s, weight: .bold, design: .rounded)).foregroundColor(item.words))
         c.draw(n, at: p)
         if let label = item.spec.text, !label.isEmpty, k > 0.5 {
             var a = DrawMetrics.labelAnchor(for: item, bounds: bounds)
             if item.spec.icon != nil { a.x += 9 }
-            pill(label, icon: item.spec.icon, at: a, color: item.color, in: &c)
+            pill(label, icon: item.spec.icon, at: a, color: item.color, words: item.words, in: &c)
         }
     }
 
@@ -433,6 +440,7 @@ struct AnswerCard: View {
     let text: String
     let icon: String?
     let accent: Color
+    var words = Theme.Palette.onCanopy
     var onClose: () -> Void = {}
     @ViewState private var copied = false
 
@@ -506,7 +514,7 @@ struct AnswerCard: View {
             }
         case .numbered(let n, let t):
             HStack(alignment: .firstTextBaseline, spacing: 7) {
-                Text("\(n)").font(.system(size: 11, weight: .bold, design: .rounded)).foregroundStyle(.white)
+                Text("\(n)").font(.system(size: 11, weight: .bold, design: .rounded)).foregroundStyle(words)
                     .frame(width: 18, height: 18).background(Circle().fill(accent))
                 inline(t).font(.system(size: 13)).foregroundStyle(Theme.Palette.ink).fixedSize(horizontal: false, vertical: true)
             }

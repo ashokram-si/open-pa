@@ -18,7 +18,6 @@ public final class BrainProcess {
     }
 
     public private(set) var process: Process?
-    public private(set) var spec: String?
     public private(set) var args: [String] = []
     /// The command of the brain this object started last (nil before the first start).
     public private(set) var lastCommand: BrainLaunch.Command?
@@ -109,7 +108,7 @@ public final class BrainProcess {
     }
 
     /// The brain URL's port is held by another program and our brain listens
-    /// on the next free one: one sentence for Settings > Brain, else nil.
+    /// on the next free one: one sentence for Settings > Models, else nil.
     public var movedNote: String? {
         tokenLock.lock()
         defer { tokenLock.unlock() }
@@ -139,12 +138,12 @@ public final class BrainProcess {
         return r == 0
     }
 
-    /// Make sure a brain answers at `brainURL`. Starts one with `providerSpec`
+    /// Make sure a brain answers at `brainURL`. Starts one
     /// when the URL is local and nothing listens; restarts our own child when
-    /// the spec or a key changed. `keys` (the Keychain read) is called only for
+    /// a key or a flag changed. `keys` (the Keychain read) is called only for
     /// a brain this object starts or already owns. Calls `done` on the main queue.
     /// `arguments`: extra `serve` flags (voice settings); a change restarts our child too.
-    public func ensure(brainURL: String, providerSpec: String, arguments: [String] = [],
+    public func ensure(brainURL: String, arguments: [String] = [],
                        keys: @escaping () -> [String: String], done: @escaping (Outcome) -> Void) {
         guard let ep = BrainLaunch.localEndpoint(brainURL) else {
             DispatchQueue.main.async { done(.alreadyRunning) }  // remote brain: not ours to start
@@ -155,7 +154,7 @@ public final class BrainProcess {
             if running {
                 let k = keys()
                 current = k
-                if spec != providerSpec || args != arguments || keysPrint != BrainLaunch.fingerprint(k) { stopNow() }
+                if args != arguments || keysPrint != BrainLaunch.fingerprint(k) { stopNow() }
             }
             // The brain URL changed (another port) while our brain runs, maybe
             // on the port it moved to: it is not the brain for this URL, and a
@@ -185,7 +184,7 @@ public final class BrainProcess {
                 }
                 port = next
             }
-            let outcome = start(host: ep.host, port: port, requested: ep.port, providerSpec: providerSpec,
+            let outcome = start(host: ep.host, port: port, requested: ep.port,
                                 arguments: arguments, keys: current ?? keys())
             DispatchQueue.main.async { done(outcome) }
         }
@@ -227,13 +226,13 @@ public final class BrainProcess {
         return lock.withLock { answer }
     }
 
-    func start(host: String, port: Int, requested: Int? = nil, providerSpec: String, arguments: [String] = [],
+    func start(host: String, port: Int, requested: Int? = nil, arguments: [String] = [],
                keys: [String: String]) -> Outcome {
         let cmd: BrainLaunch.Command
         do {
             cmd = try BrainLaunch.command(
                 install: install ?? Self.readInstall(), bundlePath: bundlePath, uvCandidates: Self.uvCandidates,
-                host: host, port: port, providerSpec: providerSpec, extraArguments: arguments,
+                host: host, port: port, extraArguments: arguments,
                 exists: { FileManager.default.fileExists(atPath: $0) })
         } catch {
             return .failed(BrainLaunch.notInstalledMessage)
@@ -265,7 +264,6 @@ public final class BrainProcess {
         }
         process = p
         setOwner((token, host, port, requested ?? port))
-        spec = providerSpec
         args = arguments
         keysPrint = BrainLaunch.fingerprint(keys)
         stdinPipe = pipe
@@ -304,7 +302,6 @@ public final class BrainProcess {
         stdinPipe = nil
         process = nil
         setOwner(nil)
-        spec = nil
         args = []
         keysPrint = nil
     }

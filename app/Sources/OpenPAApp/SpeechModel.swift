@@ -153,11 +153,17 @@ struct SpeechRecognitionSection: View {
                 }
             }
             Text(SpeechChoice.note(state.speechModel)).font(T.callout).foregroundStyle(P.ink2)
+            if let v = state.speechService {
+                AIConsentRow(id: v.id, receiver: v.receiver, accepted: v.accepted,
+                             what: "It hears what you say while you hold the talk keys.", ai: state.ai)
+            } else if HostedSpeech.named(state.speechModel) != nil, state.usesOwnBrain {
+                Text("Waiting for the brain. It asks for your yes here.").font(T.callout).foregroundStyle(P.ink2)
+            }
             if state.speechModel == SpeechChoice.thisMac {
                 AppleSpeechFileRow(locale: state.speechLocale) { state.prepareDictation() }
             }
         }
-        .onAppear { models.refresh() }
+        .onAppear { models.refresh(); state.openAISettings() }
         Section(header: FormHeader("Models on this Mac")) {
             if models.available {
                 if models.needsRuntime {
@@ -165,7 +171,7 @@ struct SpeechRecognitionSection: View {
                         .font(T.callout).foregroundStyle(P.ink2)
                 }
                 if let error = models.statusError {
-                    Text(error).font(T.callout).foregroundStyle(.red)
+                    Text(error).font(T.callout).foregroundStyle(P.cutaway)
                     Button("Retry model check") { models.refresh() }
                 }
                 ForEach(LocalSpeechModel.all) { row($0) }
@@ -203,8 +209,8 @@ struct SpeechRecognitionSection: View {
                 }
             }
             Text(m.note).font(T.callout).foregroundStyle(P.ink2)
-            if case .failed(let why) = models.state(m.id) { Text(why).font(T.callout).foregroundStyle(.red) }
-            if let why = models.removalErrors[m.id] { Text(why).font(T.callout).foregroundStyle(.red) }
+            if case .failed(let why) = models.state(m.id) { Text(why).font(T.callout).foregroundStyle(P.cutaway) }
+            if let why = models.removalErrors[m.id] { Text(why).font(T.callout).foregroundStyle(P.cutaway) }
         }
     }
 }
@@ -243,7 +249,7 @@ struct AppleSpeechFileRow: View {
                 Text("macOS downloads, checks and stores it, and does not say the size beforehand.")
                     .font(T.caption).foregroundStyle(P.ink3)
             }
-            if let problem { Text(problem).font(T.callout).foregroundStyle(.red) }
+            if let problem { Text(problem).font(T.callout).foregroundStyle(P.cutaway) }
         }
         .task(id: locale.identifier) { files = await AppleDictation.files(locale) }
     }

@@ -1,28 +1,17 @@
 import CryptoKit
 import Foundation
 
-/// Pure logic for starting the local brain from the app: which provider spec,
-/// which keys, which command, and what to tell the user when it fails.
+/// Pure logic for starting the local brain from the app: which keys,
+/// which command, and what to tell the user when it fails.
 /// The process itself lives in OpenPAClient/BrainProcess.swift.
 public enum BrainLaunch {
-    /// A provider the app offers, with the brain's vendor prefix and key name.
-    public struct Provider: Equatable, Sendable {
-        public let name: String  // shown in the UI and stored in UserDefaults
-        public let vendor: String  // brain spec prefix
-        public let keyAccount: String?  // Keychain account = env var name
-        public let defaultModel: String
-        public let keyHint: String  // where to get a key, plain words
-        /// Replays a fixed script without looking at the screen: dry run only.
-        public var scripted: Bool { vendor == "fake" }
-    }
-
     /// What a change of provider, model or key does to a running setup.
     public enum SettingsChange: Equatable, Sendable {
         /// Nothing is connected (first run): the next connect uses the new settings.
         case nothing
-        /// A brain someone else started: reopen the session (re-applies the mode; Demo = dry run).
+        /// A brain someone else started: reopen the session (re-applies the mode).
         case reconnect
-        /// The brain the app started: stop it and start it again with the new model and keys.
+        /// The brain the app started: stop it and start it again with the new keys.
         case restart
     }
 
@@ -31,52 +20,9 @@ public enum BrainLaunch {
         return sessionOpen ? .reconnect : .nothing
     }
 
-    /// The mode a session really gets. The Demo model is always a dry run (its
-    /// script would click and type blindly) or Guide (which never acts), and
-    /// Drive needs consent.
-    public static func effectiveMode(requested: InputMode, provider name: String, driveConsent: Bool) -> InputMode {
-        if provider(named: name).scripted { return requested == .guide ? .guide : .dryRun }
-        if requested == .drive && !driveConsent { return .background }
-        return requested
-    }
-
-    public static let providers: [Provider] = [
-        Provider(name: "OpenRouter", vendor: "openrouter", keyAccount: "OPENROUTER_API_KEY",
-                 defaultModel: "anthropic/claude-haiku-5.5", keyHint: "One key for many models: openrouter.ai/keys"),
-        Provider(name: "OpenAI", vendor: "openai", keyAccount: "OPENAI_API_KEY",
-                 defaultModel: "gpt-6-luna", keyHint: "platform.openai.com/api-keys"),
-        Provider(name: "Anthropic", vendor: "anthropic", keyAccount: "ANTHROPIC_API_KEY",
-                 defaultModel: "claude-haiku-5-5", keyHint: "console.anthropic.com/settings/keys"),
-        Provider(name: "Gemini", vendor: "gemini", keyAccount: "GEMINI_API_KEY",
-                 defaultModel: "gemini-3.1-flash-lite", keyHint: "aistudio.google.com/apikey"),
-        Provider(name: "DeepSeek", vendor: "deepseek", keyAccount: "DEEPSEEK_API_KEY",
-                 defaultModel: "deepseek-flash", keyHint: "platform.deepseek.com/api_keys"),
-        Provider(name: "Local", vendor: "ollama", keyAccount: nil,
-                 defaultModel: "qwen3-vl:4b-instruct", keyHint: "Runs on this Mac with Ollama, no key needed"),
-        Provider(name: ChatGPTPlan.providerName, vendor: "chatgpt", keyAccount: nil,
-                 defaultModel: "default", keyHint: "Uses your own Codex CLI (codex login), no API key"),
-        Provider(name: "Demo", vendor: "fake", keyAccount: nil,
-                 defaultModel: "demo", keyHint: "A scripted model for a first look: no key, no network"),
-    ]
-
-    /// Every Keychain account the app can store (Settings > Models > API keys).
-    public static var keyAccounts: [String] { providers.compactMap(\.keyAccount) }
-
-    /// The accounts handed to the brain the app starts: the selected
-    /// provider's key, the Live model's key, and the OpenAI key, which the
-    /// brain uses for push-to-talk speech-to-text and the safety checker (it
-    /// falls back to an offline checker without one). Other saved keys stay
-    /// in the Keychain.
-    public static func brainKeyAccounts(provider name: String, liveProvider: String) -> [String] {
-        let liveVendor = liveProvider.split(separator: ":").first.map { $0.lowercased() } ?? ""
-        let liveKey = ["gemini-live": "GEMINI_API_KEY", "gemini": "GEMINI_API_KEY", "gemini-duplex": "GEMINI_API_KEY",
-                       "openai-realtime": "OPENAI_API_KEY", "realtime": "OPENAI_API_KEY",
-                       "openai": "OPENAI_API_KEY"][liveVendor]
-        var out: [String] = []
-        for a in [provider(named: name).keyAccount, liveKey, "OPENAI_API_KEY"].compactMap({ $0 }) where !out.contains(a) {
-            out.append(a)
-        }
-        return out
+    /// The mode a session really gets: Drive needs consent.
+    public static func effectiveMode(requested: InputMode, driveConsent: Bool) -> InputMode {
+        requested == .drive && !driveConsent ? .background : requested
     }
 
     /// A model API key the app's own environment may carry (exported in a
@@ -84,7 +30,7 @@ public enum BrainLaunch {
     /// and every Keychain account name, in any case (public #1220).
     static func isInheritedAPIKeyEnv(_ name: String) -> Bool {
         let upper = name.uppercased()
-        return upper.hasSuffix("_API_KEY") || keyAccounts.contains(upper)
+        return upper.hasSuffix("_API_KEY") || AIList.keyAccounts.contains(upper)
     }
 
     /// Environment for the brain the app starts: the app's own environment
@@ -147,20 +93,20 @@ public enum BrainLaunch {
         let place = localEndpoint(url).map { "port \($0.port)" } ?? "the brain's port"
         return "An Open PA brain this app did not start is using \(place), so Open PA did not connect to it. "
             + "Quit that brain, or to use a brain you started yourself, turn off Start the brain automatically "
-            + "in Settings > Brain."
+            + "in Settings > Models."
     }
 
     /// The brain URL's port and the next `count` are all held by other programs.
     public static func portsTakenMessage(port: Int, count: Int) -> String {
         "Port \(port) and the next \(count) are used by other programs (not an Open PA brain), so Open PA's brain "
             + "could not start. Quit one of them (to see which: lsof -nP -iTCP:\(port) -sTCP:LISTEN), "
-            + "or set another port in Settings > Brain."
+            + "or set another port in Settings > Models."
     }
 
     /// What the app says when auto-start is on but the brain it started is
     /// not there to prove itself; it opens no session then.
     public static let ownBrainMissingNote = "The brain Open PA started is not running, so Open PA did not connect. Retry, "
-        + "or to use a brain you started yourself, turn off Start the brain automatically in Settings > Brain."
+        + "or to use a brain you started yourself, turn off Start the brain automatically in Settings > Models."
 
     /// Constant-time comparison of two proofs.
     public static func proofsMatch(_ a: String, _ b: String) -> Bool {
@@ -180,20 +126,16 @@ public enum BrainLaunch {
         return h.finalize()
     }
 
-    /// Plain words when the app talks to a brain it did not start: keys saved
-    /// in the app are not pushed to it.
+    /// Plain words when the app talks to a brain it did not start: it has its
+    /// own AI list, and no key saved in the app reaches it.
     /// The URL is shown in its display form (`displayURL`): no user name,
     /// password, query or fragment, so a token in it never reaches the UI.
     /// A brain on another machine gets `remoteNote` first.
-    public static func externalBrainNote(brainURL: String, provider name: String, keySaved: Bool) -> String {
-        let p = provider(named: name)
+    public static func externalBrainNote(brainURL: String) -> String {
         let url = URLComponents(string: brainURL.trimmingCharacters(in: .whitespacesAndNewlines))?.url
-        var note = url.flatMap(remoteNote).map { $0 + " " } ?? ""
-        note += "Using the brain already running at \(url.map(displayURL) ?? "the address in Settings > Brain")."
-        if let account = p.keyAccount, keySaved {
-            note += " Your \(p.name) key is saved in Open PA, but this brain was started outside the app and uses its own environment (\(account))."
-        }
-        return note
+        let note = url.flatMap(remoteNote).map { $0 + " " } ?? ""
+        return note + "Using the brain already running at \(url.map(displayURL) ?? "the address in Settings > Models"). "
+            + "Open PA did not start it, so it uses its own AI settings and keys, not the ones here."
     }
 
     /// Auth schemes beyond Bearer and Basic (src/openpa/redact.py
@@ -280,32 +222,9 @@ public enum BrainLaunch {
     /// another provider than the one selected now.
     public static func everyKeyAccount(stored: [String]) -> [String] {
         var out: [String] = []
-        let known = providers.compactMap(\.keyAccount) + ["GEMINI_API_KEY", "OPENAI_API_KEY"]
+        let known = AIList.keyAccounts
         for a in known + stored where !a.isEmpty && !out.contains(a) { out.append(a) }
         return out
-    }
-
-    public static func provider(named name: String) -> Provider {
-        providers.first { $0.name.lowercased() == name.lowercased() } ?? providers[0]
-    }
-
-    /// What to run once before the Local model works: the exact `ollama pull`
-    /// for the model that will be used (the default when the field is empty).
-    /// Open PA never downloads it, so the onboarding names the command.
-    public static func localPullHint(model: String) -> String {
-        let m = model.trimmingCharacters(in: .whitespacesAndNewlines)
-        let local = provider(named: "Local")
-        let name = m.isEmpty ? local.defaultModel : m
-        let size = name == local.defaultModel ? " (a 3.3 GB download)" : ""
-        return "Ollama on this Mac. No key, no cloud. Install Ollama, then run ollama pull \(name) once in "
-            + "Terminal\(size). Open PA never downloads it for you."
-    }
-
-    /// "OpenRouter" + "google/gemini-3.1-flash-lite" -> "openrouter:google/gemini-3.1-flash-lite".
-    public static func spec(provider name: String, model: String) -> String {
-        let p = provider(named: name)
-        let m = model.trimmingCharacters(in: .whitespacesAndNewlines)
-        return "\(p.vendor):\(m.isEmpty ? p.defaultModel : m)"
     }
 
     /// Where a brain URL points. Screen frames go to that machine.
@@ -359,7 +278,7 @@ public enum BrainLaunch {
         return out
     }
 
-    /// The outcome of checking a brain URL from Settings > Brain.
+    /// The outcome of checking a brain URL from Settings > Models.
     public enum URLCheck: Equatable, Sendable {
         case ok(URL)
         /// Not an absolute ws:// or wss:// URL with a host.
@@ -371,7 +290,7 @@ public enum BrainLaunch {
     }
 
     /// Plain `ws` only to this Mac, or to the one LAN host the user allowed
-    /// in Settings > Brain (`allowedLANHost`, compared case-insensitively).
+    /// in Settings > Models (`allowedLANHost`, compared case-insensitively).
     /// Everything else needs `wss`.
     public static func checkSessionURL(_ value: String, allowedLANHost: String? = nil) -> URLCheck {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -405,10 +324,10 @@ public enum BrainLaunch {
     public static func refusal(_ check: URLCheck) -> String? {
         switch check {
         case .ok: return nil
-        case .invalid: return "Enter a valid ws:// or wss:// address in Settings > Brain."
+        case .invalid: return "Enter a valid ws:// or wss:// address in Settings > Models."
         case .plainLANNotAllowed(let host):
             return "Plain ws:// sends your screen unencrypted. To use the brain at \(host) on your network, "
-                + "allow it in Settings > Brain, or use wss://."
+                + "allow it in Settings > Models, or use wss://."
         case .plainRemote:
             return "Plain ws:// works only for this Mac or a local network address you allow. "
                 + "Use wss:// for a brain on another machine."
@@ -425,6 +344,13 @@ public enum BrainLaunch {
         c.query = nil
         c.fragment = nil
         return c.string ?? "the brain"
+    }
+
+    /// The computer a brain at `url` runs on, as a recipient: it gets the
+    /// frames. nil for this Mac.
+    public static func otherComputer(_ url: URL) -> String? {
+        guard let host = url.host, hostKind(host) != .loopback else { return nil }
+        return "the computer at \(url.port.map { "\(host):\($0)" } ?? host)"
     }
 
     /// A visible note when frames leave this Mac; nil for loopback.
@@ -569,13 +495,12 @@ public enum BrainLaunch {
 
     /// Pick the command: the brain bundled in the app (DMG build), then the
     /// recorded venv Python, then the venv next to the app, then `uv run` in
-    /// the repo. `exists` is injected for tests. The model goes as
-    /// `--app-provider`: a model the user's config file names for the same
-    /// service wins over the app's default (public #1276).
+    /// the repo. `exists` is injected for tests. The brain always gets the
+    /// user's AI list (`AIList.spec`), so its consent and limits apply.
     public static func command(install: Install?, bundlePath: String, uvCandidates: [String],
-                               host: String, port: Int, providerSpec: String, extraArguments: [String] = [],
+                               host: String, port: Int, extraArguments: [String] = [],
                                exists: (String) -> Bool) throws -> Command {
-        let serve = ["-m", "openpa.cli", "serve", "--host", host, "--port", String(port), "--app-provider", providerSpec]
+        let serve = ["-m", "openpa.cli", "serve", "--host", host, "--port", String(port), "--app-provider", AIList.spec]
             + extraArguments
         return try pythonCommand(serve, install: install, bundlePath: bundlePath, uvCandidates: uvCandidates,
                                  exists: exists)

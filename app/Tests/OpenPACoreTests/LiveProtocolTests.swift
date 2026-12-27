@@ -46,10 +46,8 @@ import Testing
         #expect(LiveProviders.appDefault == "gemini-live:gemini-live-1")
         #expect(LiveProviders.forApp("gemini-duplex:gemini-live-duplex-1") == "gemini-duplex:gemini-live-duplex-1")
         // The full-duplex model goes to Google like the other Gemini Live models.
-        #expect(Disclosure.recipients(provider: "Anthropic", liveProvider: "gemini-duplex:gemini-live-duplex-1", openAIKey: false)
-            == ["Anthropic", "Google"])
-        #expect(BrainLaunch.brainKeyAccounts(provider: "Demo", liveProvider: "gemini-duplex:gemini-live-duplex-1")
-            == ["GEMINI_API_KEY", "OPENAI_API_KEY"])
+        #expect(Disclosure.company(vendor: "gemini-duplex") == "Google")
+        #expect(AIList.liveID("gemini-duplex:gemini-live-duplex-1") == "live:gemini" && AIList.liveID("openai-realtime:x") == "live:openai")
     }
 
     @Test func readsTheSpeechModelTool() {
@@ -77,7 +75,7 @@ import Testing
     @Test func sessionCreateAdvertisesLiveCapabilities() throws {
         let c = SessionCreate(displays: [], mode: .background, inputBackend: "pid-events")
         // no voice.out: v0.4.0 does not speak back; focus.bundle: focus reports name their app
-        #expect(c.capabilities == ["ax.query", "ax.elements", "live", "focus.bundle", "undo", "task.outcome"])
+        #expect(c.capabilities == ["ax.query", "ax.elements", "live", "focus.bundle", "undo", "providers", "task.outcome"])
     }
 
     @Test func voiceFramesRoundTrip() throws {

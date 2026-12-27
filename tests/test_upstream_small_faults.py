@@ -354,11 +354,13 @@ def test_replay_shows_the_error_of_a_failed_run(tmp_path, capsys):
 
 
 def test_a_text_only_gemma_is_not_picked():  # freefall 1806
-    from openpa.first_model import vision_model
+    from openpa.ollama import _is_vision
 
-    assert vision_model(["gemma3:1b", "gemma3:270m-it-qat", "library/gemma3:1b-it-q4_K_M"]) is None
-    assert vision_model(["gemma3:1b", "gemma3:12b"]) == "gemma3:12b"
-    assert vision_model(["gemma3"]) == "gemma3"
+    # An Ollama that does not say what a model can do: its name decides.
+    for name in ("gemma3:1b", "gemma3:270m-it-qat", "library/gemma3:1b-it-q4_K_M"):
+        assert not _is_vision({"name": name})
+    assert _is_vision({"name": "gemma3:12b"}) and _is_vision({"name": "gemma3"})
+    assert not _is_vision({"name": "gemma3:12b", "capabilities": ["completion"]})
 
 
 def test_erasing_an_area_frees_kept_places():  # freefall 2717

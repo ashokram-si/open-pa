@@ -10,8 +10,8 @@ enum Shots {
     static let suite = "io.github.ashokram-si.openpa.shots"
 
     /// Sample settings go to a throwaway suite. They used to go to the user's
-    /// own settings: a shot of the dry-run page left the real install on the
-    /// Demo model, which plans and never acts.
+    /// own settings: a shot of the dry-run page left the real install on
+    /// sample choices.
     static func isolateSettings(store given: UserDefaults? = nil) {
         guard let store = given ?? UserDefaults(suiteName: suite) else { exit(2) }
         if given == nil { store.removePersistentDomain(forName: suite) }
@@ -29,16 +29,14 @@ enum Shots {
         let state = sample()
         let w: NSWindow
         switch name {
-        case "popover", "popover-demo", "popover-live-error":
+        case "popover", "popover-setup", "popover-live-error":
             if name == "popover-live-error" {  // Live turned itself off: no Gemini key (public #119)
                 state.liveError = "Live needs a Gemini API key: add one in Settings > Models (GEMINI_API_KEY), then turn Live on again"
             }
-            if name == "popover-demo" {  // the Demo model with a Codex CLI signed in
-                state.provider = "Demo"
-                state.model = "demo"
+            if name == "popover-setup" {  // no AI ready yet
+                state.ai.received(aiList(accepted: [], keys: []))
                 state.status = .off
                 state.tasks = []
-                state.chatgptSignIn = .chatgpt
                 state.keyIsSaved = { _ in false }
             }
             let host = NSHostingView(rootView: PopoverView(state: state)
@@ -79,10 +77,41 @@ enum Shots {
         app.run()
     }
 
+    /// The list as a brain with OpenRouter allowed and ready sends it.
+    static func aiList(accepted: Set<String> = ["openrouter"], keys: Set<String> = ["openrouter"],
+                       on: Set<String> = ["openrouter"], voice: Bool = false) -> ProvidersState {
+        func route(_ id: String, _ receiver: String, _ kind: String, model: String, local: Bool = false) -> AIRoute {
+            let needsKey = !["codex", "ollama"].contains(id)
+            let ready = on.contains(id) && (local || accepted.contains(id)) && (!needsKey || keys.contains(id))
+            let limit = kind == "paid" && ready
+            return AIRoute(id: id, receiver: receiver, kind: kind, enabled: on.contains(id), ready: ready,
+                           status: ready ? "ready" : kind == "paid" ? "Set a daily limit first." : "off",
+                           accepted: accepted.contains(id), leaves_computer: !local, model: model, vision: id != "openrouter",
+                           needs_key: needsKey, has_key: keys.contains(id), requests_today: id == "openrouter" ? 12 : 0,
+                           requests_per_day: id == "openrouter" ? 50 : nil, usd_today: limit ? 0.12 : 0, usd_per_day: limit ? 2 : nil,
+                           usd_in: kind == "paid" ? 1 : nil, usd_out: kind == "paid" ? 5 : nil,
+                           price_from: kind == "paid" ? "list" : nil, base_url: nil, tier: id == "gemini" ? "free" : nil,
+                           region_ok: false, warning: "")
+        }
+        return ProvidersState(active: true, routes: [
+            route("openrouter", "OpenRouter, and the company that runs the free model it picks", "free", model: "a-free/model:free"),
+            route("codex", "OpenAI, through your ChatGPT plan", "plan", model: "default"),
+            route("ollama", "This computer", "local", model: "qwen3-vl:4b-instruct", local: true),
+            route("openai", "OpenAI", "paid", model: "gpt-6-luna"),
+            route("anthropic", "Anthropic", "paid", model: "claude-haiku-5-5"),
+            route("gemini", "Google", "free", model: "gemini-3.1-flash-lite"),
+        ], voice: [
+            AIVoice(id: "speech:openai", job: "speech", receiver: "OpenAI", accepted: voice, in_use: voice, key_env: "OPENAI_API_KEY", requests_today: 0),
+            AIVoice(id: "live:gemini", job: "live", receiver: "Google Gemini", accepted: voice, in_use: true, key_env: "GEMINI_API_KEY", requests_today: 0),
+        ], usual_requests: 2, spending_unknown: false)
+    }
+
     /// Sample tasks shaped like the design mock. Never saved to disk.
     static func sample() -> AppState {
         let s = AppState.shared
-        s.keyIsSaved = { _ in true }  // the sample has a working model: no Keychain read, no offer
+        s.keyIsSaved = { _ in true }  // no Keychain read
+        s.quietSessions = true  // and no brain is started for the settings page
+        s.ai.received(aiList())
         s.chatgptSignIn = .missing  // and the Codex CLI is never run for a shot
         s.status = .connected
         s.label = .waiting

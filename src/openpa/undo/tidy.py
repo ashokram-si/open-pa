@@ -42,13 +42,16 @@ class Plan:
         return dict(Counter(dst.parent.name for _, dst in self.moves).most_common())
 
     def as_text(self) -> str:
+        left = ", ".join(f"{n} {why}" for why, n in self.skipped.items())
         if not self.moves:
+            if left:
+                return f"Nothing to move in {self.folder.name} right now. Left alone: {left}."
             return f"{self.folder.name} is already tidy."
         parts = ", ".join(f"{n} to {name}" for name, n in self.counts.items())
         n = len(self.moves)
         text = f"Move {n} file{'' if n == 1 else 's'} in {self.folder.name}: {parts}."
-        if self.skipped:
-            text += " Left alone: " + ", ".join(f"{n} {why}" for why, n in self.skipped.items()) + "."
+        if left:
+            text += f" Left alone: {left}."
         return text
 
 

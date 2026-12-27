@@ -28,6 +28,7 @@ struct ReceiptStack: View {
 struct ReceiptCard: View {
     @ObservedObject var model: ReceiptModel
     var close: (() -> Void)?
+    var fits = ReceiptLines.fits
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -48,7 +49,7 @@ struct ReceiptCard: View {
                 Text(r.request).font(T.headline).fixedSize(horizontal: false, vertical: true)
                 if let end = ReceiptModel.ending(r) { Text(end).font(T.callout).foregroundStyle(Paper.ink2) }
                 PaperRule()
-                ReceiptLines(lines: r.lines).id(r.task)
+                ReceiptLines(lines: r.lines, fits: fits).id(r.task)
                 PaperRule()
                 Facts(receipt: r)
             }
@@ -128,19 +129,20 @@ struct ReceiptLines: View {
     /// Up to this many are shown at once: the newest, which "Undo last" is
     /// about. A button opens the rest.
     static let fits = 6
+    var fits = Self.fits
 
     var body: some View {
         if lines.isEmpty {
             Text("Nothing was changed.").font(T.body)
-        } else if lines.count <= Self.fits + 1 {  // no button to hide a single line
+        } else if lines.count <= fits + 1 {  // no button to hide a single line
             list(lines)
         } else if open {
             FadingScroll(height: 280) { list(lines).padding(.trailing, 10) }
         } else {
             VStack(alignment: .leading, spacing: 9) {
-                Button("Show \(lines.count - Self.fits) more, from before these") { open = true }
+                Button("Show \(lines.count - fits) more, from before these") { open = true }
                     .buttonStyle(.plain).font(T.callout.weight(.semibold)).underline()
-                list(Array(lines.suffix(Self.fits)))
+                list(Array(lines.suffix(fits)))
             }
         }
     }

@@ -75,14 +75,14 @@ func plainWebSocketToTheInternetIsRefused(_ value: String) {
 
 @Test func externalBrainNoteNeverShowsTheURLsCredentials() {
     let url = "wss://alice:canary-pw-aaaa\(at)brain.example.com:9443/v1/session?t=canary-tok-aaaa&key=AIzaFAKEFAKE#frag-canary"
-    let n = BrainLaunch.externalBrainNote(brainURL: url, provider: "OpenRouter", keySaved: false)
+    let n = BrainLaunch.externalBrainNote(brainURL: url)
     #expect(n.hasPrefix("Your screen frames go to another machine (brain.example.com:9443)."))
     #expect(n.contains("wss://brain.example.com:9443/v1/session"))
     for canary in ["alice", "canary-pw-aaaa", "canary-tok-aaaa", "AIzaFAKEFAKE", "frag-canary", "t=", "?"] {
         #expect(!n.contains(canary), "\(canary) leaked: \(n)")
     }
     // A local brain gets no remote note.
-    #expect(!BrainLaunch.externalBrainNote(brainURL: "ws://127.0.0.1:8765/v1/session", provider: "Demo", keySaved: false)
+    #expect(!BrainLaunch.externalBrainNote(brainURL: "ws://127.0.0.1:8765/v1/session")
         .contains("another machine"))
 }
 

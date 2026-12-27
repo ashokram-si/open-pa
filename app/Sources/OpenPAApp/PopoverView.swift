@@ -7,6 +7,8 @@ struct PopoverView: View {
     @ObservedObject var state: AppState
     var openSettings: () -> Void = {}
     var openHistory: () -> Void = {}
+    /// Settings, on the Models page.
+    var openModels: () -> Void = {}
     /// The tallest the box may be on the screen it opens on
     /// (`CommandBox.maxHeight`); nil for previews and `--shot` renders.
     var maximumHeight: CGFloat?
@@ -33,9 +35,10 @@ struct PopoverView: View {
             if state.status == .connected {
                 sending.padding(.horizontal, 14).padding(.bottom, 10)
             }
-            if let offer = state.modelOffer {
-                modelOffer(offer).padding(.horizontal, 14).padding(.bottom, 10)
+            if state.usesOwnBrain, let next = AIList.next(state.ai.list, keySaved: state.keyIsSaved) {
+                AINextCard(state: state, next: next, openSettings: openModels).padding(.horizontal, 14).padding(.bottom, 10)
             }
+            activeAI.padding(.horizontal, 14).padding(.bottom, 8)
             askField.padding(.horizontal, 14)
             if let h = state.heard { HeardRow(state: state, heard: h).padding(.horizontal, 14).padding(.top, 6) }
             talkHint.padding(.horizontal, 14).padding(.top, 6)
@@ -114,30 +117,6 @@ struct PopoverView: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// The selected model cannot do real work (the Demo model, or no key):
-    /// say so plainly and offer one click to a model that can.
-    func modelOffer(_ offer: ModelChoice.Offer) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 11)).foregroundStyle(P.hold)
-                Text(offer.note).font(T.callout).foregroundStyle(P.ink).fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-            }
-            .accessibilityElement(children: .combine)
-            HStack(spacing: 10) {
-                Button(offer.title) { if !state.acceptModelOffer() { openSettings() } }.buttonStyle(PrimaryButton())
-                if offer.provider != nil {
-                    Button("Other models") { openSettings() }.buttonStyle(LinkButton())
-                }
-            }
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: Theme.Radius.card).fill(P.surfaceSunken))
-        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card).stroke(P.hold.opacity(0.6), lineWidth: 1))
-        .onAppear { if state.chatgptSignIn == .unchecked { state.checkChatGPTPlan() } }
-    }
-
     /// What streams, and to whom, while connected.
     var sending: some View {
         HStack(spacing: 6) {
@@ -171,14 +150,30 @@ struct PopoverView: View {
         }
     }
 
+    /// Which AI answers, always on screen: its company, or that it runs here.
+    var activeAI: some View {
+        Button(action: openModels) {
+            HStack(spacing: 5) {
+                Image(systemName: state.ai.active.map { $0.leaves_computer ? "cloud" : "desktopcomputer" } ?? "questionmark.circle")
+                    .font(.system(size: 10))
+                Text("AI: \(state.usesOwnBrain ? state.ai.activeLine : "chosen by the other brain")").font(T.caption).lineLimit(1)
+                Spacer(minLength: 0)
+                if let r = state.ai.active, let left = AIList.requestsLeft(r) { Text("\(left) left today").font(T.caption) }
+            }
+            .foregroundStyle(P.ink2).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .obControl("AI in use: \(state.usesOwnBrain ? state.ai.activeLine : "chosen by the other brain")", hint: "Opens Settings, Models")
+    }
+
     var askField: some View {
         HStack(spacing: 8) {
             Button { state.listening ? state.stopListening() : state.startListening() } label: {
                 ZStack {
-                    Circle().fill(state.listening ? P.canopy : Color.clear)
+                    Circle().fill(state.listening ? P.canopyFill : Color.clear)
                     Circle().stroke(state.listening ? Color.clear : P.canopy, lineWidth: 1.2)
                     Image(systemName: "mic.fill").font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(state.listening ? .white : P.canopy)
+                        .foregroundStyle(state.listening ? P.onCanopy : P.canopy)
                 }
                 .frame(width: 28, height: 28)
             }
@@ -267,9 +262,7 @@ struct PopoverView: View {
         VStack(alignment: .leading, spacing: 7) {
             liveToggle.padding(.bottom, 3)
             ModeSegments(mode: state.modePick, driveAllowed: state.driveConsent)
-            Text(BrainLaunch.provider(named: state.provider).scripted && state.mode != .guide
-                 ? "The Demo model always runs as a dry run (or Guide): it plans and clicks nothing."
-                 : state.mode.note).font(T.callout).foregroundStyle(P.ink2)
+            Text(state.mode.note).font(T.callout).foregroundStyle(P.ink2)
                 .animation(Theme.Motion.snappy, value: state.mode)
         }
     }
@@ -408,7 +401,8 @@ struct ReceiptSection: View {
         if ReceiptStack.hasCard(model) {
             Divider().overlay(P.hairline)
             ReceiptStack(model: model).padding(14)
-        } else if model.available {
+        }
+        if model.offersDemo {
             Divider().overlay(P.hairline)
             Button("Try undo with sample files") { model.startDemo() }.buttonStyle(LinkButton())
                 .frame(maxWidth: .infinity, alignment: .leading).padding(14)

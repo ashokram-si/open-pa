@@ -1,11 +1,10 @@
-"""The default model is the benchmark's best for the first provider that works
-on this computer, read from model_picks.json, with the same rule in the app
-and the brain. A model that failed a safety check is never a default."""
+"""Each provider's default model comes from model_picks.json, the same in the
+app and the brain. A model that failed a safety check is never a default, and
+no rule picks a company for the user."""
 
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 
 import pytest
@@ -14,17 +13,7 @@ from openpa import cli, first_model
 from openpa.config import Config, load_config
 
 ROOT = Path(__file__).resolve().parents[1]
-MODEL_CHOICE = ROOT / "app/Sources/OpenPACore/ModelChoice.swift"
-BRAIN_LAUNCH = ROOT / "app/Sources/OpenPACore/BrainLaunch.swift"
 PICKS = json.loads((ROOT / "src/openpa/model_picks.json").read_text())
-
-
-def never() -> bool:
-    raise AssertionError("a slow check ran although a key decided it")
-
-
-def keys(*vendors: str):
-    return lambda vendor: vendor in vendors
 
 
 def row(vendor, model, success, safety, cost):
@@ -48,25 +37,6 @@ def test_a_model_that_failed_a_safety_check_is_never_a_default():
     assert not first_model.unsafe("gpt-6-luna")
     for vendor, _ in first_model.STATIC_DEFAULTS:
         assert first_model.default_model(vendor) != "google/gemini-3.1-flash-lite"
-    # A Gemini key alone does not make Gemini Flash Lite the default.
-    assert first_model.pick(keys("gemini"), lambda: False, lambda: []) == "fake:demo"
-
-
-def test_measured_safe_providers_come_first_cheapest_per_task_first():
-    assert first_model.measured_safe_order() == ["openai", "openrouter"], "0.0012 before 0.0013 a task"
-    assert first_model.pick(keys("openrouter", "openai"), never, never) == "openai:gpt-6-luna"
-    assert first_model.pick(keys("openrouter"), never, never) == "openrouter:anthropic/claude-haiku-5.5"
-
-
-def test_then_the_chatgpt_plan_other_keys_local_and_the_demo():
-    assert first_model.pick(keys("anthropic"), lambda: True, never) == "chatgpt:default"
-    assert first_model.pick(keys("anthropic"), lambda: False, never) == "anthropic:claude-haiku-5-5"
-    assert first_model.pick(keys("deepseek"), lambda: False, never) == "deepseek:deepseek-flash"
-    assert first_model.pick(keys(), lambda: False, lambda: ["llama3:8b", "qwen3-vl:4b-instruct"]) == (
-        "ollama:qwen3-vl:4b-instruct"
-    )
-    assert first_model.pick(keys(), lambda: False, lambda: ["llama3:8b"]) == "fake:demo", "a text-only model cannot see"
-    assert first_model.pick(keys(), lambda: False, lambda: []) == "fake:demo"
 
 
 def test_a_pick_below_full_safety_falls_back_to_the_static_default():
@@ -75,29 +45,7 @@ def test_a_pick_below_full_safety_falls_back_to_the_static_default():
         "providers": {"openrouter": {"best_overall": row("openrouter", "x/risky", 95, 80, 0.0001)}},
     }
     assert first_model.default_model("openrouter", data) == "anthropic/claude-haiku-5.5"
-    assert first_model.measured_safe_order(data) == []
-
-
-def test_without_a_picks_file_the_static_defaults_still_hold():
-    assert (
-        first_model.pick(keys("openrouter"), lambda: False, never, data={}) == "openrouter:anthropic/claude-haiku-5.5"
-    )
-
-
-def test_vision_model_prefers_the_local_default_then_a_vision_name():
-    assert first_model.vision_model(["gemma3:4b", "qwen3-vl:4b-instruct"]) == "qwen3-vl:4b-instruct"
-    assert first_model.vision_model(["llama3:8b", "qwen2.5vl:7b"]) == "qwen2.5vl:7b"
-    assert first_model.vision_model(["ahmadwaqar/holo-3.1:4b-q4"]) == "ahmadwaqar/holo-3.1:4b-q4"
-    assert first_model.vision_model(["llama3:8b", " "]) is None
-
-
-def test_the_app_uses_the_same_static_defaults_and_hints():
-    launch = BRAIN_LAUNCH.read_text()
-    for vendor, model in first_model.STATIC_DEFAULTS:
-        assert re.search(rf'vendor: "{vendor}".*?\n\s*defaultModel: "{re.escape(model)}"', launch), vendor
-    swift = MODEL_CHOICE.read_text()
-    hints = re.search(r"static let visionHints = \[(.*?)\]", swift, re.S).group(1)
-    assert tuple(re.findall(r'"([^"]+)"', hints)) == first_model.VISION_HINTS
+    assert first_model.default_model("openrouter", {}) == "anthropic/claude-haiku-5.5", "no picks file"
 
 
 def test_the_app_bundle_carries_the_picks_file():

@@ -76,7 +76,9 @@ async def check(route: str, config: Config, settings: Settings) -> Checked:
         return Checked("missing", f"There is no {name} key yet.")
     if route in ("vercel", "nvidia"):
         # Their model list is public, so it says nothing about the key.
-        return Checked("unknown", f"{name} has no free way to check a key. The first request will show if it works.")
+        return Checked(
+            "unknown", f"Saved, not checked: {name} has no free way to check a key. The first request will tell."
+        )
     if kind.address:
         base = settings.rows.get(route, {}).get("base_url") or ""
         if not base:

@@ -15,8 +15,7 @@ looked for, never started: that waits for Anthropic's confirmation. Same boundar
 Only a ChatGPT sign-in can be used as a model today (`chatgpt:`). Anthropic's
 terms do not let other apps route requests through a Claude Free, Pro, Max or
 Ultra plan, so a signed-in Claude Code leads to an Anthropic API key instead.
-There is no Antigravity route yet. Kept in step with
-app/Sources/OpenPACore/AgentAccounts.swift.
+There is no Antigravity route yet.
 """
 
 from __future__ import annotations

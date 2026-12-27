@@ -13,7 +13,7 @@ extension AppState {
 
     var speechLocale: Locale { SpeechFallback.locale(voiceLanguage: voiceLanguage) }
 
-    /// The brain in Settings > Brain is a program on this Mac.
+    /// The brain in Settings > Models is a program on this Mac.
     var brainIsOnThisMac: Bool { BrainLaunch.localEndpoint(brainURL) != nil }
 
     /// macOS makes the words in this app. A brain on this Mac that reports
@@ -44,6 +44,13 @@ extension AppState {
         testVoice?.stop()
         guard !listening, !live else { return }
         guard disclosureAccepted else { needsDisclosure = true; showDisclosure(); return }
+        // A company turns speech into text only when it is picked and allowed.
+        if let service = speechService, !service.accepted, !transcribesHere {
+            notify(CompanionNotice(short: "Allow this voice service in Settings",
+                                   full: "Your voice would go to \(service.receiver). You haven't allowed that yet, so nothing was recorded. Allow it in Settings > Voice, or pick On this Mac there."),
+                   state: .error)
+            return
+        }
         // A denied microphone records silence: say so instead of showing Listening.
         if let problem = checkReadiness(for: .spoken) {
             notify(CompanionNotice(short: problem.short, full: problem.full), state: .error)

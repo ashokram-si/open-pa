@@ -22,7 +22,7 @@ from typing import Any
 import httpx
 
 from .config import Config
-from .first_model import VISION_HINTS
+from .first_model import TEXT_ONLY, VISION_HINTS
 from .providers._http import _safe_error_text, client
 
 NOT_RUNNING = "Ollama isn't running on this computer. Start it, or get it at ollama.com/download."
@@ -113,7 +113,8 @@ def _is_vision(row: dict[str, Any]) -> bool:
     caps = row.get("capabilities")
     if isinstance(caps, list):
         return "vision" in caps
-    return any(h in str(row.get("name", "")).lower() for h in VISION_HINTS)
+    name = str(row.get("name", "")).lower()
+    return any(h in name for h in VISION_HINTS) and not TEXT_ONLY.search(name)
 
 
 async def installed(config: Config) -> list[LocalModel] | None:

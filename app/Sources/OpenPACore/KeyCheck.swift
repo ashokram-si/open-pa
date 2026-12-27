@@ -18,8 +18,9 @@ public enum KeyCheck {
         case refused
         /// No answer we can trust (offline, a server error): the user decides.
         case unreachable
-        /// Saved without a check: a custom base URL that was not checked, or
-        /// a gateway that gave no usable answer.
+        /// Saved without a check: a company with no free way to check a key
+        /// (Vercel), a custom base URL that was not checked, or a gateway that
+        /// gave no usable answer.
         case notVerified
 
         /// Whether to save without asking again.
@@ -31,38 +32,38 @@ public enum KeyCheck {
             case .limited: return "Key accepted and saved, but the company says it is over its limit or out of credit."
             case .refused: return "The company refused this key. Check it and paste it again."
             case .unreachable: return "Could not check the key (no connection?). Save it anyway, or try again."
-            case .notVerified: return "Saved in the Keychain, not verified: your custom base URL could not confirm the key."
+            case .notVerified: return "Saved, not checked: this service has no free way to check a key. The first request will tell."
             }
         }
     }
 
-    /// The brain's vendor and default base URL for a provider (src/openpa/config.py
+    /// The default base URL of an AI in the list (src/openpa/config.py
     /// DEFAULT_BASE_URLS), the check's path under it and the key's header.
     struct Route {
-        let vendor: String
         let base: String
         let path: String
         let headers: (String) -> [String: String]
     }
 
+    static func ownService(_ base: String) -> Route {
+        Route(base: base, path: "/models", headers: { ["Authorization": "Bearer \($0)"] })
+    }
+
     static func route(_ provider: String) -> Route? {
         let bearer: (String) -> [String: String] = { ["Authorization": "Bearer \($0)"] }
         switch provider {
-        case "OpenAI": return Route(vendor: "openai", base: "https://api.openai.com/v1", path: "/models", headers: bearer)
-        case "Anthropic":
-            return Route(vendor: "anthropic", base: "https://api.anthropic.com/v1", path: "/models",
+        case "openai": return Route(base: "https://api.openai.com/v1", path: "/models", headers: bearer)
+        case "anthropic":
+            return Route(base: "https://api.anthropic.com/v1", path: "/models",
                          headers: { ["x-api-key": $0, "anthropic-version": "2023-06-01"] })
-        case "Gemini":
-            return Route(vendor: "gemini", base: "https://generativelanguage.googleapis.com/v1beta", path: "/models",
+        case "gemini":
+            return Route(base: "https://generativelanguage.googleapis.com/v1beta", path: "/models",
                          headers: { ["x-goog-api-key": $0] })
-        case "OpenRouter": return Route(vendor: "openrouter", base: "https://openrouter.ai/api/v1", path: "/key", headers: bearer)
-        case "DeepSeek": return Route(vendor: "deepseek", base: "https://api.deepseek.com", path: "/models", headers: bearer)
+        case "openrouter": return Route(base: "https://openrouter.ai/api/v1", path: "/key", headers: bearer)
+        case "deepseek": return Route(base: "https://api.deepseek.com", path: "/models", headers: bearer)
         default: return nil
         }
     }
-
-    /// The brain's vendor name for a provider (`openai`, `anthropic` ...), nil without a key check.
-    public static func vendor(provider: String) -> String? { route(provider)?.vendor }
 
     /// Would the brain send keys to this base URL? The same rule as
     /// `check_base_url` in src/openpa/config.py: http or https with a
@@ -94,10 +95,12 @@ public enum KeyCheck {
     public static func plan(provider: String, key: String, baseURL: String? = nil,
                             allowCleartext: Bool = false) -> Plan {
         let k = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !k.isEmpty, let r = route(provider) else { return .none }
+        guard !k.isEmpty, AIList.info(provider)?.keyAccount != nil else { return .none }
         let custom = baseURL?.trimmingCharacters(in: .whitespacesAndNewlines)
             .trimmingCharacters(in: CharacterSet(charactersIn: "/")) ?? ""
-        let isCustom = !custom.isEmpty && custom != r.base
+        // The user's own service: an OpenAI-style models list at the address they gave.
+        guard let r = route(provider) ?? (custom.isEmpty || provider != "custom" ? nil : ownService(custom)) else { return .saveUnchecked }
+        let isCustom = !custom.isEmpty && (custom != r.base || provider == "custom")
         if isCustom && !brainAllows(baseURL: custom, allowCleartext: allowCleartext) { return .saveUnchecked }
         guard let url = URL(string: (isCustom ? custom : r.base) + r.path) else { return .saveUnchecked }
         var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
@@ -106,7 +109,7 @@ public enum KeyCheck {
         return .send(req, custom: isCustom)
     }
 
-    /// The check request for a provider's own API (BrainLaunch provider name),
+    /// The check request for a provider's own API (its id in the AI list),
     /// nil when it has no key to check.
     public static func request(provider: String, key: String) -> URLRequest? {
         if case .send(let r, _) = plan(provider: provider, key: key) { return r }

@@ -24,10 +24,9 @@ import Testing
         let s = AppState(store: store, mic: mic)
         s.keyIsSaved = { _ in false }
         s.chatgptSignIn = .chatgpt
-        s.agentAccounts = [.codex: .signedIn, .claude: .missing, .antigravity: .missing]
         s.speechModel = ""
-        s.provider = "OpenAI"
-        s.model = "gpt-6-luna"
+        s.ai.received(Shots.aiList(accepted: ["openai"], keys: ["openai"], on: ["openai"], voice: true))
+        s.ai.transport = { _ in }
         s.captureMode = .screen
         s.voiceOn = true
         s.consent = Disclosure.Consent(accepted: Set(s.recipients(includeLive: true)))

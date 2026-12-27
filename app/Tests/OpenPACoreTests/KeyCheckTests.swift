@@ -7,23 +7,38 @@ import Testing
 
 /// The key check before saving: request shape and verdicts, with a stub network.
 @Suite struct KeyCheckTests {
-    @Test func everyKeyProviderHasAFreeCheckWithTheKeyInAHeader() throws {
-        for p in BrainLaunch.providers where p.keyAccount != nil {
-            let r = try #require(KeyCheck.request(provider: p.name, key: " sk-test \n"), "\(p.name) has no check")
+    @Test func aKeyGoesInAHeaderOfOneFreeRequest() throws {
+        for id in ["openrouter", "openai", "anthropic", "gemini", "deepseek"] {
+            let r = try #require(KeyCheck.request(provider: id, key: " sk-test \n"), "\(id) has no check")
             #expect(r.httpMethod == "GET")
             #expect(r.url?.scheme == "https")
             #expect(r.httpBody == nil)  // no prompt, no screenshot
-            #expect(!(r.url?.absoluteString.contains("sk-test") ?? true), "\(p.name): key in the URL")
+            #expect(!(r.url?.absoluteString.contains("sk-test") ?? true), "\(id): key in the URL")
             let headers = r.allHTTPHeaderFields ?? [:]
-            #expect(headers.values.contains { $0.hasSuffix("sk-test") }, "\(p.name): key not sent")
+            #expect(headers.values.contains { $0.hasSuffix("sk-test") }, "\(id): key not sent")
         }
-        #expect(KeyCheck.request(provider: "Local", key: "x") == nil)
-        #expect(KeyCheck.request(provider: "OpenAI", key: "   ") == nil)
+        #expect(KeyCheck.request(provider: "ollama", key: "x") == nil)
+        #expect(KeyCheck.request(provider: "openai", key: "   ") == nil)
+    }
+
+    /// OPA-ai-18: a service with no free check is saved and says so; nothing is sent.
+    @Test func aServiceWithoutAFreeCheckIsSavedAndSaysItWasNotChecked() async {
+        for id in ["vercel", "nvidia", "ollama-remote", "custom"] {
+            let v = await KeyCheck.check(provider: id, key: "k") { _ in Issue.record("\(id): sent the key"); return 200 }
+            #expect(v == .notVerified && v.saves, "\(id)")
+            #expect(v.message.hasPrefix("Saved, not checked"))
+        }
+    }
+
+    @Test func theUsersOwnServiceIsCheckedAtItsAddress() async {
+        var sent: [URLRequest] = []
+        let v = await KeyCheck.check(provider: "custom", key: "k", baseURL: "https://own.example/v1") { r in sent.append(r); return 200 }
+        #expect(v == .valid && sent.map { $0.url?.absoluteString } == ["https://own.example/v1/models"])
     }
 
     @Test func verdicts() async {
         func check(_ status: Int?) async -> KeyCheck.Verdict {
-            await KeyCheck.check(provider: "Anthropic", key: "k") { r in
+            await KeyCheck.check(provider: "anthropic", key: "k") { r in
                 #expect(r.value(forHTTPHeaderField: "x-api-key") == "k")
                 return status
             }
@@ -41,7 +56,7 @@ import Testing
 
     @Test func noRequestForAProviderWithoutKey() async {
         var sent = 0
-        let v = await KeyCheck.check(provider: "Demo", key: "k") { _ in sent += 1; return 200 }
+        let v = await KeyCheck.check(provider: "codex", key: "k") { _ in sent += 1; return 200 }
         #expect(v == .unreachable && sent == 0)
     }
 
@@ -49,7 +64,7 @@ import Testing
 
     @Test func anAllowedCustomBaseURLIsCheckedThere() async {
         var sent: [URLRequest] = []
-        func check(_ base: String?, _ status: Int?, provider: String = "OpenAI") async -> KeyCheck.Verdict {
+        func check(_ base: String?, _ status: Int?, provider: String = "openai") async -> KeyCheck.Verdict {
             await KeyCheck.check(provider: provider, key: "k", baseURL: base) { r in sent.append(r); return status }
         }
         #expect(await check("https://gateway.example/v1/", 200) == .valid)
@@ -62,7 +77,7 @@ import Testing
         #expect(await check("https://gateway.example/v1", nil) == .notVerified)
         #expect(await check("https://gateway.example/v1", 400) == .notVerified)
         // Loopback over http is what the brain allows too.
-        #expect(await check("http://127.0.0.1:4000", 200, provider: "Anthropic") == .valid)
+        #expect(await check("http://127.0.0.1:4000", 200, provider: "anthropic") == .valid)
         #expect(sent.last?.url?.absoluteString == "http://127.0.0.1:4000/models")
         #expect(sent.last?.value(forHTTPHeaderField: "x-api-key") == "k")
         // The default URL written out is not "custom": a 404 stays unreachable.
@@ -73,13 +88,13 @@ import Testing
     @Test func aBaseURLTheBrainWouldRefuseNeverGetsTheKey() async {
         var sent = 0
         for base in ["http://gateway.example/v1", "https://user:pw" + at + "gateway.example/v1", "ftp://gateway.example", "not a url"] {
-            let v = await KeyCheck.check(provider: "OpenAI", key: "k", baseURL: base) { _ in sent += 1; return 200 }
+            let v = await KeyCheck.check(provider: "openai", key: "k", baseURL: base) { _ in sent += 1; return 200 }
             #expect(v == .notVerified, "\(base)")
             #expect(v.saves)  // setup can finish
         }
         #expect(sent == 0)
         // Cleartext allowed on purpose (OPENPA_ALLOW_CLEARTEXT_BASE_URL=1): checked there.
-        let v = await KeyCheck.check(provider: "OpenAI", key: "k", baseURL: "http://gateway.example/v1",
+        let v = await KeyCheck.check(provider: "openai", key: "k", baseURL: "http://gateway.example/v1",
                                      allowCleartext: true) { _ in sent += 1; return 200 }
         #expect(v == .valid && sent == 1)
     }
@@ -91,7 +106,7 @@ import Testing
         #expect(!KeyCheck.brainAllows(baseURL: "http://10.0.0.2:4000"))
         #expect(!KeyCheck.brainAllows(baseURL: "https://a:b" + at + "gw.example"))
         #expect(!KeyCheck.brainAllows(baseURL: "https://"))
-        #expect(KeyCheck.vendor(provider: "OpenRouter") == "openrouter")
+        #expect(AIList.info("custom")?.vendor == "openai-compatible")
     }
 
     @Test func theBaseURLIsReadLikeTheBrainReadsIt() {
