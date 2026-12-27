@@ -438,6 +438,117 @@ def prove(
     return None
 
 
+# A request that is one plain step, for a setup with no second check (a local
+# model alone, OPA-ai-68). The whole request must read as one of these.
+_ASKING = re.compile(r"^(?:(?:please|can you|could you|would you)[,\s]+)+", re.I)
+_ASKED = re.compile(r"(?:[,\s]+(?:please|for me|now))+$", re.I)
+_OPEN = re.compile(
+    r"(?:(?:open(?: up)?|launch|bring up|switch to) (?:the |my )?(?P<a>.+?)(?: (?:app|application|program))?"
+    r"|(?:start|run) (?:the |my )?(?P<b>.+?) (?:app|application|program))",
+    re.I,
+)
+_FIELD = r" (?:in|into|in to) (?:the |my )?(?P<name>.+?) (?:text )?(?:field|box)"
+
+
+def _request(task: str) -> str:
+    return _ASKED.sub("", _ASKING.sub("", " ".join(task.split()).rstrip(" .!")))
+
+
+def _app(name: str) -> str:
+    return name.strip().strip("\"'“”").casefold().removesuffix(".app").strip()
+
+
+def opens(task: str, lines: list[Ran], turn: int) -> str | None:
+    """The app, when `task` is only to open it and the run did only that."""
+    acting = [r for r in lines if r.turn == turn - 1]
+    if not acting or any(r.verb != "open" or not r.ok or r.asked for r in lines) or "\n" in task:
+        return None
+    m = _OPEN.fullmatch(_request(task))
+    names = {_app(r.text) for r in lines}
+    return acting[-1].text if m and names == {_app(m["a"] or m["b"])} else None
+
+
+def types(task: str, lines: list[Ran], turn: int) -> Ran | None:
+    """The typing line, when `task` is only to type its words into the field
+    it names, and the last turn did only that."""
+    acting = [r for r in lines if r.turn == turn - 1]
+    if not acting or "\n" in task or any(not r.ok or r.asked for r in lines) or risky_task(task):
+        return None
+    last = acting[-1]
+    text = last.text
+    if last.verb != "el_type" or last.element is None or not text.strip() or "\n" in text:
+        return None
+    if any(r.verb not in ("el_focus", "el_press") or r.element != last.element for r in acting[:-1]):
+        return None
+    if any(r.verb in ("el_type", "type") for r in lines if r is not last):
+        return None  # typed before in this run: the field may hold it twice
+    m = re.fullmatch(
+        r"(?:type|write|enter|put) (?:the (?:words?|text) )?[\"'“]?"
+        + re.escape(" ".join(text.split()))
+        + r"[\"'”]?"
+        + _FIELD,
+        _request(task),
+        re.I,
+    )
+    named = m and any(words(n) == words(m["name"]) for n in element_names(last.element))
+    return last if named and last.element.get("role") in TEXT_ROLES else None
+
+
+def holds(line: Ran, after: ElementTable | None, frame: Any) -> bool:
+    """The one field `line` typed into now ends with its text, and did not hold
+    this value before."""
+    if after is None or frame is None or not after.fits(frame.width, frame.height) or after.frame_seq < frame.seq:
+        return False
+    same = [el for el in after.elements.values() if _name_sig(el) == _name_sig(line.element)]
+    if len(same) != 1:
+        return False
+    value, was = str(same[0].get("value") or ""), str(line.element.get("value") or "")
+    return value != was and value.rstrip().endswith(line.text.strip())
+
+
+_MORE_THAN_ONCE = re.compile(
+    r"\b(twice|again|times|each|every|all|both|repeat\w*|copies|lines?|rows?|\d+x|two|three|four|five|six|ten)\b", re.I
+)
+
+
+def already_typed(task: str, lines: list[Ran], text: str, element: dict | None, now: ElementTable | None) -> bool:
+    """This task typed `text` into this field already, the field still ends
+    with it, and the request says it once (OPA-ai-70). `element` is None for a
+    `type` line: then the field the line before it went to."""
+    said = " ".join(text.split()).casefold()
+    if len(said) < 3 or "\n" in text or "\t" in text or now is None or _MORE_THAN_ONCE.search(task):
+        return False
+    if " ".join(task.split()).casefold().count(said) != 1:
+        return False
+
+    def into(i: int) -> dict | None:
+        r = lines[i]
+        if r.verb == "type" and i:
+            r = lines[i - 1]
+        ok = r.verb in ("el_type", "el_focus", "el_press") and r.element is not None
+        return r.element if ok and r.element.get("role") in TEXT_ROLES else None
+
+    if element is None and lines and lines[-1].verb != "type":
+        element = into(len(lines) - 1)
+    if element is None or element.get("role") not in TEXT_ROLES:
+        return False
+    place = (_name_sig(element), element.get("x"), element.get("y"))
+    typed = [
+        i
+        for i, r in enumerate(lines)
+        if r.ok and r.verb in ("type", "el_type") and " ".join(r.text.split()).casefold() == said
+        if (el := into(i)) is not None and (_name_sig(el), el.get("x"), el.get("y")) == place
+    ]
+    if not typed:
+        return False
+    before = lines[typed[-1]].table
+    if before is not None and before.table == now.table and before.frame_seq == now.frame_seq:
+        # Not read since: only when nothing but a focus of this field came between.
+        return all(r.element == element for r in lines[typed[-1] + 1 :])
+    same = [el for el in now.elements.values() if (_name_sig(el), el.get("x"), el.get("y")) == place]
+    return len(same) == 1 and " ".join(str(same[0].get("value") or "").split()).casefold().endswith(said)
+
+
 async def race(
     decide: Callable[[], Awaitable[Any]],
     table: Callable[[], Awaitable[ElementTable | None]] | None,

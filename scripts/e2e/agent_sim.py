@@ -723,7 +723,9 @@ async def _run_case(
         started[0] += 1
         decider = FakeDecider({"risk": 0, "step_done": 0.9})
         made: list = []  # the brain, once it exists: its say lines are the answer so far
-        if world.harness.get("step_done", "world") == "world":
+        if world.harness.get("step_done") == "local":
+            decider = LocalDecider()  # a local model alone: nobody tells it that the task is done
+        elif world.harness.get("step_done", "world") == "world":
             check = task_check(case, index)
             decider = StepDoneFromWorld(decider, lambda: done_now(world, check, made[0].said if made else []))
         if risk == "local":

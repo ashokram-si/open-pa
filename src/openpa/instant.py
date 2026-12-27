@@ -70,6 +70,7 @@ _POLITE = re.compile(rf"^(?:please\s+|(?:hey\s+)?{NAME}[,\s]+|can you\s+|could y
 # For trailing words (also app, folder and key below), match only the last
 # separator and strip the rest. On a miss, \s+ retries at every space in a run.
 _PLEASE_SUFFIX = re.compile(r"\splease[.!]*$", re.I)
+_FOR_ME = re.compile(r"\sfor\s+me[.!]*$", re.I)  # not after "type": those are words to type
 # With re.I alone a dotless i counts as an i, and other letters likewise.
 _ASCII_I = re.I | re.A
 _SCROLL = re.compile(
@@ -214,6 +215,9 @@ _LOUDER = {"up", "raise", "increase", "louder"}
 _STEPS = {"a lot": 5, "": 2}  # presses of the volume key; anything else asks for a bit: 1
 # "launch Safari": names as they are written, so "launch the campaign" is not one.
 _LAUNCH = re.compile(r"^[Ll]aunch\s+([A-Z][\w.]*(?:\s[A-Z][\w.]*){0,2})$")
+# "start the calculator app": only with the word app, so "start the timer" and
+# "run the tests" are not one (OPA-ai-69).
+_START = re.compile(r"^(?:launch|start|run)\s+((?:the\s+|my\s+)?[\w .&+-]+?\s(?:app|application))$", re.I)
 # "open my resume", "open the last file": a thing to look for, never an app or folder.
 _A_THING = re.compile(
     r"^(?:last|latest|newest|recent|next|previous|first|same|other)\b"
@@ -317,6 +321,8 @@ def match(
     request = _POLITE.sub("", text.strip())
     if please := _PLEASE_SUFFIX.search(request):
         request = request[: please.start()].rstrip().removesuffix(",")
+    if (mine := _FOR_ME.search(request)) and not re.match(r"type\b", request, re.I):
+        request = request[: mine.start()].rstrip()
     if match_open := re.fullmatch(r"open\s+(.+)", request, re.I):
         rest = match_open[1]
         quoted = _quoted(rest)
@@ -386,6 +392,9 @@ def match(
 
     if m := _LAUNCH.match(s):
         return Intent("open", text=m[1])
+    if (m := _START.match(s)) and (name := _open_name(m[1])):
+        if not {"app", "application", "the", "a", "an", "my", "new", "another"} & set(name.lower().split()):
+            return Intent("open", text=name, switch=True)  # no such app: the AI reads the request
 
     if verb == "open" and rest:
         name = _open_name(rest)

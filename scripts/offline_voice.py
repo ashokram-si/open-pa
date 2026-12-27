@@ -61,7 +61,8 @@ PHRASES = [
     ("Scroll down", "instant", ("line", r"scroll "), False),
     ("Press return", "instant", ("line", r"press return"), False),
     ("Write the word hello in the title field", "model", ("typed", "hello"), True),
-    ("Please start the calculator app for me", "model", ("open", "calculator"), True),
+    ("Bring up the calculator for me", "model", ("open", "calculator"), True),
+    ("Please start the calculator app for me", "instant", ("open", "calculator"), True),
 ]
 VOICES = {
     "Samantha": "US",
@@ -310,6 +311,12 @@ async def phrase(clip, undo, spec, engine, planner, base_url, folder) -> dict:
     from openpa.server import Hub
 
     class Simulated(App):
+        def parsed(self, cmd):
+            """A line that names a control by its number (`focus #1`). The only one here is the Title field."""
+            line = re.sub(r"^type #1 ", "type ", cmd["line"])
+            line = re.sub(r"^(?:focus|press) #1$", "click 50 18", line)
+            return super().parsed({**cmd, "line": line})
+
         def run(self, c):
             before, done = set(self.running), super().run(c)
             self.app = next(iter(self.running - before), self.app)  # an app that opens comes to the front
@@ -325,6 +332,7 @@ async def phrase(clip, undo, spec, engine, planner, base_url, folder) -> dict:
     async with app(
         None, folder, hub=hub, kind=Simulated, capabilities=["undo", "speech.heard", "ax.elements", "ax.front"]
     ) as a:
+        a.button = {"role": "AXTextField", "label": "Title"}  # what a click lands on
         before = (dict(a.fields), set(a.running))
         moving = asyncio.create_task(pictures(a))
         run = Run(a, engine)

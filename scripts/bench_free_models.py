@@ -386,6 +386,8 @@ async def run_loop(provider, case: dict, max_turns: int) -> dict:
         if case.get("open_first"):
             world.open_text(case["open_first"])
         world.tick()
+        if isinstance(provider, LocalProvider):
+            world.harness["step_done"] = "local"  # the app with a local model has no second check
         t0 = time.monotonic()
         log = await run_case(world, case, Path(tmp) / "runs", provider=provider, max_turns=max_turns)
         took = round((time.monotonic() - t0) * 1000)
