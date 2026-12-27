@@ -6,6 +6,7 @@ import asyncio
 import json
 import re
 from typing import Any, AsyncIterator, Callable
+from urllib.request import getproxies
 
 import httpx
 
@@ -53,6 +54,14 @@ WARM_TIMEOUT = httpx.Timeout(5.0)
 # so a client from a finished loop must never be handed to the next one: the
 # CLI runs several asyncio.run() blocks in one process.
 _clients: dict[str, tuple[asyncio.AbstractEventLoop, httpx.AsyncClient]] = {}
+# Clients of an earlier proxy setting: a reply may still be coming in on them.
+_old_clients: list[tuple[asyncio.AbstractEventLoop, httpx.AsyncClient]] = []
+
+
+def _proxy_mark() -> int:
+    """Changes when the proxy settings do (httpx reads them only once, when a
+    client is made). A hash: the settings can hold a password."""
+    return hash(tuple(sorted(getproxies().items())))
 
 
 def _origin(url: str) -> str:
@@ -64,10 +73,14 @@ def _origin(url: str) -> str:
 def client(base_url: str = "") -> httpx.AsyncClient:
     """One pooled client per base URL and event loop so TLS sessions are reused."""
     loop = asyncio.get_running_loop()
+    # Match doctor: a local model should not require NO_PROXY to be reachable.
+    local = _is_loopback(httpx.URL(base_url).host)
+    mark = 0 if local else _proxy_mark()
     entry = _clients.get(base_url)
+    if entry is not None and entry[0] is loop and not entry[1].is_closed and getattr(entry[1], "_proxies", mark) != mark:
+        _old_clients.append(_clients.pop(base_url))
+        entry = None
     if entry is None or entry[0] is not loop or entry[1].is_closed:
-        # Match doctor: a local model should not require NO_PROXY to be reachable.
-        local = _is_loopback(httpx.URL(base_url).host)
         try:
             c = httpx.AsyncClient(
                 timeout=timeout_for(base_url),
@@ -79,6 +92,7 @@ def client(base_url: str = "") -> httpx.AsyncClient:
             # httpx refuses to start with a SOCKS4 or unknown proxy. Its text
             # can hold the proxy's password; never go direct instead.
             raise ProviderError(PROXY_UNUSABLE) from None
+        c._proxies = mark  # type: ignore[attr-defined]
         _clients[base_url] = (loop, c)
     else:
         c = entry[1]
@@ -113,6 +127,9 @@ async def aclose_all() -> None:
     loop = asyncio.get_running_loop()
     for key in [k for k, (owner, _) in _clients.items() if owner is loop]:
         await _clients.pop(key)[1].aclose()
+    for item in [i for i in _old_clients if i[0] is loop]:
+        _old_clients.remove(item)
+        await item[1].aclose()
 
 
 def _safe_error_text(body: bytes, limit: int = 400) -> str:
