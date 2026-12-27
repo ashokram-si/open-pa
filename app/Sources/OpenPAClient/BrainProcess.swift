@@ -36,6 +36,10 @@ public final class BrainProcess {
     /// program holds it (8766 to 8775 for the default 8765).
     public static let fallbackPorts = 10
     public var startTimeout: TimeInterval = 25
+    /// How long to go without looking whether it listens when the brain says
+    /// nothing. It says so itself ("brain listening on ..."), which wakes the
+    /// wait at once: this is only for a log that cannot be watched.
+    var pollEvery: TimeInterval = 0.2
     /// Overrides for tests; the app uses the defaults.
     public var install: BrainLaunch.Install? = BrainProcess.readInstall()
     public var bundlePath = Bundle.main.bundlePath
@@ -254,6 +258,16 @@ public final class BrainProcess {
         }
         let pipe = Pipe()  // we keep the write end; it closes when this app exits
         p.standardInput = pipe
+        // Woken by every line the brain writes to its log, and by its exit.
+        let news = DispatchSemaphore(value: 0)
+        p.terminationHandler = { _ in news.signal() }
+        let fd = open(log.path, O_EVTONLY)
+        let watch = fd < 0 ? nil : DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write, .extend],
+                                                                            queue: .global(qos: .userInitiated))
+        watch?.setEventHandler { news.signal() }
+        watch?.setCancelHandler { close(fd) }
+        watch?.resume()
+        defer { watch?.cancel() }
         // Before the start: the pipe holds the line until the brain reads it,
         // and a brain that dies at once cannot break the write.
         pipe.fileHandleForWriting.write(Data((token + "\n").utf8))
@@ -271,7 +285,7 @@ public final class BrainProcess {
         while Date() < deadline {
             if Self.listening(host: host, port: port) { return .started }
             if !p.isRunning { break }
-            Thread.sleep(forTimeInterval: 0.2)
+            _ = news.wait(timeout: .now() + min(pollEvery, max(0, deadline.timeIntervalSinceNow)))
         }
         let tail = BrainLaunch.redact(logTail(), secrets: Array(keys.values))
         stopNow()

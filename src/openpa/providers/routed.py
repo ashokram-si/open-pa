@@ -285,7 +285,7 @@ class RoutedProvider:
         if t.cost_usd is not None:
             return t.cost_usd
         if t.input_tokens is not None and t.output_tokens is not None:
-            return self.route.cost(t.input_tokens, t.output_tokens)
+            return self.route.cost(t.input_tokens if t.paid_input is None else t.paid_input, t.output_tokens)
         refused = isinstance(exc, ProviderError) and (_status(exc) or 0) >= 400 and not text
         return 0.0 if refused else None
 
@@ -303,7 +303,8 @@ class RoutedProvider:
         assert route is not None
         if not route.vision:
             images, messages = (), text_only(messages)
-        self._estimate = route.cost(tokens_in(messages, images), max_tokens + 2048) or 0.0
+        size = tokens_in(messages, images) * getattr(p, "input_markup", 1.0)
+        self._estimate = route.cost(size, max_tokens + 2048) or 0.0
         if not hasattr(p, "on_request"):
             self._send()
         text, failure = False, None

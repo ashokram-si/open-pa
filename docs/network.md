@@ -6,6 +6,10 @@ Open PA has no server, no account and no usage statistics. The app and the brain
 
 ## During a task
 
+A picture of the screen goes with a list: the names of the buttons and what is in the fields you can see in the app in front. Password fields go as "a password field is here" and nothing more. What is scrolled away, behind another window or black in the picture is left out. A name can be longer than what you see: an icon goes with the name its app gave it. Keys with a known form are hidden.
+
+The list is not kept: not in the receipt, the undo history or the log.
+
 Each receipt names these and counts what they got. If you stop a task just as a request goes out, the receipt may count one that never left. It never counts too few.
 
 | Address | What for | Who starts it |

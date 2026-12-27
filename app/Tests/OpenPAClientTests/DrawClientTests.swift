@@ -1,5 +1,6 @@
-import CoreGraphics
+import AppKit
 import Foundation
+import SwiftUI
 import Testing
 @testable import OpenPAClient
 @testable import OpenPACore
@@ -183,6 +184,29 @@ import Testing
         let text = "Sends to the whole team."
         let body = DrawMetrics.textSize(text, font: DrawMetrics.cardFont, width: DrawMetrics.cardWidth - 36).height
         #expect(DrawMetrics.cardSize(text, icon: nil).height == body + 22 + DrawMetrics.cardHeader)
+    }
+
+    /// The mark itself: the receipt with its undo arrow, as in the menu bar and
+    /// the app icon, not a letter on a disc.
+    @Test func theMarkOnDrawnWordsIsTheReceipt() throws {
+        let side = 280.0
+        let view = Canvas { c, _ in
+            c.scaleBy(x: side / DrawMetrics.mark, y: side / DrawMetrics.mark)
+            DrawRenderer.mark(at: CGPoint(x: DrawMetrics.mark / 2, y: DrawMetrics.mark / 2), paper: .white, ink: .black, in: &c)
+        }.frame(width: side, height: side)
+        let r = ImageRenderer(content: view)
+        r.scale = 1
+        let image = try #require(r.cgImage)
+        let rep = NSBitmapImageRep(cgImage: image)
+        /// Colour at a point of the mark's 28 pt grid.
+        func at(_ x: Double, _ y: Double) throws -> (alpha: Double, light: Double) {
+            let c = try #require(rep.colorAt(x: Int(x * side / 28), y: Int(y * side / 28))?.usingColorSpace(.deviceRGB))
+            return (c.alphaComponent, c.redComponent)
+        }
+        #expect(try at(7, 3.5).alpha > 0.9 && at(7, 3.5).light > 0.9)  // the receipt's square corner
+        #expect(try at(2.5, 14).alpha < 0.1)  // beside it: a disc would be here
+        #expect(try at(11.5, 11).light < 0.1 && at(18.2, 14).light < 0.1)  // the arrow's head and its bend
+        #expect(try at(14, 14).light > 0.9)  // paper inside the bend: a letter's stem would be here
     }
 
     @Test func movedIsSentOncePerDrawingAfterItSettles() throws {

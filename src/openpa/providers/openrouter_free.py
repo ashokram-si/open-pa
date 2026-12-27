@@ -17,7 +17,6 @@ import time
 from contextlib import aclosing
 from dataclasses import dataclass
 from functools import lru_cache
-from importlib import resources
 from typing import TYPE_CHECKING, AsyncIterator, Callable, Sequence
 
 from .base import BLIP_STATUS, Frame, Message, ProviderError, StreamTiming, ToolSpec, _network, _status
@@ -55,6 +54,8 @@ def is_free(model: str) -> bool:
 
 @lru_cache(maxsize=1)
 def data() -> dict:
+    from importlib import resources  # start-up never needs it
+
     return json.loads(resources.files("openpa").joinpath("free_models.json").read_text(encoding="utf-8"))
 
 

@@ -55,6 +55,11 @@ class OpenRouterProvider(OpenAICompatibleProvider):
             p = super().payload(messages, images, max_tokens)
             # Keep latency low: no reasoning tokens unless the model requires them.
             p["reasoning"] = {"enabled": False}
+        if self.model.startswith("anthropic/") and p["messages"][0]["role"] == "system":
+            # Claude keeps the rules ready between turns only when asked; the
+            # others do it by themselves. `usage.cost` is what was billed.
+            rules = {"type": "text", "text": p["messages"][0]["content"], "cache_control": {"type": "ephemeral"}}
+            p["messages"][0]["content"] = [rules]
         p["usage"] = {"include": True}
         # Only providers that do not keep or train on what we send: the
         # request carries a screenshot. OpenRouter answers 404 when a model has

@@ -5,6 +5,7 @@
     python3 app/scripts/brain_ctl.py run_task "type Jev in the search field and press Search"
 
 This is the same channel the MCP server uses (~/.openpa/control-<port>.sock).
+The app asks the user once before it lets this in.
 """
 
 import json
@@ -20,7 +21,7 @@ def call(op, **args):
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
         s.settimeout(float(os.getenv("OPENPA_CTL_TIMEOUT", "120")))
         s.connect(str(path))
-        s.sendall(json.dumps({"op": op, **args}).encode() + b"\n")
+        s.sendall(json.dumps({"op": op, "client": "brain_ctl", **args}).encode() + b"\n")
         buf = b""
         while not buf.endswith(b"\n"):
             chunk = s.recv(65536)
