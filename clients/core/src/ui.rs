@@ -11,6 +11,8 @@
 
 use serde::Serialize;
 
+use crate::protocol::undo::{ActionClass, By, Receipt, UndoReport};
+
 /// A drawing in display-local points.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "shape", rename_all = "lowercase")]
@@ -67,6 +69,20 @@ pub enum UiEvent {
         confirm_id: String,
         summary: String,
         countdown_s: f64,
+        /// The exact action, from a brain that keeps the journal.
+        exact: Option<Exact>,
+    },
+    /// What a finished task changed.
+    Receipt {
+        receipt: Receipt,
+    },
+    /// How an undo went.
+    UndoReport {
+        report: UndoReport,
+    },
+    /// Tasks a crash cut off.
+    UndoRecover {
+        tasks: Vec<Receipt>,
     },
     /// The confirmation is over: `answered`, `timeout` or `stopped`.
     ConfirmClosed {
@@ -97,11 +113,21 @@ pub enum UiEvent {
 
 pub type UiObserver = Box<dyn FnMut(UiEvent)>;
 
+/// What a yes covers, shown as it is. `content` of a secret says `(hidden)`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Exact {
+    pub class: ActionClass,
+    pub action: String,
+    pub target: String,
+    pub content: String,
+}
+
 /// The user's answer to a `Confirm`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ConfirmAnswer {
     pub confirm_id: String,
     pub approved: bool,
+    pub by: By,
 }
 
 /// Drains the answers given since the last call.

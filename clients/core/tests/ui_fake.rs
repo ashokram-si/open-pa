@@ -224,6 +224,7 @@ fn a_confirmation_waits_for_the_user_then_follows_the_answer() {
     answers.borrow_mut().push(ConfirmAnswer {
         confirm_id: "zzz".into(),
         approved: true,
+        by: openpa_client_core::protocol::undo::By::Click,
     });
     c.pump(Duration::from_millis(1)).unwrap();
     assert!(brain.idle());
@@ -231,6 +232,7 @@ fn a_confirmation_waits_for_the_user_then_follows_the_answer() {
     answers.borrow_mut().push(ConfirmAnswer {
         confirm_id: "k1".into(),
         approved: true,
+        by: openpa_client_core::protocol::undo::By::Click,
     });
     c.pump(Duration::from_millis(1)).unwrap();
     assert_eq!(
@@ -251,6 +253,7 @@ fn a_confirmation_waits_for_the_user_then_follows_the_answer() {
     answers.borrow_mut().push(ConfirmAnswer {
         confirm_id: "k2".into(),
         approved: false,
+        by: openpa_client_core::protocol::undo::By::Click,
     });
     c.pump(Duration::from_millis(1)).unwrap();
     assert_eq!(
@@ -301,6 +304,7 @@ fn esc_twice_denies_what_is_open_and_stops_everything() {
     answers.borrow_mut().push(ConfirmAnswer {
         confirm_id: "k2".into(),
         approved: true,
+        by: openpa_client_core::protocol::undo::By::Click,
     });
     c.pump(Duration::from_millis(1)).unwrap();
 }

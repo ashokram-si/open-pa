@@ -279,6 +279,105 @@ pub struct UiHooks {
     /// The user's explicit, revocable consent to Drive mode (the app's
     /// Settings). The bare CLIs never set it and still refuse Drive.
     pub drive_consent: bool,
+    /// Offer undo and show receipts (`ClientConfig::undo`).
+    pub undo: bool,
+}
+
+/// What the user's undo buttons ask of the brain, in a session of its own.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UndoAsk {
+    /// The newest change of any task.
+    Last,
+    /// Everything a task changed.
+    Task(String),
+    /// A task that was cut off: leave its changes.
+    Keep(String),
+    Receipt(String),
+    /// The demo with sample files: no AI, no network, no app is touched.
+    Demo,
+    /// Only listen for tasks a crash cut off.
+    Recover,
+}
+
+/// How long the brain gets for the receipt after the end of a task or an undo.
+const RECEIPT_WAIT: Duration = Duration::from_millis(1500);
+
+/// One undo button: connect to the brain this launch started, ask, answer its
+/// `undo.restore` requests, and end with its report and receipt. No screen is
+/// captured, no line of the brain is run (the session is a dry run), and each
+/// control it puts back must match its saved target in every part.
+pub fn run_undo(
+    client_name: &str,
+    brain: &str,
+    backends: Backends,
+    hooks: RunHooks,
+    observer: UiObserver,
+    ask: UndoAsk,
+    budget: Duration,
+) -> Result<(), UndoError> {
+    use UndoError::{Dropped, NoAnswer, Refused, Stopped, Unavailable};
+    let mut cfg = ClientConfig::new(client_name);
+    cfg.owner_token = hooks.owner_token.clone().or_else(|| owner::from_env(brain));
+    cfg.undo = true;
+    let t = WsTransport::connect(brain, Duration::from_secs(5)).map_err(Unavailable)?;
+    let mut c = Client::new(cfg, t, backends);
+    c.set_user_monitor(hooks.user_events);
+    c.set_observer(observer);
+    c.start(Duration::from_secs(5)).map_err(Unavailable)?;
+    if !c.undo_on() {
+        return Err(Unavailable("this brain keeps no undo journal".into()));
+    }
+    c.send_undo(&ask).map_err(Dropped)?;
+    let start = Instant::now();
+    let mut end = start
+        + match ask {
+            UndoAsk::Recover => RECEIPT_WAIT,
+            UndoAsk::Keep(_) => Duration::from_millis(300),
+            _ => budget,
+        };
+    let mut reported = matches!(ask, UndoAsk::Receipt(_));
+    let mut answered = false;
+    while Instant::now() < end {
+        c.poll_user().map_err(Dropped)?;
+        if c.stopped() {
+            return Err(Stopped);
+        }
+        let left = end.saturating_duration_since(Instant::now());
+        match c.pump(left.min(Duration::from_millis(100))).map_err(Dropped)? {
+            Some(BrainEvent::UndoReport(_)) => {
+                (reported, answered) = (true, true);
+                end = Instant::now() + RECEIPT_WAIT;
+            }
+            Some(BrainEvent::Receipt(_)) if reported => {
+                answered = true;
+                // The demo's last sentence comes right behind it.
+                end = Instant::now() + Duration::from_millis(200);
+            }
+            Some(BrainEvent::UndoRecover(_)) if ask == UndoAsk::Recover => return Ok(()),
+            Some(BrainEvent::Error(e)) if ["undo", "demo", "undo_busy", "busy"].contains(&e.code.as_str()) => {
+                return Err(Refused(e.message));
+            }
+            _ => {}
+        }
+    }
+    if answered || matches!(ask, UndoAsk::Recover | UndoAsk::Keep(_)) {
+        Ok(())
+    } else {
+        Err(NoAnswer)
+    }
+}
+
+/// Why [`run_undo`] ended without its report. After `Dropped`, `NoAnswer` and
+/// `Stopped` a part may be undone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UndoError {
+    /// Nothing was asked: no connection, no brain of ours, or it keeps no journal.
+    Unavailable(String),
+    /// The brain refused, in its own words.
+    Refused(String),
+    Dropped(String),
+    NoAnswer,
+    Stopped,
 }
 
 /// [`run_with_output`] with a UI attached. The owner proof and the consent
@@ -331,6 +430,7 @@ pub fn run_with_ui(
         .then(|| backends.capture.display_bounds(cfg.scope.display()))
         .flatten();
     cfg.drive_consent = ui.drive_consent;
+    cfg.undo = ui.undo;
     if ui.answers.is_some() {
         cfg.confirm = ConfirmPolicy::Ask;
     }
@@ -421,6 +521,7 @@ pub fn run_with_ui(
     }
     let start = Instant::now();
     let outcome = wait_for_task(&mut c, Duration::from_secs(a.seconds), || start.elapsed());
+    wait_for_receipt(&mut c);
     // Exit: let go of anything the agent still holds (the Drop does it too,
     // for error paths; this one reports what was released).
     let released = c.release_input();
@@ -446,6 +547,17 @@ pub fn run_with_ui(
         output(line);
     }
     outcome
+}
+
+/// The receipt comes right after the end of a task that ran for real; also
+/// after a stop, when nothing the brain sends is run any more.
+fn wait_for_receipt<T: Transport>(c: &mut Client<T>) {
+    let end = Instant::now() + RECEIPT_WAIT;
+    while c.undo_on() && !c.cfg.mode.posts_nothing() && !c.receipt_seen && Instant::now() < end {
+        if c.pump(Duration::from_millis(50)).is_err() {
+            return;
+        }
+    }
 }
 
 /// Drain the user's input; true, with the line that says so, once they stopped.
@@ -531,7 +643,14 @@ fn wait_for_task<T: Transport>(
     let mut budget = budget;
     let mut seen = Duration::ZERO;
     let mut asking = c.waits_for_user();
+    // "undo" and "show receipt" are no tasks: they end with a report, a
+    // receipt or a sentence, and no task.updated ever comes.
+    let mut task_seen = false;
+    let mut quiet: Option<Duration> = None;
     loop {
+        if quiet.is_some_and(|at| elapsed() >= at) && !c.waits_for_user() {
+            return Ok(());
+        }
         let now = elapsed();
         if asking {
             budget = budget.saturating_add(now.saturating_sub(seen));
@@ -562,6 +681,16 @@ fn wait_for_task<T: Transport>(
         let event = c.pump(timeout.min(Duration::from_millis(100)))?;
         if c.stopped() {
             return Ok(()); // Esc twice while a batch ran
+        }
+        if c.undo_on() && !task_seen {
+            match &event {
+                Some(BrainEvent::TaskUpdated(_) | BrainEvent::Commands(_)) => (task_seen, quiet) = (true, None),
+                Some(BrainEvent::ConfirmRequest(_)) => quiet = None,
+                Some(BrainEvent::UndoReport(_) | BrainEvent::Receipt(_) | BrainEvent::Say(_)) => {
+                    quiet = Some(elapsed().saturating_add(RECEIPT_WAIT));
+                }
+                _ => {}
+            }
         }
         match event {
             Some(BrainEvent::TaskUpdated(t)) => match t.state.as_str() {
@@ -1390,6 +1519,7 @@ mod tests {
                 vec![ConfirmAnswer {
                     confirm_id: "cf_1".into(),
                     approved: false,
+                    by: crate::protocol::undo::By::Click,
                 }]
             }));
             if asked {

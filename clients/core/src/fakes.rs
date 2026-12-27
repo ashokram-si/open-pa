@@ -10,6 +10,7 @@ use crate::backend::{Accessibility, AxAction, Backends, Capture, Frame, Input};
 use crate::plan::{Held, PlannedEvent};
 use crate::privacy::{AxNode, CapturePlan, ProcessProbe, TargetBinding, WindowInfo};
 use crate::protocol::{AxElement, DisplayInfo, Mode};
+use crate::undo::{Bound, Class, Desk, Info, Node, Reader, Style, Toggled, Undo, Who};
 
 /// 1280x800 JPEG: white, a blue button-sized block in the middle.
 pub const FIXTURE_JPEG: &[u8] = include_bytes!("../fixtures/frame.jpg");
@@ -110,6 +111,160 @@ pub struct FakeAccessibility {
     /// Every tree read fails with this error while it is set (a timeout, a
     /// dead AT-SPI bus).
     pub fail: Rc<RefCell<Option<String>>>,
+    /// `act` changes the tree: text goes into the field, a press flips a box.
+    pub live: Rc<RefCell<bool>>,
+    /// The app instance the tree belongs to, for undo.
+    pub owner: Option<TargetBinding>,
+    pub undo: Reader<TreeNode>,
+}
+
+/// One node of the fake tree as undo sees it: child numbers from the top.
+#[derive(Clone)]
+pub struct TreeNode {
+    tree: Rc<RefCell<Vec<AxNode>>>,
+    path: Vec<usize>,
+}
+
+impl TreeNode {
+    fn with<T>(&self, f: impl FnOnce(&mut AxNode) -> T) -> Option<T> {
+        let mut tree = self.tree.borrow_mut();
+        let (first, rest) = self.path.split_first()?;
+        let mut n = tree.get_mut(*first)?;
+        for k in rest {
+            n = n.children.get_mut(*k)?;
+        }
+        Some(f(n))
+    }
+    fn child(&self, k: usize) -> TreeNode {
+        let mut path = self.path.clone();
+        path.push(k);
+        TreeNode {
+            tree: self.tree.clone(),
+            path,
+        }
+    }
+    fn find(&self, hit: &dyn Fn(&AxNode) -> bool) -> Option<TreeNode> {
+        if self.with(|n| hit(n))? {
+            return Some(self.clone());
+        }
+        self.children().iter().find_map(|c| c.find(hit))
+    }
+}
+
+impl Node for TreeNode {
+    fn info(&self) -> Option<Info> {
+        let window = self.path.len() == 1;
+        self.with(|n| {
+            if n.secure {
+                return Info {
+                    role: n.role.clone(),
+                    secure: true,
+                    ..Default::default()
+                };
+            }
+            Info {
+                role: n.role.clone(),
+                class: match n.role.as_str() {
+                    "field" => Class::Text,
+                    "checkbox" => Class::Toggle,
+                    "button" | "link" => Class::Press,
+                    _ => Class::Other,
+                },
+                name: n.title.clone().or(n.label.clone()).unwrap_or_default(),
+                identifier: n.id.clone().unwrap_or_default(),
+                enabled: n.enabled,
+                window,
+                ..Default::default()
+            }
+        })
+    }
+    fn text(&self) -> Option<String> {
+        self.with(|n| {
+            if n.secure {
+                None
+            } else {
+                Some(n.value.clone().unwrap_or_default())
+            }
+        })?
+    }
+    fn toggled(&self) -> Option<Toggled> {
+        self.with(|n| {
+            if n.value.as_deref() == Some("1") {
+                Toggled::On
+            } else {
+                Toggled::Off
+            }
+        })
+    }
+    fn selected(&self) -> Option<bool> {
+        None
+    }
+    fn style(&self, _: &str) -> Style {
+        Style::Plain
+    }
+    fn parent(&self) -> Option<Self> {
+        let mut path = self.path.clone();
+        path.pop();
+        (!path.is_empty()).then(|| TreeNode {
+            tree: self.tree.clone(),
+            path,
+        })
+    }
+    fn children(&self) -> Vec<Self> {
+        (0..self.with(|n| n.children.len()).unwrap_or(0))
+            .map(|k| self.child(k))
+            .collect()
+    }
+    fn same(&self, other: &Self) -> bool {
+        self.path == other.path
+    }
+    fn set_text(&self, text: &str) {
+        self.with(|n| n.value = Some(text.to_string()));
+    }
+    fn toggle(&self) {
+        self.with(|n| n.value = Some(if n.value.as_deref() == Some("1") { "0" } else { "1" }.to_string()));
+    }
+    fn select(&self) {}
+    fn expand(&self, _: bool) {}
+}
+
+impl FakeAccessibility {
+    fn tops(&self) -> Vec<TreeNode> {
+        (0..self.tree.borrow().len())
+            .map(|k| TreeNode {
+                tree: self.tree.clone(),
+                path: vec![k],
+            })
+            .collect()
+    }
+    fn first(&self, hit: &dyn Fn(&AxNode) -> bool) -> Option<TreeNode> {
+        self.tops().iter().find_map(|t| t.find(hit))
+    }
+}
+
+impl Desk for FakeAccessibility {
+    type Node = TreeNode;
+    fn who(&self, pid: u32) -> Option<Who> {
+        let binding = self.owner.filter(|o| o.pid == pid)?;
+        Some(Who {
+            binding,
+            started: binding.start_time as f64,
+            app: "FixtureApp".into(),
+            bundle: "fixtureapp.exe".into(),
+        })
+    }
+    fn windows(&self, _: u32) -> Vec<TreeNode> {
+        self.tops()
+    }
+    fn focused(&self, _: TargetBinding) -> Option<TreeNode> {
+        self.first(&|n| n.focused)
+    }
+    fn at(&self, _: TargetBinding, _: (f64, f64)) -> Option<TreeNode> {
+        None
+    }
+    fn element(&self, _: TargetBinding, row: &AxElement) -> Option<TreeNode> {
+        self.first(&|n| n.role == row.role && n.rect == [row.x, row.y, row.w, row.h])
+    }
 }
 
 impl Accessibility for FakeAccessibility {
@@ -123,13 +278,34 @@ impl Accessibility for FakeAccessibility {
     fn act(&mut self, _target: TargetBinding, element: &AxElement, action: &AxAction) -> Result<&'static str, String> {
         let name = element.title.clone().or(element.label.clone()).unwrap_or_default();
         self.acted.borrow_mut().push((name, action.clone()));
+        if *self.live.borrow()
+            && let Some(n) = self.element(FAKE_ANY, element)
+        {
+            match action {
+                AxAction::Insert(text) => n.set_text(&(n.text().unwrap_or_default() + text)),
+                AxAction::Press if element.role == "checkbox" => n.toggle(),
+                _ => {}
+            }
+        }
         Ok(match action {
             AxAction::Press => "ax-press",
             AxAction::Focus => "ax-focus",
             AxAction::Insert(_) => "ax-insert",
         })
     }
+    fn with_undo(&mut self, f: &mut dyn FnMut(&mut dyn Undo)) -> bool {
+        let mut reader = std::mem::take(&mut self.undo);
+        f(&mut Bound {
+            desk: self,
+            reader: &mut reader,
+        });
+        self.undo = reader;
+        true
+    }
 }
+
+/// The fake tree belongs to one app; which one is asked in `who` only.
+const FAKE_ANY: TargetBinding = TargetBinding { pid: 0, start_time: 0 };
 
 /// Records what would be posted and what the agent would hold. `fail_after`
 /// makes the next post stop after that many events, like a SendInput call
@@ -214,6 +390,7 @@ pub struct FakeHandles {
     pub acted: Rc<RefCell<Vec<(String, AxAction)>>>,
     pub ax_reads: Rc<RefCell<Vec<TargetBinding>>>,
     pub ax_fail: Rc<RefCell<Option<String>>>,
+    pub ax_live: Rc<RefCell<bool>>,
     pub posted: Rc<RefCell<Vec<(Mode, PlannedEvent)>>>,
     pub held: Rc<RefCell<Held>>,
     pub released: Rc<RefCell<Vec<Vec<String>>>>,
@@ -240,7 +417,10 @@ pub fn backends(target: Option<TargetBinding>) -> (Backends, FakeHandles) {
         });
         probe.alive.borrow_mut().insert(t.pid, t.start_time);
     }
-    let ax = FakeAccessibility::default();
+    let ax = FakeAccessibility {
+        owner: Some(target.unwrap_or(crate::runner::FAKE_TARGET)),
+        ..Default::default()
+    };
     let input = FakeInput::default();
     let handles = FakeHandles {
         grabs: capture.grabs.clone(),
@@ -248,6 +428,7 @@ pub fn backends(target: Option<TargetBinding>) -> (Backends, FakeHandles) {
         acted: ax.acted.clone(),
         ax_reads: ax.reads.clone(),
         ax_fail: ax.fail.clone(),
+        ax_live: ax.live.clone(),
         posted: input.posted.clone(),
         held: input.held.clone(),
         released: input.released.clone(),

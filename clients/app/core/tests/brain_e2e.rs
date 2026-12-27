@@ -16,6 +16,7 @@ use openpa_app_core::bridge::{Bridge, BridgeConfig, EventSink, NullSink, TaskInf
 use openpa_app_core::keys::KeyStore;
 use openpa_app_core::os::FakeFactory;
 use openpa_app_core::overlay::OverlayModel;
+use openpa_client_core::protocol::undo::By;
 use openpa_client_core::ui::{CompanionState, DrawOp};
 
 fn root() -> PathBuf {
@@ -314,7 +315,7 @@ fn the_overlay_shows_states_drawings_and_a_confirmation_the_user_approves() {
         matches!(&m.drawings[0].op, DrawOp::Circle { x, y, r, label } if (*x, *y, *r) == (100.5, 200.5, 30.0) && label.as_deref() == Some("here"))
     );
     assert!(matches!(m.drawings[1].op, DrawOp::Arrow { .. }));
-    b.answer_confirm("k1", true); // "Now"
+    b.answer_confirm("k1", true, By::Click); // "Now"
     let t = finished(&b, id);
     assert_eq!(t.state, TaskState::Done, "{t:?}");
     let end = b.overlay();
@@ -333,7 +334,7 @@ fn cancel_denies_and_the_brain_hears_it() {
     let (b, _) = overlay_bridge(&brain.url);
     let id = b.ask("send it", "guide", None).unwrap();
     wait_for("the confirm pill", || b.overlay().confirm.is_some());
-    b.answer_confirm("k1", false);
+    b.answer_confirm("k1", false, By::Key);
     assert_eq!(finished(&b, id).state, TaskState::Done);
     assert_eq!(b.overlay().say.as_deref(), Some("denied"));
 }

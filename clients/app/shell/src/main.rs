@@ -35,6 +35,7 @@ use openpa_app_core::settings::SettingsStore;
 use openpa_app_core::speech::{self, Voice};
 use openpa_app_core::voice::Ptt;
 use openpa_client_core::protocol::DEFAULT_BRAIN_URL;
+use openpa_client_core::protocol::undo::By;
 use openpa_client_core::ui::CompanionState;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -276,7 +277,7 @@ async fn list_apps(app: State<'_, Arc<App>>) -> Result<Vec<AppEntry>, AppError> 
 /// The pill's answer. Only an open confirmation takes it.
 #[tauri::command]
 fn confirm_answer(app: State<'_, Arc<App>>, confirm_id: String, approved: bool) {
-    app.bridge.answer_confirm(&confirm_id, approved);
+    app.bridge.answer_confirm(&confirm_id, approved, By::Click);
 }
 
 #[tauri::command]

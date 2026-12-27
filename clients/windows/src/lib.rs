@@ -27,6 +27,7 @@ pub mod frame;
 pub mod hooks;
 pub mod keys;
 pub mod uia;
+pub mod undo;
 pub mod winlist;
 
 #[cfg(windows)]

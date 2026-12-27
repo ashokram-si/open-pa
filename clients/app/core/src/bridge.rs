@@ -15,6 +15,7 @@ use std::time::Duration;
 
 use openpa_client_core::consent;
 use openpa_client_core::protocol::Mode;
+use openpa_client_core::protocol::undo::By;
 use openpa_client_core::runner::{self, Args, UiHooks};
 use openpa_client_core::safety::{UserEvent, UserEventKind};
 use openpa_client_core::session::UserMonitor;
@@ -207,10 +208,11 @@ impl Bridge {
 
     /// The user's answer from the confirm pill. Only an open confirmation
     /// takes it; the session ignores an id it does not know.
-    pub fn answer_confirm(&self, confirm_id: &str, approved: bool) {
+    pub fn answer_confirm(&self, confirm_id: &str, approved: bool, by: By) {
         self.shared.lock().unwrap().answers.push(ConfirmAnswer {
             confirm_id: confirm_id.to_string(),
             approved,
+            by,
         });
     }
 
@@ -464,6 +466,7 @@ impl Bridge {
                 confirm_id: CONSENT_ID.into(),
                 summary: shown,
                 countdown_s: CONSENT_WAIT.as_secs_f64(),
+                exact: None,
             });
         }
         self.emit_overlay();
@@ -567,6 +570,7 @@ impl Bridge {
         let answers = self.clone();
         let ui = UiHooks {
             follow_up: context,
+            undo: false,
             observer: Some(Box::new(move |e: UiEvent| {
                 match &e {
                     UiEvent::Say { text } => observer.sink.said(text),

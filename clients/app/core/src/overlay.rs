@@ -2,7 +2,7 @@
 //! draw, reduced from the session's [`UiEvent`]s. Pure data, so it is tested
 //! without a window; the shell sends each new snapshot to the webviews.
 
-use openpa_client_core::ui::{CompanionState, DrawOp, UiEvent};
+use openpa_client_core::ui::{CompanionState, DrawOp, Exact, UiEvent};
 use serde::Serialize;
 
 const MAX_DRAWINGS: usize = 50;
@@ -19,6 +19,8 @@ pub struct ConfirmView {
     pub confirm_id: String,
     pub summary: String,
     pub countdown_s: f64,
+    /// The exact action, target and content (None: only the summary).
+    pub exact: Option<Exact>,
 }
 
 /// Where the agent last acted, for the overlay's cursor. `seq` grows with
@@ -109,11 +111,13 @@ impl OverlayModel {
                 confirm_id,
                 summary,
                 countdown_s,
+                exact,
             } => {
                 self.confirm = Some(ConfirmView {
                     confirm_id: confirm_id.clone(),
                     summary: summary.clone(),
                     countdown_s: *countdown_s,
+                    exact: exact.clone(),
                 });
             }
             UiEvent::ConfirmClosed { confirm_id, .. } => {
@@ -135,7 +139,12 @@ impl OverlayModel {
                     seq,
                 });
             }
-            UiEvent::Label { .. } | UiEvent::Task { .. } => {}
+            // Kept beside this model: a receipt outlives its task (receipts.rs).
+            UiEvent::Receipt { .. }
+            | UiEvent::UndoReport { .. }
+            | UiEvent::UndoRecover { .. }
+            | UiEvent::Label { .. }
+            | UiEvent::Task { .. } => {}
         }
         self.state = next;
     }
@@ -179,6 +188,7 @@ mod tests {
             confirm_id: "k".into(),
             summary: "send".into(),
             countdown_s: 5.0,
+            exact: None,
         });
         assert_eq!(m.confirm.as_ref().unwrap().summary, "send");
         m.apply(&UiEvent::ConfirmClosed {
@@ -203,6 +213,7 @@ mod tests {
             confirm_id: "k".into(),
             summary: "s".into(),
             countdown_s: 5.0,
+            exact: None,
         });
         m.apply(&UiEvent::Stopped);
         assert_eq!(m.state, CompanionState::Paused);

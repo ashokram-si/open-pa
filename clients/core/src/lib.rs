@@ -21,5 +21,6 @@ pub mod session;
 pub mod transport;
 pub mod typed;
 pub mod ui;
+pub mod undo;
 
 pub use session::{Client, ClientConfig};

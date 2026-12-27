@@ -22,6 +22,9 @@ const APP: TargetBinding = TargetBinding {
     start_time: 1,
 };
 
+/// One brain at a time acts on a computer, so tests with an acting task take turns.
+static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 struct FakeBrain {
     child: Child,
     url: String,
@@ -55,13 +58,17 @@ fn brain() -> Option<FakeBrain> {
 /// does) and, with `script`, the fixture model that replays that file
 /// (relative to the repo) in place of Demo.
 fn start_brain(token: Option<&str>, script: Option<&str>) -> Option<FakeBrain> {
+    start_brain_in(&repo().join(".scratch/fake-brain"), token, script)
+}
+
+/// [`start_brain`] with a data folder of its own (the undo journal is there).
+fn start_brain_in(data: &std::path::Path, token: Option<&str>, script: Option<&str>) -> Option<FakeBrain> {
     let Ok(python) = std::env::var("OPENPA_PYTHON") else {
         eprintln!("skipped: set OPENPA_PYTHON to a Python with the brain installed");
         return None;
     };
     let root = repo();
-    let data = root.join(".scratch/fake-brain");
-    std::fs::create_dir_all(&data).unwrap();
+    std::fs::create_dir_all(data).unwrap();
     let mut command = Command::new(python);
     command
         .arg(root.join("clients/scripts/fake_brain.py"))
@@ -73,7 +80,7 @@ fn start_brain(token: Option<&str>, script: Option<&str>) -> Option<FakeBrain> {
     }
     let mut child = command
         .arg("--data-dir")
-        .arg(&data)
+        .arg(data)
         .current_dir(&root)
         .env_remove("OPENAI_API_KEY")
         .env_remove("ANTHROPIC_API_KEY")
@@ -371,6 +378,7 @@ fn private_background_demo_with_the_real_brain_posts_nothing() {
 
 #[test]
 fn private_background_script_with_the_real_brain_stays_on_the_target() {
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
     let Some(b) = start_brain(None, Some("clients/core/tests/private_background.txt")) else {
         return;
     };
@@ -480,4 +488,262 @@ fn a_brain_this_launch_did_not_start_is_named_unverified() {
             .any(|l| l == &format!("{} at {}", openpa_client_core::runner::NOT_VERIFIED, b.url)),
         "{out:?}"
     );
+}
+
+/// The Windows client's undo, end to end: the real brain journals a scripted
+/// task, asks this client for the old values, and puts them back later in a
+/// session of its own.
+mod undo {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use super::*;
+    use openpa_client_core::fakes::FakeHandles;
+    use openpa_client_core::owner;
+    use openpa_client_core::protocol::undo::{By, LineState, Receipt, UndoReport};
+    use openpa_client_core::runner::{RunHooks, UiHooks, UndoAsk, UndoError, parse_args, run_undo, run_with_ui};
+    use openpa_client_core::ui::{ConfirmAnswer, UiEvent};
+
+    type Events = Rc<RefCell<Vec<UiEvent>>>;
+
+    fn node(role: &str, title: &str, value: &str, y: i64) -> AxNode {
+        AxNode {
+            role: role.into(),
+            title: Some(title.into()),
+            value: Some(value.into()),
+            enabled: true,
+            owner: Some(APP),
+            rect: [100, y, 200, 30],
+            ..Default::default()
+        }
+    }
+
+    /// A form with a filled-in field and a box, in a window of the fake app.
+    fn form(tree: &Rc<RefCell<Vec<AxNode>>>) {
+        let mut window = node("window", "Form", "", 0);
+        window.value = None;
+        window.rect = [100, 100, 800, 500];
+        window.children = vec![node("field", "Title", "Dear ", 200), node("checkbox", "Done", "0", 300)];
+        *tree.borrow_mut() = vec![window];
+    }
+
+    fn values(tree: &Rc<RefCell<Vec<AxNode>>>) -> (String, String) {
+        let t = tree.borrow();
+        let v = |k: usize| t[0].children[k].value.clone().unwrap();
+        (v(0), v(1))
+    }
+
+    /// Backends that go on with an earlier run's app.
+    fn again(tree: &Rc<RefCell<Vec<AxNode>>>) -> (openpa_client_core::backend::Backends, FakeHandles) {
+        let (_, h) = fakes::backends(Some(APP));
+        let ax = fakes::FakeAccessibility {
+            tree: tree.clone(),
+            live: Rc::new(RefCell::new(true)),
+            owner: Some(APP),
+            ..Default::default()
+        };
+        let (mut b, _) = fakes::backends(Some(APP));
+        b.ax = Box::new(ax);
+        (b, h)
+    }
+
+    fn hooks(token: &str) -> RunHooks {
+        RunHooks {
+            owner_token: Some(token.into()),
+            ..RunHooks::fake()
+        }
+    }
+
+    fn observe(events: &Events) -> openpa_client_core::ui::UiObserver {
+        let events = events.clone();
+        Box::new(move |e| events.borrow_mut().push(e))
+    }
+
+    fn receipt(events: &Events) -> Receipt {
+        events
+            .borrow()
+            .iter()
+            .rev()
+            .find_map(|e| match e {
+                UiEvent::Receipt { receipt } => Some(receipt.clone()),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("no receipt in {:?}", events.borrow()))
+    }
+
+    fn report(events: &Events) -> UndoReport {
+        let events = events.borrow();
+        let all: Vec<_> = events
+            .iter()
+            .filter_map(|e| match e {
+                UiEvent::UndoReport { report } => Some(report.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(all.len(), 1, "{events:?}");
+        all[0].clone()
+    }
+
+    /// One task; every question is answered with a click on yes.
+    fn task(b: &FakeBrain, token: &str, tree: &Rc<RefCell<Vec<AxNode>>>, text: &str) -> (Result<(), String>, Events) {
+        let args = [
+            "--fake",
+            "--brain",
+            &b.url,
+            "--text",
+            text,
+            "--mode",
+            "background",
+            "--private",
+            "FixtureApp",
+        ];
+        let mut a = parse_args(&args.map(String::from)).unwrap();
+        a.seconds = 20;
+        let events = Events::default();
+        let open: Rc<RefCell<Vec<String>>> = Rc::default();
+        let mut push = observe(&events);
+        let asked = open.clone();
+        let ui = UiHooks {
+            undo: true,
+            observer: Some(Box::new(move |e| {
+                if let UiEvent::Confirm { confirm_id, .. } = &e {
+                    asked.borrow_mut().push(confirm_id.clone());
+                }
+                push(e);
+            })),
+            answers: Some(Box::new(move || {
+                open.borrow_mut()
+                    .drain(..)
+                    .map(|confirm_id| ConfirmAnswer {
+                        confirm_id,
+                        approved: true,
+                        by: By::Click,
+                    })
+                    .collect()
+            })),
+            ..Default::default()
+        };
+        let out = run_with_ui("openpa-test/0.1", &a, again(tree).0, hooks(token), ui, |_| {});
+        (out, events)
+    }
+
+    fn ask(
+        b: &FakeBrain,
+        token: &str,
+        tree: &Rc<RefCell<Vec<AxNode>>>,
+        ask: UndoAsk,
+    ) -> (Result<(), UndoError>, Events) {
+        let events = Events::default();
+        let out = run_undo(
+            "openpa-test/0.1",
+            &b.url,
+            again(tree).0,
+            hooks(token),
+            observe(&events),
+            ask,
+            Duration::from_secs(20),
+        );
+        (out, events)
+    }
+
+    struct Folder(PathBuf);
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    fn folder(name: &str) -> Folder {
+        Folder(repo().join(format!(".scratch/undo-{name}-{}", std::process::id())))
+    }
+
+    #[test]
+    fn a_task_is_undone_step_by_step_and_as_a_whole_also_after_a_restart() {
+        let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let (data, token) = (folder("steps"), owner::random_hex().unwrap());
+        let script = Some("clients/core/tests/undo_task.txt");
+        let Some(b) = start_brain_in(&data.0, Some(&token), script) else {
+            return;
+        };
+        let tree = Rc::default();
+        form(&tree);
+        let before = values(&tree);
+        let (out, events) = task(&b, &token, &tree, "fill in Hi Ana");
+        assert_eq!(out, Ok(()), "{:?}", events.borrow());
+        assert_eq!(values(&tree), ("Dear Hi Ana".into(), "1".into()));
+        let r = receipt(&events);
+        assert_eq!((r.lines.len(), r.can_undo), (2, 2), "{r:?}");
+        assert!(
+            r.lines.iter().all(|l| l.state == LineState::Done && l.can_undo),
+            "{r:?}"
+        );
+
+        // The newest change only.
+        let (out, events) = ask(&b, &token, &tree, UndoAsk::Last);
+        assert_eq!(out, Ok(()), "{:?}", events.borrow());
+        assert_eq!((report(&events).undone, report(&events).stopped), (1, false));
+        assert_eq!(values(&tree), ("Dear Hi Ana".into(), "0".into()));
+
+        // The rest, with a new brain that reads the same journal.
+        drop(b);
+        let b = start_brain_in(&data.0, Some(&token), script).unwrap();
+        let (out, events) = ask(&b, &token, &tree, UndoAsk::Task(r.task.clone()));
+        assert_eq!(out, Ok(()), "{:?}", events.borrow());
+        assert_eq!(values(&tree), before);
+        let r = receipt(&events);
+        assert!(r.lines.iter().all(|l| l.state == LineState::Undone), "{r:?}");
+        let (out, events) = ask(&b, &token, &tree, UndoAsk::Receipt(r.task.clone()));
+        assert_eq!((out, receipt(&events)), (Ok(()), r));
+    }
+
+    #[test]
+    fn what_the_user_changed_since_is_kept_and_typed_undo_works() {
+        let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let (data, token) = (folder("kept"), owner::random_hex().unwrap());
+        let Some(b) = start_brain_in(&data.0, Some(&token), Some("clients/core/tests/undo_task.txt")) else {
+            return;
+        };
+        let tree = Rc::default();
+        form(&tree);
+        let (out, events) = task(&b, &token, &tree, "fill in Hi Ana");
+        assert_eq!(out, Ok(()), "{:?}", events.borrow());
+        tree.borrow_mut()[0].children[0].value = Some("Dear Bob".into());
+        // The words "undo everything" are no task: the run ends by itself.
+        let (out, events) = task(&b, &token, &tree, "undo everything");
+        assert_eq!(out, Ok(()), "{:?}", events.borrow());
+        let r = report(&events);
+        assert_eq!((r.undone, r.stopped), (1, true), "{r:?}");
+        let kept = r.rows.iter().find(|r| r.ours.is_some()).unwrap();
+        assert_eq!(
+            (
+                kept.ours.as_ref().unwrap().as_str(),
+                kept.now.as_ref().unwrap().as_str()
+            ),
+            (Some("Dear Hi Ana"), Some("Dear Bob"))
+        );
+        assert_eq!(values(&tree), ("Dear Bob".into(), "0".into()));
+    }
+
+    #[test]
+    fn the_demo_and_the_first_look_need_no_app_and_only_our_own_brain_gets_undo() {
+        let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let (data, token) = (folder("demo"), owner::random_hex().unwrap());
+        let Some(b) = start_brain_in(&data.0, Some(&token), None) else {
+            return;
+        };
+        let tree = Rc::default();
+        form(&tree);
+        let before = values(&tree);
+        let (out, events) = ask(&b, &token, &tree, UndoAsk::Demo);
+        assert_eq!(out, Ok(()), "{:?}", events.borrow());
+        assert!(report(&events).undone > 0 && !report(&events).stopped);
+        assert!(receipt(&events).lines.iter().all(|l| l.state == LineState::Undone));
+        assert!(events.borrow().iter().any(|e| matches!(e, UiEvent::Say { .. })));
+        assert_eq!(ask(&b, &token, &tree, UndoAsk::Recover).0, Ok(()));
+        // Nothing left to undo.
+        let (out, events) = ask(&b, &token, &tree, UndoAsk::Last);
+        assert_eq!((out, report(&events).undone), (Ok(()), 0));
+        assert_eq!(values(&tree), before);
+        // A brain that does not prove the token gets nothing, not even an offer.
+        assert!(ask(&b, &owner::random_hex().unwrap(), &tree, UndoAsk::Last).0.is_err());
+    }
 }

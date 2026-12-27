@@ -17,6 +17,7 @@
 use openpa_client_core::backend::{Accessibility, AxAction};
 use openpa_client_core::privacy::{AxNode, TargetBinding};
 use openpa_client_core::protocol::AxElement;
+use openpa_client_core::undo::{Bound, Desk, Reader, Undo, Who};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::UI::Accessibility::{
     CUIAutomation, IUIAutomation, IUIAutomationCacheRequest, IUIAutomationElement, IUIAutomationExpandCollapsePattern,
@@ -126,6 +127,8 @@ pub struct WinAx {
     /// Live elements of the last read, indexed by `UiaElement::handle`.
     store: Vec<IUIAutomationElement>,
     last: Vec<UiaElement>,
+    /// What undo read before each action.
+    undo: Reader<super::undo::Control>,
 }
 
 impl WinAx {
@@ -152,6 +155,7 @@ impl WinAx {
                 cache,
                 store: Vec::new(),
                 last: Vec::new(),
+                undo: Reader::default(),
             })
         }
     }
@@ -327,5 +331,36 @@ impl Accessibility for WinAx {
         }
         .map_err(err("act"))?;
         Ok(act.via())
+    }
+
+    fn with_undo(&mut self, f: &mut dyn FnMut(&mut dyn Undo)) -> bool {
+        let mut reader = std::mem::take(&mut self.undo);
+        f(&mut Bound {
+            desk: self,
+            reader: &mut reader,
+        });
+        self.undo = reader;
+        true
+    }
+}
+
+impl Desk for WinAx {
+    type Node = super::undo::Control;
+
+    fn who(&self, pid: u32) -> Option<Who> {
+        super::undo::who(pid)
+    }
+    fn windows(&self, pid: u32) -> Vec<Self::Node> {
+        super::undo::windows(&self.uia, pid)
+    }
+    fn focused(&self, target: TargetBinding) -> Option<Self::Node> {
+        super::undo::focused(&self.uia, target)
+    }
+    fn at(&self, target: TargetBinding, point: (f64, f64)) -> Option<Self::Node> {
+        super::undo::at(&self.uia, target, point)
+    }
+    fn element(&self, target: TargetBinding, row: &AxElement) -> Option<Self::Node> {
+        let found = uia::locate(&self.last, row, &probe::memo_start_time(), target)?;
+        super::undo::control(&self.uia, target, self.store.get(found.handle)?.clone())
     }
 }

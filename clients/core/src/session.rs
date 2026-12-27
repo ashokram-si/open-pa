@@ -22,7 +22,8 @@ use crate::protocol::*;
 use crate::safety::{self, ConfirmPolicy, Decision, InputArbiter, UserEvent};
 use crate::transport::{Incoming, Transport, deadline_after};
 use crate::typed::without_typed_text;
-use crate::ui::{AnswerSource, AudioMsg, AudioSource, ConfirmAnswer, DrawOp, UiEvent, UiObserver};
+use crate::ui::{AnswerSource, AudioMsg, AudioSource, ConfirmAnswer, DrawOp, Exact, UiEvent, UiObserver};
+use crate::undo::{self as undoing, Did, Subject};
 
 #[derive(Debug, Clone)]
 pub struct ClientConfig {
@@ -42,6 +43,10 @@ pub struct ClientConfig {
     /// Black out password manager windows in every frame (on by default;
     /// `--show-password-managers` turns it off).
     pub hide_password_managers: bool,
+    /// Offer the brain to undo: an app that shows receipts and asks the user.
+    /// Used only with `owner_token`: old values go to, and are put back for,
+    /// no brain but the one this launch started.
+    pub undo: bool,
 }
 
 impl ClientConfig {
@@ -55,6 +60,7 @@ impl ClientConfig {
             platform: platform_of(client_name).map(str::to_string),
             owner_token: None,
             hide_password_managers: true,
+            undo: false,
         }
     }
 }
@@ -243,6 +249,12 @@ pub struct Client<T: Transport> {
     audio_seq: u32,
     /// The last `audio*` error the brain reported (no speech heard, busy, ...).
     pub audio_error: Option<String>,
+    /// The brain said it keeps a journal for this session.
+    undo_on: bool,
+    /// `receipt.show` came.
+    pub(crate) receipt_seen: bool,
+    /// The running command may have reached the app.
+    posted: bool,
 }
 
 /// Messages `keep_alive` holds at most; past that it stops reading (TCP holds
@@ -292,6 +304,9 @@ impl<T: Transport> Client<T> {
             audio: None,
             audio_seq: 0,
             audio_error: None,
+            undo_on: false,
+            receipt_seen: false,
+            posted: false,
         }
     }
 
@@ -355,6 +370,10 @@ impl<T: Transport> Client<T> {
         let mut capabilities = vec![CAPABILITIES[0].to_string()];
         if target_app.is_some() {
             capabilities.push(CAPABILITIES[1].to_string()); // element tables need a bound target
+        }
+        let offers_undo = self.cfg.undo && self.cfg.owner_token.is_some() && self.b.ax.with_undo(&mut |_| {});
+        if offers_undo {
+            capabilities.push(UNDO_CAPABILITY.to_string());
         }
         // The brain uses the first display until the frame metadata arrives.
         let mut displays = self.b.capture.displays();
@@ -425,6 +444,7 @@ impl<T: Transport> Client<T> {
                 return Err(NOT_OURS.into());
             }
             self.handle(&BrainEvent::SessionCreated(c.clone()))?;
+            self.undo_on = offers_undo && c.undo == Some(true);
             return Ok(c);
         }
         Err(format!("{NOT_OURS} (no session.created from the brain)"))
@@ -638,6 +658,12 @@ impl<T: Transport> Client<T> {
                     confirm_id: r.confirm_id.clone(),
                     summary: r.summary.clone(),
                     countdown_s: r.countdown_s,
+                    exact: r.action_class.map(|class| Exact {
+                        class,
+                        action: r.action.clone().unwrap_or_default(),
+                        target: r.target.clone().unwrap_or_default(),
+                        content: r.content.clone().unwrap_or_default(),
+                    }),
                 });
             }
             BrainEvent::ConfirmRequest(r) => {
@@ -681,16 +707,172 @@ impl<T: Transport> Client<T> {
                 state: t.state.clone(),
                 title: t.title.clone(),
             }),
-            // Sent only to a client with the `undo` capability, which this one
-            // does not send yet.
+            // Nobody offered undo: nothing is read or written for it.
             BrainEvent::UndoPrepare(_)
             | BrainEvent::UndoRestore(_)
             | BrainEvent::UndoReport(_)
             | BrainEvent::UndoRecover(_)
             | BrainEvent::Receipt(_)
-            | BrainEvent::Other(_) => {}
+                if !self.undo_on => {}
+            BrainEvent::UndoPrepare(p) => {
+                let answer = self.undo_prepare(&p.id, &p.cmd);
+                self.send(ev::UNDO_PREPARED, &answer)?;
+            }
+            BrainEvent::UndoRestore(r) => {
+                let answer = self.undo_restore(r)?;
+                self.send(ev::UNDO_RESTORED, &answer)?;
+            }
+            BrainEvent::UndoReport(r) => self.notify(UiEvent::UndoReport { report: r.clone() }),
+            BrainEvent::UndoRecover(r) => self.notify(UiEvent::UndoRecover { tasks: r.tasks.clone() }),
+            BrainEvent::Receipt(r) => {
+                self.receipt_seen = true;
+                self.notify(UiEvent::Receipt {
+                    receipt: r.receipt.clone(),
+                });
+            }
+            BrainEvent::Other(_) => {}
         }
         Ok(())
+    }
+
+    /// The brain keeps a journal for this session.
+    pub fn undo_on(&self) -> bool {
+        self.undo_on
+    }
+
+    /// What a line is about to touch, as undo reads it.
+    fn undo_subject(&self, c: &WireCommand, line: &Line) -> Subject {
+        let row = || {
+            let r = c.element.as_ref()?;
+            let (_, table) = self.tables.iter().find(|(t, _)| *t == r.table)?;
+            table.iter().find(|e| e.n == Some(r.n)).cloned()
+        };
+        match line {
+            Line::TypeElement { .. } => row().map_or(Subject::Nothing, Subject::Field),
+            Line::PressElement { .. } => row().map_or(Subject::Nothing, Subject::PressRow),
+            Line::Type { .. } | Line::Press { .. } => Subject::Keys,
+            Line::Click {
+                x,
+                y,
+                button: lines::Button::Left,
+                ..
+            }
+            | Line::Double { x, y } => c
+                .frame_seq
+                .or(c.seq)
+                .and_then(|seq| self.frames.iter().find(|(s, _)| *s == seq))
+                .and_then(|(_, m)| m.to_global(*x, *y).ok())
+                .map_or(Subject::Nothing, |(x, y)| Subject::PressAt(x, y)),
+            _ => Subject::Nothing,
+        }
+    }
+
+    /// `undo.prepare`: read the old value. Changes nothing.
+    fn undo_prepare(&mut self, id: &str, c: &WireCommand) -> undo::UndoPrepared {
+        if self.stopped {
+            return undoing::refused(id, "stopped");
+        }
+        let (Some(target), Ok(line), false) = (self.binding(), lines::parse(&c.line), self.cfg.mode.posts_nothing())
+        else {
+            return undoing::refused(id, "not_supported");
+        };
+        let subject = self.undo_subject(c, &line);
+        let mut out = None;
+        self.b
+            .ax
+            .with_undo(&mut |u| out = Some(u.prepare(id, target, &subject)));
+        out.unwrap_or_else(|| undoing::refused(id, "not_supported"))
+    }
+
+    /// Right before a journalled line acts: is what it lands on still as the
+    /// brain was told? If not, nothing is changed and the brain looks again.
+    fn undo_check(&mut self, c: &WireCommand, line: &Line) -> Result<(), String> {
+        let (Some(id), Some(target), true) = (&c.journal_id, self.binding(), self.undo_on) else {
+            return Ok(());
+        };
+        let subject = self.undo_subject(c, line);
+        let mut why = None;
+        self.b.ax.with_undo(&mut |u| why = u.changed(id, target, &subject));
+        match why {
+            None => Ok(()),
+            Some(why) => {
+                self.log.push(format!("{}: {why}; nothing was changed", c.cmd_id));
+                Err("stale_target".into())
+            }
+        }
+    }
+
+    /// What a journalled line did, read back from the control.
+    fn undo_after(&mut self, id: &str, line: &str, outcome: &Result<Value, String>) -> undo::UndoOutcome {
+        let parsed = lines::parse(line).ok();
+        let did = Did {
+            ok: outcome.is_ok(),
+            posted: self.posted,
+            via: outcome.as_ref().ok().and_then(|o| o["via"].as_str()).unwrap_or(""),
+            typed: match &parsed {
+                Some(Line::Type { text } | Line::TypeElement { text, .. }) => Some(text),
+                _ => None,
+            },
+        };
+        let mut out = None;
+        self.b.ax.with_undo(&mut |u| out = Some(u.after(id, did)));
+        out.unwrap_or(undo::UndoOutcome {
+            id: id.to_string(),
+            after: None,
+            outcome: if self.posted {
+                undo::Happened::Unknown
+            } else {
+                undo::Happened::Failed
+            },
+            target: None,
+        })
+    }
+
+    /// `undo.restore`: put a value back. Esc twice stops it between any two
+    /// steps; nothing is written after that.
+    fn undo_restore(&mut self, r: &undo::UndoRestore) -> Result<undo::UndoRestored, String> {
+        let failed = undo::UndoRestored {
+            id: r.id.clone(),
+            outcome: undo::Restored::Failed,
+            now: None,
+        };
+        if self.stopped {
+            return Ok(failed);
+        }
+        let mut monitor = self.monitor.take();
+        let mut arbiter = self.arbiter.clone();
+        let (mut seen, mut stop) = (Vec::new(), false);
+        let only = self.binding();
+        let mut out = None;
+        self.b.ax.with_undo(&mut |u| {
+            out = Some(u.restore(r, only, &mut || {
+                for e in monitor.as_mut().map(|m| m()).unwrap_or_default() {
+                    stop |= arbiter.observe(e, false) == Decision::KillAll;
+                    seen.push(e);
+                }
+                stop
+            }));
+        });
+        self.monitor = monitor;
+        for e in seen {
+            self.on_user_event(e)?;
+        }
+        Ok(out.unwrap_or(failed))
+    }
+
+    /// The user's own undo buttons (`undo.request`, `receipt.get`, ...).
+    pub(crate) fn send_undo(&mut self, ask: &crate::runner::UndoAsk) -> Result<(), String> {
+        use crate::runner::UndoAsk;
+        let task = |t: &String| undo::UndoTaskRef { task: t.clone() };
+        let request = |scope, task| undo::UndoRequest { scope, task };
+        match ask {
+            UndoAsk::Last => self.send(ev::UNDO_REQUEST, &request(undo::UndoScope::Last, None)),
+            UndoAsk::Task(t) => self.send(ev::UNDO_REQUEST, &request(undo::UndoScope::Task, Some(t.clone()))),
+            UndoAsk::Keep(t) => self.send(ev::UNDO_KEEP, &task(t)),
+            UndoAsk::Receipt(t) => self.send(ev::RECEIPT_GET, &task(t)),
+            UndoAsk::Demo => self.send(ev::DEMO_START, &json!({})),
+            UndoAsk::Recover => Ok(()), // the brain says it unasked
+        }
     }
 
     /// A UI's view of the session. Events are delivered on the session's thread.
@@ -753,14 +935,20 @@ impl<T: Transport> Client<T> {
     }
 
     /// Reply for a confirmation and tell the UI it is over.
-    fn close_confirm(&mut self, id: &str, approved: bool, reason: &'static str) -> Result<(), String> {
+    fn close_confirm(
+        &mut self,
+        id: &str,
+        approved: bool,
+        by: Option<undo::By>,
+        reason: &'static str,
+    ) -> Result<(), String> {
         self.pending.retain(|(p, _)| p != id);
         self.send(
             ev::CONFIRM_REPLY,
             &ConfirmReply {
                 confirm_id: id.to_string(),
                 approved,
-                by: None,
+                by: by.filter(|_| self.undo_on),
             },
         )?;
         self.notify(UiEvent::ConfirmClosed {
@@ -784,6 +972,7 @@ impl<T: Transport> Client<T> {
                 self.close_confirm(
                     &a.confirm_id,
                     approved,
+                    Some(a.by),
                     if self.stopped { "stopped" } else { "answered" },
                 )?;
             }
@@ -796,7 +985,7 @@ impl<T: Transport> Client<T> {
             .map(|(id, _)| id.clone())
             .collect();
         for id in late {
-            self.close_confirm(&id, false, "timeout")?;
+            self.close_confirm(&id, false, None, "timeout")?;
         }
         Ok(())
     }
@@ -809,7 +998,7 @@ impl<T: Transport> Client<T> {
     fn deny_pending(&mut self) -> Result<(), String> {
         let ids: Vec<String> = self.pending.iter().map(|(id, _)| id.clone()).collect();
         for id in ids {
-            self.close_confirm(&id, false, "stopped")?;
+            self.close_confirm(&id, false, None, "stopped")?;
         }
         Ok(())
     }
@@ -959,7 +1148,12 @@ impl<T: Transport> Client<T> {
     }
 
     fn execute(&mut self, c: &WireCommand) -> CommandResult {
+        self.posted = false;
         let outcome = self.run(c);
+        let undo = match &c.journal_id {
+            Some(id) if self.undo_on => Some(self.undo_after(id, &c.line, &outcome)),
+            _ => None,
+        };
         self.last_ran = Some(c.cmd_id.clone());
         self.last_ran_at = Some(Instant::now());
         self.focus_settled = false;
@@ -971,7 +1165,7 @@ impl<T: Transport> Client<T> {
                 at,
                 error: None,
                 observed: Some(observed),
-                undo: None,
+                undo,
             },
             Err(error) => CommandResult {
                 cmd_id: c.cmd_id.clone(),
@@ -979,7 +1173,7 @@ impl<T: Transport> Client<T> {
                 at,
                 error: Some(error),
                 observed: None,
-                undo: None,
+                undo,
             },
         }
     }
@@ -1081,6 +1275,7 @@ impl<T: Transport> Client<T> {
         {
             return Err(privacy::SECURE_FIELD.into());
         }
+        self.undo_check(c, &line)?;
         let via = self.post(&c.cmd_id, &events, target)?;
         if !matches!(
             line,
@@ -1104,6 +1299,7 @@ impl<T: Transport> Client<T> {
         events: &[plan::PlannedEvent],
         target: Option<TargetBinding>,
     ) -> Result<&'static str, String> {
+        self.posted = true;
         self.b.input.post(events, self.cfg.mode, target).inspect_err(|e| {
             // Part of the events may have gone out: let go of anything
             // the agent still holds before reporting the failure.
@@ -1295,6 +1491,7 @@ impl<T: Transport> Client<T> {
             };
             return Ok(json!({ "via": "dry-run", "planned": [format!("ax {verb} #{n}")], "element": read_back }));
         }
+        self.undo_check(c, line)?;
         // Focus moves to this element (or stays where it was if acting fails).
         self.clicked = None;
         let secure = current.role == privacy::SECURE_ROLE;
@@ -1305,6 +1502,7 @@ impl<T: Transport> Client<T> {
             if c.confirmed != Some(true) {
                 return Err(privacy::SECURE_FIELD.into());
             }
+            self.posted = true;
             self.b.ax.act(target, &current, &AxAction::Focus)?;
             self.secure_focus = true;
             let events = plan::plan(&Line::Type { text: text.clone() }, &m)?;
@@ -1312,6 +1510,7 @@ impl<T: Transport> Client<T> {
             self.record_action();
             return Ok(json!({ "via": via, "element": read_back }));
         }
+        self.posted = true;
         let via = self.b.ax.act(target, &current, &action)?;
         self.secure_focus = secure;
         self.record_action();
@@ -1516,5 +1715,153 @@ mod tests {
         let err = c.start(Duration::from_millis(30)).expect_err("nothing was sent");
         assert!(err.contains("no session.created"), "{err}");
         assert!(t0.elapsed() < Duration::from_secs(5));
+    }
+
+    // Undo at the session's level; the reading and writing itself is tested
+    // in undo_tests.rs, the whole way through the brain in brain_e2e.rs.
+    mod undo {
+        use super::*;
+        use crate::fakes::{self, FakeHandles};
+        use crate::privacy::{AxNode, CaptureScope};
+        use crate::runner::FAKE_TARGET;
+        use crate::transport::{Incoming, MemTransport};
+
+        fn field(title: &str, value: &str, secure: bool) -> AxNode {
+            AxNode {
+                role: "field".into(),
+                title: Some(title.into()),
+                value: Some(value.into()),
+                enabled: true,
+                focused: true,
+                secure,
+                owner: Some(FAKE_TARGET),
+                rect: [100, 200, 200, 30],
+                ..Default::default()
+            }
+        }
+
+        fn app(control: AxNode) -> (Client<MemTransport>, MemTransport, FakeHandles) {
+            let (transport, brain) = crate::transport::mem_pair();
+            let (backends, h) = fakes::backends(Some(FAKE_TARGET));
+            *h.ax_live.borrow_mut() = true;
+            *h.tree.borrow_mut() = vec![AxNode {
+                role: "window".into(),
+                title: Some("Form".into()),
+                enabled: true,
+                owner: Some(FAKE_TARGET),
+                rect: [100, 100, 800, 500],
+                children: vec![control],
+                ..Default::default()
+            }];
+            let mut cfg = ClientConfig::new("openpa-test/0.1");
+            cfg.mode = Mode::Background;
+            cfg.undo = true;
+            cfg.scope = CaptureScope::Private {
+                display: 1,
+                binding: FAKE_TARGET,
+                name: "FixtureApp".into(),
+            };
+            let mut c = Client::new(cfg, transport, backends);
+            c.undo_on = true;
+            (c, brain, h)
+        }
+
+        fn next(brain: &mut MemTransport, kind: &str) -> Value {
+            loop {
+                match brain.recv(Duration::from_millis(100)).unwrap() {
+                    Some(Incoming::Text(t)) => {
+                        let v: Value = serde_json::from_str(&t).unwrap();
+                        if v["type"] == kind {
+                            return v["data"].clone();
+                        }
+                    }
+                    Some(_) => {}
+                    None => panic!("no {kind}"),
+                }
+            }
+        }
+
+        fn event(kind: &str, data: Value) -> BrainEvent {
+            let env = json!({"type": kind, "id": "e", "session": "s_1", "ts": 1.0, "data": data});
+            BrainEvent::parse(&env.to_string()).unwrap()
+        }
+
+        fn typing(seq: u32) -> Value {
+            json!({"cmd_id": "c1", "line": "type \"x\"", "mode": "background", "frame_seq": seq, "journal_id": "j1"})
+        }
+
+        fn prepare(c: &mut Client<MemTransport>, brain: &mut MemTransport) -> Value {
+            let ask = json!({"id": "j1", "cmd": {"cmd_id": "c1", "line": "type \"x\"", "mode": "background"}});
+            c.handle(&event(ev::UNDO_PREPARE, ask)).unwrap();
+            next(brain, ev::UNDO_PREPARED)
+        }
+
+        #[test]
+        fn a_line_whose_field_changed_since_it_was_read_is_not_run() {
+            let (mut c, mut brain, h) = app(field("Title", "Dear ", false));
+            assert!(c.capture_once().unwrap());
+            let read = prepare(&mut c, &mut brain);
+            assert_eq!(
+                (read["restorable"].clone(), read["before"].clone()),
+                (json!(true), json!("Dear "))
+            );
+            h.tree.borrow_mut()[0].children[0].value = Some("Dear Bob".into());
+            let seq = c.frames.back().unwrap().0;
+            c.handle(&event(ev::COMMANDS, json!({"cmds": [typing(seq)]}))).unwrap();
+            let r = next(&mut brain, ev::COMMAND_RESULTS)["results"][0].clone();
+            assert_eq!(
+                (r["ok"].clone(), r["error"].clone()),
+                (json!(false), json!("stale_target"))
+            );
+            assert_eq!(r["undo"]["outcome"], "failed", "{r}");
+            assert!(h.posted.borrow().is_empty());
+        }
+
+        #[test]
+        fn a_password_is_not_read_and_not_undoable() {
+            let (mut c, mut brain, _h) = app(field("PIN", "secret", true));
+            let read = prepare(&mut c, &mut brain);
+            assert_eq!(read["restorable"], false);
+            assert!(!read.to_string().contains("secret"), "{read}");
+        }
+
+        #[test]
+        fn esc_twice_stops_an_undo_before_the_next_write() {
+            let (mut c, mut brain, h) = app(field("Title", "Dear ", false));
+            let read = prepare(&mut c, &mut brain);
+            let mut keys = Some([1.0, 1.2].map(|t| UserEvent {
+                kind: crate::safety::UserEventKind::KeyDown { escape: true },
+                tag: 0,
+                t,
+            }));
+            c.set_user_monitor(Box::new(move || keys.take().map(|k| k.to_vec()).unwrap_or_default()));
+            let ask = json!({"id": "j1", "target": read["target"], "kind": "text", "expect": "Dear ", "value": "old"});
+            c.handle(&event(ev::UNDO_RESTORE, ask.clone())).unwrap();
+            assert_eq!(next(&mut brain, ev::UNDO_RESTORED)["outcome"], "failed");
+            assert_eq!(h.tree.borrow()[0].children[0].value.as_deref(), Some("Dear "));
+            assert!(c.stopped());
+            // And nothing after it.
+            c.handle(&event(ev::UNDO_RESTORE, ask)).unwrap();
+            assert_eq!(next(&mut brain, ev::UNDO_RESTORED)["outcome"], "failed");
+        }
+
+        #[test]
+        fn without_the_owner_token_nothing_is_offered_and_nothing_answered() {
+            let (mut c, mut brain, h) = app(field("Title", "Dear ", false));
+            c.undo_on = false;
+            created(&mut brain);
+            c.start(Duration::from_secs(1)).unwrap();
+            let create = next(&mut brain, "session.create");
+            assert!(
+                !create["capabilities"].to_string().contains(UNDO_CAPABILITY),
+                "{create}"
+            );
+            let target = json!({"pid": 4242, "started": 1.0, "app": "FixtureApp", "bundle": "fixtureapp.exe",
+                "window": "Form", "role": "field", "label": "Title", "identifier": "", "path": ""});
+            let ask = json!({"id": "j1", "target": target, "kind": "text", "expect": "Dear ", "value": "old"});
+            c.handle(&event(ev::UNDO_RESTORE, ask)).unwrap();
+            assert!(brain.recv(Duration::from_millis(30)).unwrap().is_none());
+            assert_eq!(h.tree.borrow()[0].children[0].value.as_deref(), Some("Dear "));
+        }
     }
 }
