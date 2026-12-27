@@ -96,7 +96,7 @@ The licence is the one its maker gives the model. The two `onnx-community` repos
 
 ## On-device speech engine
 
-Both apps' brains ship it, with the same pinned versions (`local-stt` in `pyproject.toml`). Each package's licence file is inside its folder in the installed brain.
+Both apps' brains use the same pinned versions (`local-stt` in `pyproject.toml`) and ship them, except numpy on Windows (below). Each package's licence file is inside its folder in the installed brain.
 
 | Package | Made by | Licence |
 |---|---|---|
@@ -111,9 +111,15 @@ Both apps' brains ship it, with the same pinned versions (`local-stt` in `pyproj
 
 ### Microsoft's Visual C++ runtime on Windows
 
-The speech engine needs `msvcp140.dll` and `msvcp140_1.dll`. Open PA does not add them to its installer. Microsoft allows [passing these files on](https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files) only to licensed Visual Studio users, unmodified and under the Visual Studio licence terms. Most PCs already have them; on one that doesn't, the app names Microsoft's own [download](https://aka.ms/vc14/vc_redist.x64.exe).
+Microsoft allows [passing these files on](https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files) only to licensed Visual Studio users, under the Visual Studio licence terms. Three places need them, and each is handled apart:
 
-Two packages made by others already carry Microsoft files, unchanged by us: the embeddable Python from python.org has `vcruntime140.dll` and `vcruntime140_1.dll` (the terms are in its `LICENSE.txt`), and numpy's Windows wheel has a renamed copy of `msvcp140.dll`, which its own licence file does not mention.
+| Files | Needed by | What Open PA does |
+|---|---|---|
+| `vcruntime140.dll`, `vcruntime140_1.dll` | Python | Ships them inside python.org's embeddable Python, unchanged. [Python's documentation](https://docs.python.org/3.13/using/windows.html#the-embeddable-package) offers that package for use in another program's installer. Its `LICENSE.txt` ("Additional Conditions for this Windows binary build") allows passing it on if the notices stay, nothing suggests Microsoft made or endorses the program, it goes only to Windows, and the program is not harmful. The installer shows that text before you accept, and it stays in `brain\python\LICENSE.txt` |
+| A renamed copy of `msvcp140.dll` | numpy, whose Windows wheel carries it | Does not ship it: numpy's licence file does not mention this Microsoft file, so nothing says we may pass it on. The first speech model you download also gets numpy's own wheel from PyPI, checked against a fixed SHA-256 |
+| `msvcp140.dll`, `msvcp140_1.dll` | onnxruntime | Does not ship them. If the PC lacks them the app names Microsoft's own [download](https://aka.ms/vc14/vc_redist.x64.exe) |
+
+This is our reading of the published terms, not legal advice.
 
 ## Packages fetched at build time
 
