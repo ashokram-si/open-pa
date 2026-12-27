@@ -214,13 +214,18 @@ def settled(ask, limit=2.0) -> int:
     return denied
 
 
+def is_apples_speech(path: str) -> bool:
+    """This Mac's own one. An iPhone Simulator runs another of the same name."""
+    return path.startswith("/System/") and path.endswith("/localspeechrecognition")
+
+
 def apples_speech() -> set[int]:
     """The macOS processes that write the words; raises when one may use the network."""
-    lib, pids, name = ctypes.CDLL("/usr/lib/libproc.dylib"), (ctypes.c_int * 8192)(), ctypes.create_string_buffer(64)
+    lib, pids, path = ctypes.CDLL("/usr/lib/libproc.dylib"), (ctypes.c_int * 8192)(), ctypes.create_string_buffer(4096)
     check = ctypes.CDLL("/usr/lib/libSystem.dylib").sandbox_check
     found = set()
     for p in pids[: max(0, lib.proc_listallpids(pids, ctypes.sizeof(pids)))]:
-        if lib.proc_name(p, name, 64) > 0 and name.value == b"localspeechrecognition":
+        if lib.proc_pidpath(p, path, 4096) > 0 and is_apples_speech(os.fsdecode(path.value)):
             denied = settled(lambda p=p: check(p, b"network-outbound", 0))
             if denied == 0:
                 raise SystemExit(f"macOS speech recognition (process {p}) may use the network")
