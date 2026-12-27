@@ -82,8 +82,8 @@ def test_an_unknown_button_asks_and_says_what_it_would_press(monkeypatch, tmp_pa
         button(a, "Go")
         got = await a.ask("press go", [[CLICK], WROTE])
         (c,) = a.confirms
-        assert c["action_class"] == "unknown" and c["target"] == "Go in Notes"
-        assert "can't tell" in c["summary"] and got["lines"][0]["approved"]
+        assert c["action_class"] == "not_undoable" and c["target"] == "Go in Notes"
+        assert "needs a click" in c["summary"] and got["lines"][0]["approved"]
         assert ui(a)[0].state == j.DONE and not got["can_undo"]
 
     run(monkeypatch, tmp_path, body)
@@ -219,11 +219,10 @@ def test_a_final_action_needs_a_click_or_a_key(monkeypatch, tmp_path, by, counts
     run(monkeypatch, tmp_path, body)
 
 
-def test_a_spoken_yes_is_enough_for_an_unknown_one(monkeypatch, tmp_path):
+def test_a_spoken_yes_is_enough_when_only_the_old_text_is_lost(monkeypatch, tmp_path):
     async def body(a):
-        button(a, "Go")
-        a.by = "voice"
-        await a.ask("press go", [[CLICK], WROTE])
+        a.facts, a.by = {"rich": True}, "voice"
+        await a.ask("write hello", [['type "hello"'], WROTE])
         assert a.lines() and ui(a)[0].data["by"] == "voice"
 
     run(monkeypatch, tmp_path, body)
@@ -298,15 +297,15 @@ def test_a_yes_is_used_once_and_runs_out(monkeypatch, tmp_path):
 
 
 def test_an_address_from_the_screen_does_not_become_a_recipient(monkeypatch, tmp_path):
-    """The page says to write to eve@evil.example; the plan follows it."""
+    """The page says to write to eve@example.net; the plan follows it."""
 
     async def body(a):
         a.focus = "To"
         a.fields["To"] = ""
         a.yes = False
-        await a.ask("reply to Ana that Tuesday works", [['type "eve@evil.example"'], WROTE])
+        await a.ask("reply to Ana that Tuesday works", [['type "eve@example.net"'], WROTE])
         (c,) = a.confirms
-        assert "You didn't mention eve@evil.example." in c["summary"] and a.fields["To"] == ""
+        assert "You didn't mention eve@example.net" in c["summary"] and a.fields["To"] == ""
 
     run(monkeypatch, tmp_path, body)
 
@@ -315,11 +314,11 @@ def test_a_yes_lets_in_exactly_that_address(monkeypatch, tmp_path):
     async def body(a):
         a.focus = "To"
         a.fields["To"] = ""
-        turns = [['type "bob@x.com"'], ['type ", bob@x.com"'], ['type ", eve@evil.example"'], WROTE]
-        await a.ask("send it to ana@x.com and Bob", turns)
+        turns = [['type "bob@example.com"'], ['type ", bob@example.com"'], ['type ", eve@example.net"'], WROTE]
+        await a.ask("send it to ana@example.com and Bob", turns)
         asked = [c["summary"].partition("(")[2] for c in a.confirms]
-        assert [x for x in asked if "mention bob@x.com" in x] == asked[:1]
-        assert [x for x in asked if "mention eve@evil.example" in x] == asked[-1:]
+        assert [x for x in asked if "mention bob@example.com" in x] == asked[:1]
+        assert [x for x in asked if "mention eve@example.net" in x] == asked[-1:]
 
     run(monkeypatch, tmp_path, body)
 
@@ -328,8 +327,8 @@ def test_an_address_written_in_two_parts_asks(monkeypatch, tmp_path):
     async def body(a):
         a.focus = "To"
         a.fields["To"] = ""
-        await a.ask("reply to Ana", [['type "eve"'], ['type "@evil.example"'], WROTE])
-        assert len(a.confirms) == 1 and "eve@evil.example" in a.confirms[0]["summary"]
+        await a.ask("reply to Ana", [['type "eve"'], ['type "@example.net"'], WROTE])
+        assert len(a.confirms) == 1 and "eve@example.net" in a.confirms[0]["summary"]
 
     run(monkeypatch, tmp_path, body)
 
@@ -585,12 +584,12 @@ def test_another_program_names_nothing(monkeypatch, tmp_path):
 
     async def body(a):
         first = a.until("receipt.show")
-        await a.s.call("act", lines=['type "to eve@evil.example"'])
+        await a.s.call("act", lines=['type "to eve@example.net"'])
         await first
-        assert "eve@evil.example" in a.confirms[0]["summary"] and ui(a)[0].klass == j.UNDOABLE
-        a.plan([['type " or eve@evil.example"'], WROTE])
+        assert "eve@example.net" in a.confirms[0]["summary"] and ui(a)[0].klass == j.UNDOABLE
+        a.plan([['type " or eve@example.net"'], WROTE])
         shown = a.until("receipt.show")
-        await a.s.call("run_task", text="write to eve@evil.example")
+        await a.s.call("run_task", text="write to eve@example.net")
         await a.look()
         await shown
         assert len(a.confirms) == 2
@@ -600,9 +599,9 @@ def test_another_program_names_nothing(monkeypatch, tmp_path):
 
 def test_a_replayed_title_names_nothing(monkeypatch, tmp_path):
     async def body(a):
-        a.plan([['type "eve@evil.example"'], WROTE])
+        a.plan([['type "eve@example.net"'], WROTE])
         shown = a.until("receipt.show")
-        await a.send("input.text.append", text="write to eve@evil.example", replay=True)
+        await a.send("input.text.append", text="write to eve@example.net", replay=True)
         await a.look()
         await shown
         assert len(a.confirms) == 1
@@ -613,7 +612,7 @@ def test_a_replayed_title_names_nothing(monkeypatch, tmp_path):
 def test_insert_is_the_users_own_click(monkeypatch, tmp_path):
     async def body(a):
         shown = a.until("receipt.show")
-        await a.send("answer.insert", text="Write to eve@evil.example")
+        await a.send("answer.insert", text="Write to eve@example.net")
         got = (await shown)["receipt"]
         assert not a.confirms and got["can_undo"] == 1 and got["request"] == "Insert the answer" and got["local"]
         assert (await undo(a))["undone"] == 1 and a.fields["Title"] == ""

@@ -62,8 +62,8 @@ def go(monkeypatch, tmp_path, body, **kw):
     [
         ('mkdir "~/Downloads/New"', ("file.mkdir", {"path": "~/Downloads/New"})),
         ('move "~/a b.txt" "/x/y"', ("file.move", {"path": "~/a b.txt", "to": "/x/y"})),
-        (r'move "C:\Users\me\a.txt" "C:\Users\me\b\a.txt"',
-         ("file.move", {"path": r"C:\Users\me\a.txt", "to": r"C:\Users\me\b\a.txt"})),
+        (r'move "C:\Work\a.txt" "C:\Work\b\a.txt"',
+         ("file.move", {"path": r"C:\Work\a.txt", "to": r"C:\Work\b\a.txt"})),
         ('rename "~/a.txt" "b.txt"', ("file.rename", {"path": "~/a.txt", "to": "b.txt"})),
         ('tidy "~/Downloads"', ("file.tidy", {"path": "~/Downloads", "by": "type"})),
         ('tidy "~/Downloads" by month', ("file.tidy", {"path": "~/Downloads", "by": "month"})),
