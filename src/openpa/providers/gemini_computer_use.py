@@ -234,7 +234,7 @@ def action_to_lines(
         else:
             pt = _extract_xy(data, width, height)
             if pt is None:
-                pt = denormalize_point(500, 500, width, height)
+                return [_unsupported_say(action, data, "missing or invalid x/y")]
         direction = str(data.get("direction", "down")).strip().lower()
         raw_mag = data.get("magnitude_in_pixels", data.get("magnitude", DEFAULT_SCROLL_MAGNITUDE))
         try:
@@ -253,6 +253,10 @@ def action_to_lines(
         return [f"scroll {pt[0]} {pt[1]} {dx} {dy}"]
 
     if action in {"type", "type_text_at"}:
+        for flag in ("clear_before_typing", "press_enter"):
+            # The text "false" is true in Python: clear and Enter need a real bool.
+            if data.get(flag) is not None and not isinstance(data[flag], bool):
+                return [_unsupported_say(action, data, f"invalid {flag} {data[flag]!r}")]
         lines: list[str] = []
         if "x" in data and "y" in data:
             pt = _extract_xy(data, width, height)
@@ -265,7 +269,11 @@ def action_to_lines(
         text = data.get("text")
         if isinstance(text, str) and text:
             for idx in range(0, len(text), MAX_TYPE_CHARS):
-                lines.append(f"type {quote_arg(text[idx : idx + MAX_TYPE_CHARS])}")
+                chunk = text[idx : idx + MAX_TYPE_CHARS]
+                if idx and text[idx - 1] == "\r":
+                    chunk = chunk.removeprefix("\n")  # the CR before it already typed this line break
+                if chunk:
+                    lines.append(f"type {quote_arg(chunk)}")
         if data.get("press_enter"):
             lines.append("press return")
         if not lines:
@@ -549,7 +557,7 @@ class GeminiComputerUseProvider:
                     not yielded
                     and not retried
                     and is_thinking_rejection(exc)
-                    and _drop_thinking_for_retry(payload, exc)
+                    and _drop_thinking_for_retry(payload, exc, max_tokens)
                 ):
                     retried = True
                     self.timing = StreamTiming()

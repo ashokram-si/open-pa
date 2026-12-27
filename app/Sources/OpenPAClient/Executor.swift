@@ -354,7 +354,11 @@ public final class Executor {
 
     // MARK: - Target resolution
 
-    public func targetPID(at point: CGPoint?) -> pid_t? {
+    public func targetPID(at point: CGPoint?) -> pid_t? { targetPID(at: point, waitForLaunch: true) }
+
+    /// `waitForLaunch` false: asked on the main thread, which is where a
+    /// launch completes, so waiting there only froze the app (freefall 3444).
+    func targetPID(at point: CGPoint?, waitForLaunch: Bool) -> pid_t? {
         if let name = targetApp {
             return Apps.find(name)?.processIdentifier
         }
@@ -362,7 +366,7 @@ public final class Executor {
         if let path = launchingPath {
             // A Background `open` of an app still launching: its keys wait for
             // it, and never go to the app used before or the one in front.
-            guard let pid = waitRunning(path) else { return nil }
+            guard waitForLaunch, let pid = waitRunning(path) else { return nil }
             launchingPath = nil
             lastPID = pid
             return pid
@@ -636,6 +640,7 @@ public final class Executor {
         let web = planned.contains(where: { $0.kind == .mouseDown }) && webContentApp(pid)
         if web { exposeWebTree(pid) }
 
+        var row: AXRowTarget?  // not selected yet, and the events below should
         // AX first.
         switch preferAX ? cmd : .wait(ms: 0) {
         case .click(_, _, let button, let count) where button == .left && count == 1:
@@ -647,6 +652,17 @@ public final class Executor {
                 while clock.now() < deadline {
                     usleep(50_000)
                     if let out = axClickAt(pid, p, web, planned) { return out }
+                }
+                // A sidebar or list row has no press, and many apps ignore a
+                // click posted to them: select it (freefall 1297).
+                if !web, held.isEmpty, let r = rowAt(pid, p), r.isSelected() == false {
+                    let t = clock.now()
+                    if r.select() {
+                        if confirmed(within: axTypeSettleTimeout, r.isSelected) == true {
+                            return ExecOutcome(ok: true, via: "ax-select", postedAt: t, planned: planned, cursor: cursor)
+                        }
+                        row = r
+                    }  // else a row that cannot be selected: nothing to check afterwards
                 }
             }
         case .type(let text):
@@ -684,6 +700,10 @@ public final class Executor {
         }
 
         // Fallback: events to the process; the real pointer stays put.
+        var typed: (field: AXTextField, value: String, range: NSRange?, count: Int)?
+        if case .type(let text) = cmd, !text.isEmpty, let f = typedField(app), !f.isSecure, let v = f.readValue() {
+            typed = (f, v, f.readRange(), text.count)
+        }
         let t = clock.now()
         do {
             try postAll(planned, to: .process(pid))
@@ -693,6 +713,25 @@ public final class Executor {
             return fail("\(error)")
         }
         var observed: [String: String] = ["pid": String(pid)]
+        // The app got the events; whether it took them shows only in what it
+        // shows next (freefall 214, 1297).
+        if let typed {
+            // The same words over a selection of them only move the caret.
+            let arrived = confirmed(within: typedReadback(typed.count)) {
+                typed.field.readValue().map { $0 != typed.value || typed.field.readRange() != typed.range }
+            }
+            if arrived == false {
+                return ExecOutcome(ok: false, error: Self.typeNoEffect, via: "pid-events", postedAt: t,
+                                   observed: observed, planned: planned, cursor: cursor)
+            }
+            if arrived == nil { observed["unchecked"] = "the field's text could not be read back" }
+        } else if case .type(let text) = cmd, !text.isEmpty {
+            observed["unchecked"] = "no field whose text can be read has the focus"
+        }
+        if let row, confirmed(within: typedReadback(0), row.isSelected) == false {
+            return ExecOutcome(ok: false, error: Self.clickNoEffect, via: "pid-events", postedAt: t,
+                               observed: observed, planned: planned, cursor: cursor)
+        }
         if let f = app.focused { observed.merge(f.summary.mapValues { $0 }, uniquingKeysWith: { a, _ in a }) }
         return ExecOutcome(ok: true, via: planned.isEmpty ? "noop" : "pid-events", postedAt: t, observed: observed, planned: planned, cursor: cursor)
     }
@@ -945,6 +984,66 @@ public final class Executor {
         }
         return nil
     }
+
+    /// The focused text field of the app that typed keys go to. Replaceable in
+    /// tests.
+    lazy var typedField: (AXNode) -> AXTextField? = { app in
+        guard let node = app.focused, node.isText, node.pid == app.pid else { return nil }
+        return AXTextField(node)
+    }
+    /// How long a field may take to show keys posted to its app, for a text of
+    /// this length. Replaceable in tests.
+    var typedReadback: (Int) -> TimeInterval = { min(3, 0.5 + 0.01 * Double($0)) }
+
+    /// A table, list or sidebar row: a click selects it, it has no press.
+    struct AXRowTarget {
+        var isSelected: () -> Bool?  // nil: the row does not say
+        var select: () -> Bool
+    }
+
+    /// The row at a global point in `pid`. Replaceable in tests.
+    lazy var rowAt: (pid_t, CGPoint) -> AXRowTarget? = { pid, p in
+        var node = Self.appForHitTest(pid).elementOrDeepest(at: p)
+        for _ in 0..<5 {
+            guard let n = node, !["AXWebArea", "AXWindow", "AXApplication"].contains(n.role) else { return nil }
+            if n.role == "AXRow" {
+                return AXRowTarget(isSelected: { (n.attr(kAXSelectedAttribute) as? NSNumber)?.boolValue }, select: {
+                    if n.isSettable(kAXSelectedAttribute), n.set(kAXSelectedAttribute, kCFBooleanTrue) { return true }
+                    var list = n.parent
+                    for _ in 0..<3 {
+                        guard let l = list else { break }
+                        if l.isSettable(kAXSelectedRowsAttribute) {
+                            return l.set(kAXSelectedRowsAttribute, [n.element] as CFArray)
+                        }
+                        list = l.parent
+                    }
+                    return false
+                })
+            }
+            node = n.parent
+        }
+        return nil
+    }
+
+    /// True once `check` says so, looked at every 20 ms for `seconds`; false
+    /// when it said no to the end; nil when it could never tell.
+    func confirmed(within seconds: TimeInterval, _ check: () -> Bool?) -> Bool? {
+        let deadline = clock.now() + seconds
+        var known = false
+        while true {
+            switch check() {
+            case true?: return true
+            case false?: known = true
+            case nil: break
+            }
+            if clock.now() >= deadline { return known ? false : nil }
+            axTypeSleep(20_000)
+        }
+    }
+    static let typeNoEffect = "type_no_effect: the field's text did not change, so the app did not take the "
+        + "keys; look at a new screenshot before typing it again"
+    public static let clickNoEffect = "click_no_effect: the row under the point is still not selected, so the app "
+        + "did not take the click; use another control, a menu or a keyboard shortcut, or ask the user to switch to Drive mode"
 
     /// One axis of a scroll area, behind a seam for tests: its scroll bar's
     /// value (0 at the top or left edge, 1 at the end) and how far the
@@ -1327,6 +1426,16 @@ public final class Executor {
     public var targetBrowser: () -> URL? = { nil }
     public var defaultHandler: (URL) -> URL? = { NSWorkspace.shared.urlForApplication(toOpen: $0) }
 
+    /// The app this task opened last; the session forgets it with the task.
+    /// A web page then opens there when it is a browser (freefall 3366).
+    public var openedApp: URL?
+    /// By bundle id: Safari's real path is not the one in Applications.
+    public var isBrowser: (URL, URL) -> Bool = { app, page in
+        guard let id = Bundle(url: app)?.bundleIdentifier?.lowercased() else { return false }
+        return NSWorkspace.shared.urlsForApplications(toOpen: page)
+            .contains { Bundle(url: $0)?.bundleIdentifier?.lowercased() == id }
+    }
+
     /// With a target app, `open` may only bring that app forward.
     func isTargetApp(_ path: String) -> Bool {
         guard let t = targetApp?.lowercased() else { return true }
@@ -1354,6 +1463,8 @@ public final class Executor {
                         return fail("off_target_app")
                     }
                     browser = app
+                } else if url.scheme?.lowercased() != "mailto", let opened = openedApp, isBrowser(opened, url) {
+                    browser = opened
                 }
                 target = .link(url: url, browser: browser)
             } else {
@@ -1382,6 +1493,11 @@ public final class Executor {
         let t = clock.now()
         let forward = mode == .drive || (mode == .background && activate && kind != "url" && kind != "draft")
         if let err = performOpen(target, forward) { return fail(err) }
+        switch target {
+        case .app(let path): openedApp = URL(fileURLWithPath: path)
+        case .folder: openedApp = nil
+        case .link: break
+        }
         // Background opens without bringing the app forward, so nothing says
         // where the next keys go: a `press cmd+l` straight after `open
         // "Safari"` came back as no_target_app, or went to the app used before.
@@ -1404,7 +1520,9 @@ public final class Executor {
                 }
             case .link(let url, let browser):
                 // A following key must not go to the app used before the link.
-                lastPID = (browser ?? defaultHandler(url)).flatMap { runningPID($0.path) }
+                let handler = (browser ?? defaultHandler(url))?.path
+                lastPID = handler.flatMap { runningPID($0) }
+                if lastPID == nil { launchingPath = handler }  // its keys wait for it (freefall 3238)
             case .folder: break
             }
         }
@@ -1463,7 +1581,7 @@ public final class Executor {
         let deadline = Date().addingTimeInterval(launchWait)
         while true {
             if let pid = runningPID(path) { return pid }
-            if Date() >= deadline { return nil }
+            if !(Date() < deadline) { return nil }
             usleep(50_000)
         }
     }

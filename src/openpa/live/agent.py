@@ -33,7 +33,7 @@ from ..redact import describe_error
 from ..types import Frame, ToolSpec
 from .base import PER_MINUTE, LiveBackend, LiveEvent, Usage
 from .echo import TranscriptEcho, word_count
-from .resolve import Found, Resolver
+from .resolve import TEXT_ROLES, Ambiguous, Found, Resolver, ax_role
 
 _DEFAULT_TURN = "Act with tools as soon as the request is clear, even mid-sentence; harmless steps need no permission. Keep spoken replies to a few words and never read out coordinates."
 _SPOKEN_TURN = (
@@ -50,7 +50,8 @@ LIVE_PROMPT = f"""You are Open PA, a voice and screen assistant on the user's {
 
 Tools:
 - act(lines): run Open PA command lines in order, one per item:
-    click @"target"    double @"target"    move @"target"    scroll @"target" 0 5
+    click @"target"    double @"target"    move @"target"    scroll down    scroll up
+  scroll down and scroll up move the page. For one pane or list use scroll @"target" 0 600 (pixels, positive is down).
     type "text"        press enter         press {"ctrl" if sys.platform == "win32" else "cmd"}+a       wait 300
   @"target" is a short description of a visible element ("search field", "Search button", "second result"); Open PA locates it. A ref from find (@t1) also works. Never write pixel coordinates.
   To fill a field: click @"the field", then type "text", then press enter if it should submit.{
@@ -173,6 +174,11 @@ TOOLS = [
     ),
 ]
 
+# `scroll down` / `scroll up` with no target: the middle of the page, this far.
+SCROLL_PX = 600
+_SCROLL_PAGE = re.compile(r"^scroll\s+(down|up)$", re.I)
+# Scrolling over one of these does not scroll the page.
+NOT_SCROLLED = (TEXT_ROLES - {"AXTextArea"}) | {"AXTab", "AXRadioButton", "AXToolbar"}
 _VERB = re.compile(r"^\s*(?:[-*•>]+\s*|\d+[.)]\s+|`+)?([A-Za-z_]+)\b")
 REF = re.compile(r'(?:(?<=^)|(?<=[\s(,]))@(?:"([^"]+)"|\'([^\']+)\'|(t\d+)\b)')
 # Lines whose @"target" / @tN become coordinates: pointer actions, and
@@ -278,6 +284,12 @@ def act_denied(status: str) -> bool:
     if text.startswith("denied"):
         return True
     return (_trailing_group(text) or "").startswith("denied")
+
+
+def drawn(out: list[str]) -> bool:
+    """Every draw line was drawn. Read from the brain's own outcome, never
+    from the words inside a drawing."""
+    return not any(act_failed(o) for o in out)
 
 
 def act_failed(status: str) -> bool:
@@ -518,7 +530,11 @@ class LiveAgent:
                 # never resend it as if it were the screen now.
                 held = getattr(self.s, "frames_held", None) is not None or (f is not None and self.frame_held(f))
                 if f is not None and prev is not None and idle > self.keepalive_s and not held:
-                    await self.backend.send_frame(f)  # keeps the 120 s idle timer away
+                    try:
+                        await self.backend.send_frame(f)  # keeps the 120 s idle timer away
+                    except Exception as exc:
+                        await self._send_failed("screen", exc)
+                        return
                 continue
             # Wait out the gap, but wake early when the user starts talking.
             while (wait := self.frame_gap() - (time.monotonic() - last_sent)) > 0:
@@ -566,17 +582,21 @@ class LiveAgent:
         ), note
 
     async def _events(self) -> None:
-        async for ev in self.backend.events():
-            try:
-                await self._on_event(ev)
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:
-                self.metrics.errors.append(describe_error(exc, 200))
-            if ev.kind == "closed":
-                if self.s.live is self:
-                    await self.s.live_stop(disconnected=True)
-                return
+        try:
+            async for ev in self.backend.events():
+                try:
+                    await self._on_event(ev)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    self.metrics.errors.append(describe_error(exc, 200))
+                if ev.kind == "closed":
+                    break
+        except Exception as exc:  # the stream failed without a closed event
+            self.metrics.errors.append(f"events: {describe_error(exc, 200)}")
+        # However it ended, no reply or tool call can arrive any more.
+        if self.s.live is self:
+            await self.s.live_stop(disconnected=True)
 
     async def _on_event(self, ev: LiveEvent) -> None:
         after_echo = self._after_echo or self.echo_turn  # a speech start clears echo_turn
@@ -673,7 +693,7 @@ class LiveAgent:
                     self._echoed.discard(cid)
                     self._tool_start.pop(cid, None)
                     # Cancelled before it answered: still never run again.
-                    self._answered.setdefault(cid, {"ok": False, "error": "cancelled"})
+                    self._remember(cid, {"ok": False, "error": "cancelled"})
                     if self._tool_tasks.get(cid) is task:
                         self._tool_tasks.pop(cid, None)
 
@@ -859,6 +879,12 @@ class LiveAgent:
         return UNCLEAR if "short" in outcomes else UNHEARD
 
     # ------------------------------------------------------------------- tools
+    def _remember(self, call_id: str, result: dict) -> None:
+        """The answer to a call, for when it is sent again. The first one counts."""
+        self._answered.setdefault(call_id, result)
+        while len(self._answered) > 64:
+            self._answered.pop(next(iter(self._answered)))
+
     async def _tool(self, ev: LiveEvent, due: list[asyncio.Future[str]] | None = None) -> None:
         t0 = self.s.clock.now()
         self.last_tool_t = t0
@@ -923,9 +949,8 @@ class LiveAgent:
 
     async def _reply(self, ev: LiveEvent, result: dict) -> None:
         if ev.call_id:
-            self._answered[ev.call_id] = result
-            while len(self._answered) > 64:
-                self._answered.pop(next(iter(self._answered)))
+            self._answered.pop(ev.call_id, None)
+            self._remember(ev.call_id, result)
         try:
             await self.backend.send_tool_result(ev.call_id, ev.name, result)
         except Exception as exc:
@@ -951,9 +976,13 @@ class LiveAgent:
 
     async def _resolve_line(self, line: str) -> tuple[str | None, str | None]:
         """Replace @"target" / @tN with coordinates. Returns (line, error)."""
+        frame = self.s.ring.newest()
+        middle = f"{frame.width // 2} {frame.height // 2}" if frame else None
+        if middle and (bare := _SCROLL_PAGE.match(line)):
+            return f"scroll {middle} 0 {SCROLL_PX if bare[1].lower() == 'down' else -SCROLL_PX}", None
         m_verb = _VERB.match(line)
         verb = VERB_ALIASES.get(m_verb.group(1).lower(), m_verb.group(1).lower()) if m_verb else ""
-        resolved = line
+        resolved, on_page = line, False
         if verb in REF_VERBS and REF.search(resolved):
             parts: list[str] = []
             pos = 0
@@ -965,6 +994,8 @@ class LiveAgent:
                 desc = m.group(1) or m.group(2)
                 if desc:
                     f = await self.resolver.find(desc)
+                    if isinstance(f, Ambiguous):
+                        return None, f.message
                     if f is None:
                         return None, f"could not find {desc!r} on screen"
                     self._ref(f)
@@ -972,17 +1003,21 @@ class LiveAgent:
                     f = self.refs.get(m.group(3))
                     if f is None:
                         return None, f"unknown ref {m.group(3)}"
-                parts.append(f"{f.x} {f.y}")
+                if verb == "scroll" and middle and ax_role({"role": f.role}) in NOT_SCROLLED:
+                    # The words fit a tab or a field, not the page they name.
+                    parts.append(middle)
+                    on_page = True
+                else:
+                    parts.append(f"{f.x} {f.y}")
                 pos = m.end()
             parts.append(resolved[pos:])
             resolved = "".join(parts)
-        frame = self.s.ring.newest()
         p = parse_line(resolved, width=frame.width if frame else None, height=frame.height if frame else None)
         if isinstance(p, Rejected):
             return None, f"bad line {line!r}: {p.reason}"
         if p is None:
             return None, f"not a command: {line!r}"
-        if p.verb in POINTER:
+        if p.verb in POINTER and not on_page:
             pts = (
                 [(p.args["x1"], p.args["y1"]), (p.args["x2"], p.args["y2"])]
                 if p.verb == "drag"
@@ -1057,6 +1092,8 @@ class LiveAgent:
             while m := REF.search(line):
                 desc = m.group(1) or m.group(2)
                 f = await self.resolver.find(desc) if desc else self.refs.get(m.group(3))
+                if isinstance(f, Ambiguous):
+                    return {"ok": False, "error": f.message}
                 if f is None:
                     return {"ok": False, "error": f"could not find {desc or m.group(3)!r} on screen"}
                 if desc:
@@ -1076,8 +1113,7 @@ class LiveAgent:
             out = await self.s.live_act(ready)
             if any(act_denied(o) for o in out):
                 self.denials += 1
-        failed = any(o.startswith("busy") or "denied" in o or "error" in o or "not drawn" in o for o in out)
-        return {"ok": not failed, "done": out}
+        return {"ok": drawn(out), "done": out}
 
     async def tool_check(self, question: str = "") -> dict:
         if self.last_act_t is not None:

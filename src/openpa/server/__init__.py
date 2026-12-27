@@ -41,9 +41,12 @@ def socket_path(port):
     return directory / f"control-{port}.sock"
 
 
-# The app that starts this brain puts a fresh random token here (public
-# #958). Read once and removed from the environment, so programs the brain
-# starts never inherit it; never logged, never written anywhere.
+# The app that starts this brain gives it a fresh random token (public #958),
+# as the first line on stdin (`serve --owner-token-stdin`). The environment is
+# for a start script that cannot do that: the value is removed here, so
+# programs the brain starts never inherit it, but other programs of this user
+# can still read what a process was started with (freefall 2275). Never
+# logged, never written anywhere.
 OWNER_TOKEN_ENV = "OPENPA_OWNER_TOKEN"
 
 # The token itself never crosses the socket. The app sends a fresh nonce and
@@ -57,6 +60,19 @@ OWNER_BRAIN_ROLE = b"openpa owner brain\n"
 def take_owner_token() -> str | None:
     token = os.environ.pop(OWNER_TOKEN_ENV, None)
     return token if token and len(token) >= 32 else None
+
+
+def read_owner_token(fd: int) -> str:
+    """The first line of `fd`. Not a byte more is read: the end of the same
+    pipe is how the brain learns that the app is gone (exit_with_app)."""
+    os.environ.pop(OWNER_TOKEN_ENV, None)
+    line = b""
+    while len(line) <= 256 and (c := os.read(fd, 1)) and c != b"\n":
+        line += c
+    token = line.removesuffix(b"\r").decode("ascii", "replace")
+    if not 32 <= len(token) <= 256 or not all("!" <= c <= "~" for c in token):
+        raise ValueError("no valid owner token on stdin")
+    return token
 
 
 def owner_proof(token: str, role: bytes, nonce: str) -> str:
@@ -391,9 +407,9 @@ def _all_interfaces(host: str | None) -> bool:
 CLOSE_HANDSHAKE_S = 1.0  # see serve(): fits the shutdown in cli.SHUTDOWN_GRACE_S
 
 
-async def serve(host, port, cfg, on_listening=None, allow_remote=False):
+async def serve(host, port, cfg, on_listening=None, allow_remote=False, owner_token=None):
     check_serve_host(host, port, allow_remote)
-    hub = Hub(cfg, owner_token=take_owner_token())
+    hub = Hub(cfg, owner_token=owner_token or take_owner_token())
     path = socket_path(port)
     # close_timeout: an app that stops reading never answers the close frame;
     # waiting 10 s (the default) for it ran the shutdown into its hard stop.

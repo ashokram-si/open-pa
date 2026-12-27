@@ -24,8 +24,10 @@ import asyncio
 
 import pytest
 
+from openpa.commands import parse_line
 from openpa.safety.gate import SafetyGate
 from openpa.server.dispatch import (
+    SessionBrain,
     DRIVE_HINTS,
     DRIVE_RECOVERABLE,
     RECOVERY_HINTS,
@@ -533,3 +535,31 @@ def test_a_routine_step_refused_as_not_found_keeps_the_link_block_after_the_hand
     assert calls == 1, "the hand-off ran the planner"
     assert done["state"] == "stopped", done
     assert lines == ['type #1 "Jev"'], "the link never went out"
+
+
+@pytest.mark.parametrize("line, code", [('type "Dear Ann"', "type_no_effect"), ("click 10 10", "click_no_effect")])
+def test_input_the_app_dropped_gets_a_new_look_and_counts_as_sent(monkeypatch, line, code):
+    """freefall 214, 1297: the Mac app posted it and saw no effect. The
+    planner is told and looks again; a send in it may still have gone out."""
+    as_brain_host(monkeypatch, "macos")
+    seen = []
+    planner(monkeypatch, [[line, 'done "sent"'], ['done "it is there"']], seen)
+
+    async def run():
+        async with client("background", platform="macos") as (ws, s):
+            s.cfg.provider = "openrouter:test/planner"
+            await send(ws, "input.text.append", text="write to Ann")
+            if line.startswith("type"):  # no element is known to have the focus
+                ask = await until(ws, "confirm.request")
+                await send(ws, "confirm.reply", confirm_id=ask["confirm_id"], approved=True)
+            first = (await until(ws, "computer.commands"))["cmds"][0]
+            await refuse(ws, first, code + ": the text did not change")
+            last = (await until(ws, "computer.commands"))["cmds"][0]
+            assert last["line"] == 'done "it is there"', "the first done was not sent"
+            await ack(ws, last)
+            await until(ws, "task.updated", state="done")
+
+    asyncio.run(run())
+    assert len(seen) == 2 and RECOVERY_HINTS[code] in seen[1][1]
+    assert object.__new__(SessionBrain)._may_have_sent(parse_line(line), code + ": x")
+    assert recoverable(code, "drive") is None

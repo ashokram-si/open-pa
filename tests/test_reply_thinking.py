@@ -66,9 +66,9 @@ def test_a_line_the_model_decided_against_never_runs():
 
 
 def test_a_sentence_of_the_thinking_that_reads_as_a_command_never_runs():
-    # "Press enter to confirm." is a valid press line for the parser.
-    assert isinstance(parse_line("Press enter to confirm."), Command)
-    assert lines("<think>\nThe dialog is open.\nPress enter to confirm.\n</think>\nclick 10 20\n") == ["click 10 20"]
+    # "Press enter" is a valid press line for the parser.
+    assert isinstance(parse_line("Press enter"), Command)
+    assert lines("<think>\nThe dialog is open.\nPress enter\n</think>\nclick 10 20\n") == ["click 10 20"]
 
 
 @pytest.mark.parametrize("chunk", [1, 2, 3, 5, 7, 64, 10_000])

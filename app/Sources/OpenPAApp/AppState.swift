@@ -14,6 +14,7 @@ struct Step: Identifiable, Codable, Equatable {
     var status: Status
     var ok = true
     var via = ""
+    var error: String?  // why it did not run or did not work
     var see: Double?, send: Double?, think: Double?, act: Double?, app: Double?, check: Double?
     var waitedMs: Double?  // confirmation wait inside Act
     var totalMs: Double { [see, send, think, act, app, check].compactMap { $0 }.reduce(0, +) }
@@ -33,6 +34,9 @@ struct TaskRecord: Identifiable, Codable, Equatable {
     var mode: String
     var notes: [String] = []
     var steps: [Step] = []
+    /// It ended on a question for the user. Nil in older records.
+    var needsAnswer: Bool?
+    var question: String? { state == "done" && needsAnswer == true ? notes.last : nil }
     var duration: Double { (ended ?? Date()).timeIntervalSince(started) }
     var landed: Bool { state == "done" }
 
@@ -40,7 +44,7 @@ struct TaskRecord: Identifiable, Codable, Equatable {
         switch state {
         case "active": return (.active, "In progress")
         case "queued": return (.todo, "Queued")
-        case "done": return (.done, "Completed")
+        case "done": return needsAnswer == true ? (.waiting, "Needs an answer") : (.done, "Completed")
         case "stopped": return (.failed, "Stopped")
         case "interrupted": return (.failed, "Interrupted")
         default: return (.todo, "Unknown status")
@@ -74,11 +78,12 @@ enum TaskBook {
             tasks[i].state = t.state
             tasks[i].title = t.title
             if let n = t.notes { tasks[i].notes = n }
+            tasks[i].needsAnswer = t.needsAnswer ? true : nil
             if t.state == "done" || t.state == "stopped" { tasks[i].ended = tasks[i].ended ?? now }
         } else {
             let ended: Date? = t.state == "done" || t.state == "stopped" ? now : nil
             tasks.insert(TaskRecord(id: UUID().uuidString, run: key, title: t.title, state: t.state, started: now, ended: ended,
-                                    mode: mode, notes: t.notes ?? []), at: 0)
+                                    mode: mode, notes: t.notes ?? [], needsAnswer: t.needsAnswer ? true : nil), at: 0)
         }
         tasks = retainingHistory(tasks, session: session)
     }
@@ -1240,7 +1245,7 @@ final class AppState: ObservableObject {
                 self.notify(.reconnected, state: .done)
             }
             // A reconnect keeps Live on, unless the voice now stays on this Mac.
-            if self.live && !self.voiceKeptLocal && !self.voiceStaysLocal {
+            if !self.firstLook && self.live && !self.voiceKeptLocal && !self.voiceStaysLocal {
                 self.liveRan = false
                 s.startLive(provider: LiveProviders.forApp(self.liveProvider))
             } else if self.live {
@@ -1607,6 +1612,10 @@ final class AppState: ObservableObject {
         session?.close()
         session = nil
         status = .off
+        brainReportsSpecs = []  // the demo brain's answers are not the next one's
+        brainReportsSpeech = nil
+        brainReportsVoiceLocal = nil
+        brainReportsScreenLocal = nil
         if !disclosureAccepted && brainIsRunning() && !ai.wanted { stopOwnBrain {} }
         aiKeysChanged()  // a brain that stays gets its keys back
     }
@@ -1922,6 +1931,7 @@ final class AppState: ObservableObject {
     func remember(task: String) {
         memory.record(task: task)
         sendMemory()
+        objectWillChange.send()  // an open Settings pane shows it now (freefall 3116)
     }
 
     /// The planner context for the brain: the memory when on, else "".
@@ -1954,7 +1964,8 @@ final class AppState: ObservableObject {
     }
 
     func commandDone(_ c: WireCommand, _ out: ExecOutcome) {
-        var s = Step(id: c.cmd_id, line: c.line, text: Step.words(for: c.line), status: out.ok ? .done : .failed, ok: out.ok, via: out.via)
+        var s = Step(id: c.cmd_id, line: c.line, text: Step.words(for: c.line), status: out.ok ? .done : .failed, ok: out.ok, via: out.via,
+                     error: out.ok ? nil : out.error)
         if let w = confirmStarted.removeValue(forKey: c.cmd_id) { s.waitedMs = Date().timeIntervalSince(w) * 1000 }
         TaskBook.record(s, session: brainSession, in: &tasks)
     }

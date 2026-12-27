@@ -102,6 +102,18 @@ pub struct Layer<'a> {
     pub keep: [f64; 4],
 }
 
+/// How long ago Windows drew a frame. `drawn` is its `SystemRelativeTime`
+/// (100 ns units of the performance counter), `counter` and `frequency` are
+/// the counter now. A time that is not in the past counts as now.
+pub fn drawn_ago(drawn: i64, counter: i64, frequency: i64) -> std::time::Duration {
+    if frequency <= 0 {
+        return std::time::Duration::ZERO;
+    }
+    let now = i128::from(counter) * 10_000_000 / i128::from(frequency);
+    let ago = (now - i128::from(drawn)).max(0).saturating_mul(100);
+    std::time::Duration::from_nanos(u64::try_from(ago).unwrap_or(0))
+}
+
 /// What reading one window of the target gave.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WindowRead {
@@ -336,6 +348,22 @@ pub fn capture_unavailable(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_frame_is_as_old_as_its_drawing_time_says() {
+        use std::time::Duration;
+        // 10 MHz, the usual counter: one tick is one unit.
+        assert_eq!(drawn_ago(1_000_000, 1_250_000, 10_000_000), Duration::from_millis(25));
+        // Another frequency, and a counter after weeks of uptime.
+        let hz = 3_579_545;
+        assert_eq!(
+            drawn_ago(40_000_000 * 10_000_000 - 160_000, 40_000_000 * hz, hz),
+            Duration::from_millis(16)
+        );
+        // Not in the past, or no counter: drawn now.
+        assert_eq!(drawn_ago(2_000, 1_000, 10_000_000), Duration::ZERO);
+        assert_eq!(drawn_ago(1, 1_000, 0), Duration::ZERO);
+    }
 
     #[test]
     fn one_window_that_refuses_its_capture_is_black_and_the_others_still_make_the_frame() {

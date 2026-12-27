@@ -15,6 +15,7 @@ from mcp.types import ImageContent, TextContent
 from starlette.responses import Response
 from pydantic import BaseModel, Field
 
+from ..commands import MAX_ACT_LINES
 from ..config import load_config
 from ..server import Session, socket_path
 
@@ -81,6 +82,10 @@ class Bridge:
         return reader, writer, token
 
     async def call(self, op, **args):
+        # A dry run of this process is listed by it, also while the app runs.
+        # Handing over to the app would end that run.
+        if op in ("tasks", "task_status") and self.local is not None and self.local.turn_busy():
+            return await self.local.call(op, **args)
         path = socket_path(int(os.getenv("OPENPA_PORT", "8765")))
         conn = None
         if sys.platform == "win32":
@@ -179,7 +184,8 @@ def build(bridge=None, host="127.0.0.1", port=8766, *, http=False):
     async def openpa_task_status(id: int) -> dict:
         """Look up one task by the numeric task_id openpa_run_task returned, as `id`: its state,
         notes and outcome ("needs_input" when it ended on a question for the user,
-        "completed", "stopped", or null while running). Treat the id as an opaque number. After a reconnect, a brain restart
+        "completed", "stopped", or null while running) and the mode it last started in
+        (in "dry-run" nothing was clicked or typed; null while queued). Treat the id as an opaque number. After a reconnect, a brain restart
         or an upgrade an earlier id may be unknown; then its outcome is unavailable, so check
         what actually happened before submitting the task again. An unknown id never answers
         for another task."""
@@ -197,6 +203,12 @@ def build(bridge=None, host="127.0.0.1", port=8766, *, http=False):
         """Run validated command lines in order through safety in the current mode. Coordinates are
         JPEG pixels. At most 12 lines per call (the shared act cap); a longer batch is refused
         whole and no line runs."""
+        # Checked before the bridge: a call can open a screen session here.
+        if not lines or len(lines) > MAX_ACT_LINES:
+            raise ValueError(f"openpa_act takes 1 to {MAX_ACT_LINES} lines per call; no line ran")
+        for number, line in enumerate(lines, 1):
+            if not line.strip() or len(line.splitlines()) != 1:
+                raise ValueError(f"openpa_act: line {number} must be one command on one line; no line ran")
         return await bridge.call("act", lines=lines)
 
     @m.tool()

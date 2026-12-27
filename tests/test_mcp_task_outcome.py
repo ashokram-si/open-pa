@@ -151,3 +151,19 @@ def test_a_zero_random_block_still_starts_ids_at_one(monkeypatch):
     monkeypatch.setattr(server, "_HUB_TASK_BLOCKS", iter([0]))
     hub = Hub(Config())
     assert hub.task_ids() == 1
+
+
+def test_the_mcp_status_says_which_mode_a_task_ran_in():
+    """freefall 3213: a finished dry run read as if the work was done."""
+
+    async def body(session):
+        session.mode = "dry-run"
+        queued = session.tasks.add("later")
+        assert session.describe_mcp(queued)["mode"] is None
+        task = session.tasks.add("open notes", activate=True)
+        session.started_in(task)
+        session.mode = "background"  # the app changes its mode afterwards
+        assert session.describe_mcp(task)["mode"] == "dry-run"
+        assert "mode" not in session.describe(task)  # the app's own message stays as it is
+
+    with_session(body)

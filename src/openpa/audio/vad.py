@@ -136,5 +136,6 @@ class EnergyVAD:
         if self._active and self._buf:
             self._active = False
             pcm, self._buf = bytes(self._buf), bytearray()
+            self._voiced_samples, self._peak_db, self._pre = 0, -120.0, []
             return [VADEvent("end", pcm, self._t)]
         return []
