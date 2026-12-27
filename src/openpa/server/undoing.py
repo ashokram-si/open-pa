@@ -182,6 +182,7 @@ class SessionUndo:
         self.receivers: list[str] = []  # services not on this computer that got something
         self.recordings = 0  # sent to a hosted speech service since the last task
         self.voice: str | None = None  # that service
+        self.observed = 0  # pictures another program (MCP) got since the last task
         self.confirm_by: dict[str, str] = {}  # how each open question was answered
 
     # -- the session
@@ -291,11 +292,23 @@ class SessionUndo:
             return decider
         return Counted(decider, lambda images: self.count("decider", spec, images))
 
-    async def recorded(self, run, request: str, *, user: bool, direct=False, key: str | None = None, show=True, live=None):
+    async def recorded(
+        self,
+        run,
+        request: str,
+        *,
+        user: bool,
+        direct=False,
+        key: str | None = None,
+        show=True,
+        live=None,
+        outside=False,
+    ):
         """Run one task (`run()` is its coroutine) with its own journal entry
         and receipt. `user`: the words are the user's own. Anything else (a
         model's or another program's request) names nothing for the limits.
-        `live`: the Live provider that heard the user and wrote the lines."""
+        `live`: the Live provider that heard the user and wrote the lines.
+        `outside`: another program wrote them, maybe with an AI of its own."""
         if not self.wanted:
             return await run()
         await asyncio.to_thread(self.service.open)  # opened long ago; drops what is too old
@@ -306,6 +319,10 @@ class SessionUndo:
             self.sent["recordings"] = self.recordings
             self.receivers.append(self.voice)
             self.recordings = 0
+        shots, self.observed = self.observed, 0
+        if outside or shots and not user:
+            self.receivers.append("another program")
+            self.sent["screenshots"] += shots
         if live is not None:
             if self.is_local("provider", live):
                 self.used = self.label(live)
@@ -338,7 +355,12 @@ class SessionUndo:
             self.service.active.discard(name)
             if record is not None:
                 with suppress(Exception):
-                    record.end(outcome, sent, provider=" and ".join(self.receivers) or self.used or "none", local=not self.receivers)
+                    record.end(
+                        outcome,
+                        sent,
+                        provider=" and ".join(self.receivers) or self.used or "none",
+                        local=not self.receivers,
+                    )
                 if show:
                     # A question answered in Guide, or lines that changed nothing
                     # for another program, need no receipt on screen.

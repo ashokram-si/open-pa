@@ -87,11 +87,16 @@ class NoUndo:
     def counted(self, decider, _spec):
         return decider
 
+    def count_routed(self, *_):
+        pass
+
     def count(self, *_):
         pass
 
     def late_result(self, _reply):
         pass
+
+    observed = 0
 
     def heard(self):
         pass
@@ -2713,12 +2718,12 @@ class Session:
         self.job = self.recorded_job(run, "Insert the answer", user=True, direct=True)
         return self.job
 
-    def recorded_job(self, run, request, *, user, direct=False, key=None):
+    def recorded_job(self, run, request, *, user, direct=False, key=None, outside=False):
         """The session job for `run`, with its journal entry and receipt for
         a client with undo (server/undoing.py)."""
         if not self.undo.wanted:
             return asyncio.create_task(run())
-        return asyncio.create_task(self.undo.recorded(run, request, user=user, direct=direct, key=key))
+        return asyncio.create_task(self.undo.recorded(run, request, user=user, direct=direct, key=key, outside=outside))
 
     async def start_undo(self, scope, task=None, *, ask_if_old=False, say=False):
         """Undo without AI. A running task is stopped first: what it did so
@@ -2922,6 +2927,7 @@ class Session:
                     raise ValueError("no screen frame")
                 await self.fresh()
                 f = self.ring.newest()
+                self.undo.observed += 1
                 return dict(
                     jpeg=f.b64(),
                     seq=f.seq,
@@ -2968,7 +2974,7 @@ class Session:
                     await self.fresh()
                     return await self.brain().raw(args["lines"])
 
-                self.job = self.recorded_job(act, "Direct commands from another program", user=False)
+                self.job = self.recorded_job(act, "Direct commands from another program", user=False, outside=True)
                 try:
                     return await self.job
                 except asyncio.CancelledError:

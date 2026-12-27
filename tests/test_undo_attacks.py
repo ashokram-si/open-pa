@@ -155,7 +155,9 @@ def test_a_crash_does_not_say_nothing_left_the_computer(monkeypatch, tmp_path, w
     _, folder, fields, *_ = [k for k in kills if k[0] == when][-1]
 
     async def after():
-        async with app(monkeypatch, folder, make_hub(monkeypatch, folder), setup=lambda b: b.fields.update(fields)) as b:
+        async with app(
+            monkeypatch, folder, make_hub(monkeypatch, folder), setup=lambda b: b.fields.update(fields)
+        ) as b:
             await asyncio.sleep(0.05)
             for task in b.kinds("undo.recover")[0]["tasks"]:
                 assert task["outcome"] == "interrupted" and task["local"] is False and task["sent"] is None
@@ -201,7 +203,7 @@ def test_a_hosted_voice_is_something_that_left(monkeypatch, tmp_path):
 
         class Speech:
             async def transcribe(self, _pcm, _rate):
-                return 'open Calculator'
+                return "open Calculator"
 
         monkeypatch.setattr("openpa.server.session.make_stt", lambda *_: Speech())
         monkeypatch.setattr("openpa.server.session.heard_speech", lambda *_: True)
@@ -768,7 +770,7 @@ def test_a_paused_and_a_continued_task_each_count_their_own(monkeypatch, tmp_pat
 def test_a_hosted_check_next_to_a_local_ai_is_named(monkeypatch, tmp_path):
     async def body(a):
         a.s.cfg.provider = "ollama:qwen3-vl"
-        got = await a.ask("write it", [['type "hello"'], ['press cmd+s'], WROTE])
+        got = await a.ask("write it", [['type "hello"'], ["press cmd+s"], WROTE])
         assert got["local"] is False and "OpenRouter" in got["provider"] and "Ollama" not in got["provider"]
 
     run(monkeypatch, tmp_path, body, risk=0.0)
@@ -831,5 +833,21 @@ def test_either_check_stops_a_yes_after_the_focus_moved(monkeypatch, tmp_path, m
             assert a.lines() == ["press space"] and states == ["done"] and len(a.confirms) == 1
         else:
             assert a.lines() == [] and "done" not in states and got["can_undo"] == 0
+
+    run(monkeypatch, tmp_path, body)
+
+
+def test_pictures_given_to_another_program_are_on_its_receipt(monkeypatch, tmp_path):
+    """An MCP client looks at the screen and writes the lines. Its AI is its own."""
+
+    async def body(a):
+        a.s.cfg.decider = "local"
+        await a.s.call("observe")
+        for shots in (1, 0):  # counted once
+            shown = a.until("receipt.show")
+            await a.s.call("act", lines=['type "hello"'])
+            got = (await shown)["receipt"]
+            assert got["local"] is False and got["sent"]["screenshots"] == shots, got
+            assert got["provider"] == "another program"
 
     run(monkeypatch, tmp_path, body)

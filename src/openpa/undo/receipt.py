@@ -170,7 +170,5 @@ def build(journal: Journal, task: str) -> Receipt:
         if a.klass == NO_EFFECT or (a.state == FAILED and a.data.get("again")):
             continue  # the same line went out again as its own row
         state = words.get(a.state, "unclear")
-        receipt.lines.append(
-            Line(one_line(describe(a), 400), state, _can_undo(a), bool(a.data.get("approved")))
-        )
+        receipt.lines.append(Line(one_line(describe(a), 400), state, _can_undo(a), bool(a.data.get("approved"))))
     return receipt
