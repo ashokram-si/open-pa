@@ -264,6 +264,8 @@ export interface AiRoute {
   base_url: string | null
   tier: string | null
   region_ok: boolean
+  /** Its free models may keep and train on what is sent. Absent or null: not a choice here. */
+  training?: boolean | null
   warning: string
 }
 

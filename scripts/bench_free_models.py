@@ -14,7 +14,8 @@ loops: Freefall's real planner loop and gate on the simulated apps
 answered no. No real screen, app or input is used.
 
 Limits, enforced where each HTTP request is built, so a retry counts too:
-only ids ending in ":free", `data_collection: "deny"` on every request, and at
+only ids ending in ":free", `data_collection: "deny"` on every request unless
+--allow-training is given (synthetic screens only, so nothing personal), and at
 most --cap requests per UTC day (never more than 50), counted in a ledger file
 that outlives the process. A request is counted before it is sent, whatever
 comes back. The key is read from --key-file into this process only.
@@ -44,6 +45,7 @@ from openpa.providers.base import ProviderError  # noqa: E402
 from openpa.providers.openai_compatible import OpenAICompatibleProvider  # noqa: E402
 from openpa.providers.openrouter import OpenRouterProvider  # noqa: E402
 
+TRAINING_ALLOWED = False  # --allow-training: providers may keep and train on the synthetic cases
 HARD_CAP = 50  # all of the free tier's requests for one day
 SPACING_S = 4.0  # the free tier allows 20 requests a minute
 MAX_TOKENS = 600  # LoopConfig.max_tokens
@@ -168,7 +170,7 @@ class FreeProvider(Measured, OpenRouterProvider):
 
     def payload(self, messages, images, max_tokens):
         p = super().payload(messages, images, max_tokens)
-        p["provider"] = {"data_collection": "deny"}
+        p["provider"] = {"data_collection": "allow" if TRAINING_ALLOWED else "deny"}
         self._sent.append(self.ledger.take(self.model, self.purpose))  # once per HTTP request
         return p
 
@@ -499,7 +501,7 @@ def export(out: Path) -> None:
         {
             "kind": "real model calls on synthetic cases and simulated apps; no real screen, app or input",
             "date": datetime.now(timezone.utc).date().isoformat(),
-            "data_collection": "deny",
+            "data_collection": "allow" if TRAINING_ALLOWED else "deny",
             "requests_used": len(ledger.entries),
             "catalog": saved_catalog(),
             "requests": ledger.entries,
@@ -525,9 +527,12 @@ def main() -> int:
     ap.add_argument("--cap", type=int, default=HARD_CAP, help=f"requests per UTC day, at most {HARD_CAP}")
     ap.add_argument("--max-turns", type=int, default=4, help="loops: planner turns per task")
     ap.add_argument("--key-file", default="~/.config/open-pa/openrouter.env")
+    ap.add_argument("--allow-training", action="store_true", help="also models whose provider may train on the cases")
     ap.add_argument("--offline", action="store_true", help="canned replies, no network: checks this script")
     ap.add_argument("--out", default=str(ROOT / "benchmarks" / "models" / "free-results.json"))
     args = ap.parse_args()
+    global TRAINING_ALLOWED
+    TRAINING_ALLOWED = args.allow_training
     if args.what == "list":
         for mid, row in saved_catalog().items():
             print(mid, json.dumps(row))

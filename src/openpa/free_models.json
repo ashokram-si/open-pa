@@ -1,11 +1,14 @@
 {
-  "about": "OpenRouter models tried in this order for the free route. Every id must end in ':free'. vision false: the model never gets a screenshot and runs only where the app sends a list of what is on screen.",
+  "about": "OpenRouter models tried in this order for the free route. Every id must end in ':free'. vision false: the model never gets a screenshot and runs only where the app sends a list of what is on screen. training true: its company may keep what it gets and train on it, so it is asked only after the user accepted that.",
   "checked": "2026-12-27",
   "source": "benchmarks/models/FREE-MODELS.md",
   "requests_per_day": 50,
   "models": [
+    {"id": "particle-ai/particle-1:free", "vision": true, "training": true},
     {"id": "google/gemma-4-31b-it:free", "vision": true},
     {"id": "google/gemma-4-26b-a4b-it:free", "vision": true},
+    {"id": "nvidia/nemotron-3.5-super-vl:free", "vision": true, "training": true},
+    {"id": "nvidia/nemotron-3.5-lightning:free", "vision": false, "training": true},
     {"id": "z-ai/glm-5.3:free", "vision": false}
   ]
 }

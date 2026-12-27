@@ -210,9 +210,11 @@ public struct ProvidersSet: Codable, Equatable, Sendable {
     public var tier: String?
     public var region_ok: Bool?
     public var vision: Bool?
+    /// May free models be asked whose company may keep and train on what is sent?
+    public var training: Bool?
 
     public init(id: String? = nil, order: [String]? = nil, enabled: Bool? = nil, model: String? = nil, usdPerDay: Double? = nil,
-                usdIn: Double? = nil, usdOut: Double? = nil, baseURL: String? = nil, tier: String? = nil, regionOK: Bool? = nil) {
+                usdIn: Double? = nil, usdOut: Double? = nil, baseURL: String? = nil, tier: String? = nil, regionOK: Bool? = nil, training: Bool? = nil) {
         self.id = id
         self.order = order
         self.enabled = enabled
@@ -223,6 +225,7 @@ public struct ProvidersSet: Codable, Equatable, Sendable {
         self.base_url = baseURL
         self.tier = tier
         self.region_ok = regionOK
+        self.training = training
     }
 }
 
@@ -279,13 +282,15 @@ public struct AIRoute: Codable, Equatable, Sendable, Identifiable {
     public var base_url: String?
     public var tier: String?
     public var region_ok: Bool
+    /// Its free models may keep and train on what is sent. Nil: not a choice here.
+    public var training: Bool?
     public var warning: String
 
     public init(id: String, receiver: String, kind: String, enabled: Bool, ready: Bool, status: String,
                 accepted: Bool, leaves_computer: Bool, model: String, vision: Bool, needs_key: Bool, has_key: Bool,
                 requests_today: Int, requests_per_day: Int? = nil, usd_today: Double, usd_per_day: Double? = nil,
                 usd_in: Double? = nil, usd_out: Double? = nil, price_from: String? = nil, base_url: String? = nil,
-                tier: String? = nil, region_ok: Bool, warning: String) {
+                tier: String? = nil, region_ok: Bool, training: Bool? = nil, warning: String) {
         self.id = id
         self.receiver = receiver
         self.kind = kind
@@ -308,6 +313,7 @@ public struct AIRoute: Codable, Equatable, Sendable, Identifiable {
         self.base_url = base_url
         self.tier = tier
         self.region_ok = region_ok
+        self.training = training
         self.warning = warning
     }
 }

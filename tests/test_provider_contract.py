@@ -174,8 +174,8 @@ def test_a_list_with_a_paid_id_is_refused(monkeypatch):
 
 def test_a_busy_free_model_is_skipped_then_text_only_with_a_list_only(ai, tmp_path):
     cfg = ai.config(tmp_path)
-    vision = [m.id for m in openrouter_free.models() if m.vision]
-    text = [m.id for m in openrouter_free.models() if not m.vision]
+    vision = [m.id for m in openrouter_free.models() if m.vision and not m.training]
+    text = [m.id for m in openrouter_free.models() if not m.vision and not m.training]
     p = get_provider("openrouter:free", cfg)
     ai.script = [BUSY] * len(vision)
     for i in range(len(vision)):

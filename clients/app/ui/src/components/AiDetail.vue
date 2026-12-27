@@ -65,6 +65,7 @@ onMounted(() => {
       </template>
       <p class="muted">{{ format('ai.price.note', { name: nameOf(id) }) }}</p>
     </template>
+    <label v-if="typeof route.training === 'boolean'" class="check"><input type="checkbox" data-testid="training" :checked="route.training" @change="set({ training: ($event.target as HTMLInputElement).checked })" /> {{ t('ai.training') }}</label>
     <p v-if="route.warning" data-testid="warning">{{ route.warning }}</p>
     <AiConsent :receiver="route.receiver" :accepted="route.accepted" :leaves="route.leaves_computer" :what="t('ai.sees')" @allow="api.aiAllow(id, $event)" @withdraw="api.aiWithdraw(id)" />
   </div>

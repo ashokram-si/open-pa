@@ -164,7 +164,12 @@ func tone(_ ms: Int, _ level: Double = 0.3) -> [Data] {
         say.executableURL = URL(fileURLWithPath: "/usr/bin/say")
         say.arguments = ["-v", "Samantha", "-o", file.path, "--data-format=LEI16@24000", "Undo that"]
         try say.run()
-        say.waitUntilExit()
+        // The voice service sometimes never answers (seen: 42 minutes). That is macOS, not dictation.
+        guard ToolRun.follow(say, [], until: Date().addingTimeInterval(30), chunk: { _, _ in }) else {
+            say.terminate()
+            Issue.record("macOS `say` made no file in 30 s: run this test again")
+            return
+        }
         let audio = try AVAudioFile(forReading: file, commonFormat: .pcmFormatInt16, interleaved: true)
         let buffer = try #require(AVAudioPCMBuffer(pcmFormat: audio.processingFormat, frameCapacity: AVAudioFrameCount(audio.length)))
         try audio.read(into: buffer)

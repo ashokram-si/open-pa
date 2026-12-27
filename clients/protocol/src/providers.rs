@@ -31,6 +31,9 @@ pub struct AiRoute {
     pub base_url: Option<String>,
     pub tier: Option<String>,
     pub region_ok: bool,
+    /// Its free models may keep and train on what is sent. None: not a choice here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub training: Option<bool>,
     pub warning: String,
 }
 

@@ -39,6 +39,9 @@ class OpenRouterProvider(OpenAICompatibleProvider):
     vendor = "openrouter"
     # Set after OpenRouter said reasoning cannot be disabled for this model.
     reasoning_required = False
+    # True only when the user accepted, in those words, that the company behind
+    # a free model may keep what is sent and train on it (route_settings.py).
+    training_ok = False
 
     def headers(self) -> dict[str, str]:
         if not self._key:
@@ -63,8 +66,9 @@ class OpenRouterProvider(OpenAICompatibleProvider):
         p["usage"] = {"include": True}
         # Only providers that do not keep or train on what we send: the
         # request carries a screenshot. OpenRouter answers 404 when a model has
-        # none; that is an error for the user, never a reason to drop this.
-        p["provider"] = {"data_collection": "deny"}
+        # none; that is an error for the user, never a reason to drop this. The
+        # one exception is the user's own yes, and only for a free model.
+        p["provider"] = {"data_collection": "allow" if self.training_ok and self.model.endswith(":free") else "deny"}
         return p
 
     async def stream(
@@ -107,9 +111,12 @@ async def list_models(base_url: str = "https://openrouter.ai/api/v1") -> list[di
     return models if isinstance(models, list) else []
 
 
-def create(model: str, config):
+def create(model: str, config, *, training_ok: bool = False):
     from .openrouter_free import FREE, FreeOpenRouter
 
+    key, url = config.api_key("openrouter"), config.base_url("openrouter")
     if model == FREE:
-        return FreeOpenRouter(config.api_key("openrouter"), config.base_url("openrouter"))
-    return OpenRouterProvider(model, config.api_key("openrouter"), config.base_url("openrouter"))
+        return FreeOpenRouter(key, url, training_ok=training_ok)
+    made = OpenRouterProvider(model, key, url)
+    made.training_ok = training_ok
+    return made
