@@ -885,8 +885,9 @@ _OPENPA_AGENT = re.compile(
 )
 # The launchers the pattern above does not read: `py -3.12-64`, pythonw, a
 # quoted folder with a space, dashed options, and openpa.cmd (Freefall PR 2355).
+# The folder is bounded, so a long run of brackets stays cheap (OPA-win-15).
 _AGENT_LAUNCHER = re.compile(
-    r"""(?<![^\s"'`;&|(])(?:"[^"\r\n]*[\\/]|'[^'\r\n]*[\\/]|(?:[^\s"'`;&|\\/]*+[\\/])*+)"""
+    r"""(?<![^\s"'`;&|(])(?:"[^"\r\n]*[\\/]|'[^'\r\n]*[\\/]|(?:[^\s"'`;&|\\/]{0,255}+[\\/]){0,64}+)"""
     r"""(?:pythonw?[\d.]*|pyw?)(?:\.exe)?["']?(?:\s+-(?!m\s)[\w.-]++)*+\s+(?=-m\s+openpa)""",
     re.I,
 )

@@ -287,7 +287,7 @@ pub const COMMAND_END: &str = "[;&|`)\u{3}\\\u{a}\\\u{b}\\\u{c}\\\u{d}\u{1c}\u{1
 pub const CONTINUATION: &str = "\\\\[\u{3}\\\u{a}\\\u{b}\\\u{c}\\\u{d}\u{1c}\u{1d}\u{1e}\u{85}\u{2028}\u{2029}]";
 
 /// `openpa.safety.gate._AGENT_LAUNCHER` (re.I).
-pub const AGENT_LAUNCHER: &str = r#"(?<![^\s"'`;&|(])(?:"[^"\r\n]*[\\/]|'[^'\r\n]*[\\/]|(?:[^\s"'`;&|\\/]*+[\\/])*+)(?:pythonw?[\d.]*|pyw?)(?:\.exe)?["']?(?:\s+-(?!m\s)[\w.-]++)*+\s+(?=-m\s+openpa)"#;
+pub const AGENT_LAUNCHER: &str = r#"(?<![^\s"'`;&|(])(?:"[^"\r\n]*[\\/]|'[^'\r\n]*[\\/]|(?:[^\s"'`;&|\\/]{0,255}+[\\/]){0,64}+)(?:pythonw?[\d.]*|pyw?)(?:\.exe)?["']?(?:\s+-(?!m\s)[\w.-]++)*+\s+(?=-m\s+openpa)"#;
 
 /// `openpa.safety.gate._AGENT_SCRIPT` (re.I).
 pub const AGENT_SCRIPT: &str = r#"(?<=openpa)\.(?:cmd|bat)(?=["']?\s)"#;
