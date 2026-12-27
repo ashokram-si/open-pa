@@ -55,6 +55,7 @@ These lines change your own Claude Code settings, so you run them yourself. Open
 | Ask for a task, or send single steps | Say yes for you |
 | Read the receipts of its own work | See what you asked Open PA yourself |
 | Ask to undo its own work | Undo anything without your yes, or turn undo off |
+| Move files, after your click for each one | Open Open PA, a terminal or a code editor, or type into one |
 | Stop what is running | Change the mode, the limits, the AI or any other setting |
 
 Sending, paying, deleting and buttons Open PA doesn't know always ask you, as they do when you ask Open PA yourself. Restarting, locking or logging out is refused when only Claude asked for it.
@@ -83,6 +84,7 @@ The receipt names who got what.
 | "asking the user whether this program may use it" | Look at Open PA's question on the screen and answer it, then ask Claude again. |
 | "The user did not allow other programs" | You said no earlier. Quit Open PA and open it again to be asked again. |
 | "busy" | Open PA is doing something else. Wait, or press Stop. |
+| "another program never opens a terminal or types into one" | That is on purpose. Claude has to open the app it wants to use first, and it can't be a terminal. |
 | `Failed to connect` in `claude mcp list` | The path is wrong. Remove it with the line below, then add it again. |
 
 ## Take it away again

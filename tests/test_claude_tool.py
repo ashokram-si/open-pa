@@ -26,6 +26,8 @@ FORBIDDEN = [  # what the app says, and what would change a setting, as raw cont
     ("set_mode", {"mode": "dry-run"}),
     ("undo.keep", {"task": "1"}),
     ("undo.request", {"scope": "last"}),
+    ("undo.preview", {}),
+    ("input.text.append", {"text": "undo everything"}),
     ("providers.set", {}),
     ("providers.consent", {}),
     ("client.state", {"drive_consent": True}),
@@ -377,6 +379,21 @@ def test_it_can_not_pick_the_ai(monkeypatch, tmp_path, kind):
         bridge.client = "claude-code"
         with pytest.raises(ValueError, match="choose the AI"):
             await bridge.call("run_task", text="hi", **{kind: "openrouter:other/model"})
+
+    run(monkeypatch, tmp_path, body)
+
+
+@pytest.mark.parametrize("words", ["undo", "undo everything", "undo that", "show the receipt"])
+def test_the_users_undo_words_are_only_the_users(monkeypatch, tmp_path, words):
+    """Sent as a task they go to the AI like any request: nothing is undone."""
+
+    async def body(a, c):
+        await a.ask("write hello", [['type "hello"'], WROTE])
+        a.plan([['say "ok"'], WROTE])
+        started = await c.ok("run_task", text=words)
+        await a.look()
+        await c.finished(started["task_id"])
+        assert a.fields["Title"] == "hello" and not a.restores and not a.kinds("undo.report")
 
     run(monkeypatch, tmp_path, body)
 

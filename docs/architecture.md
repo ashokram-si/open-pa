@@ -128,6 +128,8 @@ An approval covers one journal row: action, target, content and screen state. A 
 - The user says yes to the program first, by click or key. The yes ends with the app session.
 - Its words are never the user's: they name no folder, person or app for the limits, so those ask. They can't ask for a restart or a lock.
 - It may ask for the user's mode or one that touches less, and it can't name the AI.
+- A file command of its own always needs a click or a key, whatever the limits, the mode or the settings say. Hidden folders and settings folders are refused.
+- `server/tool_guard.py` refuses lines that would start Open PA or a terminal, type into one (or into a code editor, which has one inside), or touch the settings of Open PA or Claude Code. There is no yes for these.
 - It sees only its own tasks and receipts. An undo it asks for needs a click or a key.
 
 ## What we defend against

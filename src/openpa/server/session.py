@@ -1630,7 +1630,7 @@ class Session:
         state_hint = {k: v for k, v in self.state.items() if k not in ("ax_focus", "drive_consent")}
         if state_hint:
             b.hints.append("Client state (untrusted): " + json.dumps(state_hint)[:1024])
-        b.outside_task = outside
+        b.outside_task = b.gate.outside = outside
         if planning and self.memory and not outside:
             hint = memory_hint(self.memory)
             b.hints.append(hint)
@@ -2149,6 +2149,10 @@ class Session:
                 finally:
                     self.planning = None
                     self.task_deadline = None
+                    if t.id in self.tool.tasks:  # what its planner put on the list is no request of the user's either
+                        self.tool.tasks.update(
+                            x.id for x in self.tasks.list() if x.id > t.id and x.id not in self.user_tasks
+                        )
                     self.last_planned = (t.id, b)  # also when stopped: what it sent was sent
                     await self.end_drive_grant(b)
                 if result.status == "done":
@@ -2290,7 +2294,7 @@ class Session:
             return None
         try:
             self.require_key(provider)
-            b = self.brain(planning=True)
+            b = self.brain(planning=True, outside=t.id in self.tool.tasks)
         except Exception:
             return None
         guess = did_you_mean(error)
@@ -2303,7 +2307,7 @@ class Session:
         b.hints.append(hint)
         return b
 
-    def switch_fallback(self):
+    def switch_fallback(self, t):
         """The planner brain for a "switch to <name>" that named no app or
         folder (any mode), with no hint: the words go to the model as they
         would have without the instant command. None when the planner cannot
@@ -2313,7 +2317,7 @@ class Session:
             return None
         try:
             self.require_key(provider)
-            return self.brain(planning=True)
+            return self.brain(planning=True, outside=t.id in self.tool.tasks)
         except Exception:
             return None
 
@@ -2448,7 +2452,9 @@ class Session:
         if target is None:
             return
         name, opened, kind = target
-        front = self.brain(model=NoModel())  # a brain of its own: b's open-again guard would skip the line
+        front = self.brain(
+            model=NoModel(), outside=b.outside_task
+        )  # a brain of its own: b's open-again guard would skip the line
         self.activate_open, self.opened_kind = True, None
         try:
             await front.raw([f"open {quote(name)}"], untasked=False)
@@ -2519,7 +2525,7 @@ class Session:
             self._log_task_start(t.id, instant=intent.kind)
             async with asyncio.timeout(self.cfg.max_seconds):
                 await self.fresh(allow_held=True)
-                b = self.brain(decider=decider, model=NoModel())
+                b = self.brain(decider=decider, model=NoModel(), outside=t.id in self.tool.tasks)
                 # Frames held by the app: the newest is from before the hold.
                 if (why := await b._wait_frames()) is not None:
                     raise instant.InstantError(f"Nothing was done: the app stopped sending the screen ({why}).")
@@ -2549,12 +2555,12 @@ class Session:
                         # "switch to English": no app has that name, so it was
                         # not about an app. The planner takes the request as
                         # if no instant command had matched (nothing was posted).
-                        handoff = self.switch_fallback()
+                        handoff = self.switch_fallback(t)
                     elif (site := site_for(intent.text)) is not None:
                         # A well-known site's name (open_sites): its https root,
                         # through the gate like any line. No model call. A
                         # brain of its own: the refusal above interrupted this one.
-                        b = self.brain(decider=decider, model=NoModel())
+                        b = self.brain(decider=decider, model=NoModel(), outside=t.id in self.tool.tasks)
                         site_lines = instant.plan(replace(intent, text=site), frame.width, frame.height, None)
                         await b.raw(site_lines, untasked=False)
                         failed = [m for m in b.timings if m.extra.get("error") or m.extra.get("verdict") == "deny"]
@@ -2574,7 +2580,7 @@ class Session:
                     if not_front and self.mode == "drive":
                         # Once more (an open activates in Drive), from a brain of
                         # its own: this one's open-again guard would skip it.
-                        retry = self.brain(decider=decider, model=NoModel())
+                        retry = self.brain(decider=decider, model=NoModel(), outside=t.id in self.tool.tasks)
                         await retry.raw(lines, untasked=False)
                         if not any(m.extra.get("error") or m.extra.get("verdict") == "deny" for m in retry.timings):
                             not_front = await self.instant_in_front(retry._opened or opened, self.opened_kind)

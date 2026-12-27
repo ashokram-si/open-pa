@@ -20,6 +20,7 @@ from ..undo.approval import HANDS, fingerprint
 from ..undo.files import ELSEWHERE, FileActions, Refused, identity
 from ..undo.osfile import elsewhere
 from ..undo.receipt import one_line
+from . import tool_guard
 
 ACTION = {
     "mkdir": "Create a folder",
@@ -73,6 +74,11 @@ async def run(brain, cmd) -> tuple[bool, str]:
     # Before anything looks at them: a look is enough for Windows to sign in there.
     if await asyncio.to_thread(lambda: any(map(elsewhere, paths))):
         return False, ELSEWHERE
+    if brain.outside_task:
+        names = [str(Path(paths[0]).expanduser().parent / args["to"])] if verb == "rename" else []
+        for p in [*paths, *names]:
+            if why := tool_guard.path_refused(p):
+                return False, f"refused: {tool_guard.WHO} {why}"
     outside = [(p, undo.boundary.folder(p)) for p in paths]
     ask = [why for _, why in outside if why]
     todo = None

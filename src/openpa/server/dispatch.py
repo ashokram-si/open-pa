@@ -49,8 +49,9 @@ from ..elements import _clean_text
 from ..platforms import resolve_platform
 from ..redact import redact
 from ..act.keys import normalize_key
-from ..safety.gate import MODIFIER_KEYS, SafetyGate, _unside
+from ..safety.gate import MODIFIER_KEYS, SafetyGate, Verdict, _unside
 from ..undo.journal import UNDOABLE, UNKNOWN
+from . import tool_guard
 from ..tasks.routines import Recording
 from . import file_commands
 
@@ -198,6 +199,8 @@ class WireGate(SafetyGate):
 
         self.held = session.held
         self.line = session.typed_line
+        self.outside = False  # another program's lines (tool_guard.py)
+        self._landed: dict[int, dict] = {}  # what `assess` was told, for `finalize`
 
     def target_app(self):
         """The session's target app: element tables come from it only."""
@@ -232,6 +235,44 @@ class WireGate(SafetyGate):
         """The session's undo (server/undoing.py), or None where it is off."""
         undo = getattr(self.s, "undo", None)
         return undo if undo is not None and undo.on else None
+
+    def outside_refused(self, cmd, plan, seen=None) -> str:
+        """Why another program's line is refused whatever the user would say
+        (tool_guard.py), or "". `seen`: what the app read right before it."""
+        if not self.outside:
+            return ""
+        state, held = self.s.state, plan.get("held", ())
+        text = lambda v: v if isinstance(v, str) else ""  # noqa: E731
+        keyboard = cmd.verb in tool_guard.KEY_VERBS
+        target = (seen or {}).get("target") or {}
+        apps, window = [], ""
+        if target:
+            apps, window = [(text(target.get("app")), text(target.get("bundle")))], text(target.get("window"))
+        elif keyboard:
+            # Where keys go: said by the app, else the app the session acts in.
+            focus = state.get("ax_focus") if isinstance(state.get("ax_focus"), dict) else {}
+            bundle = text(state.get("keys_bundle"))
+            apps = [("", bundle), ("", text(plan.get("app")))]
+            if not bundle:
+                front = self.target_app() or text(state.get("frontmost_app"))
+                apps += [(front, text(state.get("frontmost_bundle"))), ("", text(focus.get("bundle")))]
+        keys = self.keys_down(cmd, held)
+        if cmd.verb in ("type", "el_type") and (down := self.held_keys(held) - {"mouse"}):
+            keys = down | {"space" if c == " " else c.lower() for c in cmd.args["text"]}
+        why = tool_guard.refused(
+            cmd, targets=plan.get("targets") or (), focus=plan.get("focus") or (), apps=apps, window=window,
+            typed=self.typed_line, keys=keys, windows=self.platform == "windows",
+        )  # fmt: skip
+        return f"{tool_guard.WHO} {why}" if why else ""
+
+    async def assess(self, cmd, frame=None, context="", **plan):
+        if why := self.outside_refused(cmd, plan):
+            return Verdict("deny", why)
+        if self.outside:
+            if len(self._landed) > 64:
+                self._landed.clear()
+            self._landed[id(cmd)] = plan
+        return await super().assess(cmd, frame, context, **plan)
 
     async def risk(self, cmd, frame, context, under="", targets=()):
         undo = self.undo
@@ -286,6 +327,11 @@ class WireGate(SafetyGate):
     async def finalize(self, cmd, v):
         v = self.in_order_verdict(cmd, v)
         s = self.s
+        if self.outside and v.action != "deny":
+            # Again, now that the app said exactly where it lands.
+            line = self.undo.line(s.cmd_id) if self.undo else None
+            if why := self.outside_refused(cmd, self._landed.pop(id(cmd), {}), line and line.seen):
+                v = Verdict("deny", why)
         if self.undo:
             v = self.undo.tighten(s.cmd_id, v)
         await s.emit(
