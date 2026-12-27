@@ -77,7 +77,7 @@ class OpenAIResponses:
                     retry_after=parse_retry_after(response.headers.get("retry-after")),
                 )
             saw_event = False
-            lines = response.aiter_lines()
+            lines = _http.stream_lines(response)
             async for line in lines:
                 if not line.startswith("data:"):
                     continue

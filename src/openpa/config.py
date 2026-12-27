@@ -254,6 +254,14 @@ DEFAULT_MAX_TURNS = 6
 DRIVE_MAX_TURNS = 10
 
 
+def clean_key(value: str | None) -> str:
+    """A pasted key without the spaces, line end or quotes around it."""
+    value = (value or "").strip()
+    if len(value) > 1 and value[0] == value[-1] and value[0] in "\"'":
+        value = value[1:-1].strip()
+    return value
+
+
 @dataclass
 class Config:
     provider: str = "openrouter:anthropic/claude-haiku-5.5"  # model_picks.json best overall
@@ -382,15 +390,14 @@ class Config:
     # ---- secrets (never stored, read from env at call time) ----
     def api_key(self, vendor: str) -> str | None:
         for name in self.key_envs.get(vendor, []):
-            value = os.environ.get(name)
-            if value:
+            if value := clean_key(os.environ.get(name)):
                 return value
         return None
 
     def api_key_source(self, vendor: str) -> str | None:
         """Name of the env var that supplies the key (never the value)."""
         for name in self.key_envs.get(vendor, []):
-            if os.environ.get(name):
+            if clean_key(os.environ.get(name)):
                 return name
         return None
 

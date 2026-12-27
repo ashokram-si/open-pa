@@ -109,7 +109,7 @@ class OpenAICompatibleProvider:
             base_url=self.base_url,
             model_spec=self.name,
         ):
-            if "error" in ev:
+            if ev.get("error"):  # some servers add an empty one to good events
                 err = ev["error"]
                 msg = err.get("message", "") if isinstance(err, dict) else str(err)
                 raise ProviderError(f"{self.vendor} error: {redact_provider_text(msg)[:200]}")
@@ -118,6 +118,7 @@ class OpenAICompatibleProvider:
                 if text:
                     self.timing.mark_token()
                     yield text
+                self.timing.ended = self.timing.ended or bool(choice.get("finish_reason"))
                 if choice.get("finish_reason") == "length":
                     self.timing.truncated = True
             usage = ev.get("usage")
@@ -127,6 +128,7 @@ class OpenAICompatibleProvider:
                 cost = usage.get("cost")
                 if isinstance(cost, (int, float)) and not isinstance(cost, bool) and cost >= 0:
                     self.timing.cost_usd = float(cost)
+        self.timing.cut_if_not_ended()
         self.timing.mark_done()
 
 

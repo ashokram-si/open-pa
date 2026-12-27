@@ -121,6 +121,15 @@ _PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bvck_[A-Za-z0-9_\-]{16,}"), MARK),
     # Google API keys
     (re.compile(r"\bAIza[0-9A-Za-z_\-]{30,}"), MARK),
+    # Groq, Hugging Face and GitHub keys; Google's newer keys (AQ.); AWS key ids
+    (re.compile(r"\b(?:gsk|hf|gh[pousr]|github_pat)_[A-Za-z0-9_]{30,}"), MARK),
+    (re.compile(r"\bAQ\.[A-Za-z0-9_\-]{30,}"), MARK),
+    (re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"), MARK),
+    # A private key file, also one cut off before its end
+    (re.compile(r"-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----.*?(?:-----END [A-Z ]{0,40}PRIVATE KEY-----|\Z)", re.S), MARK),
+    # Cookie: a=b; c=d (all of it), and password=...
+    (re.compile(r"\b((?:set-)?cookie" + _Q + r"\s*:\s*" + _Q + r")[^\s=;\"']+=[^\r\n\"']+", re.I), r"\1" + MARK),
+    (re.compile(r"((?:password|passwd|pwd)" + _Q + r"\s*=\s*" + _Q + r")[^\s\"'&;,]{4,}", re.I), r"\1" + MARK),
     # JWTs: three base64url segments, the first carrying the {"alg"... header (eyJ...)
     (re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}"), MARK),
 ]
@@ -149,10 +158,12 @@ def configured_secrets() -> list[str]:
     (`+`, `/`, `=` in a base64 key), so that form is scrubbed as well."""
     from urllib.parse import quote
 
+    from .config import clean_key
+
     values: set[str] = set()
     for name in _secret_env_names():
         value = os.environ.get(name, "")
-        for v in (value, value.strip()):
+        for v in (value, value.strip(), clean_key(value)):
             values.add(v)
             values.add(quote(v, safe=""))
     return sorted((v for v in values if len(v) >= _MIN_SECRET_LEN), key=len, reverse=True)
