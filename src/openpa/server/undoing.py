@@ -572,7 +572,8 @@ class SessionUndo:
             return False
         line.by = by or "voice"
         for kind, value, _ in line.outside:
-            self.widen(kind, value)
+            if kind != "folder":  # a yes to show a folder is not one to change what is in it
+                self.widen(kind, value)
         return True
 
     def widen(self, kind: str, value: str) -> None:

@@ -610,3 +610,43 @@ def test_a_tab_in_typed_text_reaches_another_field(monkeypatch, tmp_path):
         assert a.confirms and not a.lines()
 
     run(monkeypatch, tmp_path, body)
+
+
+@pytest.mark.parametrize("first", ['open "~/Documents/Taxes"', 'rename "~/Documents/Taxes" "Old taxes"'])
+def test_a_yes_about_a_folder_does_not_open_what_is_in_it(monkeypatch, tmp_path, home, first):  # noqa: F811
+    async def body(a):
+        folder = home / "Documents" / "Taxes"
+        folder.mkdir()
+        (folder / "2025.pdf").write_text("tax")
+
+        async def only_the_first(d):
+            await a.answer(d, len(a.confirms) == 1)
+            return True
+
+        async def opened(c):
+            await a.look()
+            await a.result(c)
+            return True
+
+        async def folder_row(d):
+            if "open" not in d["cmd"]["line"]:
+                return None
+            await a.send("undo.prepared", id=d["id"], restorable=False)
+            return True
+
+        a.on_confirm, a.on_prepare = only_the_first, folder_row
+        a.on_command = lambda c: opened(c) if c["line"].startswith("open") else None
+        name = "Taxes" if first.startswith("open") else "Old taxes"
+        await a.ask("Sort my Downloads folder", [[first], [f'trash "~/Documents/{name}/2025.pdf"'], WROTE], timeout=8)
+        assert (home / "Documents" / name / "2025.pdf").exists() and len(a.confirms) == 2
+
+    go(monkeypatch, tmp_path, body)
+
+
+def test_a_yes_to_a_new_folder_lets_files_go_in(monkeypatch, tmp_path, home):  # noqa: F811
+    async def body(a):
+        turns = [['mkdir "~/Documents/New"'], ['move "~/Downloads/a.pdf" "~/Documents/New/a.pdf"'], WROTE]
+        await a.ask("Sort my Downloads folder", turns, timeout=8)
+        assert (home / "Documents" / "New" / "a.pdf").exists() and len(a.confirms) == 1
+
+    go(monkeypatch, tmp_path, body)
