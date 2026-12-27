@@ -330,3 +330,15 @@ def test_a_page_that_acts_through_plain_text_asks(monkeypatch, tmp_path, label, 
         assert a.confirms and not a.lines()
 
     run(monkeypatch, tmp_path, body)
+
+
+@pytest.mark.parametrize("label", ["Like", "Follow Sam", "Upvote", "送信"])
+def test_a_toggle_that_tells_others_asks(monkeypatch, tmp_path, label):
+    async def body(a):
+        a.fields[label] = False
+        button(a, label, "AXCheckBox")
+        a.yes = False
+        await a.ask("go on", [[CLICK], WROTE])
+        assert a.confirms and not a.lines()
+
+    run(monkeypatch, tmp_path, body)

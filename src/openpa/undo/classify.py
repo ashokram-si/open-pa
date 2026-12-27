@@ -64,6 +64,12 @@ ACT_PARTS = re.compile(
     "ส่ง|ลบ|ซื้อ|ชำระ|แชร์|ยืนยัน|gửi|xóa|mua|thanh toán|chia sẻ",
     re.I,
 )
+# On a switch: other people see it at once.
+TELLS_OTHERS = re.compile(
+    r"(?:(?:un)?follow(?:ing)?|(?:un|dis)?liked?|(?:up|down)?voted?|join(?:ed)?|react|rsvp|"
+    r"senden|teilen|folgen|envoyer|partager|enviar|compartir|compartilhar|invia|condividi|отправить|поделиться)(?!\w)",
+    re.I,
+)
 VIEW_THINGS = (
     r"(?:the )?(?:(?:navigation |main |side ?|tool|status|tab )?(?:menu|bar|panel|sidebar|toolbar|drawer)|navigation|full ?screen|"
     r"preview|details|outline|table of contents|search|link|image|folder|file|page|tab|in (?:a )?new (?:tab|window))"
@@ -212,7 +218,9 @@ def _press(facts: Facts) -> str:
     if role in SHOW_ROLES:
         return NO_EFFECT  # picks what is shown
     if role in VALUE_ROLES:
-        return UNDOABLE if facts.captured else UNSURE
+        # Switching a Like off again does not take back what others were told.
+        tells = ACT_PARTS.search(label) or (TELLS_OTHERS.match(label) and len(label.split()) <= 3)
+        return UNDOABLE if facts.captured and not tells else UNSURE
     if label and SHOW_WORDS.match(label):
         return NO_EFFECT
     safe = role == "link" and label and not _acts(label) and not _disguised(label)
