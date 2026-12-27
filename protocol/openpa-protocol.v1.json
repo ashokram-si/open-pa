@@ -75,12 +75,12 @@
           "task.activate", "task.dismiss", "task.finish", "confirm.reply", "drive.reply", "client.state", "media.frame.meta",
           "live.start", "live.stop", "ax.result", "ax.elements", "memory.set", "answer.insert", "draw.event", "routines.set",
           "providers.list", "providers.set", "providers.consent", "providers.check", "ollama.pull", "ollama.cancel",
-          "undo.prepared", "undo.restored", "undo.request", "undo.keep", "receipt.get", "demo.start",
+          "undo.prepared", "undo.restored", "undo.request", "undo.keep", "receipt.get", "undo.preview", "demo.start", "screen.lock", "task.continue",
           "session.created", "computer.label.updated", "computer.commands", "computer.safety.started",
           "computer.safety.finished", "confirm.request", "drive.request", "drive.answered", "drive.task", "ink.draw", "say", "say.partial", "task.updated", "clock.report", "model.call", "error",
           "live.state", "live.transcript", "live.activity", "ax.query", "speech.heard",
           "providers.state", "providers.checked", "providers.notice", "ollama.progress",
-          "undo.prepare", "undo.restore", "undo.report", "undo.recover", "receipt.show"
+          "undo.prepare", "undo.restore", "undo.report", "undo.recover", "receipt.show", "task.hold"
         ]},
         "id": {"type": "string", "minLength": 1, "maxLength": 128},
         "session": {"type": ["string", "null"], "maxLength": 128},
@@ -116,7 +116,9 @@
         {"if": {"properties": {"type": {"const": "undo.restored"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/UndoRestored"}}}},
         {"if": {"properties": {"type": {"const": "undo.request"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/UndoRequest"}}}},
         {"if": {"properties": {"type": {"enum": ["undo.keep", "receipt.get"]}}}, "then": {"properties": {"data": {"$ref": "#/$defs/UndoTaskRef"}}}},
-        {"if": {"properties": {"type": {"const": "demo.start"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/Empty"}}}},
+        {"if": {"properties": {"type": {"enum": ["demo.start", "undo.preview", "task.continue"]}}}, "then": {"properties": {"data": {"$ref": "#/$defs/Empty"}}}},
+        {"if": {"properties": {"type": {"const": "screen.lock"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/ScreenLock"}}}},
+        {"if": {"properties": {"type": {"const": "task.hold"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/TaskHold"}}}},
         {"if": {"properties": {"type": {"const": "undo.prepare"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/UndoPrepare"}}}},
         {"if": {"properties": {"type": {"const": "undo.restore"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/UndoRestore"}}}},
         {"if": {"properties": {"type": {"const": "undo.report"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/UndoReport"}}}},
@@ -153,7 +155,7 @@
       "required": ["type", "id", "session", "ts", "data"]
     },
     "Empty": {
-      "x-events": ["live.stop", "demo.start"], "x-direction": "client-to-brain",
+      "x-events": ["live.stop", "demo.start", "undo.preview", "task.continue"], "x-direction": "client-to-brain",
       "type": "object", "additionalProperties": false, "properties": {},
       "examples": [{}]
     },
@@ -218,11 +220,12 @@
         "replay": {"type": "boolean", "description": "true: a History replay. The title may be model text, so the task starts with origin model and is never remembered. Absent or false: typed by the user."},
         "spoken": {"type": "boolean", "description": "true: the app transcribed a push to talk on this computer. Handled like the brain's own transcript: noise tags dropped, a stop word stops, an unsure or cut short one is asked about (speech.heard). Never with replay or routine_only."},
         "confidence": {"type": "number", "minimum": 0, "maximum": 1, "description": "With spoken: how sure the recognizer was of its least sure word. Absent when it does not say."},
+        "alternatives": {"type": "array", "maxItems": 4, "items": {"type": "string"}, "description": "With spoken: what other recognizers on this computer wrote for the same recording. They tell an undo or a stop from words that sound like one, and show that a sentence was cut."},
         "clipped": {"type": "boolean", "description": "With spoken: the voice was still at full strength when the talk keys came up."},
         "pointer": {"type": "object", "description": "With spoken: the pointer in global points when the talk keys came up.", "required": ["x", "y"], "additionalProperties": false, "properties": {"x": {"type": "number"}, "y": {"type": "number"}}},
         "corrects": {"type": "boolean", "description": "true: the user edited the last heard text. The task those words started is stopped first. Never with spoken, replay or routine_only."}
       },
-      "examples": [{"text": "show me a dry run"}, {"text": "show me a dry run", "replay": true}, {"text": "run weekly report", "routine_only": true}, {"text": "open safari", "spoken": true, "confidence": 0.9, "clipped": false, "pointer": {"x": 10, "y": 20}}, {"text": "open safari", "corrects": true}]
+      "examples": [{"text": "show me a dry run"}, {"text": "show me a dry run", "replay": true}, {"text": "run weekly report", "routine_only": true}, {"text": "open safari", "spoken": true, "confidence": 0.9, "alternatives": ["open sapphire"], "clipped": false, "pointer": {"x": 10, "y": 20}}, {"text": "open safari", "corrects": true}]
     },
     "RoutineStep": {
       "description": "Resolve a role and label in the live table. A type step uses a one-based word in the original request, never an arbitrary command or a field value. A plan step hands off to the normal planner.",
@@ -637,8 +640,22 @@
       "x-events": ["undo.request"], "x-direction": "client-to-brain", "x-swift": "UndoRequest",
       "description": "last: the newest action that can be undone. task: every action of that task, newest first; without task, the last one that has something to undo. Stops a running task first. Uses no AI.",
       "type": "object", "required": ["scope"], "additionalProperties": false,
-      "properties": {"scope": {"enum": ["last", "task"]}, "task": {"type": ["string", "null"]}},
-      "examples": [{"scope": "last"}, {"scope": "task", "task": "3"}]
+      "properties": {"scope": {"enum": ["last", "task"]}, "task": {"type": ["string", "null"]}, "ask_old": {"type": "boolean", "description": "Sent by the undo shortcut: a change more than an hour old is asked about first (confirm.request), as for a spoken undo."}},
+      "examples": [{"scope": "last"}, {"scope": "task", "task": "3"}, {"scope": "task", "task": "3", "ask_old": true}]
+    },
+    "ScreenLock": {
+      "x-events": ["screen.lock"], "x-direction": "client-to-brain", "x-swift": "ScreenLock",
+      "description": "locked true: the screen was locked or another user took over the computer. The client stops capturing and reading first, sends this, and refuses a command that still arrives with an error that starts with held:. The brain then sends no command, asks nothing, takes no answer, picture or new request, and starts nothing queued. locked false: the user is back. Answered with task.hold.",
+      "type": "object", "required": ["locked"], "additionalProperties": false,
+      "properties": {"locked": {"type": "boolean"}},
+      "examples": [{"locked": true}]
+    },
+    "TaskHold": {
+      "x-events": ["task.hold"], "x-direction": "brain-to-client", "x-swift": "TaskHold",
+      "description": "locked: nothing goes on. paused: the user is back, and a task waits for the user's Continue (task.continue) or Stop; it takes a fresh picture first. none: nothing waits.",
+      "type": "object", "required": ["state"], "additionalProperties": false,
+      "properties": {"state": {"enum": ["locked", "paused", "none"]}},
+      "examples": [{"state": "paused"}]
     },
     "UndoTaskRef": {
       "x-events": ["undo.keep", "receipt.get"], "x-direction": "client-to-brain", "x-swift": "UndoTaskRef",
@@ -690,7 +707,7 @@
     },
     "ReceiptShow": {
       "x-events": ["receipt.show"], "x-direction": "brain-to-client", "x-swift": "ReceiptShow",
-      "description": "When a task ends, after an undo, and as the answer to receipt.get.",
+      "description": "When a task ends, after an undo, and as the answer to receipt.get and undo.preview.",
       "type": "object", "required": ["receipt"], "additionalProperties": false,
       "properties": {"receipt": {"$ref": "#/$defs/Receipt"}},
       "examples": [{"receipt": {"task": "3", "request": "Fill in the title", "outcome": "finished", "provider": "Ollama", "local": true, "sent": {"requests": 2, "screenshots": 2}, "started": 1.5, "lines": [{"text": "Typed 6 characters into Title in Notes", "state": "done", "can_undo": true, "approved": false}], "can_undo": 1}}]
@@ -780,8 +797,8 @@
       "x-events": ["speech.heard"], "x-direction": "brain-to-client", "x-swift": "SpeechHeard",
       "description": "Only to a client whose capabilities include speech.heard: what push to talk heard. run: the request starts. cut or unsure: nothing runs; the app shows the text to edit, and sends it with corrects.",
       "type": "object", "required": ["text", "status"], "additionalProperties": false,
-      "properties": {"text": {"type": "string"}, "status": {"enum": ["run", "cut", "unsure"]}},
-      "examples": [{"text": "send an email to", "status": "cut"}, {"text": "undo that", "status": "unsure"}]
+      "properties": {"text": {"type": "string"}, "status": {"enum": ["run", "cut", "unsure"]}, "heard": {"type": "string", "description": "With unsure: the recognizer's own words, when text is what they probably meant. The app asks (Undo that?) without taking the keyboard, and the question goes away by itself; a button sends text."}},
+      "examples": [{"text": "send an email to", "status": "cut"}, {"text": "undo that", "status": "unsure", "heard": "I'll do that"}]
     },
     "LiveState": {
       "x-events": ["live.state"], "x-direction": "brain-to-client", "x-swift": "LiveState",

@@ -16,10 +16,17 @@ final class ReceiptModel: ObservableObject {
     @Published private(set) var report: UndoReport?
     /// Set when an undo ended without a report.
     @Published private(set) var problem: String?
+    /// The undo shortcut was pressed: `shown` waits for a yes to exactly this task.
+    enum Asking: Equatable { case waiting, shown(task: String, since: Double) }
+    @Published private(set) var asking: Asking?
+    /// The undo shortcut, when it works on this Mac.
+    @Published var keys: String?
     /// The connected brain keeps a journal.
     @Published private(set) var available = false
 
     var sendUndo: (String?) -> Void = { _ in }
+    var sendPreview: () -> Void = {}
+    var sendAskedUndo: (String) -> Void = { _ in }
     var sendKeep: (String) -> Void = { _ in }
     var sendDemo: () -> Void = {}
     var sendStop: () -> Void = {}
@@ -28,6 +35,9 @@ final class ReceiptModel: ObservableObject {
     /// The card has something new to show; or a task starts and it makes way.
     var show: () -> Void = {}
     var hide: () -> Void = {}
+    /// Shows the card with the keyboard on it: only when the user asked for it.
+    var focus: () -> Void = {}
+    var now: () -> Double = { ProcessInfo.processInfo.systemUptime }
     var announce: (String) -> Void = { _ in }
     /// Ends the wait for a report that never comes. Replaceable in tests.
     var after: (Double, @escaping () -> Void) -> Void = { s, run in DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: run) }
@@ -41,11 +51,15 @@ final class ReceiptModel: ObservableObject {
 
     func disconnected() {
         available = false
+        asking = nil
         interrupted = []  // asked again after the next connection
         if working != nil { end(problem: "The connection dropped. Check your apps to see what was undone.") }
     }
 
     func received(_ r: Receipt) {
+        if asking == .waiting { return askAbout(r) }
+        // Something else than what was asked about happened: that yes is not for this.
+        if case .shown(let task, _) = asking, task != r.task { asking = nil }
         // A task that changed nothing needs no card, unless it is the one shown.
         guard !r.lines.isEmpty || r.task == receipt?.task else { return }
         // A cut-off task that was partly undone: its card shows what is left.
@@ -79,6 +93,10 @@ final class ReceiptModel: ObservableObject {
 
     /// The brain could not finish the undo or the demo.
     func failed(_ why: String) {
+        if asking == .waiting, working == nil {  // there is nothing to undo
+            asking = nil
+            return tell(why)
+        }
         guard working != nil else { return }
         end(problem: why)
         show()
@@ -86,7 +104,87 @@ final class ReceiptModel: ObservableObject {
 
     func taskStarted() {
         guard working == nil, interrupted.isEmpty else { return }
+        asking = nil
         hide()
+    }
+
+    // MARK: The undo shortcut
+
+    /// A yes counts only after this: a key that was on its way to another app
+    /// when the card came up is not an answer.
+    static let settle = 0.7
+    static let previewPatience: Double = 3
+
+    /// The shortcut only shows what the last task changed. Pressed again, or
+    /// held, it still only shows it.
+    func askUndo() {
+        guard available else { return tell("Open PA is not connected, so it can't undo now.") }
+        guard working == nil, interrupted.isEmpty else { return focus() }  // that card asks already
+        switch asking {
+        case .waiting: return
+        case .shown: return focus()
+        case nil: break
+        }
+        asking = .waiting
+        turn += 1
+        let mine = turn
+        sendPreview()
+        after(Self.previewPatience) { [weak self] in
+            guard let self, self.turn == mine, self.asking == .waiting else { return }
+            self.asking = nil
+            self.tell("No answer came back. Nothing was undone.")
+        }
+    }
+
+    private func askAbout(_ r: Receipt) {
+        receipt = r
+        report = nil
+        problem = nil
+        asking = .shown(task: r.task, since: now())
+        announce("\(Self.askTitle(r)) \(r.request). \(r.can_undo > 0 ? "Return undoes it. Escape keeps it." : "")")
+        focus()
+    }
+
+    private func tell(_ why: String) {
+        report = nil
+        problem = why
+        announce(why)
+        focus()
+    }
+
+    var canConfirm: Bool {
+        guard case .shown(let task, let since) = asking, available, working == nil, let r = receipt else { return false }
+        return r.task == task && r.can_undo > 0 && now() - since >= Self.settle
+    }
+
+    /// The yes. The brain asks once more when the change is over an hour old.
+    func confirmAsked() {
+        guard canConfirm, let task = receipt?.task else { return }
+        asking = nil
+        begin(.everything(task: task))
+        sendAskedUndo(task)
+        hide()  // gives the keyboard back to the user's app
+        show()
+    }
+
+    func cancelAsked() {
+        guard asking != nil else { return }
+        asking = nil
+        hide()
+    }
+
+    /// What a key does while the card asks. Anything typed closes it: the
+    /// user was writing somewhere else.
+    enum Key: Equatable { case undo, close, pass, nothing }
+
+    static func key(_ code: UInt16, modifiers: Set<Shortcut.Modifier>, isRepeat: Bool, tabbed: Bool) -> Key {
+        switch code {
+        case 53: return .close
+        case 36, 76: return isRepeat || !modifiers.isEmpty ? .nothing : .undo
+        case 48: return .pass  // Tab moves between the buttons
+        case 49 where tabbed: return isRepeat ? .nothing : .pass  // Space presses the one Tab went to
+        default: return modifiers.isSubset(of: [.shift]) ? .close : .nothing
+        }
     }
 
     // MARK: Buttons
@@ -163,6 +261,7 @@ final class ReceiptModel: ObservableObject {
     }
 
     private func begin(_ w: Working) {
+        asking = nil
         working = w
         report = nil
         problem = nil
@@ -183,6 +282,29 @@ final class ReceiptModel: ObservableObject {
     }
 
     // MARK: Words
+
+    static func askTitle(_ r: Receipt) -> String { r.can_undo > 0 ? "Undo this?" : "This can't be undone." }
+
+    static func askButton(_ r: Receipt) -> String { "Undo \(count(r.can_undo, "change"))" }
+
+    /// Changes that stay whatever the answer is.
+    static func staying(_ r: Receipt) -> String? {
+        let n = r.lines.filter { [.fixed, .unclear].contains(mark($0)) }.count
+        return n == 0 || r.can_undo == 0 ? nil : "\(count(n, "change")) can't be undone and \(n == 1 ? "stays" : "stay")."
+    }
+
+    static func age(_ started: Double, now: Double = Date().timeIntervalSince1970) -> String {
+        let m = Int(max(0, now - started) / 60)
+        if m < 1 { return "Just now" }
+        if m < 60 { return "\(count(m, "minute")) ago" }
+        return m < 48 * 60 ? "\(count(m / 60, "hour")) ago" : "\(m / 60 / 24) days ago"
+    }
+
+    /// The words that are heard best (benchmarks/speech/README.md), and the keys.
+    static func hint(keys: String?) -> String {
+        "Later: say \u{201C}\(clearPhrase)\u{201D}" + (keys.map { " or press \($0)" } ?? "") + "."
+    }
+    static let clearPhrase = "roll back the last task"
 
     static let interruptedTitle = "This task was cut off"
 

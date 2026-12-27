@@ -386,6 +386,15 @@ public final class BuddyModel: ObservableObject {
         set(state: approved ? .working : .idle)
     }
 
+    /// The question goes away with no answer: nobody may give one now, and
+    /// the brain asks again when it still matters.
+    public func withdrawConfirm() {
+        guard confirm != nil else { return }
+        confirm = nil
+        cancelPreview()
+        set(state: .idle)
+    }
+
     static let voiceNote = "A spoken yes doesn't count here. Use the buttons."
 
     /// Words the microphone heard while a question is open. Only a plain yes

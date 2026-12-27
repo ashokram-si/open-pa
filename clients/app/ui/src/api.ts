@@ -24,6 +24,7 @@ export const api = {
   fitCard: (height: number) => invoke<void>('fit_card', { height }),
   overlayModel: () => invoke<OverlayModel>('overlay_model'),
   stopTask: (id: number) => invoke<boolean>('stop_task', { id }),
+  continueTask: (id: number) => invoke<boolean>('continue_task', { id }),
   listTasks: () => invoke<TaskInfo[]>('list_tasks'),
   brainStatus: (retry: boolean) => invoke<BrainStatus>('brain_status', { retry }),
   /** The user's AI list; asking also fetches today's counts, which come with `onAi`. */

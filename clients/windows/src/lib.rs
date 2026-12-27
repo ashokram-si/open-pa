@@ -185,6 +185,7 @@ fn real(a: &Args, owner_token: Option<String>, output: impl FnMut(String)) -> Re
         target: target.unwrap_or(FAKE_TARGET),
         // The session owns the monitor; the hooks come off when it ends.
         user_events: Box::new(move || monitor.drain()),
+        away: Some(win::lock::watch()),
         // What is shared, printed once the user said yes.
         consent: Some(
             Gate::terminal(a.yes)
@@ -201,6 +202,7 @@ fn real(a: &Args, owner_token: Option<String>, _: impl FnMut(String)) -> Result<
     let _ = RunHooks {
         target: FAKE_TARGET,
         user_events: Box::new(Vec::new),
+        away: None,
         consent: Some(Gate::terminal(a.yes).allow_other_brain(a.allow_other_brain)),
         owner_token,
     };

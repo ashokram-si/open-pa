@@ -16,6 +16,8 @@
   "tasks.title": "Tasks",
   "tasks.empty": "No tasks yet.",
   "tasks.stop": "Stop",
+  "tasks.continue": "Continue",
+  "tasks.paused": "Paused: the screen was locked. It looks at the screen again before it goes on.",
   "tasks.state.running": "Running",
   "tasks.state.done": "Done",
   "tasks.state.stopped": "Stopped",

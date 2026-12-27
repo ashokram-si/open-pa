@@ -291,6 +291,7 @@ fn the_runner_stops_on_escape_twice_from_the_monitor() {
         t,
     };
     let hooks = openpa_client_core::runner::RunHooks {
+        away: None,
         target: openpa_client_core::runner::FAKE_TARGET,
         consent: None,
         owner_token: None,
@@ -329,6 +330,7 @@ fn a_stop_before_the_first_frame_means_no_grab() {
         t,
     };
     let hooks = openpa_client_core::runner::RunHooks {
+        away: None,
         target: openpa_client_core::runner::FAKE_TARGET,
         consent: None,
         owner_token: None,

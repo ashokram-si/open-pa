@@ -45,6 +45,12 @@ struct ReceiptCard: View {
                         .buttonStyle(.plain).keyboardShortcut(.cancelAction).accessibilityLabel("Close the receipt")
                 }
             }
+            if let r = asked {
+                Text(ReceiptModel.askTitle(r)).font(T.title)
+                    .padding(.horizontal, 6).padding(.vertical, 2).background(Paper.mark).padding(.horizontal, -6)
+                    .accessibilityAddTraits(.isHeader)
+                Text(ReceiptModel.age(r.started)).font(T.callout).foregroundStyle(Paper.ink2)
+            }
             if let r = model.receipt {
                 Text(r.request).font(T.headline).fixedSize(horizontal: false, vertical: true)
                 if let end = ReceiptModel.ending(r) { Text(end).font(T.callout).foregroundStyle(Paper.ink2) }
@@ -65,9 +71,27 @@ struct ReceiptCard: View {
         .accessibilityLabel("Receipt")
     }
 
+    /// The receipt the undo shortcut asks about.
+    private var asked: Receipt? {
+        guard case .shown(let task, _) = model.asking, let r = model.receipt, r.task == task else { return nil }
+        return r
+    }
+
     @ViewBuilder private var buttons: some View {
         if model.working != nil {
             Working(model: model)
+        } else if let r = asked {
+            VStack(alignment: .leading, spacing: 6) {
+                if let s = ReceiptModel.staying(r) { Text(s).font(T.callout).foregroundStyle(Paper.ink2) }
+                HStack(spacing: 8) {
+                    if r.can_undo > 0 {
+                        Button(ReceiptModel.askButton(r)) { model.confirmAsked() }.buttonStyle(PaperButton(strong: true))
+                            .accessibilityHint("Return does this too.")
+                    }
+                    Button(r.can_undo > 0 ? "Keep" : "Close") { model.cancelAsked() }.buttonStyle(PaperButton())
+                }
+                if r.can_undo > 0 { Text("Return undoes, Esc keeps.").font(T.callout).foregroundStyle(Paper.ink2).accessibilityHidden(true) }
+            }
         } else if let r = model.receipt, r.can_undo > 0 {
             let blocked = ReceiptModel.lastBlocked(r)
             VStack(alignment: .leading, spacing: 6) {
@@ -78,6 +102,8 @@ struct ReceiptCard: View {
                         .disabled(!model.canUndo)
                 }
                 if let blocked { Text(blocked).font(T.callout).foregroundStyle(Paper.ink2) }
+                Text(ReceiptModel.hint(keys: model.keys)).font(T.callout).foregroundStyle(Paper.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         } else if let r = model.receipt, ReceiptModel.isStamped(r) {
             Stamp().frame(maxWidth: .infinity, alignment: .trailing).padding(.vertical, 6).padding(.trailing, 18)  // its own row: it never covers words
@@ -276,15 +302,36 @@ final class ReceiptPanel {
     init(_ model: ReceiptModel) { self.model = model }
 
     final class Panel: NSPanel {
+        weak var model: ReceiptModel?
+        private var tabbed = false
         override var canBecomeKey: Bool { true }
         override func sendEvent(_ event: NSEvent) {
             if CommandBoxPanel.drops(event) { return }
+            if event.type == .keyDown, let model, model.asking != nil {
+                let mods = Shortcut.modifiers(fromFlags: UInt64(event.modifierFlags.rawValue))
+                switch ReceiptModel.key(event.keyCode, modifiers: mods, isRepeat: event.isARepeat, tabbed: tabbed) {
+                case .undo: return model.confirmAsked()
+                case .close: return model.cancelAsked()
+                case .nothing: return
+                case .pass: tabbed = true
+                }
+            }
             super.sendEvent(event)
+        }
+        override func becomeKey() {
+            tabbed = false
+            super.becomeKey()
+        }
+        /// The user went on elsewhere: the question is over.
+        override func resignKey() {
+            super.resignKey()
+            model?.cancelAsked()
         }
     }
 
     static func make(_ model: ReceiptModel, close: @escaping () -> Void) -> Panel {
         let p = Panel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        p.model = model
         p.isOpaque = false
         p.backgroundColor = .clear
         p.hasShadow = false  // the paper draws its own

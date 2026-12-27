@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use openpa_client_core::consent;
 use openpa_client_core::protocol::undo::By;
-use openpa_client_core::protocol::{HeardStatus, Mode, SpeechHeard};
+use openpa_client_core::protocol::{HeardStatus, HoldState, Mode, SpeechHeard};
 use openpa_client_core::runner::{self, Args, UiHooks, UndoAsk, UndoError};
 use openpa_client_core::safety::{UserEvent, UserEventKind};
 use openpa_client_core::session::UserMonitor;
@@ -80,6 +80,8 @@ pub struct TaskInfo {
     pub heard: Option<SpeechHeard>,
     /// What the brain said about its AI before it began (it may run out).
     pub notice: Option<String>,
+    /// The screen was locked while it ran: it waits for the user's Continue.
+    pub paused: bool,
 }
 
 impl TaskInfo {
@@ -133,6 +135,8 @@ struct Shared {
     audio: Vec<AudioMsg>,
     /// A voice task is waiting for audio (the key is, or was, held).
     voice: bool,
+    /// The user pressed Continue; the running task takes it.
+    go_on: bool,
     /// The user allowed Drive mode (Settings). Off by default and revocable.
     drive_consent: bool,
     /// The token of the brain this app started (None: someone else's brain).
@@ -176,6 +180,7 @@ impl Bridge {
                 answers: Vec::new(),
                 audio: Vec::new(),
                 voice: false,
+                go_on: false,
                 drive_consent: false,
                 owner: None,
                 own_only: true,
@@ -563,6 +568,7 @@ impl Bridge {
                 error: None,
                 heard: None,
                 notice: None,
+                paused: false,
             });
             if s.tasks.len() > MAX_TASKS {
                 s.tasks.remove(0);
@@ -571,6 +577,7 @@ impl Bridge {
             s.receipts.task_started();
             s.answers.clear();
             s.audio.clear();
+            s.go_on = false;
             s.voice = text.is_none();
             (id, stop, context)
         };
@@ -595,6 +602,17 @@ impl Bridge {
             }
             _ => false,
         }
+    }
+
+    /// The user's Continue for a task that waits since the screen was locked.
+    pub fn go_on(&self, id: u64) -> bool {
+        let mut s = self.shared.lock().unwrap();
+        let paused = s
+            .tasks
+            .iter()
+            .any(|t| t.id == id && t.state == TaskState::Running && t.paused);
+        s.go_on |= paused;
+        paused
     }
 
     fn update(&self, id: u64, f: impl FnOnce(&mut TaskInfo)) {
@@ -642,6 +660,7 @@ impl Bridge {
                     t.error = Some(e.clone());
                 }
             }
+            t.paused = false;
             s.stop = None;
             self.idle.notify_all();
             s.voice = false;
@@ -794,6 +813,7 @@ impl Bridge {
                         t.heard = Some(heard.clone());
                     }),
                     UiEvent::Notice { message } => observer.update(id, |t| t.notice = Some(message.clone())),
+                    UiEvent::Hold { state } => observer.update(id, |t| t.paused = *state == HoldState::Paused),
                     UiEvent::Task { title, .. } => observer.name_voice_task(id, title),
                     _ => {}
                 }
@@ -803,6 +823,10 @@ impl Bridge {
             })),
             answers: Some(Box::new(move || {
                 std::mem::take(&mut answers.shared.lock().unwrap().answers)
+            })),
+            go_on: Some(Box::new({
+                let me = self.clone();
+                move || std::mem::take(&mut me.shared.lock().unwrap().go_on)
             })),
             drive_consent: mode == Mode::Drive && self.shared.lock().unwrap().drive_consent,
             audio: text.is_none().then(|| {
@@ -885,6 +909,21 @@ mod tests {
         assert_eq!(b.voice_begin("dry-run", None).unwrap_err().code, "own_brain");
         assert!(b.tasks().is_empty());
         assert!(port.accept().is_err(), "nothing connected to it");
+    }
+
+    /// OPA-sec-82: Continue counts for the running task that waits, once.
+    #[test]
+    fn continue_is_for_a_paused_running_task_only() {
+        let quiet = std::net::TcpListener::bind("127.0.0.1:0").unwrap(); // never answers
+        let (b, _) = bridge(&format!("ws://{}/v1/session", quiet.local_addr().unwrap()));
+        let id = b.ask("hello", "dry-run", None).unwrap();
+        assert!(!b.go_on(id), "nothing waits");
+        b.update(id, |t| t.paused = true);
+        assert!(!b.go_on(id + 1) && !b.shared.lock().unwrap().go_on);
+        assert!(b.go_on(id) && b.shared.lock().unwrap().go_on);
+        b.stop(id);
+        wait_not_running(&b, id);
+        assert!(!b.go_on(id) && !b.tasks()[0].paused);
     }
 
     #[test]

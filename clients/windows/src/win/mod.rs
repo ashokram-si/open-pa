@@ -6,6 +6,7 @@ pub mod capture;
 pub mod input;
 pub mod job;
 pub mod jpeg;
+pub mod lock;
 pub mod monitor;
 pub mod probe;
 pub mod single;

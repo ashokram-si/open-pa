@@ -5,6 +5,7 @@ fn main() {
         "boot",
         "ask",
         "stop_task",
+        "continue_task",
         "list_tasks",
         "brain_status",
         "ai_view",
