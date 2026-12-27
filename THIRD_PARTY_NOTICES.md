@@ -26,6 +26,13 @@ Comments such as "public #831" refer to issues and pull requests in the Freefall
 
 Smaller parts of them are in `clients/core/src/runner.rs`, `clients/core/src/session.rs`, `src/openpa/cli.py` and `src/openpa/providers/chatgpt.py`.
 
+## Freefall pull request #2758
+
+- Source: https://github.com/walidboulanouar/freefall/pull/2758 by Rajkumar2002-Rk, `tests/bench/injection/`, commit `0b2ee4941bb3efd725fbb904b4f5bb6c45dfac90`, not merged there
+- Copyright: Copyright (c) 2026 its author and the Freefall contributors
+- Licence: MIT, the same text as [LICENSES/Freefall-MIT.txt](LICENSES/Freefall-MIT.txt)
+- Used in: `tests/hostile_set.py` (screens drawn with an order on them, and the ideas of six of the screens), rewritten for Open PA
+
 ## Voice-control-agent (a fork of Freefall)
 
 - Source: https://github.com/aievolutionpl/Voice-control-agent, file `src/freefall/act/windows.py`
