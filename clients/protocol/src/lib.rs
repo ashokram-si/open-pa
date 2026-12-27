@@ -94,13 +94,16 @@ pub mod ev {
     pub const UNDO_RESTORE: &str = "undo.restore";
     pub const UNDO_REPORT: &str = "undo.report";
     pub const UNDO_RECOVER: &str = "undo.recover";
+    pub const TASK_HOLD: &str = "task.hold";
+    pub const SCREEN_LOCK: &str = "screen.lock";
+    pub const TASK_CONTINUE: &str = "task.continue";
     pub const RECEIPT_SHOW: &str = "receipt.show";
     /// What push to talk heard, and whether it runs. Sent only to clients
     /// with the `speech.heard` capability.
     pub const SPEECH_HEARD: &str = "speech.heard";
 }
 
-pub const CLIENT_TO_BRAIN: [&str; 32] = [
+pub const CLIENT_TO_BRAIN: [&str; 34] = [
     ev::SESSION_CREATE,
     ev::INPUT_TEXT_APPEND,
     ev::INPUT_AUDIO_END,
@@ -133,8 +136,10 @@ pub const CLIENT_TO_BRAIN: [&str; 32] = [
     ev::UNDO_KEEP,
     ev::RECEIPT_GET,
     ev::DEMO_START,
+    ev::SCREEN_LOCK,
+    ev::TASK_CONTINUE,
 ];
-pub const BRAIN_TO_CLIENT: [&str; 30] = [
+pub const BRAIN_TO_CLIENT: [&str; 31] = [
     ev::SESSION_CREATED,
     ev::LABEL_UPDATED,
     ev::COMMANDS,
@@ -165,6 +170,7 @@ pub const BRAIN_TO_CLIENT: [&str; 30] = [
     ev::UNDO_RECOVER,
     ev::RECEIPT_SHOW,
     ev::SPEECH_HEARD,
+    ev::TASK_HOLD,
 ];
 
 /// Capabilities this skeleton implements. `live` and `voice.out` come later.
@@ -595,6 +601,29 @@ pub struct TaskUpdated {
     pub outcome: Option<String>,
 }
 
+/// `screen.lock`: the screen was locked or another user took over, or the
+/// user is back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScreenLock {
+    pub locked: bool,
+}
+
+/// `task.hold`: whether a task waits because the screen was locked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TaskHold {
+    pub state: HoldState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HoldState {
+    Locked,
+    Paused,
+    None,
+}
+
 /// A decoded brain event. Events this skeleton does not act on stay `Other`.
 #[derive(Debug, Clone, PartialEq)]
 pub enum BrainEvent {
@@ -611,6 +640,7 @@ pub enum BrainEvent {
     UndoReport(undo::UndoReport),
     UndoRecover(undo::UndoRecover),
     Receipt(undo::ReceiptShow),
+    TaskHold(TaskHold),
     Heard(SpeechHeard),
     Providers(providers::ProvidersState),
     ProvidersChecked(providers::ProvidersChecked),
@@ -653,6 +683,7 @@ impl BrainEvent {
             ev::UNDO_REPORT => BrainEvent::UndoReport(data(&env)?),
             ev::UNDO_RECOVER => BrainEvent::UndoRecover(data(&env)?),
             ev::RECEIPT_SHOW => BrainEvent::Receipt(data(&env)?),
+            ev::TASK_HOLD => BrainEvent::TaskHold(data(&env)?),
             ev::SPEECH_HEARD => BrainEvent::Heard(data(&env)?),
             ev::PROVIDERS_STATE => BrainEvent::Providers(data(&env)?),
             ev::PROVIDERS_CHECKED => BrainEvent::ProvidersChecked(data(&env)?),

@@ -34,6 +34,10 @@ public enum EventType {
     public static let undoRequest = "undo.request"
     public static let undoKeep = "undo.keep"
     public static let receiptGet = "receipt.get"
+    /// The screen was locked or another user took over, or the user is back.
+    public static let screenLock = "screen.lock"
+    /// The user's Continue for a task that waited since then.
+    public static let taskContinue = "task.continue"
     /// Run the sample-files demo: no AI, only its own folder.
     public static let demoStart = "demo.start"
     /// The AI list (protocol/README.md, "AI providers"): Settings > Models.
@@ -77,6 +81,7 @@ public enum EventType {
     public static let undoRestore = "undo.restore"
     public static let undoReport = "undo.report"
     public static let undoRecover = "undo.recover"
+    public static let taskHold = "task.hold"
     public static let receiptShow = "receipt.show"
 }
 
@@ -1357,6 +1362,19 @@ public struct ReceiptShow: Codable, Equatable, Sendable {
     public var receipt: Receipt
 
     public init(_ receipt: Receipt) { self.receipt = receipt }
+}
+
+/// `screen.lock`.
+public struct ScreenLock: Codable, Equatable, Sendable {
+    public var locked: Bool
+
+    public init(_ locked: Bool) { self.locked = locked }
+}
+
+/// `task.hold`: whether a task waits because the screen was locked.
+public struct TaskHold: Codable, Equatable, Sendable {
+    public enum State: String, Codable, Sendable { case locked, paused, none }
+    public var state: State
 }
 
 /// `receipt.get` and `undo.keep`.

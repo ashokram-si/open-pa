@@ -913,7 +913,9 @@ class SessionUndo:
     # -- putting it back
 
     def engine(self) -> UndoEngine:
-        return UndoEngine(self.journal, {"ui": self, "file": FileActions(self.journal, []), "task": TaskHandler()})
+        return UndoEngine(
+            self.journal, {"ui": self, "file": FileActions(self.journal, []), "task": TaskHandler()}, self.s.away.wait
+        )
 
     async def _restore(self, action: j.Action, expect: Any, value: Any) -> dict:
         d, rid = action.data, uuid.uuid4().hex

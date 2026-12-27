@@ -103,6 +103,16 @@ fn another_openpa(error: String) -> String {
 /// Drains the user's input since the last call (the OS monitor).
 pub type UserMonitor = Box<dyn FnMut() -> Vec<UserEvent>>;
 
+/// Whether the screen is locked or another user has the computer, now.
+pub type AwaySource = Box<dyn FnMut() -> bool>;
+/// Whether the user pressed Continue since the last call.
+pub type ContinueSource = Box<dyn FnMut() -> bool>;
+
+/// The brain knows what starts with `held:` ran nothing.
+const HELD_AWAY: &str = "held: the screen is locked";
+/// The lock came before the request was sent.
+pub const LOCKED_FIRST: &str = "the screen was locked before this started, so nothing was sent; ask again";
+
 /// A key name as the planner reads it: Return or Space, under any alias.
 fn submit_key(key: &str) -> Option<&'static str> {
     match key {
@@ -222,6 +232,16 @@ pub struct Client<T: Transport> {
     /// brain messages and before every command, so takeover and Esc twice
     /// fire while a batch runs.
     monitor: Option<UserMonitor>,
+    away_source: Option<AwaySource>,
+    continue_source: Option<ContinueSource>,
+    /// The user is away: nothing is captured, read, asked or done.
+    away: bool,
+    /// The brain waits for the user's Continue (`task.hold`).
+    paused: bool,
+    /// A lock ended this session: it has no Continue button.
+    pub(crate) locked_out: bool,
+    /// Continue was pressed: the next capture is due at once.
+    pub(crate) look_again: bool,
     /// The last pixel click this client posted, with the frame it was in:
     /// a password field under it has focus for the `type` after it.
     clicked: Option<((i64, i64), Mapping)>,
@@ -299,6 +319,12 @@ impl<T: Transport> Client<T> {
             stopped: false,
             driving: false,
             monitor: None,
+            away_source: None,
+            continue_source: None,
+            away: false,
+            paused: false,
+            locked_out: false,
+            look_again: false,
             clicked: None,
             secure_focus: false,
             log: Vec::new(),
@@ -486,7 +512,8 @@ impl<T: Transport> Client<T> {
     /// Capture and send one frame if the scope allows it, then the target's
     /// element table (Private mode). Returns whether a frame was sent.
     pub fn capture_once(&mut self) -> Result<bool, String> {
-        if self.stopped || self.guard.tripped().is_some() {
+        self.poll_away()?;
+        if self.stopped || self.away || self.guard.tripped().is_some() {
             return Ok(false);
         }
         // Live layout first (#748): bounds, windows and input must agree
@@ -522,7 +549,7 @@ impl<T: Transport> Client<T> {
         }
         // The grab can block: a stop that came meanwhile keeps the frame here.
         self.poll_user()?;
-        if self.stopped {
+        if self.stopped || self.away {
             return Ok(false);
         }
         // Before the picture: the brain takes the next one after this as fresh.
@@ -579,7 +606,7 @@ impl<T: Transport> Client<T> {
         let tree = self.b.ax.tree(target, region, size)?;
         // The read can block too: after a stop, nothing it read is sent.
         self.poll_user()?;
-        if self.stopped {
+        if self.stopped || self.away {
             return Ok(());
         }
         self.secure = privacy::secure_rects(&tree, target);
@@ -627,6 +654,7 @@ impl<T: Transport> Client<T> {
     /// Receive and handle at most one message, and carry on after a `wait`
     /// that is over. Returns early when a `wait` ends before `timeout`.
     pub fn pump(&mut self, timeout: Duration) -> Result<Option<BrainEvent>, String> {
+        self.poll_away()?;
         self.poll_confirms()?;
         self.poll_audio()?;
         let left = |t: Instant| t.saturating_duration_since(Instant::now());
@@ -686,6 +714,8 @@ impl<T: Transport> Client<T> {
                 self.queue.extend(c.cmds.iter().cloned());
                 self.run_queue()?;
             }
+            // Asked again when the user is back: nobody may answer now.
+            BrainEvent::ConfirmRequest(_) if self.away && !self.stopped => {}
             BrainEvent::ConfirmRequest(r) if self.cfg.confirm == ConfirmPolicy::Ask && !self.stopped => {
                 // The user decides: no reply until answered; no answer is a denial.
                 let wait = Duration::try_from_secs_f64(r.countdown_s.clamp(0.0, 600.0)).unwrap_or(Duration::ZERO);
@@ -719,6 +749,7 @@ impl<T: Transport> Client<T> {
                     },
                 )?;
             }
+            BrainEvent::AxQuery(_) if self.away => {}
             BrainEvent::AxQuery(q) => {
                 // Only the bound target's elements; without one, nothing (no other app is read).
                 let (elements, frame) = match (self.binding(), self.frames.back().map(|(_, m)| *m)) {
@@ -773,6 +804,10 @@ impl<T: Transport> Client<T> {
                     receipt: r.receipt.clone(),
                 });
             }
+            BrainEvent::TaskHold(h) => {
+                self.paused = h.state == HoldState::Paused;
+                self.notify(UiEvent::Hold { state: h.state });
+            }
             BrainEvent::Heard(h) => {
                 self.unheard = h.status != HeardStatus::Run;
                 self.notify(UiEvent::Heard { heard: h.clone() });
@@ -823,7 +858,7 @@ impl<T: Transport> Client<T> {
 
     /// `undo.prepare`: read the old value. Changes nothing.
     fn undo_prepare(&mut self, id: &str, c: &WireCommand) -> undo::UndoPrepared {
-        if self.stopped {
+        if self.stopped || self.away {
             return undoing::refused(id, "stopped");
         }
         let (Some(target), Ok(line), false) = (self.binding(), lines::parse(&c.line), self.cfg.mode.posts_nothing())
@@ -890,16 +925,18 @@ impl<T: Transport> Client<T> {
             outcome: undo::Restored::Failed,
             now: None,
         };
-        if self.stopped {
+        if self.stopped || self.away {
             return Ok(failed);
         }
         let mut monitor = self.monitor.take();
+        let mut away = self.away_source.take();
         let mut arbiter = self.arbiter.clone();
         let (mut seen, mut stop) = (Vec::new(), false);
         let only = self.binding();
         let mut out = None;
         self.b.ax.with_undo(&mut |u| {
             out = Some(u.restore(r, only, &mut || {
+                stop |= away.as_mut().is_some_and(|a| a());
                 for e in monitor.as_mut().map(|m| m()).unwrap_or_default() {
                     stop |= arbiter.observe(e, false) == Decision::KillAll;
                     seen.push(e);
@@ -908,6 +945,7 @@ impl<T: Transport> Client<T> {
             }));
         });
         self.monitor = monitor;
+        self.away_source = away;
         for e in seen {
             self.on_user_event(e)?;
         }
@@ -950,7 +988,7 @@ impl<T: Transport> Client<T> {
 
     /// Send one chunk of 24 kHz mono PCM16 (little endian) as `audio_in`.
     pub fn send_audio(&mut self, pcm: &[u8]) -> Result<(), String> {
-        if self.stopped || pcm.is_empty() {
+        if self.stopped || self.away || pcm.is_empty() {
             return Ok(());
         }
         self.audio_seq += 1;
@@ -962,6 +1000,10 @@ impl<T: Transport> Client<T> {
     /// `clipped`: the recording was cut.
     pub fn end_audio(&mut self, clipped: bool) -> Result<(), String> {
         if self.stopped {
+            return Ok(());
+        }
+        if self.away {
+            self.audio_error = Some(LOCKED_FIRST.into());
             return Ok(());
         }
         self.driving = self.cfg.mode == Mode::Drive;
@@ -1050,7 +1092,7 @@ impl<T: Transport> Client<T> {
 
     /// A confirmation is open: the session waits for the user.
     pub fn waits_for_user(&self) -> bool {
-        !self.pending.is_empty()
+        !self.pending.is_empty() || self.away || self.paused
     }
 
     fn deny_pending(&mut self) -> Result<(), String> {
@@ -1239,6 +1281,9 @@ impl<T: Transport> Client<T> {
     fn run(&mut self, c: &WireCommand) -> Result<Value, String> {
         if self.stopped {
             return Err("bad_command: stopped by the user".into());
+        }
+        if self.away {
+            return Err(HELD_AWAY.into());
         }
         let line = lines::parse(&c.line).map_err(|e| format!("bad_command: {e}"))?;
         if let Line::Draw(d) = &line {
@@ -1440,12 +1485,70 @@ impl<T: Transport> Client<T> {
         self.monitor = Some(monitor);
     }
 
+    pub fn set_away_source(&mut self, away: Option<AwaySource>, go_on: Option<ContinueSource>) {
+        self.away_source = away;
+        self.continue_source = go_on;
+    }
+
+    pub(crate) fn away(&self) -> bool {
+        self.away
+    }
+
+    /// Notice a lock, a user switch and the user's Continue. A session with no
+    /// Continue button (a command line, an undo of its own) stops instead.
+    fn poll_away(&mut self) -> Result<Decision, String> {
+        let away = self.away_source.as_mut().is_some_and(|a| a());
+        // Taken also while away, and lost: only a press after the lock counts.
+        let go_on = self.continue_source.as_mut().is_some_and(|c| c());
+        if self.stopped || self.session.is_none() {
+            return Ok(Decision::Ignore);
+        }
+        if away == self.away {
+            if go_on && self.paused && !away {
+                self.paused = false;
+                self.look_again = true;
+                self.send(ev::TASK_CONTINUE, &json!({}))?;
+            }
+            return Ok(Decision::Ignore);
+        }
+        self.away = away;
+        self.send(ev::SCREEN_LOCK, &ScreenLock { locked: away })?;
+        if !away {
+            return Ok(Decision::Ignore);
+        }
+        if self.continue_source.is_none() {
+            self.locked_out = true;
+            return self.kill();
+        }
+        self.wake = None;
+        let at = self.now();
+        self.finished.extend(self.queue.drain(..).map(|c| CommandResult {
+            cmd_id: c.cmd_id,
+            ok: false,
+            at,
+            error: Some(HELD_AWAY.into()),
+            observed: None,
+            undo: None,
+        }));
+        self.release_input();
+        // No answer: the brain takes the question back and asks it again.
+        for (confirm_id, _) in std::mem::take(&mut self.pending) {
+            self.notify(UiEvent::ConfirmClosed {
+                confirm_id,
+                approved: false,
+                reason: "locked",
+            });
+        }
+        self.send_results()?;
+        Ok(Decision::Interrupt)
+    }
+
     /// Feed everything the user did since the last poll to the session.
     /// Returns the strongest decision (KillAll over Interrupt over Ignore).
     pub fn poll_user(&mut self) -> Result<Decision, String> {
         let events = match self.monitor.as_mut() {
             Some(m) => m(),
-            None => return Ok(Decision::Ignore),
+            None => Vec::new(),
         };
         let mut strongest = Decision::Ignore;
         for e in events {
@@ -1455,7 +1558,12 @@ impl<T: Transport> Client<T> {
                 _ => {}
             }
         }
-        Ok(strongest)
+        // Last: a stop pressed right before the lock is still a stop.
+        match self.poll_away()? {
+            Decision::Ignore => Ok(strongest),
+            d if strongest == Decision::Ignore => Ok(d),
+            _ => Ok(strongest),
+        }
     }
 
     /// `open "name"`: no input events. A session with a target app opens only
@@ -1602,13 +1710,21 @@ impl<T: Transport> Client<T> {
                 }
                 NackScope::UserInput
             }
-            Decision::KillAll => {
-                self.stopped = true;
-                self.deny_pending()?;
-                self.notify(UiEvent::Stopped);
-                NackScope::Escape
-            }
+            Decision::KillAll => return self.kill(),
         };
+        self.nack(scope)?;
+        Ok(d)
+    }
+
+    fn kill(&mut self) -> Result<Decision, String> {
+        self.stopped = true;
+        self.deny_pending()?;
+        self.notify(UiEvent::Stopped);
+        self.nack(NackScope::Escape)?;
+        Ok(Decision::KillAll)
+    }
+
+    fn nack(&mut self, scope: NackScope) -> Result<(), String> {
         let released = self.release_input();
         self.wake = None;
         let cmd_ids: Vec<String> = self.queue.drain(..).map(|c| c.cmd_id).collect();
@@ -1627,8 +1743,7 @@ impl<T: Transport> Client<T> {
             released,
         };
         self.send(ev::INPUT_NACK, &nack)?;
-        self.send_results()?;
-        Ok(d)
+        self.send_results()
     }
 
     /// `client.state` with the pointer and held keys. `frontmost` is the

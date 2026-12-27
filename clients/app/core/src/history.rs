@@ -260,6 +260,7 @@ mod tests {
             error: None,
             heard: None,
             notice: None,
+            paused: false,
         }
     }
 
