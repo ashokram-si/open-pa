@@ -1884,7 +1884,7 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument(
         "--stt",
         help="speech-to-text spec, e.g. openai:gpt-4o-mini-transcribe, deepseek:asr, or parakeet:v3 or "
-        f"whisper-local to keep the audio on {THIS_COMPUTER} (setup: the README section Voice that stays on your Mac)",
+        f"whisper-local to keep the audio on {THIS_COMPUTER} (a Whisper server you run)",
     )
     r.add_argument("--stt-language", metavar="CODE", help=STT_LANGUAGE_HELP)
     mode = r.add_mutually_exclusive_group()

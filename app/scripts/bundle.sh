@@ -148,7 +148,7 @@ plutil -lint "$OUT/OpenPA.app/Contents/Info.plist" "$OUT/FixtureApp.app/Contents
 echo "==> done: $OUT/OpenPA.app $OUT/FixtureApp.app $OUT/openpa-client"
 if [ -z "$SIGN_ID" ]; then
   echo "    signing: ad hoc. Each rebuild drops macOS permissions (Screen Recording, Accessibility, Microphone)."
-  echo "    make app signs with a stable identity so they stay; OPENPA_SIGN_ID signs with a Developer ID (docs/app.md)."
+  echo "    make app signs with a stable identity so they stay; OPENPA_SIGN_ID signs with a Developer ID."
 elif [ "$SIGNING" = stable ] && [ "$SIGNED_WITH" != "the identity in OPENPA_SIGN_ID" ]; then
   echo "    signing: $SIGNED_WITH."
   echo "    Why: macOS ties Screen Recording, Accessibility and Microphone to the signature, so with a stable"

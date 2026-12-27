@@ -1,77 +1,83 @@
-<p align="center"><img src="assets/hero.svg" alt="Open PA, the voice assistant that can take it back. A receipt lists 47 files tidied and none gone for good, then every line is crossed out and stamped UNDONE." width="100%"></p>
+<p align="center"><img src="assets/hero.svg" alt="Open PA. Say it. See it. Undo it. A receipt of the built-in demo: 12 files moved, then every line is crossed out and stamped UNDONE." width="100%"></p>
+
+**Open PA is a voice assistant for your Mac or Windows PC.** You say or type what you want. It does it in your own apps and files, gives you a receipt of what it changed, and can take back what can be taken back. Before a step it can't take back, it asks.
 
 > [!IMPORTANT]
-> **Open PA is being built right now. There is nothing to download yet.**
-> This page describes the design for v0.1. Watch the repo to hear when it is ready.
+> **Nothing is released yet.** There is no download. You can build it yourself and help us test. The Windows app has never run on a real Windows PC.
 
-AI assistants can already click and type for you. The scary part is what happens when they get it wrong.
+<p align="center"><img src="assets/demo.gif" alt="The built-in demo in three pictures. A folder with 12 mixed files. A receipt: 7 folders made and 12 files moved, 19 changes in all. The same receipt, every line crossed out and stamped UNDONE: every file is back exactly as it was." width="720"></p>
 
-Open PA is a voice assistant for your Mac or Windows PC that **works out how to reverse a step before taking it**. When it can't reverse something, it stops and asks you first.
+This is the built-in demo with sample files, drawn by the app's own receipt. It needs no AI and no login.
 
-## One request, start to finish
+## What it does by itself, and what it asks
 
-```text
- YOU       "Tidy my Downloads folder."
+| You ask for | Open PA | Why |
+|---|---|---|
+| Moving, renaming or tidying files in a folder you named | Does it | The files can go back |
+| Putting such a file in the Trash or Recycle Bin | Does it | It can be restored |
+| Typing in a plain text field | Does it | It saves the old text first |
+| Sending, buying, deleting for good | **Asks** | There is no way back |
+| Pressing a button it doesn't know | **Asks** | Not sure means ask |
 
- OPEN PA   47 files, 3 folders. Every move can be undone.
-           Done. Here is your receipt.
+- **You see what happened.** The receipt lists every change, and which AI got what.
+- **Your own work wins.** If you changed something afterwards, undo leaves it alone and says so.
+- **A yes is for one action.** If the target changes while you decide, the yes no longer counts.
+- **The AI can't decide that something is safe.** Fixed rules do. The AI can only make them stricter.
+- **You can stop it.** Press Esc twice.
+- **Some apps are off limits.** The password managers it knows, and any app you add to the list.
 
- YOU       "Undo everything."
+## Try it
 
- OPEN PA   47 of 47 files are back where they were.
+**The demo, on a Mac.** You need macOS 14 or later, Python 3.11 or later, and a few minutes. It touches only its own sample folder.
+
+```bash
+git clone https://github.com/ashokram-si/open-pa
+cd open-pa
+make brain-only
+.venv/bin/python -m openpa.cli demo-undo
 ```
 
-## When it acts, and when it asks
+**The Mac app.** Run `make app`, then `make open`. This also needs Apple's Command Line Tools with Swift 6. The app helps you choose an AI and give the permissions.
 
-| You ask it to | It will | Why |
+**The Windows app.** You make the installer yourself. The steps are in [Test on a real Windows PC](docs/windows-test.md).
+
+When there is a release, installing on a Mac works [like this](docs/install-mac.md).
+
+## Choose your AI
+
+Open PA needs an AI to plan a task. You choose which one, and nothing is sent to a company before you allow it.
+
+| Option | Cost | Who gets your request |
 |---|---|---|
-| Move, rename or tidy files | **Just do it** | Every file can go back |
-| Put a file in the Trash or Recycle Bin | **Just do it** | It can be restored |
-| Type in a text box | **Just do it** | The old text is saved first |
-| Send a message or an email | **Ask you** | Nobody can unsend it |
-| Buy or pay for something | **Ask you** | It costs you money |
-| Press a button it doesn't recognise | **Ask you** | Unsure means ask |
+| Free models at OpenRouter, with your own key | $0, with a daily limit | OpenRouter and the company that runs the model |
+| Your own paid key | You pay per use, up to a daily limit you set | The company you pick |
+| Codex, with your ChatGPT plan | Part of your plan | OpenAI |
+| [Claude Code](docs/claude-code.md), with Open PA as its tool | Part of your plan | Anthropic |
+| Ollama | $0 | Nobody. It runs on your computer |
 
-A yes covers one exact action. If the recipient, the text or the screen changes, the yes no longer counts.
+**The free models were not good enough in our test.** On 27 December 2026 they were too busy to answer, or too weak: [what we saw](benchmarks/models/FREE-MODELS.md). It was a small test. A small local model failed too.
 
-The AI never decides what is safe. Fixed rules in the app do.
+## What it can't do yet
 
-## Bring whichever AI you have
+- **Windows:** it can't open apps, folders or links. Open the app yourself and choose it in Open PA. Taking over your mouse and keyboard (Drive mode) is locked there.
+- **Undo has limits.** A sent message, a payment or an emptied Trash can't come back. Text with formatting often can't either, so Open PA asks first.
+- **It gets things wrong.** So does speech recognition: "undo" said alone is often misheard. There is a button and a key for it too.
+- **Web pages and emails can try to trick the AI.** We test with hostile ones, but no test covers everything. Watch what it does.
+- **No Apple or Microsoft signature.** Expect a warning when you open it.
 
-| Option | What it costs you | Where your request goes |
-|---|---|---|
-| **Free API key** (default) | $0, with daily limits | The AI provider you pick |
-| **Codex** | Uses your ChatGPT plan | OpenAI |
-| **Claude Code**, with Open PA [added as a tool](docs/claude-code.md) | Uses your Claude plan | Anthropic |
-| **Ollama** | $0 | **Nowhere. It stays on your computer** |
-| **Your own paid key** | Pay as you go, with a limit you set | The AI provider you pick |
+## Your data
 
-Your key goes in Mac Keychain or Windows Credential Manager. Your voice is turned into text on your own computer.
+- Open PA has no server, no account and no usage statistics. [Every address it can contact is in one list](docs/network.md), and a test checks that list against the code.
+- During a task, the AI you chose gets your request and usually a picture of the screen, with the names of buttons and the text in fields. Password managers are blacked out.
+- By default, speech becomes text on your own computer.
+- Keys you save go in the Mac Keychain or Windows Credential Manager.
 
-## What it can't promise
+## Built on
 
-- **Some things can't be undone.** A sent email is sent. That is why it asks.
-- **It won't overwrite newer work.** If you changed a file after Open PA did, undo stops and shows you both versions.
-- **On Windows it can't open apps yet.** Open the app yourself and choose it in Open PA. It works inside that app.
-- **AI makes mistakes.** Web pages and emails can also try to trick it. Limits on each task reduce the damage, but no assistant can rule it out.
+Open PA started from [Freefall](https://github.com/walidboulanouar/freefall) (MIT). Voice, screen control and the stop keys come from there. The Windows app is based on two Freefall pull requests, by [sathvik3115](https://github.com/walidboulanouar/freefall/pull/1706) and [sricharan1710](https://github.com/walidboulanouar/freefall/pull/1979). We also read and learned from [NOCA](https://github.com/NVIDIA/NOCA), [OpenUltron](https://github.com/codeWithNitish01/OpenUltron) and [OpenJarvis](https://github.com/open-jarvis/OpenJarvis). Everything we reuse is named in [NOTICE](NOTICE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). None of these projects is affiliated with Open PA. [How they compare](docs/comparison.md).
 
-And by choice: no phone app, no remote control, no tracking, no Open PA account.
+## Help
 
-## Progress
+Have you ever wanted to undo something an AI did? [Tell us what happened](https://github.com/ashokram-si/open-pa/issues/new). If you have a Mac or a Windows PC, the [test list](docs/test-sessions.md) starts with 15 minutes on each. [How to contribute](CONTRIBUTING.md). [Report a security problem](SECURITY.md).
 
-- [ ] **Base:** Mac app, Windows app and AI brain running under one roof
-- [ ] **Undo:** journal, receipts and approvals
-- [ ] **Pilot:** app control, file tidying and AI options
-- [ ] **Voice:** push-to-talk, spoken replies and instant commands
-- [ ] **Attack tests:** hostile pages and emails, with results published
-- [ ] **v0.1:** installers for Mac and Windows
-
-## Standing on good work
-
-Open PA builds on [Freefall](https://github.com/walidboulanouar/freefall) (MIT). It also plans to adapt parts of [NOCA](https://github.com/NVIDIA/NOCA), [OpenUltron](https://github.com/codeWithNitish01/OpenUltron) and [OpenJarvis](https://github.com/open-jarvis/OpenJarvis) (all Apache-2.0). Credit and licence notices stay with every piece we reuse. None of these projects is affiliated with Open PA.
-
-## Get involved
-
-Have you ever wanted to undo something an AI did? [Tell us what happened](https://github.com/ashokram-si/open-pa/issues/new). Real stories decide what gets built first.
-
-Licensed under [Apache 2.0](LICENSE).
+Licence: [Apache 2.0](LICENSE).
