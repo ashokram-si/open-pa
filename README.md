@@ -28,7 +28,7 @@ This is the built-in demo with sample files, drawn by the app's own receipt. It 
 
 ## Try it
 
-**The demo, on a Mac.** You need macOS 14 or later, Python 3.11 or later, and a few minutes. It touches only its own sample folder.
+**The demo, on a Mac.** You need macOS 14 or later, Python 3.11 or later, and a few minutes. The demo changes only its own sample folder. `make` also notes where you put Open PA, in `~/Library/Application Support/Open PA`.
 
 ```bash
 git clone https://github.com/ashokram-si/open-pa
@@ -60,7 +60,7 @@ Open PA needs an AI to plan a task. You choose which one, and nothing is sent to
 ## What it can't do yet
 
 - **Windows:** it can't open apps, folders or links. Open the app yourself and choose it in Open PA. Taking over your mouse and keyboard (Drive mode) is locked there.
-- **Undo has limits.** A sent message, a payment or an emptied Trash can't come back. Text with formatting often can't either, so Open PA asks first.
+- **Undo has limits.** A sent message, a payment or an emptied Trash can't come back. On a Mac, words it typed into formatted text can be taken out again when the app lets it read the formatting. We have only tried that in a test window of our own. Replacing or deleting formatted text can't be undone, and on Windows no change to it can, so Open PA asks first.
 - **It gets things wrong.** So does speech recognition: "undo" said alone is often misheard. There is a button and a key for it too.
 - **Web pages and emails can try to trick the AI.** We test with hostile ones, but no test covers everything. Watch what it does.
 - **No Apple or Microsoft signature.** Expect a warning when you open it.
