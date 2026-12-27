@@ -31,7 +31,7 @@ from ..undo import Journal, UndoEngine, receipt
 from ..undo import journal as j
 from ..undo.approval import Approvals, fingerprint
 from ..undo.boundary import Boundary
-from ..undo.classify import MOVE_KEYS, TEXT_ROLES, Facts, _role, classify, stricter
+from ..undo.classify import MOVE_KEYS, TEXT_ROLES, Facts, _role, classify, needs_hand, stricter, unread
 from ..undo.engine import NOT_POSSIBLE, Conflict
 from ..undo.files import FileActions
 from ..undo.receipt import TaskHandler, TaskRecord
@@ -50,6 +50,8 @@ OURS = ("open pa", "openpa")
 CANT = "this can't be undone"
 UNSURE = "I can't tell if this can be undone"
 NOT_SAVED = "its old value could not be saved, so this can't be undone"
+NOT_KNOWN_BUTTON = "I don't know what this does, so it needs a click or a key press"
+NO_VOICE_UNKNOWN = NOT_KNOWN_BUTTON + ". A spoken yes is not enough. Nothing was done."
 NO_VOICE = "This can't be undone, so it needs a click or a key press. A spoken yes is not enough. Nothing was done."
 PICKS = {"menuitem", "listitem", "option"}  # choosing one can put its name somewhere
 
@@ -63,6 +65,8 @@ class Line:
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
     klass: str = j.UNSURE
     why: str = UNSURE  # why it asks, when it does
+    hand: bool = False  # only a click or a key press may say yes
+    strange: bool = False  # it asks even when the user's own words are the command
     item: dict | None = None
     seen: dict | None = None  # the app's checked answer to undo.prepare
     row: str | None = None  # its journal row
@@ -501,6 +505,10 @@ class SessionUndo:
             line.why = NOT_SAVED
         elif line.klass == j.FINAL:
             line.why = CANT
+        line.hand = needs_hand(line.klass, cmd.verb, args, facts)
+        if line.hand and line.klass == j.UNSURE:
+            line.why = NOT_KNOWN_BUTTON
+            line.strange = unread(facts.label)
         if cmd.verb in ("type", "el_type", "open"):
             line.content = cmd.args.get("text", "")
             line.secret = facts.password or self.service_secret(line.content)
@@ -614,7 +622,7 @@ class SessionUndo:
 
     def reasons(self, line: Line) -> list[str]:
         why = [sentence for _, _, sentence in line.outside]
-        if line.klass == j.FINAL or (line.klass == j.UNSURE and not self.direct):
+        if line.klass == j.FINAL or (line.klass == j.UNSURE and (line.strange or not self.direct)):
             why.append(line.why)
         return why
 
@@ -638,7 +646,9 @@ class SessionUndo:
         action = {"type": "Type", "el_type": "Type", "open": "Open"}.get(cmd.verb) or describe_command(cmd)
         # A card may show only these, so the reasons are part of the action.
         action = ". ".join([action, *(w.rstrip(".") for w in self.reasons(line))])
-        return dict(action_class=line.klass, action=action, target=line.where, content=content)
+        # An app offers a spoken yes for every class but this one.
+        klass = j.FINAL if line.hand else line.klass
+        return dict(action_class=klass, action=action, target=line.where, content=content)
 
     async def approve(self, cmd_id: str, by: str | None) -> bool:
         """The user said yes. False when this yes does not count."""
@@ -646,8 +656,9 @@ class SessionUndo:
         if line is None:
             return True
         line.asked = True
-        if not self.approvals.grant(line.id, line.print_, line.klass, by or "voice"):
-            await self.s.emit("error", code="needs_click", message=NO_VOICE)
+        if not self.approvals.grant(line.id, line.print_, j.FINAL if line.hand else line.klass, by or "voice"):
+            message = NO_VOICE if line.klass == j.FINAL else NO_VOICE_UNKNOWN
+            await self.s.emit("error", code="needs_click", message=message)
             return False
         line.by = by or "voice"
         for kind, value, _ in line.outside:

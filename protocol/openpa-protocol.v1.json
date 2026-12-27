@@ -526,7 +526,7 @@
         "cmd_id": {"type": ["string", "null"]},
         "summary": {"type": "string"},
         "countdown_s": {"type": "number"},
-        "action_class": {"$ref": "#/$defs/ActionClass", "description": "Only to a client with capability undo, as are the three below: the class the brain's fixed rules gave this action. not_undoable needs a click or a key."},
+        "action_class": {"$ref": "#/$defs/ActionClass", "description": "Only to a client with capability undo, as are the three below: the class the brain's fixed rules gave this action. not_undoable needs a click or a key. A button the rules do not know is sent as not_undoable too, in any language."},
         "action": {"type": "string", "description": "The exact action."},
         "target": {"type": "string", "description": "What it acts on."},
         "content": {"type": "string", "description": "What it types or opens; \"(hidden)\" for a secret."}

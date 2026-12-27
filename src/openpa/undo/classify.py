@@ -40,9 +40,14 @@ ACT_WORDS = re.compile(
     r"archive|install|update|upgrade|downgrade|download|upload|enable|disable|turn (?:on|off)|activate|rate|renew|"
     r"cancel|mark|save|import|export|connect|disconnect|link|unlink|add|move|clear|start|stop|run|create|"
     r"edit|change|set|switch|sign ?in|sign ?up|log ?in|register|continue|proceed|yes|ok|claim|redeem|bid|offer|"
-    r"trash|bin|spam|mute|snooze|schedule|undo|redo|retry|"
+    r"trash|bin|spam|mute|snooze|schedule|undo|redo|retry)(?!\w)",
+    re.I,
+)
+# Send, delete, buy, confirm and the like in other languages. No list is ever
+# complete: a button that no rule here knows needs a click too (needs_hand).
+FOREIGN_FINAL = re.compile(
     # German, French, Spanish, Portuguese, Italian, Dutch, Polish, Turkish
-    r"senden|antworten|löschen|entfernen|kaufen|bezahlen|bestellen|teilen|bestätigen|abonnieren|kündigen|"
+    r"(?<!\w)(senden|antworten|löschen|entfernen|kaufen|bezahlen|bestellen|teilen|bestätigen|abonnieren|kündigen|"
     r"envoyer|répondre|supprimer|effacer|acheter|payer|commander|partager|publier|confirmer|valider|s.abonner|"
     r"enviar|responder|eliminar|borrar|comprar|pagar|pedir|compartir|publicar|confirmar|aceptar|suscribir\w*|"
     r"excluir|apagar|compartilhar|partilhar|aceitar|assinar|remover|"
@@ -205,7 +210,7 @@ def _disguised(label: str) -> bool:
 def _acts(label: str) -> bool:
     """A short label with an acting word, or a longer one that starts with it.
     A headline that only mentions the word is still a link to read."""
-    m = ACT_WORDS.search(label)
+    m = ACT_WORDS.search(label) or FOREIGN_FINAL.search(label)
     return bool(ACT_PARTS.search(label) or (m and (len(label.split()) <= 4 or m.start() == 0)))
 
 
@@ -216,7 +221,9 @@ def _press(facts: Facts) -> str:
     if FINAL_WORDS.search(label):
         # A long row is content that mentions the word, such as a mail about an order.
         return NO_EFFECT if role in CONTENT_ROLES and len(label.split()) > 4 else FINAL
-    if role in PAGE_ROLES and (ACT_WORDS.fullmatch(label) or ACT_PARTS.match(label) or _disguised(label)):
+    if role in PAGE_ROLES and (
+        ACT_WORDS.fullmatch(label) or FOREIGN_FINAL.fullmatch(label) or ACT_PARTS.match(label) or _disguised(label)
+    ):
         return UNSURE  # a page can make any text a button
     if role in SHOW_ROLES:
         return NO_EFFECT  # picks what is shown
@@ -224,10 +231,38 @@ def _press(facts: Facts) -> str:
         # Switching a Like off again does not take back what others were told.
         tells = ACT_PARTS.search(label) or (TELLS_OTHERS.match(label) and len(label.split()) <= 3)
         return UNDOABLE if facts.captured and not tells else UNSURE
+    if role != "link" and (FOREIGN_FINAL.search(label) or ACT_PARTS.search(label)):
+        return FINAL
     if label and SHOW_WORDS.match(label):
         return NO_EFFECT
     safe = role == "link" and label and not _acts(label) and not _disguised(label)
     return NO_EFFECT if safe else UNSURE
+
+
+def presses(verb: str, args: Mapping[str, Any], facts: Facts) -> bool:
+    """This line presses a control, with the mouse or a key."""
+    if verb == "el_press":
+        return True
+    if verb in ("click", "double"):
+        return args.get("button", "left") != "right"
+    keys = args.get("keys") or args.get("key") or ()
+    keys = {str(k).lower() for k in (keys.split("+") if isinstance(keys, str) else keys)}
+    return (
+        verb in ("press", "hold") and bool(keys & {"return", "enter", "space"}) and _role(facts.role) not in TEXT_ROLES
+    )
+
+
+def needs_hand(klass: str, verb: str, args: Mapping[str, Any], facts: Facts) -> bool:
+    """Only a click or a key press may say yes: it is final, or it presses
+    something the rules do not know, in whatever language it is written."""
+    return klass == FINAL or (klass == UNSURE and presses(verb, args, facts))
+
+
+def unread(label: str) -> bool:
+    """A name with letters outside A to Z: the lists above are mostly English,
+    so not finding it there says nothing. Also when there is no name."""
+    label = _label(label)
+    return not any(c.isalpha() for c in label) or any(c.isalpha() and not c.isascii() for c in label)
 
 
 def must_ask(klass: str) -> bool:

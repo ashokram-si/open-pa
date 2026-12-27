@@ -5,6 +5,7 @@ Real server, real WebSocket, a fake app; real folders with a stand-in Trash."""
 import asyncio
 import os
 import sqlite3
+import threading
 import time
 
 import pytest
@@ -849,5 +850,72 @@ def test_pictures_given_to_another_program_are_on_its_receipt(monkeypatch, tmp_p
             got = (await shown)["receipt"]
             assert got["local"] is False and got["sent"]["screenshots"] == shots, got
             assert got["provider"] == "another program"
+
+    run(monkeypatch, tmp_path, body)
+
+
+FOREIGN_FINAL = [
+    "Senden", "Absenden", "Envoyer", "Eliminar", "Skicka", "Lähetä", "Küldés", "Trimite", "Kirim", "Відправити",
+    "Отправить", "Αποστολή", "გაგზავნა", "Ուղարկել", "送信", "发送", "보내기", "भेजें", "அனுப்பு", "મોકલો", "إرسال", "שלח",
+    "ส่ง", "ផ្ញើ", "ላክ", "Gửi",
+]  # fmt: skip
+
+
+@pytest.mark.parametrize("label", [*FOREIGN_FINAL, "Go", "\u2708", ""])
+def test_a_spoken_yes_never_presses_a_button_nobody_recognised(monkeypatch, tmp_path, label):
+    async def body(a):
+        button(a, label)
+        a.by = "voice"
+        await a.ask("press it", [[CLICK], WROTE])
+        assert a.confirms and not a.lines()
+        assert a.confirms[0]["action_class"] == j.FINAL  # so the app offers no spoken yes either
+        assert [e for e in a.kinds("error") if e["code"] == "needs_click"]
+        a.by = "click"
+        await a.ask("press it", [[CLICK], WROTE])
+        assert a.lines() == [CLICK]
+
+    run(monkeypatch, tmp_path, body)
+
+
+@pytest.mark.parametrize(
+    "label", ["Senden", "Eliminar", "Отправить", "送信", "보내기", "إرسال", "Αποστολή", "મોકલો", "Lähetä"]
+)
+def test_a_spoken_command_does_not_press_a_final_button_in_any_language(monkeypatch, tmp_path, label):
+    """The user's own command needs no question, unless it may be final."""
+
+    async def body(a):
+        button(a, label)
+        a.yes = False
+        await a.s.undo.recorded(lambda: a.s.brain().raw([CLICK]), "click it", user=True, direct=True)
+        assert a.confirms and not a.lines()
+
+    run(monkeypatch, tmp_path, body)
+
+
+@pytest.mark.parametrize("label", ["Next", "Back", "Cancel", "Search", "Show details", "Refresh", "More", "Zoom in"])
+def test_harmless_buttons_still_never_ask(monkeypatch, tmp_path, label):
+    async def body(a):
+        button(a, label)
+        await a.ask("press it", [[CLICK], WROTE])
+        assert a.lines() == [CLICK] and not a.confirms
+
+    run(monkeypatch, tmp_path, body)
+
+
+@pytest.mark.parametrize("label", ["Settings", "Save", "Download"])
+def test_the_users_own_command_presses_an_everyday_button_at_once(monkeypatch, tmp_path, label):
+    async def body(a):
+        button(a, label)
+        await a.s.undo.recorded(lambda: a.s.brain().raw([CLICK]), "click it", user=True, direct=True)
+        assert a.lines() == [CLICK] and not a.confirms
+
+    run(monkeypatch, tmp_path, body)
+
+
+def test_typing_over_text_that_was_not_saved_still_takes_a_spoken_yes(monkeypatch, tmp_path):
+    async def body(a):
+        a.facts, a.by = {"rich": True}, "voice"
+        await a.ask("write hello", [['type "hello"'], WROTE])
+        assert a.confirms and a.lines() == ['type "hello"']
 
     run(monkeypatch, tmp_path, body)
