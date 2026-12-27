@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import NaturalLanguage
 
 /// Spoken replies: every `say` line is spoken as it arrives.
 ///
@@ -76,9 +77,29 @@ public final class SystemSpeech: SpeechEngine {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return nil }
         let u = AVSpeechUtterance(string: t)
-        u.voice = voice
+        u.voice = voice ?? Self.voiceLanguage(for: t, own: AVSpeechSynthesisVoice.currentLanguageCode(),
+                                              installed: Self.installedLanguages)
+            .flatMap { AVSpeechSynthesisVoice(language: $0) }
         u.rate = rate
         return u
+    }
+
+    /// Read once: the list of voices takes a while to load.
+    static let installedLanguages = Array(Set(AVSpeechSynthesisVoice.speechVoices().map(\.language))).sorted()
+
+    /// The language of an installed voice for a line that is clearly not in
+    /// the computer's own language; nil keeps the usual voice. Short lines in
+    /// Latin letters are too easy to mistake.
+    static func voiceLanguage(for text: String, own: String, installed: [String]) -> String? {
+        let latin = text.unicodeScalars.allSatisfy { $0.value < 0x250 || !$0.properties.isAlphabetic }
+        guard !latin || text.count >= 20 else { return nil }
+        let recognizer = NLLanguageRecognizer()
+        recognizer.processString(text)
+        guard let (language, sure) = recognizer.languageHypotheses(withMaximum: 1).first, sure >= 0.8 else { return nil }
+        let code = language.rawValue.prefix { $0 != "-" }
+        guard own.prefix(while: { $0 != "-" }) != code else { return nil }
+        let match = installed.filter { $0.prefix { $0 != "-" } == code }
+        return ["en-US", "fr-FR", "es-ES", "pt-BR"].first(where: match.contains) ?? match.first
     }
 
     public func speak(_ text: String) {
