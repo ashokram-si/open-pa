@@ -37,43 +37,8 @@ extension OnboardingView {
 
     var openRouteID: String { openChoice == "paid" ? paidID : openChoice }
 
-    static let firstLookHint = "A dry run with no AI, no key and no permission: Open PA turns the words into a "
-        + "scroll and shows it. Nothing moves, nothing is captured and nothing leaves this Mac."
-
-    /// What the first look did, in one line; nil before it ran.
-    var firstLookLine: String? {
-        switch state.firstLookState {
-        case .idle: return nil
-        case .running: return state.brainNote ?? "Starting Open PA on this Mac"
-        case .done:
-            let time = state.firstLookMS.map { " in \($0) ms" } ?? ""
-            return "Done\(time): \u{201C}\(AppState.instantDemoText)\u{201D} became a scroll, with no AI. Dry run, nothing moved."
-        case .failed(let why): return why
-        }
-    }
-
-    /// "See it work first", before any choice: the instant dry run (OnboardingFlow.firstLookAllowed).
-    @ViewBuilder var firstLookSection: some View {
-        if state.firstLookAvailable || state.firstLookState != .idle {
-            HStack(spacing: 10) {
-                Button(state.firstLookState == .idle ? "See it work first: try \u{201C}\(AppState.instantDemoText)\u{201D}"
-                                                     : "Try \u{201C}\(AppState.instantDemoText)\u{201D} again") {
-                    state.runFirstLook()
-                }
-                .buttonStyle(OBTextButton(accent: true))
-                .disabled(state.firstLook || !state.firstLookAvailable)
-                .obControl("See it work first: try \(AppState.instantDemoText)", hint: Self.firstLookHint)
-                if let line = firstLookLine {
-                    Text(line).font(.callout).foregroundStyle(OB.ink2).lineLimit(2)
-                        .obLabel(line)
-                }
-            }
-        }
-    }
-
     @ViewBuilder var agentStep: some View {
         VStack(alignment: .leading, spacing: 10) {
-            firstLookSection
             if !state.usesOwnBrain {
                 Text("Open PA is set to use a brain it did not start. That brain has its own AI settings. To choose here, turn on Start the brain automatically in Settings > Models.")
                     .font(.callout).foregroundStyle(OB.ink).fixedSize(horizontal: false, vertical: true)

@@ -165,7 +165,7 @@ final class AppState: ObservableObject {
     }
     @Published var brainURL: String { didSet { defaults.set(brainURL, forKey: "brainURL") } }
     /// The one local-network host the user allowed plain ws:// to, in
-    /// Settings > Brain. A different host in the URL needs its own allow.
+    /// Settings > Models. A different host in the URL needs its own allow.
     @Published var allowedLANBrainHost: String? {
         didSet { defaults.set(allowedLANBrainHost, forKey: "allowedLANBrainHost") }
     }
@@ -459,15 +459,22 @@ final class AppState: ObservableObject {
     }
     /// The first-run dry run: nil = not run, else what happened.
     @Published var demo: DemoState = .idle
-    /// The first look (onboarding's agent page): running now. While it is,
+    /// The first look (onboarding's first page): running now. While it is,
     /// sessions capture nothing and the brain gets no key.
     var firstLook = false
-    /// What the first look did, for the agent page.
     @Published var firstLookState: DemoState = .idle
-    /// Milliseconds from the button to the task's end, shown on the agent page.
-    @Published var firstLookMS: Int?
-    var firstLookTaskID: String?
-    var firstLookStarted: TimeInterval?
+    /// What the demo did so far, one sentence for each step.
+    @Published var firstLookLines: [String] = []
+    /// Sentences that arrived and wait to be shown: the work takes
+    /// milliseconds, reading takes longer.
+    var firstLookWaiting: [String] = []
+    /// How the demo ended, once every sentence was shown.
+    var firstLookEnding: DemoState?
+    var firstLookTurn = 0
+    static let firstLookPace = 1.2
+    static let firstLookPatience = 30.0
+    /// Runs something later; tests call it at once.
+    var later: (Double, @escaping () -> Void) -> Void = { s, run in DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: run) }
 
     enum DemoState: Equatable { case idle, running, done(planned: Int, said: String), failed(String) }
 
@@ -813,12 +820,12 @@ final class AppState: ObservableObject {
         BrainLaunch.effectiveMode(requested: forcedMode ?? mode, driveConsent: driveConsent)
     }
 
-    /// The brain URL as Settings > Brain checks it (plain ws:// rules).
+    /// The brain URL as Settings > Models checks it (plain ws:// rules).
     var brainURLCheck: BrainLaunch.URLCheck {
         BrainLaunch.checkSessionURL(brainURL, allowedLANHost: allowedLANBrainHost)
     }
 
-    /// Always visible in Settings > Brain and the popover while the URL
+    /// Always visible in Settings > Models and the popover while the URL
     /// points away from this Mac: frames go to that machine. No token, key
     /// or query from the URL is in it.
     var remoteBrainNote: String? {
@@ -832,7 +839,7 @@ final class AppState: ObservableObject {
         session.flatMap { BrainLaunch.remoteNote($0.config.brainURL) }
     }
 
-    /// The LAN host Settings > Brain may offer to allow for plain ws://.
+    /// The LAN host Settings > Models may offer to allow for plain ws://.
     var lanHostAwaitingAllow: String? {
         if case .plainLANNotAllowed(let host) = brainURLCheck { return host }
         return nil
@@ -929,7 +936,7 @@ final class AppState: ObservableObject {
         }
         let check = brainURLCheck
         guard case .ok(let url) = check else {
-            let why = BrainLaunch.refusal(check) ?? "Enter a valid ws:// or wss:// address in Settings > Brain."
+            let why = BrainLaunch.refusal(check) ?? "Enter a valid ws:// or wss:// address in Settings > Models."
             status = .unreachable(why)
             brainNote = why
             failPending(why)
@@ -939,7 +946,7 @@ final class AppState: ObservableObject {
         if firstLook, !OnboardingFlow.firstLookAllowed(autoStartBrain: autoStartBrain, brainURL: url.absoluteString,
                                                        sessionOpen: false) {
             status = .off
-            failPending("The first look needs Open PA to start its own brain on this Mac (Settings > Brain).")
+            failPending("The first look needs Open PA to start its own brain on this Mac (Settings > Models).")
             return
         }
         status = .connecting
@@ -1065,8 +1072,7 @@ final class AppState: ObservableObject {
     func failPending(_ why: String) {
         pendingText.removeAll()
         if firstLook {
-            firstLookState = .failed(why)
-            endFirstLook()
+            cancelFirstLook(why)
             return
         }
         if demo == .running {
@@ -1130,7 +1136,7 @@ final class AppState: ObservableObject {
         }
         overlay.setVisibleToCapture(letModelSeeOpenPA)
         overlay.drawing.setVisibleToModel(drawingsVisible)
-        let s = ClientSession(config: cfg, overlay: overlay)
+        let s = ClientSession(config: cfg, overlay: firstLook ? nil : overlay)  // the page itself shows the demo
         wire(s)
         status = .connecting
         session = s
@@ -1168,7 +1174,9 @@ final class AppState: ObservableObject {
             // or a safety checker set outside the config file the app reads):
             // close before anything is sent, and ask with that company named.
             // Queued requests wait for the answer.
-            guard self.disclosureAccepted else {
+            // The first look comes before the consent: a brain this app
+            // started and proved, with no key, in a session that sends nothing.
+            guard self.disclosureAccepted || (self.firstLook && s.config.ownerToken != nil) else {
                 s.close()
                 self.session = nil
                 self.status = .off
@@ -1182,6 +1190,10 @@ final class AppState: ObservableObject {
             let queued = self.pendingText
             self.pendingText.removeAll()
             queued.forEach { self.session?.sendText($0.text, replay: $0.replay) }
+            if self.firstLook {
+                guard self.receipts.canStartDemo else { self.cancelFirstLook("This version of Open PA has no demo. You can go on."); return }
+                self.receipts.startDemo()
+            }
             if self.reconnectAttempt > 0 {  // back after a drop: say so
                 self.reconnectAttempt = 0
                 self.notify(.reconnected, state: .done)
@@ -1245,6 +1257,7 @@ final class AppState: ObservableObject {
             if let self, let s, self.session === s { self.receipts.received(interrupted: tasks) }
         }
         s.events.say = { [weak self] text in
+            if let self, self.firstLook { self.firstLookSaid(text); return }
             self?.demoSaid = text
             self?.showAnswer(text)
         }
@@ -1266,6 +1279,7 @@ final class AppState: ObservableObject {
         s.events.error = { [weak self] e in
             if e.code == "providers" { self?.ai.refresh() }
             if ["undo", "demo"].contains(e.code) { self?.receipts.failed(e.message) }
+            if self?.firstLook == true, ["demo", "bad_event"].contains(e.code) { self?.cancelFirstLook(e.message); return }
             if e.code == "insert" || e.code == "bad_event" { self?.insertFinished(ok: false, dryRun: false) }
             // The overlay shows the short line (ClientSession); when that
             // line could not say it all, the card has the whole reason.
@@ -1461,7 +1475,7 @@ final class AppState: ObservableObject {
         connect()
     }
 
-    // MARK: - First look (agent page, before the disclosure)
+    // MARK: - First look (the first page, before the disclosure)
 
     /// Offered when the app can start its own brain on this Mac and nothing is connected.
     var firstLookAvailable: Bool {
@@ -1475,7 +1489,7 @@ final class AppState: ObservableObject {
 
     /// A session that captures nothing: plain gray frames, no input tap, no
     /// voice and no Keychain read. `drawOnScreen`: the companion may still
-    /// show where it would act (the first look); the self-test draws nothing.
+    /// show where it would act; the self-test draws nothing.
     static func withoutCapture(_ base: SessionConfig, drawOnScreen: Bool) -> SessionConfig {
         var cfg = base
         cfg.captureEnabled = false
@@ -1489,24 +1503,57 @@ final class AppState: ObservableObject {
         return cfg
     }
 
-    /// "See it work first": "scroll down" as a dry run, before any key,
-    /// consent or permission. The brain matches it before any model call.
+    /// "See it work first": the brain makes a sample folder, tidies it and
+    /// undoes it (`demo.start`), before any key, consent or permission. It
+    /// touches only that folder and asks no AI.
     func runFirstLook() {
         guard firstLookAvailable, !firstLook else { return }
         firstLook = true
         firstLookState = .running
-        firstLookMS = nil
-        firstLookTaskID = nil
-        firstLookStarted = audioClock()
+        firstLookLines = []
+        firstLookWaiting = []
+        firstLookEnding = nil
+        firstLookTurn += 1
+        let turn = firstLookTurn
         forcedMode = .dryRun
-        pendingText = [PendingText(text: Self.instantDemoText)]
+        later(Self.firstLookPatience) { [weak self] in
+            if let self, self.firstLookTurn == turn { self.cancelFirstLook("The demo took too long. You can go on without it.") }
+        }
         connect()
+    }
+
+    /// One step of the demo. The brain's last sentence comes after the
+    /// receipt: then the work is over, and the page only has to show it.
+    func firstLookSaid(_ text: String) {
+        firstLookWaiting.append(text)
+        if firstLookWaiting.count == 1 { showFirstLookStep(firstLookTurn) }
+        guard let report = receipts.report, receipts.receipt?.task == report.task else { return }
+        ai.wanted = true  // the next page needs this brain: keep it
+        firstLookEnding = report.stopped ? .failed(text) : .done(planned: report.undone, said: text)
+        endFirstLook()
+        openAISettings()
+    }
+
+    private func showFirstLookStep(_ turn: Int) {
+        guard turn == firstLookTurn, firstLookState == .running, let next = firstLookWaiting.first else { return }
+        firstLookLines.append(next)
+        later(Self.firstLookPace) { [weak self] in
+            guard let self, turn == self.firstLookTurn, self.firstLookState == .running else { return }
+            self.firstLookWaiting.removeFirst()
+            if self.firstLookWaiting.isEmpty, let end = self.firstLookEnding {
+                self.firstLookEnding = nil
+                self.firstLookState = end
+            } else {
+                self.showFirstLookStep(turn)
+            }
+        }
     }
 
     /// Closes the first look's session, and stops its brain while the consent
     /// is not given, unless the AI settings are open. After the consent the
     /// next connect restarts the brain with its keys (BrainProcess.ensure).
     func endFirstLook() {
+        receipts.disconnected()
         firstLook = false
         forcedMode = nil
         pendingText.removeAll()
@@ -1519,15 +1566,6 @@ final class AppState: ObservableObject {
 
     /// Called from task updates; finishes the demo and returns to the chosen mode.
     func demoProgress(_ t: TaskUpdated) {
-        if firstLook {
-            if firstLookTaskID == nil { firstLookTaskID = t.task_id }
-            guard t.task_id == firstLookTaskID, t.state == "done" || t.state == "stopped" else { return }
-            firstLookMS = firstLookStarted.map { Int(((audioClock() - $0) * 1000).rounded()) }
-            firstLookState = t.state == "done" ? .done(planned: 0, said: "")
-                : .failed(t.notes?.last ?? "The first look stopped before it finished.")
-            endFirstLook()
-            return
-        }
         guard demo == .running else { return }
         if demoTaskID == nil { demoTaskID = t.task_id }
         guard t.task_id == demoTaskID, t.state == "done" || t.state == "stopped" else { return }
@@ -1548,6 +1586,7 @@ final class AppState: ObservableObject {
     /// Ends a first look that did not finish (Stop, a mode change).
     func cancelFirstLook(_ why: String) {
         guard firstLook else { return }
+        receipts.failed(why)
         firstLookState = .failed(why)
         endFirstLook()
     }

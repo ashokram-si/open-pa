@@ -37,9 +37,8 @@ import Testing
 // real view body runs. Each screen is rendered once and the record checked.
 
 @MainActor
-func onboardingState() -> AppState {
+func onboardingState(suite: String = "io.github.ashokram-si.openpa.onboarding-tests") -> AppState {
     KeychainStore.service = "io.github.ashokram-si.openpa.onboarding-tests"  // never the real keys
-    let suite = "io.github.ashokram-si.openpa.onboarding-tests"
     let store = UserDefaults(suiteName: suite)!  // never the real settings
     store.removePersistentDomain(forName: suite)
     let s = AppState(store: store)
@@ -77,12 +76,13 @@ func spoken(_ step: OnboardingStep, _ state: AppState,
 
 /// What each screen must give VoiceOver, controls and text.
 let expectedLabels: [OnboardingStep: [String]] = [
-    .agent: ["Step 1 of 3: Agent", "Pick your AI", "See it work first: try scroll down", "Free key from OpenRouter", "Your ChatGPT plan",
+    .demo: ["Before the three steps: see it work", "See it work first", "Make a sample folder with mixed files", "Undo it all", "Skip", "Tidy and undo"],
+    .agent: ["Step 1 of 3: Agent", "Pick your AI", "Free key from OpenRouter", "Your ChatGPT plan",
              "Ollama, on this Mac", "Your own paid key", "OpenAI key", "Stop allowing OpenAI", "Skip", "Continue"],
     .share: ["Step 1 of 3: Agent, what is sent", "What is sent, and to whom", "Open PA sends your screen",
-             "Share: Whole screen", "Share: Private mode: one app", "Back", "I understand"],
+             "Share: Whole screen", "Share: Private mode: one app", "Back", "Set up later", "I understand"],
     .permissions: ["Step 2 of 3: Permissions", "Let Open PA see, hear and act", "\(ControlPermission.name()): ", "Screen Recording: ",
-                   "Microphone: ", "Input Monitoring: ", "Back", "Continue"],
+                   "Microphone: ", "Input Monitoring: ", "Without it: ", "Not now: ", "Back", "Set up later", "Continue"],
     .voice: ["Step 3 of 3: Voice", "Talk to it", "to talk, in any app", "Speech to text", "Download Parakeet v3",
              "Cloud speech to text", "Skip", "Continue"],
     .practice: ["Practice, optional", "Try it safely", "Show me", "Practice: ", "dry run on your own screen", "Mode: Background",

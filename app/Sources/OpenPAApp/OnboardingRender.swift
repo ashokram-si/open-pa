@@ -25,11 +25,12 @@ enum OnboardingRender {
     /// `--shot onboarding-<name>`; the old seven-page names still work.
     nonisolated static func step(named n: String) -> OnboardingStep {
         switch n {
+        case "", "demo": return .demo
         case "share": return .share
         case "permissions": return .permissions
         case "voice": return .voice
         case "modes", "try", "practice": return .practice
-        default: return .agent  // "", "agent", "model"
+        default: return .agent  // "agent", "model"
         }
     }
 
@@ -47,7 +48,30 @@ enum OnboardingRender {
         models: [OllamaModel(name: "llama3.2:3b", size_gb: 2.0, vision: false, fits: true)],
         suggested: OllamaSuggestion(name: "qwen3-vl:4b-instruct", size_gb: 3.3, installed: false))
 
+    /// The receipt of the sample folder, as the brain writes it.
+    nonisolated static func sampleReceipt(_ task: String) -> Receipt {
+        let files = ["photo.jpg to Pictures", "invoice.pdf to Documents", "song.mp3 to Music"]
+        return Receipt(task: task, request: "Tidy a sample folder", outcome: "finished", provider: "no AI", local: true, sent: [:], started: 0,
+                       lines: files.map { ReceiptLine(text: "Moved \($0)", state: "undone", canUndo: false) })
+    }
+
+    static func demoRunning(_ s: AppState) {
+        s.firstLookState = .running
+        s.firstLookLines = ["Here is a sample folder with 12 mixed files.", "Moved 12 files. Now I undo everything."]
+    }
+
+    static func demoDone(_ s: AppState) {
+        s.firstLookLines = ["Here is a sample folder with 12 mixed files.", "Moved 12 files. Now I undo everything.",
+                            "Undid 12 changes. Every file is back exactly as it was."]
+        s.receipts.received(UndoReport(task: "sample", undone: 12, stopped: false, rows: []))
+        s.receipts.received(sampleReceipt("sample"))
+        s.firstLookState = .done(planned: 12, said: s.firstLookLines[2])
+    }
+
     static let shots: [Shot] = [
+        Shot(name: "0-demo", step: .demo),
+        Shot(name: "0-demo-running", step: .demo, setup: demoRunning),
+        Shot(name: "0-demo-done", step: .demo, setup: demoDone),
         Shot(name: "1-agent", step: .agent) { $0.chatgptSignIn = .chatgpt },
         Shot(name: "1-agent-key-saved", step: .agent) { s in
             s.keyIsSaved = { _ in true }
@@ -101,6 +125,8 @@ enum OnboardingRender {
         s.voiceLocal = false
         s.confirmRisky = true
         s.demo = .idle
+        s.firstLookState = .idle
+        s.firstLookLines = []
         s.consent = Disclosure.Consent(accepted: Set(s.recipients(includeLive: false)))
     }
 

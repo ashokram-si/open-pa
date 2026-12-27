@@ -3,10 +3,11 @@ import OpenPAClient
 import OpenPACore
 import SwiftUI
 
-/// First run: three steps (Agent, Permissions, Voice), then an optional
-/// practice run. OpenPACore `OnboardingFlow` holds the order and the gates.
-/// 720 x 700, hidden title bar. The agent page and the voice page live in
-/// OnboardingAgentStep.swift and OnboardingVoiceStep.swift.
+/// First run: our own demo, then three steps (Agent, Permissions, Voice) and
+/// an optional practice run. OpenPACore `OnboardingFlow` holds the order and the gates.
+/// 720 x 700, hidden title bar. The demo, agent and voice pages
+/// live in OnboardingDemoStep.swift, OnboardingAgentStep.swift and
+/// OnboardingVoiceStep.swift.
 ///
 /// Gates kept from before: nothing is captured or sent before the disclosure
 /// is accepted for everyone who would receive data (`AppState.connect()`
@@ -23,6 +24,8 @@ struct OnboardingView: View {
     /// The agent page's open card, and the company picked under "Your own paid key".
     @ViewState var agentOpen: String?
     @ViewState var paidID = "openai"
+    /// Permissions the user said Not now to (`OnboardingPermission` raw values).
+    @ViewState var permissionsLater: Set<Int> = []
     @ViewState var apps: [String] = []
     @ViewState var guide: GuidePhase
     @ViewState var guideTask: Task<Void, Never>?
@@ -112,6 +115,7 @@ struct OnboardingView: View {
     }
 
     func primary() {
+        if flow.step == .demo, demoOffered { startSampleDemo(); return }
         if flow.step == .share { state.acceptDisclosure() }
         move { $0.next(facts) }
     }
@@ -126,6 +130,7 @@ struct OnboardingView: View {
 
     var primaryTitle: String {
         switch flow.step {
+        case .demo: return demoPrimaryTitle
         case .share: return "I understand"
         case .practice: return "Done"
         default: return "Continue"
@@ -134,6 +139,7 @@ struct OnboardingView: View {
 
     var primaryEnabled: Bool {
         switch flow.step {
+        case .demo: return state.firstLookState != .running
         case .share: return !(state.captureMode == .app && state.sharedApp == nil)
         case .practice: return flow.canFinish(facts)
         default: return true
@@ -142,6 +148,7 @@ struct OnboardingView: View {
 
     var primaryHint: String {
         switch flow.step {
+        case .demo where demoOffered: return "Open PA makes a sample folder, tidies it and undoes it. No AI, no key, no permission"
         case .share: return "Agrees to what is sent and to whom, then goes on. Nothing is sent before this."
         case .practice: return "Finishes setup. You can change all of this in Settings."
         case .permissions: return "Goes to Voice"
@@ -156,7 +163,7 @@ struct OnboardingView: View {
     /// The sky band with art; the agent and voice pages carry the most and have none.
     var heroHeight: CGFloat {
         switch flow.step {
-        case .agent, .voice: return 0
+        case .demo, .agent, .voice: return 0
         case .share: return 160
         case .permissions: return 132
         case .practice: return Self.practiceHeight
@@ -214,7 +221,7 @@ struct OnboardingView: View {
 
     func tabPill(_ tab: OnboardingTab) -> some View {
         let current = flow.step.tab == tab
-        let done = flow.step.tab.map { tab.rawValue < $0.rawValue } ?? true
+        let done = flow.step.tab.map { tab.rawValue < $0.rawValue } ?? (flow.step == .practice)
         return HStack(spacing: 5) {
             if done && !current {
                 Image(systemName: "checkmark").font(.system(size: 10, weight: .bold))
@@ -229,7 +236,7 @@ struct OnboardingView: View {
     }
 
     var progressLabel: String {
-        guard let tab = flow.step.tab else { return "All three steps done. Practice, optional." }
+        guard let tab = flow.step.tab else { return flow.step == .demo ? "Before the three steps: see it work" : "All three steps done. Practice, optional." }
         return "Step \(tab.number) of \(OnboardingFlow.tabCount): \(tab.name)"
             + (flow.step == .share ? ", what is sent" : "")
     }
@@ -263,6 +270,11 @@ struct OnboardingView: View {
             if let note = footerNote {
                 Text(note).font(.system(.callout, weight: .medium)).foregroundStyle(OB.ink2)
             }
+            if flow.step.isGate {
+                Button("Set up later") { NSApp.keyWindow?.performClose(nil) }
+                    .buttonStyle(OBTextButton())
+                    .obControl("Set up later", hint: "Closes setup. Nothing is sent. Open Open PA again to go on from this page.")
+            }
             if flow.canSkip {
                 Button("Skip") { move { $0.skip(facts) } }
                     .buttonStyle(OBTextButton())
@@ -295,6 +307,7 @@ struct OnboardingView: View {
 
     var copy: Copy {
         switch flow.step {
+        case .demo: return Copy(title: "See it work first", subtitle: "Open PA tidies a sample folder, then undoes it. No AI, no key and no permission needed.")
         case .agent: return Copy(title: "Pick your AI", subtitle: "It looks at your screen and plans each step. Nothing is sent to it until you allow it.")
         case .share: return Copy(title: "What is sent, and to whom", subtitle: "Nothing leaves your Mac until you agree.")
         case .permissions:
@@ -304,7 +317,7 @@ struct OnboardingView: View {
             }
             return allNeededGranted
                 ? Copy(title: "All allowed", subtitle: "Open PA can see, hear and act. Nothing more to do here.")
-                : Copy(title: "Let Open PA see, hear and act", subtitle: "Allowed ones fold away. Each button opens the right page in System Settings.")
+                : Copy(title: "Let Open PA see, hear and act", subtitle: "One at a time. You decide on each.")
         case .voice: return Copy(title: "Talk to it", subtitle: "Pick a speech model to keep your voice on this Mac. Answers appear written on screen.")
         case .practice: return Copy(title: "Try it safely", subtitle: "Optional. A practice app, right here; nothing on your Mac is touched.")
         }
@@ -312,6 +325,7 @@ struct OnboardingView: View {
 
     @ViewBuilder var stepBody: some View {
         switch flow.step {
+        case .demo: demoStep
         case .agent: agentStep
         case .share: shareStep
         case .permissions: permissionsStep
@@ -403,24 +417,31 @@ struct OnboardingView: View {
     var allNeededGranted: Bool { OnboardingPermission.allNeededGranted(grants, driveOrLive: driveOrLive) }
 
     struct PermissionInfo {
-        let icon, name, why, pane: String
+        let icon, name, why: String
+        /// What still works when it stays off.
+        let without: String
+        let pane: String
     }
 
     static let permissionInfo = [
         PermissionInfo(icon: "hand.tap.fill", name: ControlPermission.name(),
-                       why: "Press buttons and type for you. Stops the moment you touch the mouse.", pane: "Privacy_Accessibility"),
+                       why: "Lets it press buttons and type for you. It also finds password fields, so they are hidden before the AI sees your screen.",
+                       without: "tasks don't start. The demo and all settings still work.", pane: "Privacy_Accessibility"),
         PermissionInfo(icon: "rectangle.dashed.badge.record", name: "Screen Recording",
-                       why: "See your screen, so it knows where to click.", pane: "Privacy_ScreenCapture"),
+                       why: "Lets it see your screen, so it knows where to click.",
+                       without: "it can't see, so tasks don't start. The demo and all settings still work.", pane: "Privacy_ScreenCapture"),
         PermissionInfo(icon: "mic.fill", name: "Microphone",
-                       why: "Hear you while you hold the talk keys.", pane: "Privacy_Microphone"),
+                       why: "Lets it hear you, only while you hold the talk keys.",
+                       without: "you type your requests. Everything else works.", pane: "Privacy_Microphone"),
         PermissionInfo(icon: "keyboard", name: "Input Monitoring",
-                       why: "Drive and Live only: notice when you touch the mouse or keyboard, so Open PA stops at once.",
+                       why: "Lets it notice when you touch the mouse or keyboard, so it stops at once. Only Drive and Live need it.",
+                       without: "Background and Guide work as usual.",
                        pane: "Privacy_ListenEvent"),
     ]
 
     @ViewBuilder var permissionsStep: some View {
         let optional = Set(OnboardingPermission.allCases.filter { !needed.contains($0) }.map(\.rawValue))
-        let focus = PermissionFocus.rows(grants, optional: optional)
+        let focus = PermissionFocus.rows(grants, optional: optional, later: permissionsLater)
         VStack(spacing: 10) {
             ForEach(0..<Self.permissionInfo.count, id: \.self) { i in
                 if focus[i] == .done {
@@ -431,7 +452,7 @@ struct OnboardingView: View {
             }
         }
         if !allNeededGranted {
-            Text("Not now? Continue, and turn them on later in Settings > Privacy. If macOS asks to quit and reopen, setup comes back here.")
+            Text("You can turn these on later in Settings > Privacy. If macOS asks to quit and reopen, setup comes back here.")
                 .font(.callout).foregroundStyle(OB.ink2).padding(.top, 12).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -452,49 +473,81 @@ struct OnboardingView: View {
         .obLabel("\(p.name): allowed")
     }
 
-    func permissionRow(_ i: Int, current: Bool) -> some View {
+    /// The open one has its reason, what works without it, and both answers;
+    /// the others wait on one line and open with a click.
+    @ViewBuilder func permissionRow(_ i: Int, current: Bool) -> some View {
+        if current { permissionOpen(i) } else { permissionWaiting(i) }
+    }
+
+    func permissionWaiting(_ i: Int) -> some View {
+        let p = Self.permissionInfo[i]
+        let later = permissionsLater.contains(i)
+        return HStack(spacing: 12) {
+            Image(systemName: p.icon).font(.system(size: 14, weight: .semibold)).foregroundStyle(OB.ink2)
+                .frame(width: 28).accessibilityHidden(true)
+            Text(p.name).font(.system(.body, weight: .semibold)).foregroundStyle(OB.ink)
+            Spacer()
+            Text(later ? "Not now" : "Next").font(.callout).foregroundStyle(OB.ink2)
+                .obLabel("\(p.name): \(later ? "you said not now" : "not allowed yet")")
+            if later {
+                Button("Change") { withAnimation(pageAnimation) { _ = permissionsLater.remove(i) } }
+                    .buttonStyle(OBTextButton(accent: true))
+                    .obControl("Change \(p.name)", hint: "Shows the reason and the button again")
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 8)
+        .background(RoundedRectangle(cornerRadius: 12).fill(OB.card))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(OB.line, lineWidth: 1))
+    }
+
+    func permissionOpen(_ i: Int) -> some View {
         let p = Self.permissionInfo[i]
         let isMic = i == OnboardingPermission.microphone.rawValue
         let isListen = i == OnboardingPermission.inputMonitoring.rawValue
         let button = isMic && mic.status == .notDetermined ? "Allow" : "Open Settings"
         let settingsHint = i == 0 ? ControlPermission.settingsHint() : "Opens Privacy & Security > \(p.name). Turn on Open PA there."
-        return HStack(spacing: 14) {
+        return HStack(alignment: .top, spacing: 14) {
             Image(systemName: p.icon).font(.system(size: 17, weight: .semibold)).foregroundStyle(OB.ink)
                 .frame(width: 40, height: 40)
                 .background(RoundedRectangle(cornerRadius: 10).fill(OB.surface))
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 6) {
                 Text(p.name).font(.system(.title3, weight: .semibold)).foregroundStyle(OB.ink)
-                Text(p.why).font(.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
+                    .obLabel("\(p.name): not allowed yet")
+                Text(p.why).font(.callout).foregroundStyle(OB.ink).fixedSize(horizontal: false, vertical: true)
+                Text("Without it: \(p.without)").font(.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
+                    .obLabel("Without it: \(p.without)")
                 if isMic, let note = micNote { Text(note).font(.system(.callout, weight: .semibold)).foregroundStyle(OB.ink) }
                 if i == 0, let note = ControlPermission.note() {
                     Text(note).font(.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
                 }
-            }
-            .accessibilityElement(children: .combine)
-            Spacer(minLength: 8)
-            OBStatusTag(on: false, onText: "Allowed", offText: current ? "Next" : "Not yet")
-                .accessibilityElement(children: .ignore)
-                .obLabel("\(p.name): not allowed yet")
-            Button(button) {
-                if isMic {
-                    Task { await mic.resolve { PermissionsModel.open(p.pane) } }
-                } else if isListen {
-                    // macOS lists Open PA under Input Monitoring only once it asked.
-                    UserInputTap.ensureListenAccess()
-                    PermissionsModel.open(p.pane)
-                } else {
-                    PermissionsModel.open(p.pane)
+                HStack(spacing: 12) {
+                    Button(button) {
+                        if isMic {
+                            Task { await mic.resolve { PermissionsModel.open(p.pane) } }
+                        } else if isListen {
+                            // macOS lists Open PA under Input Monitoring only once it asked.
+                            UserInputTap.ensureListenAccess()
+                            PermissionsModel.open(p.pane)
+                        } else {
+                            PermissionsModel.open(p.pane)
+                        }
+                    }
+                    .buttonStyle(OBPrimaryButton())
+                    .disabled(isMic && mic.requesting)
+                    .obControl(button == "Allow" ? "Allow \(p.name)" : "Open System Settings for \(p.name)",
+                               hint: button == "Allow" ? "macOS asks you once" : settingsHint)
+                    Button("Not now") { withAnimation(pageAnimation) { _ = permissionsLater.insert(i) } }
+                        .buttonStyle(OBTextButton())
+                        .obControl("Not now: \(p.name)", hint: "Leaves it off and goes to the next one")
                 }
+                .padding(.top, 4)
             }
-            .buttonStyle(current ? AnyButtonStyle(OBPrimaryButton()) : AnyButtonStyle(OBSecondaryButton()))
-            .disabled(isMic && mic.requesting)
-            .obControl(button == "Allow" ? "Allow \(p.name)" : "Open System Settings for \(p.name)",
-                       hint: button == "Allow" ? "macOS asks you once" : settingsHint)
+            Spacer(minLength: 0)
         }
         .padding(14)
-        .background(RoundedRectangle(cornerRadius: 14).fill(current ? OB.cardOn : OB.card))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(current ? OB.action : OB.line, lineWidth: current ? 2 : 1))
+        .background(RoundedRectangle(cornerRadius: 14).fill(OB.cardOn))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(OB.action, lineWidth: 2))
     }
 
     var micNote: String? {
@@ -624,20 +677,13 @@ struct OnboardingView: View {
         ZStack {
             OB.sky(scheme)
             switch flow.step {
-            case .agent, .voice: EmptyView()
+            case .demo, .agent, .voice: EmptyView()
             case .share: ShareArt(recipients: state.shownRecipients, privateApp: state.captureMode == .app ? (state.sharedApp ?? "One app") : nil)
             case .permissions: PermissionsArt(granted: Array(grants.prefix(3)))
             case .practice: PracticeStage(phase: guide)
             }
         }
     }
-}
-
-/// A button style chosen at run time (the current permission is the primary one).
-struct AnyButtonStyle: ButtonStyle {
-    private let make: (Configuration) -> AnyView
-    init<S: ButtonStyle>(_ style: S) { make = { AnyView(style.makeBody(configuration: $0)) } }
-    func makeBody(configuration: Configuration) -> some View { make(configuration) }
 }
 
 // MARK: - The practice run

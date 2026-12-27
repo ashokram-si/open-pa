@@ -40,6 +40,12 @@ import Testing
         func page(_ s: AppState, _ open: String?) -> AnyView {
             AnyView(OnboardingView(state: s, flow: .walked(to: .agent), agentOpen: open))
         }
+        func setup(_ name: String, _ step: OnboardingStep, _ grants: [Bool]? = nil, _ change: (AppState) -> Void = { _ in }) -> Shot {
+            let s = state(Shots.aiList(accepted: [], keys: []), saved: false)
+            s.autoStartBrain = true
+            change(s)
+            return Shot(name: name, width: 720) { AnyView(OnboardingView(state: s, flow: .walked(to: step), previewGrants: grants)) }
+        }
         func popover(_ s: AppState) -> AnyView { AnyView(PopoverView(state: s).background(P.surface)) }
         let codex = state(Shots.aiList(accepted: [], keys: [], on: ["codex"]))
         let external = state(nil)
@@ -56,6 +62,13 @@ import Testing
             Shot(name: "models-codex") { models(codex, open: "codex") },
             Shot(name: "models-refused") { models(refused) },
             Shot(name: "models-external") { models(external) },
+            setup("onboarding-demo", .demo),
+            setup("onboarding-demo-running", .demo, nil, OnboardingRender.demoRunning),
+            setup("onboarding-demo-done", .demo, nil, OnboardingRender.demoDone),
+            setup("onboarding-permissions", .permissions, [false, false, false, false]),
+            setup("onboarding-permissions-one", .permissions, [true, false, false, false]),
+            setup("onboarding-share", .share),
+            setup("onboarding-voice", .voice),
             Shot(name: "onboarding-free", width: 720) { page(state(Shots.aiList(accepted: [], keys: []), saved: false), nil) },
             Shot(name: "onboarding-paid", width: 720) { page(state(Shots.aiList(accepted: [], keys: [], on: ["openai"]), saved: false), "paid") },
             Shot(name: "onboarding-ollama", width: 720) { page(ollama, "ollama") },

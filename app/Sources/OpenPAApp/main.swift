@@ -105,7 +105,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             self.show("disclosure")
         }
 
-        state.receipts.show = { [weak self] in self?.receiptPanel.show() }
+        state.receipts.show = { [weak self] in
+            if self?.state.firstLook != true { self?.receiptPanel.show() }  // the first page shows its own receipt
+        }
         state.receipts.hide = { [weak self] in self?.receiptPanel.hide() }
         state.runOnboarding = { [weak self] in self?.rerunOnboarding() }
         // Drive: an ask closes the box and gives the keyboard back (AppState.returnFocus)
