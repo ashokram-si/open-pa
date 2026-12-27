@@ -41,7 +41,7 @@ from ..elements import ElementStore
 from ..types import Frame
 from ..undo import phrases
 from . import providers_api
-from .tool_calls import ToolDoor, check_mode
+from .tool_calls import OwnTasks, ToolDoor, check_mode
 
 # The task path: the safety gate's rules, the planner loop, the speech and
 # model HTTP clients, image decoding. A session answers session.created
@@ -1585,7 +1585,7 @@ class Session:
             ring=self.ring,
             executor=sink,
             clock=self.clock,
-            tasks=self.tasks,
+            tasks=OwnTasks(self.tasks, self.tool.tasks) if outside else self.tasks,
             gate=WireGate(self, decision),
             printer=lambda _: None,
             pointer=None if guide else self.pointer(),  # the pointer lane clicks: never in Guide
@@ -2149,10 +2149,6 @@ class Session:
                 finally:
                     self.planning = None
                     self.task_deadline = None
-                    if t.id in self.tool.tasks:  # what its planner put on the list is no request of the user's either
-                        self.tool.tasks.update(
-                            x.id for x in self.tasks.list() if x.id > t.id and x.id not in self.user_tasks
-                        )
                     self.last_planned = (t.id, b)  # also when stopped: what it sent was sent
                     await self.end_drive_grant(b)
                 if result.status == "done":

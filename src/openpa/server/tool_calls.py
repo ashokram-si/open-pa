@@ -44,6 +44,41 @@ def _name(client) -> str:
     return "".join(c for c in name if c.isprintable() and c not in '"“”') or "no name given"
 
 
+class OwnTasks:
+    """The task list as another program's lines and its AI see it: only the
+    tasks in `ids`. A task they add is theirs too."""
+
+    def __init__(self, store, ids: set[int]):
+        self._store, self._ids = store, ids
+
+    def __getattr__(self, name):
+        return getattr(self._store, name)
+
+    def add(self, *args, **kw):
+        task = self._store.add(*args, **kw)
+        self._ids.add(task.id)
+        return task
+
+    def get(self, task_id):
+        return self._store.get(task_id) if task_id in self._ids else None
+
+    def active(self):
+        task = self._store.active()
+        return task if task is not None and task.id in self._ids else None
+
+    def activate(self, task_id):
+        return self._store.activate(task_id) if task_id in self._ids else None
+
+    def done(self, task_id, **kw):
+        return self._store.done(task_id, **kw) if task_id in self._ids else None
+
+    def list(self, status=None):
+        return [t for t in self._store.list(status) if t.id in self._ids]
+
+    def summary(self, current=""):
+        return self._store.summary(current, only=self._ids)
+
+
 class ToolDoor:
     """One per app session, so a yes ends when the app or its brain restarts."""
 
