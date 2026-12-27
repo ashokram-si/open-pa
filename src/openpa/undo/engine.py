@@ -84,8 +84,9 @@ class UndoEngine:
     by any handler stay.
     """
 
-    def __init__(self, journal: Journal, handlers: dict[str, Any]):
+    def __init__(self, journal: Journal, handlers: dict[str, Any], ready: Callable | None = None):
         self.journal, self.handlers = journal, handlers
+        self.ready = ready  # awaited before each step of an undo
 
     def _handler(self, action: Action) -> Any:
         return self.handlers.get(action.kind.split(".", 1)[0])
@@ -107,6 +108,8 @@ class UndoEngine:
         for action in reversed(self.journal.task(task)):
             if limit is not None and report.undone >= limit:
                 break
+            if self.ready is not None:
+                await self.ready()
             if action.state in (PREPARED, RUNNING, UNDOING, UNKNOWN):
                 action = await self.settle(action)
             if action.state in (FAILED, UNDONE, KEPT) or action.klass == NO_EFFECT:

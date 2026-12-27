@@ -210,6 +210,14 @@ if ($LASTEXITCODE -ne 0) { throw "pywin32 as pruned does not import" }
 # without it is told so; the app says the same to its user.
 & $Python -I -B -c "import numpy, onnxruntime, onnx_asr; print('speech ok')"
 if ($LASTEXITCODE -ne 0) { throw "the speech engine does not load here: install https://aka.ms/vc14/vc_redist.x64.exe, or see the error above" }
+# numpy goes after that check: its wheel carries a Microsoft file nobody let
+# us pass on. The app fetches it with the first speech model. Any other
+# Microsoft runtime file that came along stops the build.
+$PackageTool = Join-Path $Root "scripts\windows_package.py"
+& $HostPython -I $PackageTool leave-out $PyDir
+if ($LASTEXITCODE -ne 0) { throw "the staged brain holds files we may not pass on (see above)" }
+& $HostPython -I $PackageTool licence (Join-Path $Here "stage\LICENCE_PAGE.txt") (Join-Path $Root "LICENSE") (Join-Path $PyDir "LICENSE.txt")
+if ($LASTEXITCODE -ne 0) { throw "writing the installer's licence page failed" }
 
 # Nothing in what we stage may name the checkout or the stage folder (the same
 # rule build-msi.ps1 applies to the MSI): fail if the brain's own files do.

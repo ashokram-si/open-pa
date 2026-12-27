@@ -25,7 +25,7 @@ use crate::owner;
 use crate::privacy::{CaptureScope, TargetBinding, WindowInfo, private_display};
 use crate::protocol::{BrainEvent, DEFAULT_BRAIN_URL, DisplayInfo, Mode};
 use crate::safety::ConfirmPolicy;
-use crate::session::{ANOTHER_OPENPA, Client, ClientConfig, UserMonitor};
+use crate::session::{ANOTHER_OPENPA, AwaySource, Client, ClientConfig, ContinueSource, LOCKED_FIRST, UserMonitor};
 use crate::transport::{Transport, WsTransport};
 use crate::ui::{AnswerSource, AudioSource, UiEvent, UiObserver};
 
@@ -221,6 +221,9 @@ pub struct RunHooks {
     /// between brain messages and before every command (Esc twice stops
     /// everything, other input takes over).
     pub user_events: UserMonitor,
+    /// Whether the screen is locked or another user has the computer. None:
+    /// not known here (`--fake` runs).
+    pub away: Option<AwaySource>,
     /// The consent step before the first frame. None only for `--fake`
     /// runs, which send the fixture frame, never this computer's screen.
     pub consent: Option<consent::Gate>,
@@ -237,6 +240,7 @@ impl RunHooks {
         RunHooks {
             target: FAKE_TARGET,
             user_events: Box::new(Vec::new),
+            away: None,
             consent: None,
             owner_token: None,
         }
@@ -277,6 +281,8 @@ pub struct UiHooks {
     pub observer: Option<UiObserver>,
     /// Set to ask the user instead of denying.
     pub answers: Option<AnswerSource>,
+    /// The user's Continue after a lock. None: a lock stops the task.
+    pub go_on: Option<ContinueSource>,
     /// A voice session: no typed request; push-to-talk audio comes from here.
     pub audio: Option<AudioSource>,
     /// Explicit follow-up only. The brain treats this as untrusted context.
@@ -344,6 +350,7 @@ pub fn run_undo(
     let t = WsTransport::connect(brain, Duration::from_secs(5)).map_err(Unavailable)?;
     let mut c = Client::new(cfg, t, backends);
     c.set_user_monitor(hooks.user_events);
+    c.set_away_source(hooks.away, None);
     if let Some(observer) = ui.observer {
         c.set_observer(observer);
     }
@@ -473,6 +480,7 @@ pub fn run_with_ui(
     let windows_probe = a.fake && a.text.is_none() && !voice && cfg.platform.as_deref() == Some("windows");
     let mut c = Client::new(cfg, t, backends);
     c.set_user_monitor(hooks.user_events);
+    c.set_away_source(hooks.away, ui.go_on);
     if let Some(mut observer) = ui.observer {
         if let Some(bounds) = display {
             observer(UiEvent::Display { bounds });
@@ -532,7 +540,13 @@ pub fn run_with_ui(
     if stop_requested(&mut c, &mut output)? {
         return Ok(());
     }
+    if c.away() {
+        return Err(LOCKED_FIRST.into());
+    }
     let sent = c.capture_once()?;
+    if c.away() {
+        return Err(LOCKED_FIRST.into());
+    }
     if stop_requested(&mut c, &mut output)? {
         return Ok(()); // and no request
     }
@@ -570,7 +584,7 @@ pub fn run_with_ui(
         output(format!("say: {s}"));
     }
     if c.stopped() {
-        output("stopped: Esc pressed twice".into());
+        output(stopped_by(&c).into());
     }
     if !released.is_empty() {
         output(format!("released: {}", released.join(", ")));
@@ -602,9 +616,17 @@ fn wait_for_receipt<T: Transport>(c: &mut Client<T>) {
 fn stop_requested<T: Transport>(c: &mut Client<T>, output: &mut impl FnMut(String)) -> Result<bool, String> {
     c.poll_user()?;
     if c.stopped() {
-        output("stopped: Esc pressed twice".into());
+        output(stopped_by(c).into());
     }
     Ok(c.stopped())
+}
+
+fn stopped_by<T: Transport>(c: &Client<T>) -> &'static str {
+    if c.locked_out {
+        "stopped: the screen was locked"
+    } else {
+        "stopped: Esc pressed twice"
+    }
 }
 
 /// What a dry-run result line says: the line was only planned.
@@ -803,7 +825,7 @@ fn wait_for_task<T: Transport>(
             };
             response = Some(now.saturating_add(delay));
         }
-        if now >= due(response) {
+        if now >= due(response) || std::mem::take(&mut c.look_again) {
             c.poll_user()?;
             if c.stopped() {
                 return Ok(());
@@ -1114,9 +1136,9 @@ mod tests {
         assert!(asked.borrow()[0].contains("to Anthropic"), "{:?}", asked.borrow());
         assert!(!path.exists());
 
-        // Enter: the frame and the request go out, and the yes is kept.
+        // y: the frame and the request go out, and the yes is kept.
         let (url, brain) = stub_brain(anthropic_brain());
-        let (hooks, _) = real_hooks(&path, &[Some("\n")]);
+        let (hooks, _) = real_hooks(&path, &[Some("y\n")]);
         let mut out = Vec::new();
         run_with_output("test", &args(&url), fakes::backends(None).0, hooks, |l| out.push(l)).unwrap();
         let got = brain.join().unwrap();
@@ -1126,7 +1148,7 @@ mod tests {
         // The same recipients on the next run: only about the brain, which
         // this run did not start.
         let (url, brain) = stub_brain(anthropic_brain());
-        let (hooks, asked) = real_hooks(&path, &[Some("\n")]);
+        let (hooks, asked) = real_hooks(&path, &[Some("y\n")]);
         run_with_output("test", &args(&url), fakes::backends(None).0, hooks, |_| {}).unwrap();
         assert!(brain.join().unwrap().frames >= 1);
         assert_eq!(asked.borrow().len(), 1);
@@ -1256,7 +1278,7 @@ mod tests {
         assert_eq!(err, crate::session::NOT_OURS);
         assert_eq!(brain.join().unwrap().kinds, [crate::protocol::ev::SESSION_CREATE]);
         // After the yes it works as before.
-        let (asked, got, posted, _) = run(Some("\n"), false);
+        let (asked, got, posted, _) = run(Some("y\n"), false);
         assert_eq!(asked.len(), 1);
         assert!(got.frames >= 1 && posted >= 1, "{} frames, {posted} posted", got.frames);
     }
@@ -1379,7 +1401,7 @@ mod tests {
                     idle();
                     std::thread::sleep(Duration::from_millis(5));
                 }
-                Some("\n".into())
+                Some("y\n".into())
             }),
         );
         let hooks = RunHooks {
@@ -1535,7 +1557,7 @@ mod tests {
                 false,
                 Box::new(move |_q: &str, _idle: &mut dyn FnMut()| {
                     asked.borrow_mut().push("QUESTION".into());
-                    Some("\n".into())
+                    Some("y\n".into())
                 }),
             );
             let hooks = RunHooks {

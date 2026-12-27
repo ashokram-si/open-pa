@@ -146,6 +146,22 @@ describe('App', () => {
     expect(api.ask).toHaveBeenCalledWith('open settings', 'guide', null)
   })
 
+  it('a task paused by the lock waits for Continue', async () => {
+    const { api, emitTask } = fakeApi()
+    const w = mount(App, { props: { api } })
+    await flushPromises()
+    const task = { id: 7, text: 'run', mode: 'background', state: 'running', lines: [], error: null } as unknown as TaskInfo
+    emitTask({ ...task, paused: true })
+    await flushPromises()
+    expect(w.get('[data-testid="paused"]').text()).toContain('the screen was locked')
+    expect(w.find('[data-testid="stop-task"]').exists()).toBe(true)
+    await w.get('[data-testid="continue-task"]').trigger('click')
+    expect(api.continueTask).toHaveBeenCalledWith(7)
+    emitTask({ ...task, paused: false })
+    await flushPromises()
+    expect(w.find('[data-testid="paused"]').exists()).toBe(false)
+  })
+
   it('shows task updates from the backend and Stop calls stop_task', async () => {
     const { api, emitTask } = fakeApi()
     const w = mount(App, { props: { api } })

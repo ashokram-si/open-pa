@@ -7,6 +7,7 @@ import hashlib
 import os
 import re
 import subprocess
+import sys
 import tomllib
 from pathlib import Path
 from types import SimpleNamespace
@@ -343,6 +344,9 @@ def test_the_guard_catches_an_installer_in_code_and_skips_hints():
 def test_no_brain_code_runs_an_installer():
     # The brain ships its extras; no code path may install packages at
     # runtime, whatever it would call (subprocess, os.system, asyncio).
+    # The one exception runs no installer: on Windows the first speech model
+    # the user downloads brings numpy, one file with a fixed address and hash
+    # (OPA-win-16, test_another_numpy_than_the_pinned_one_is_never_unpacked).
     src = Path(__file__).parents[1] / "src"
     hits = [
         f"{p.relative_to(src)}: {u}"
@@ -548,3 +552,100 @@ def test_the_windows_app_shows_the_right_download_sizes():
     assert {n: int(s) for n, s in zip(names, sizes, strict=True)} == {
         name: round(m.size / 1e6) for name, m in local_speech.MODELS.items()
     }
+
+
+def _wheel(monkeypatch, good=True):
+    """The Windows app before its first speech download: everything but numpy."""
+    import io
+    import zipfile
+
+    body = io.BytesIO()
+    with zipfile.ZipFile(body, "w") as z:
+        z.writestr("numpy/__init__.py", "here = 1\n")
+        z.writestr("numpy.libs/msvcp140-x.dll", b"MZ")
+        z.writestr("numpy-2.5.5.dist-info/METADATA", "Metadata-Version: 2.1\nName: numpy\nVersion: 2.5.5\n")
+    data = body.getvalue()
+    sha = local_speech.hashlib.sha256(data if good else b"other").hexdigest()
+    monkeypatch.setattr(local_speech, "NUMPY", (local_speech.NUMPY[0], len(data), sha))
+    monkeypatch.setattr(local_speech.sys, "platform", "win32")
+    monkeypatch.setattr(local_speech.sys, "path", list(sys.path))
+    monkeypatch.setattr(local_speech, "_numpy_fits", lambda: True)
+    monkeypatch.setattr(local_speech, "_dll_error", lambda path: 0)
+    monkeypatch.setattr(local_speech, "_load", None)
+    monkeypatch.setattr(local_speech, "_import_engine", lambda: None)
+    real = local_speech._has
+
+    def has(name):
+        return name != "numpy" or any((Path(p) / "numpy-2.5.5.dist-info/INSTALLER").is_file() for p in sys.path[-1:])
+
+    assert real("pip-that-is-not-there") is False
+    monkeypatch.setattr(local_speech, "_has", has)
+    return data
+
+
+def _web_with_wheel(files, wheel, seen):
+    def answer(request):
+        seen.append(request.url.host)
+        if request.url.host == "files.pythonhosted.org":
+            return httpx.Response(200, content=wheel)
+        return httpx.Response(200, content=files[request.url.path.rsplit("/", 1)[1]])
+
+    return httpx.Client(transport=httpx.MockTransport(answer))
+
+
+def test_the_windows_app_gets_numpy_from_pypi_with_the_first_model(files, monkeypatch, capsys):
+    """OPA-win-16: numpy's wheel holds a Microsoft file nobody let us pass on,
+    so the installer leaves it out and the user's own download brings it."""
+    wheel = _wheel(monkeypatch)
+    assert local_speech.runtime_available() and not local_speech.installed(SPEC)
+    assert "not downloaded" in local_speech.problem(SPEC)
+    assert local_speech.downloaded() is None
+    assert main(["speech-model", "status"]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert f"{SPEC} missing" in out and all(line.endswith(" missing") for line in out)
+    seen, steps = [], []
+    local_speech.install(SPEC, steps.append, http=_web_with_wheel(files, wheel, seen))
+    assert seen[0] == "files.pythonhosted.org" and seen.count("files.pythonhosted.org") == 1
+    assert steps == sorted(steps) and steps[-1] == 1.0
+    assert local_speech.installed(SPEC) and local_speech.problem(SPEC) is None
+    folder = Path(sys.path[-1])
+    assert (folder / "numpy.libs/msvcp140-x.dll").is_file() and folder.is_relative_to(local_speech.models_root())
+    # A second model needs no second copy.
+    local_speech.remove(SPEC)
+    local_speech.install(SPEC, http=_web_with_wheel(files, wheel, seen))
+    assert seen.count("files.pythonhosted.org") == 1
+
+
+def test_another_numpy_than_the_pinned_one_is_never_unpacked(files, monkeypatch):
+    wheel = _wheel(monkeypatch, good=False)
+    with pytest.raises(local_speech.LocalSpeechError, match="numpy"):
+        local_speech.install(SPEC, http=_web_with_wheel(files, wheel, []))
+    assert not list(local_speech.models_root().rglob("*.dll")) and not local_speech.installed(SPEC)
+
+
+def test_an_engine_windows_blocks_stops_before_the_big_download(files, monkeypatch):
+    wheel = _wheel(monkeypatch)
+    monkeypatch.setattr(local_speech, "_dll_error", lambda path: 4551 if path.endswith(".pyd") else 0)
+
+    def blocked():
+        raise ImportError("DLL load failed", path="C:/x/_multiarray_umath.pyd")
+
+    monkeypatch.setattr(local_speech, "_import_engine", blocked)
+    seen = []
+    with pytest.raises(local_speech.LocalSpeechError, match="Smart App Control"):
+        local_speech.install(SPEC, http=_web_with_wheel(files, wheel, seen))
+    assert set(seen) == {"files.pythonhosted.org"}
+
+
+def test_a_missing_vc_runtime_is_said_before_anything_is_fetched(files, monkeypatch):
+    _wheel(monkeypatch)
+    monkeypatch.setattr(local_speech, "_dll_error", lambda path: 126)
+    assert "Visual C++" in local_speech.problem(SPEC)
+
+
+def test_the_numpy_the_windows_app_gets_is_the_locked_one():
+    url, size, sha = local_speech.NUMPY
+    lock = (Path(__file__).parent.parent / "scripts/brain-lock-windows.txt").read_text()
+    entry = re.search(r"^numpy==(\S+) .*?(?=^\S)", lock, re.S | re.M)
+    assert url.startswith("https://files.pythonhosted.org/packages/") and size > 1e6
+    assert url.endswith(f"/numpy-{entry[1]}-cp313-cp313-win_amd64.whl") and f"sha256:{sha}" in entry[0]

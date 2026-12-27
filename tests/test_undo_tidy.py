@@ -2,11 +2,12 @@ import asyncio
 import os
 import random
 import socket
+import threading
 import time
 
 import pytest
 
-from openpa.undo import FileActions, Journal, Refused, UndoEngine, tidy
+from openpa.undo import FileActions, Journal, Refused, UndoEngine, osfile, tidy
 from openpa.undo.demo import SAMPLES, demo, moved_words, snapshot, undone_words
 
 
@@ -88,6 +89,54 @@ def test_stop_stops_at_once_and_can_be_undone(box):
     assert moved == 5
     undo(log, files)
     assert snapshot(root) == before
+
+
+def test_fifty_stops_while_files_move(tmp_path, monkeypatch):
+    """X02: at 50 different moments. The file being moved arrives whole, no
+    other one starts, and everything that moved can be put back."""
+    real, took, cut = osfile.rename_new, [], 0
+    done_at = []
+
+    def slow(src, dst):
+        time.sleep(0.004)  # a slow disk
+        real(src, dst)
+        done_at.append(time.perf_counter())
+
+    for i in range(50):
+        root = tmp_path / f"d{i}"
+        root.mkdir()
+        log = Journal(tmp_path / f"data{i}" / "j.db")
+        files = FileActions(log, [root])
+        put(root, *[f"{n}.pdf" for n in range(30)])
+        before = snapshot(root)
+        todo = tidy.plan(root)
+        done_at.clear()
+        halt, at = threading.Event(), []
+
+        def stop(halt=halt, at=at):
+            at.append(time.perf_counter())
+            halt.set()
+
+        monkeypatch.setattr(osfile, "rename_new", slow)
+        timer = threading.Timer(0.004 + i * 0.0025, stop)
+        timer.start()
+        moved, problems = tidy.run(files, "t", todo, stopped=halt.is_set)
+        timer.join()
+        monkeypatch.setattr(osfile, "rename_new", real)
+        late = [t for t in done_at if t > at[0]]
+        assert problems == [] and len(late) <= 1, i
+        cut += moved < 30
+        took.append((late[-1] - at[0]) * 1000 if late else 0.0)
+        names = sorted(p.name for p in root.rglob("*") if p.is_file())
+        assert names == sorted(f"{n}.pdf" for n in range(30))
+        undo(log, files)
+        assert snapshot(root) == before, i
+        log.close()
+    took.sort()
+    print(
+        f"X02 file move: 50 tries, {cut} mid-way, stop to last move median {took[25]:.1f} ms, worst {took[-1]:.1f} ms"
+    )
+    assert cut >= 45 and took[-1] < 200
 
 
 def test_a_group_name_cannot_leave_the_folder(box):

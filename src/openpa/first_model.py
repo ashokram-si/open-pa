@@ -19,7 +19,6 @@ from __future__ import annotations
 import json
 import re
 from functools import lru_cache
-from importlib import resources
 
 FREE_SPEC = "openrouter:free"
 
@@ -59,6 +58,8 @@ TEXT_ONLY = re.compile(r"gemma3:(?:1b|270m)(?!\w)")
 def picks() -> dict:
     """model_picks.json, or an empty set of picks when it cannot be read."""
     try:
+        from importlib import resources  # start-up never needs it
+
         return json.loads(resources.files(__package__).joinpath("model_picks.json").read_text(encoding="utf-8"))
     except (OSError, ValueError, ModuleNotFoundError):
         return {}

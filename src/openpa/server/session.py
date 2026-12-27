@@ -40,7 +40,8 @@ from ..typed_text import scrub as scrub_typed
 from ..elements import ElementStore
 from ..types import Frame
 from ..undo import phrases
-from . import providers_api
+from . import away, providers_api
+from .tool_calls import OwnTasks, ToolDoor, check_mode
 
 # The task path: the safety gate's rules, the planner loop, the speech and
 # model HTTP clients, image decoding. A session answers session.created
@@ -506,6 +507,7 @@ class Session:
         self.serial = 0
         self.sent_cmd_id = None  # the last cmd_id sent in computer.commands (dispatch.py)
         self.pending = {}
+        self.asking: set[str] = set()  # those of `pending` that ask the user something
         self.audio = bytearray()
         # Push to talk ran past MAX_TALK_S: the rest is dropped and input.audio.end says so.
         self.audio_overflow = False
@@ -526,6 +528,8 @@ class Session:
         self.acting_owner = None
         self.current = None
         self.stopping = False
+        self.away = away.Away(self)
+        self.client_hold = None  # the client's own frames_held, also while the user is away
         self.stopped = set()
         # Tasks whose last run ended on a question to the user (public #1164):
         # MCP reports them as needing input, not completed.
@@ -649,6 +653,7 @@ class Session:
         self.memory = ""
         self.typed_tasks = set()  # task ids whose text came from the text box
         self.task_modes: dict[int, str] = {}  # the mode each task last started in
+        self.tool = ToolDoor(self)  # what another program (MCP) may do here
         self.user_tasks = set()  # task ids the user started in the app (origin "user")
         self.routines = {}  # supplied by this client only, never read from another session
         self.displays = {}  # display id -> session.create display info (origin, size in points)
@@ -727,7 +732,12 @@ class Session:
                 brain.cfg.max_seconds += loop.time() - asked_at  # this task's brain only
 
     async def request(self, key, kind, timeout, /, **data):
+        question = kind in away.QUESTIONS
+        if question and self.away.locked:
+            return None  # nobody may answer it
         future = self.pending[key] = asyncio.get_running_loop().create_future()
+        if question:
+            self.asking.add(key)
         try:
             await self.emit(kind, **data)
             async with asyncio.timeout(timeout):
@@ -736,6 +746,7 @@ class Session:
             return None
         finally:
             self.pending.pop(key, None)
+            self.asking.discard(key)
 
     async def answers_drive(self, text, by) -> bool:
         """The user said or typed yes or no while a Drive ask is open: the
@@ -1183,7 +1194,10 @@ class Session:
                     control = heard_text.control(text, busy, also, just_done)
             if control:
                 if not control.sure:
-                    await self.ask_heard(control.text, "unsure", heard=text)
+                    # To edit: the words of a recognizer that was not told to expect an undo.
+                    other = next((t for t in also if not heard_text.heard_undo([t])), text)
+                    own = text if not heard_text.heard_undo([text]) else other
+                    await self.ask_heard(control.text, "unsure", heard=own)
                     return
                 heard, text = text, control.text
                 # An undo changes things: an unsure one is asked about, unless
@@ -1277,6 +1291,8 @@ class Session:
 
     async def receive(self, msg):
         if isinstance(msg, bytes):
+            if self.away.locked:
+                return  # a picture or sound from behind the lock screen
             live = self.live
             was_overrun = live is not None and live.audio_overrun
             self.media(msg)
@@ -1287,7 +1303,17 @@ class Session:
         d = event["data"]
         if not isinstance(d, dict):
             raise ValueError("invalid event data")
+        if self.away.locked and event["type"] not in away.TAKEN:
+            if event["type"] not in away.QUIET:
+                await self.emit("error", code="screen_locked", message=away.MESSAGE)
+            return
         match event["type"]:
+            case "screen.lock":
+                await self.screen_lock(d["locked"])
+            case "task.continue":
+                if self.away.state is not None:
+                    self.away.go_on()
+                    await self.away.tell()
             case "media.frame.meta":
                 if type(d["seq"]) is not int or (
                     "display" in d and (type(d["display"]) is not int or not 0 <= d["display"] <= 0xFFFFFFFF)
@@ -1402,7 +1428,7 @@ class Session:
                 # client cannot tell): never keep an older focus.
                 # Checked first: a malformed hold rejects the whole report,
                 # never half of it.
-                self.note_frames_held(d.get("frames_held"))
+                self.note_client_hold(d.get("frames_held"))
                 # The session's first report is no switch: nothing was in front before it.
                 front_before = (
                     (self.state.get("frontmost_app"), self.state.get("frontmost_bundle")) if self.state_t else None
@@ -1502,10 +1528,11 @@ class Session:
             case "ax.result":
                 self.resolve(d["query_id"], d)
             case "ax.elements":
-                # Only from a client bound to one target app: its tables hold
-                # that app's elements and nothing else (PROTOCOL.md).
-                if not self.target_app or self.local:
-                    raise ValueError("element tables need a client with a target app")
+                # From a client bound to one target app (its tables hold that
+                # app's elements and nothing else), or one that says it reads
+                # the app in front (protocol/README.md).
+                if not self.reads_elements:
+                    raise ValueError("element tables need a client with a target app, or ax.front")
                 self.elements.receive(d, ordered=True)
             case "task.activate" | "task.dismiss" | "task.finish":
                 task = self._task(d["task_id"])
@@ -1621,6 +1648,16 @@ class Session:
                 self._published_tasks[t.id] = version
 
     @property
+    def front_tables(self):
+        """The client's element tables are the front app's: no app is shared,
+        and the screen may show others."""
+        return not self.target_app and not self.local and "ax.front" in self.capabilities
+
+    @property
+    def reads_elements(self):
+        return self.front_tables or bool(self.target_app) and not self.local
+
+    @property
     def private_capture(self):
         """Frames show only the target app's windows (Private mode)."""
         return bool(self.target_app) and self.capture_mode == "app" and not self.local
@@ -1635,9 +1672,12 @@ class Session:
 
         return self.undo.pointed(get_pointer(self.cfg.pointer, self.cfg))
 
-    def brain(self, provider=None, decider=None, planning=False, model=None):
+    def brain(self, provider=None, decider=None, planning=False, model=None, outside=False, files=False):
         """planning=True: the provider writes the lines (a task), not the owner (`act`).
-        model: a provider object to use instead of building one (instant commands)."""
+        model: a provider object to use instead of building one (instant commands).
+        outside: another program asked. Its words are not the user's, and it
+        gets nothing of the user's memory or earlier requests.
+        files: lines nobody planned may hold file commands too."""
         cfg = self.cfg
         spec = provider or cfg.provider
         if model is None:
@@ -1659,12 +1699,14 @@ class Session:
             ring=self.ring,
             executor=sink,
             clock=self.clock,
-            tasks=self.tasks,
+            tasks=OwnTasks(self.tasks, self.tool) if outside else self.tasks,
             gate=WireGate(self, decision),
             printer=lambda _: None,
             pointer=None if guide else self.pointer(),  # the pointer lane clicks: never in Guide
-            elements=self.elements if self.target_app and not self.local else None,
-            app_notes=AppNotes.in_data_dir(cfg.data_dir) if self.app_notes and getattr(cfg, "data_dir", "") else None,
+            elements=self.elements if self.reads_elements else None,
+            app_notes=AppNotes.in_data_dir(cfg.data_dir)
+            if self.app_notes and not outside and getattr(cfg, "data_dir", "")
+            else None,
             telemetry=self.telemetry,
             frames_held=lambda: self.frames_held,
             frame_ready=lambda f: self.frame_hold(f) is None and (self.fresh_after is None or f.t > self.fresh_after),
@@ -1680,8 +1722,9 @@ class Session:
                 guide=guide,
                 platform=self.platform,
                 app_client=not self.local,
-                files=planning and model is None and self.undo.on,
+                files=(planning and model is None or files) and self.undo.on,
                 background=self.mode == "background",
+                front_tables=self.front_tables,
                 private_drive=self.mode == "drive" and self.capture_mode == "app" and bool(self.target_app),
                 # Drawing is a client feature: only a client that says it
                 # draws (capability `draw`) gets shapes, cards and ink.
@@ -1703,15 +1746,16 @@ class Session:
         state_hint = {k: v for k, v in self.state.items() if k not in ("ax_focus", "drive_consent")}
         if state_hint:
             b.hints.append("Client state (untrusted): " + json.dumps(state_hint)[:1024])
-        if planning and self.memory:
+        b.outside_task = b.gate.outside = outside
+        if planning and self.memory and not outside:
             hint = memory_hint(self.memory)
             b.hints.append(hint)
             b.private_hints.append(hint)  # in the prompt, never in the run log
-        if planning and not guide and (earlier := self.history):
+        if planning and not guide and not outside and (earlier := self.history):
             hint = history_hint(earlier)
             b.hints.append(hint)
             b.private_hints.append(hint)  # like the memory: in the prompt, never in the run log
-        if guide and self.guide_history:
+        if guide and self.guide_history and not outside:
             b.hints.append(
                 "Earlier in this conversation (oldest first):\n"
                 + "\n".join(f"- User asked: {q!r}; you answered: {a}" for q, a in self.guide_history[-GUIDE_HISTORY:])
@@ -1748,7 +1792,13 @@ class Session:
         """A planner task or a task list is running."""
         return any(j is not None and not j.done() for j in (self.job, self.list_job))
 
+    def here(self):
+        """Refuse new work behind a locked screen."""
+        if self.away.locked:
+            raise ValueError(away.MESSAGE)
+
     def idle(self):
+        self.here()
         if self.turn_busy():
             raise ValueError("busy, stop the active task first")
 
@@ -1767,7 +1817,7 @@ class Session:
             return vendor, envs[0]
         return None
 
-    def planning_brain(self, provider=None, decider=None, *, replay=False):
+    def planning_brain(self, provider=None, decider=None, *, replay=False, outside=False):
         """The brain for a planned task, or for a saved routine (`replay`:
         NoModel replays its steps, no planner). A scripted planner (fake:demo
         and friends) replays fixed clicks and keys without looking at the
@@ -1778,14 +1828,19 @@ class Session:
         model = NoModel() if replay else None
         if scripted(spec) and not self.scripted_ok(self.mode, model.name if model else spec):
             raise DryRunOnly()
-        return self.brain(provider, decider, planning=True, model=model)
+        return self.brain(provider, decider, planning=True, model=model, outside=outside)
 
-    async def start(self, text, mode=None, provider=None, decider=None, key=None, user=False, carry=None, typed=False):
+    async def start(
+        self, text, mode=None, provider=None, decider=None, key=None, user=False, carry=None, typed=False, outside=False
+    ):
         """user=True only for tasks the user started in the app (typed, spoken,
         re-activated user task): their origin is "user" and the app may
         remember them. Live delegation, MCP clients and model-added tasks are not.
 
         typed=True: the text came from the text box, not from speech.
+
+        outside=True: another program asked (server/tool_calls.py), and gets
+        what the task says back.
 
         carry: the brain of an earlier task of the same task list; what it
         sent counts as sent, so the planner asks before sending again
@@ -1796,6 +1851,7 @@ class Session:
         delegation and MCP clients are still refused (they watch or poll the
         task they asked for), and so are instant commands and routines (they
         run as themselves, now or never)."""
+        self.here()
         if user and key is None and provider is None and self.undo.wanted and (said := phrases.match(text)):
             return await self.undo_words(said, text, mode, decider)
         if (
@@ -1810,10 +1866,13 @@ class Session:
         self.idle()
         if not text.strip():
             raise ValueError("empty task")
+        outside = outside or key in self.tool.tasks
+        if outside:
+            check_mode(mode, self.mode)  # again for each task of a list: the user may have changed it
         if key is None and (listed := queue.split(text)) is not None:
             if not listed.items:
                 raise ValueError(queue.ALL_CHECKED)
-            return await self.start_list(listed, mode, provider, decider, user, typed)
+            return await self.start_list(listed, mode, provider, decider, user, typed, outside)
         self.validate_mode(mode or self.mode)
         routine = None
         if user and key is None and provider is None:
@@ -1843,12 +1902,12 @@ class Session:
                 if intent.kind == "type":
                     # "type hunter2": the task title holds the value; it is stored as its length.
                     remember_typed(intent.text)
-                return self.start_instant(text, intent, mode, decider, user=user)
+                return self.start_instant(text, intent, mode, decider, user=user, outside=outside)
         self.require_key(provider or self.cfg.provider)
         previous = self.mode
         self.mode = mode or self.mode
         try:
-            b = self.planning_brain(provider, decider, replay=routine is not None)
+            b = self.planning_brain(provider, decider, replay=routine is not None, outside=outside)
         except Exception:
             self.mode = previous
             raise
@@ -1859,6 +1918,8 @@ class Session:
         t = self.tasks.activate(key) if key else self.tasks.add(text, activate=True)
         if user:
             self.user_tasks.add(t.id)
+        if outside:
+            self.tool.tasks.add(t.id)
         if typed:
             self.typed_tasks.add(t.id)
         b.typed_task = t.id in self.typed_tasks  # also when it is started again from the list
@@ -1868,7 +1929,7 @@ class Session:
         self.started_in(t)
         if not routine and user and self.private_capture and "routines" in self.capabilities and not b.cfg.guide:
             b.recording = Recording(t.title, self.target_app)
-        work = self.recorded_work(lambda: self.plan(b, t, routine), text, user=user, key=str(t.id))
+        work = self.recorded_work(lambda: self.plan(b, t, routine), text, user=user, key=str(t.id), outside=outside)
         self._start_job(work, previous)
         return self.describe(t)
 
@@ -1897,7 +1958,7 @@ class Session:
         # Drive consent can end during the task: Drive never comes back then.
         self.mode = "dry-run" if previous == "drive" and not self.consent else previous
 
-    async def start_list(self, listed, mode=None, provider=None, decider=None, user=False, typed=False):
+    async def start_list(self, listed, mode=None, provider=None, decider=None, user=False, typed=False, outside=False):
         """A task list (tasks/queue.py): every task goes into the task list
         at once (queued, so the app and MCP show them), the first one starts
         now through `start` exactly as a single task would (its refusals
@@ -1907,6 +1968,8 @@ class Session:
         self.require_key(provider or self.cfg.provider)
         ids = [t.id for t in self.tasks.add_many(listed.items)]
         entries = [(tid, mode, provider, decider, user) for tid in ids]
+        if outside:
+            self.tool.tasks.add_all(ids)
         if typed:
             self.typed_tasks.update(ids)
         if user:
@@ -2000,6 +2063,7 @@ class Session:
         async def run_one(i, text):
             tid, mode, provider, decider, user = entries[i]
             if i:
+                await self.away.wait()
                 t = self.tasks.get(tid)
                 if t is None or t.status == "done":
                     return "skipped"  # the user dismissed or finished it from the list
@@ -2070,6 +2134,26 @@ class Session:
                 self.tasks.done(tid)
                 self.stopped.add(tid)
 
+    async def screen_lock(self, locked):
+        """The app says that the screen was locked or another user took over
+        (true), or that the user is back (false). See away.py."""
+        if not isinstance(locked, bool):
+            raise ValueError("invalid screen lock")
+        if locked:
+            self.away.lock()
+            await self.live_stop(reason="The screen was locked")
+        else:
+            self.away.unlock()
+        await self.away.tell()
+
+    def note_client_hold(self, reason):
+        """The app's own hold. While the user is away theirs comes first."""
+        if self.away.state is None:
+            self.note_frames_held(reason)
+        elif reason is not None and not (isinstance(reason, str) and 0 < len(reason) <= 200 and reason.isprintable()):
+            raise ValueError("invalid frames_held")
+        self.client_hold = reason
+
     def note_frames_held(self, reason):
         """client.state's frames_held: a short reason while the client holds
         frames, absent once they flow again. Frames that arrived before now
@@ -2102,6 +2186,8 @@ class Session:
 
     def held_message(self):
         if self.frames_held is not None:
+            if self.away.state is not None:
+                return "held: " + (away.MESSAGE if self.away.locked else away.CONTINUE)
             return f"held: the app is not sending the screen ({self.frames_held[0]}); wait until it does"
         return "held: waiting for a fresh frame after the app resumed sending the screen"
 
@@ -2215,7 +2301,8 @@ class Session:
             if self.list is not None and any(e[0] == t.id for e in self.list[1]):
                 self.ends[t.id] = result.status  # read by list_status
             if b.cfg.guide:
-                self.guide_history.append((t.title[:300], remembered_answer(b.confirmed)))
+                if t.id not in self.tool.tasks:  # the hint calls them the user's questions
+                    self.guide_history.append((t.title[:300], remembered_answer(b.confirmed)))
                 del self.guide_history[:-GUIDE_HISTORY]
             else:
                 said = " ".join(b.said[-2:])
@@ -2348,7 +2435,7 @@ class Session:
             return None
         try:
             self.require_key(provider)
-            b = self.brain(planning=True)
+            b = self.brain(planning=True, outside=t.id in self.tool.tasks)
         except Exception:
             return None
         guess = did_you_mean(error)
@@ -2361,7 +2448,7 @@ class Session:
         b.hints.append(hint)
         return b
 
-    def switch_fallback(self):
+    def switch_fallback(self, t):
         """The planner brain for a "switch to <name>" that named no app or
         folder (any mode), with no hint: the words go to the model as they
         would have without the instant command. None when the planner cannot
@@ -2371,7 +2458,7 @@ class Session:
             return None
         try:
             self.require_key(provider)
-            return self.brain(planning=True)
+            return self.brain(planning=True, outside=t.id in self.tool.tasks)
         except Exception:
             return None
 
@@ -2506,7 +2593,9 @@ class Session:
         if target is None:
             return
         name, opened, kind = target
-        front = self.brain(model=NoModel())  # a brain of its own: b's open-again guard would skip the line
+        front = self.brain(
+            model=NoModel(), outside=b.outside_task
+        )  # a brain of its own: b's open-again guard would skip the line
         self.activate_open, self.opened_kind = True, None
         try:
             await front.raw([f"open {quote(name)}"], untasked=False)
@@ -2526,11 +2615,13 @@ class Session:
             result.status = "unverified"
             result.error = why + ". Background mode brings an app forward only when its open can; switch to Drive."
 
-    def start_instant(self, text, intent, mode=None, decider=None, user=False):
+    def start_instant(self, text, intent, mode=None, decider=None, user=False, outside=False):
         """Run an instant command as a task of its own (src/openpa/instant.py)."""
         previous = self.mode
         self.mode = mode or self.mode
         t = self.tasks.add(text, activate=True)
+        if outside:
+            self.tool.tasks.add(t.id)
         if user:
             self.user_tasks.add(t.id)
         self.stopped.discard(t.id)
@@ -2542,7 +2633,12 @@ class Session:
         # longer request ("Click" | "the blue one"): then it asks like any other.
         direct = user and not self.by_voice
         work = self.recorded_work(
-            lambda: self.run_instant(t, intent, decider), text, user=user, direct=direct, key=str(t.id)
+            lambda: self.run_instant(t, intent, decider),
+            text,
+            user=user,
+            direct=direct,
+            key=str(t.id),
+            outside=outside,
         )
         self._start_job(work, previous)
         return self.describe(t)
@@ -2574,7 +2670,7 @@ class Session:
             self._log_task_start(t.id, instant=intent.kind)
             async with self.task_clock():
                 await self.fresh(allow_held=True)
-                b = self.brain(decider=decider, model=NoModel())
+                b = self.brain(decider=decider, model=NoModel(), outside=t.id in self.tool.tasks)
                 # Frames held by the app: the newest is from before the hold.
                 if (why := await b._wait_frames()) is not None:
                     raise instant.InstantError(f"Nothing was done: the app stopped sending the screen ({why}).")
@@ -2604,12 +2700,12 @@ class Session:
                         # "switch to English": no app has that name, so it was
                         # not about an app. The planner takes the request as
                         # if no instant command had matched (nothing was posted).
-                        handoff = self.switch_fallback()
+                        handoff = self.switch_fallback(t)
                     elif (site := site_for(intent.text)) is not None:
                         # A well-known site's name (open_sites): its https root,
                         # through the gate like any line. No model call. A
                         # brain of its own: the refusal above interrupted this one.
-                        b = self.brain(decider=decider, model=NoModel())
+                        b = self.brain(decider=decider, model=NoModel(), outside=t.id in self.tool.tasks)
                         site_lines = instant.plan(replace(intent, text=site), frame.width, frame.height, None)
                         await b.raw(site_lines, untasked=False)
                         failed = [m for m in b.timings if m.extra.get("error") or m.extra.get("verdict") == "deny"]
@@ -2629,7 +2725,7 @@ class Session:
                     if not_front and self.mode == "drive":
                         # Once more (an open activates in Drive), from a brain of
                         # its own: this one's open-again guard would skip it.
-                        retry = self.brain(decider=decider, model=NoModel())
+                        retry = self.brain(decider=decider, model=NoModel(), outside=t.id in self.tool.tasks)
                         await retry.raw(lines, untasked=False)
                         if not any(m.extra.get("error") or m.extra.get("verdict") == "deny" for m in retry.timings):
                             not_front = await self.instant_in_front(retry._opened or opened, self.opened_kind)
@@ -2863,7 +2959,7 @@ class Session:
         self.ax_frame = reply.get("frame")
         if self.frame_guard is not None:
             self.frame_guard.learn(self.ax_frame, self.ax_windows)
-        return [e for e in reply.get("elements", []) if isinstance(e, dict)]
+        return redact_value([e for e in reply.get("elements", []) if isinstance(e, dict)])
 
     async def window_query(self, timeout: float = 0.5):
         """Window rects of the target app (the frontmost app's without one),
@@ -2990,16 +3086,19 @@ class Session:
         with undo (server/undoing.py)."""
         if not self.undo.wanted:
             return run()
+        if outside and key is not None:
+            request = f"Another program asked: {request}"
         return self.undo.recorded(run, request, user=user, direct=direct, key=key, outside=outside)
 
     def recorded_job(self, run, request, **who):
         return asyncio.create_task(self.recorded_work(run, request, **who))
 
-    async def start_undo(self, scope, task=None, *, ask_if_old=False, say=False):
+    async def start_undo(self, scope, task=None, *, ask_if_old=False, spoken=False, say=False):
         """Undo without AI. A running task is stopped first: what it did so
         far is undone with it. A second request while one runs is dropped."""
         if not self.undo.wanted:
             raise ValueError("undo needs the capability undo")
+        self.here()
         if self.undo_job is not None and not self.undo_job.done():
             await self.emit("error", code="undo_busy", message="Still undoing. One moment.")
             return None
@@ -3008,7 +3107,7 @@ class Session:
 
         async def run():
             try:
-                if ask_if_old and await self.undo.too_old(scope, task):
+                if (ask_if_old or spoken) and await self.undo.said_no(scope, task, spoken):
                     text = "Nothing was undone."
                     if not say:  # the app waits for the end of what it asked for
                         await self.emit("error", code="undo", message=text)
@@ -3056,7 +3155,8 @@ class Session:
                 self.validate_mode(mode or self.mode)
                 intent = instant.match("undo", now=self.clock.now(), platform=self.platform, app=front)
                 return self.start_instant(text, intent, mode, decider, user=True)
-        await self.start_undo("task" if said.what == "task" else "last", ask_if_old=True, say=True)
+        scope = "task" if said.what == "task" else "last"
+        await self.start_undo(scope, ask_if_old=True, spoken=self.by_voice, say=True)
         return None
 
     async def start_demo(self):
@@ -3154,6 +3254,8 @@ class Session:
         # A task list must not start its next task while the session closes
         # (the provider warm-up below can take a moment): it reads this.
         self.closing = True
+        self.away.close()
+        self.tool.close()
         self.providers.close()
         for future in list(self.pending.values()):
             if not future.done():
@@ -3180,6 +3282,8 @@ class Session:
             await self.stop(False, wait=SHUTDOWN_CLOSE_WAIT_S if getattr(self, "shutting_down", False) else None)
 
     async def call(self, op, **args):
+        if op in ("observe", "act", "run_task", "decide", "set_mode"):
+            self.here()
         if self.local and op == "run_task":
             self.validate_mode(args.get("mode") or self.mode)
         if op == "decide" and args["questions"] and DECIDERS.get(split_spec(self.cfg.decider)[0]) == "local":
@@ -3261,9 +3365,9 @@ class Session:
 
                 async def act():
                     await self.fresh()
-                    return await self.brain().raw(args["lines"])
+                    return await self.brain(outside=True, files=args.get("files") is True).raw(args["lines"])
 
-                self.job = self.recorded_job(act, "Direct commands from another program", user=False, outside=True)
+                self.job = self.recorded_job(act, "Another program sent direct commands", user=False, outside=True)
                 try:
                     return await self.job
                 except asyncio.CancelledError:

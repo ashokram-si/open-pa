@@ -42,7 +42,7 @@ The AI never decides what is safe. Fixed rules in the app do.
 |---|---|---|
 | **Free API key** (default) | $0, with daily limits | The AI provider you pick |
 | **Codex** | Uses your ChatGPT plan | OpenAI |
-| **Claude Code**, with Open PA added as a tool | Uses your Claude plan | Anthropic |
+| **Claude Code**, with Open PA [added as a tool](docs/claude-code.md) | Uses your Claude plan | Anthropic |
 | **Ollama** | $0 | **Nowhere. It stays on your computer** |
 | **Your own paid key** | Pay as you go, with a limit you set | The AI provider you pick |
 

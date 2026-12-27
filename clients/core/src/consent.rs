@@ -182,12 +182,14 @@ impl Gate {
             let question = format!(
                 "{other}Open PA sends your screen, the text you type and the text of the app you use to {whom}, \
                  while this run lasts.{changed} No screen is sent before you accept. \
-                 Press Enter to accept, or type n and Enter to stop: "
+                 Type y and press Enter to accept; anything else stops: "
             );
             let answer = (self.ask)(&question, idle);
             let yes = answer.as_deref().is_some_and(|a| {
                 let a = a.trim().to_ascii_lowercase();
-                a.is_empty() || a == "y" || a == "yes"
+                // Enter alone is no answer: `openpa-windows --ask` reads tasks
+                // from the same input, and a pasted one can end in empty lines.
+                a == "y" || a == "yes"
             });
             if !yes {
                 return Err(match answer {
@@ -320,7 +322,7 @@ mod tests {
         let d = dir("sets");
         let path = d.join(".openpa").join(FILE);
         let mut out = Vec::new();
-        let (mut g, asked) = gate(&path, false, &[Some("\n"), Some("")]);
+        let (mut g, asked) = gate(&path, false, &[Some("y\n"), Some("yes\r\n")]);
         g.check(&names(&["Anthropic"]), &mut |l| out.push(l), &mut || {})
             .unwrap();
         assert_eq!(asked.borrow().len(), 1);
@@ -367,7 +369,7 @@ mod tests {
         };
         let app = AllowedBrain::default();
         assert_eq!(task(&app, Some("pid 7 at 100"), "n"), (1, false), "a no is not kept");
-        assert_eq!(task(&app, Some("pid 7 at 100"), ""), (1, true));
+        assert_eq!(task(&app, Some("pid 7 at 100"), "y"), (1, true));
         assert_eq!(task(&app, Some("pid 7 at 100"), "n"), (0, true), "the same program");
         assert_eq!(
             task(&app, Some("pid 7 at 200"), "n"),
@@ -375,10 +377,10 @@ mod tests {
             "the pid was used again"
         );
         assert_eq!(task(&app, Some("pid 7 at 100"), "n"), (0, true));
-        assert_eq!(task(&app, None, ""), (1, true), "not known which");
-        assert_eq!(task(&app, None, ""), (1, true), "so asked every time");
+        assert_eq!(task(&app, None, "y"), (1, true), "not known which");
+        assert_eq!(task(&app, None, "y"), (1, true), "so asked every time");
         assert_eq!(
-            task(&AllowedBrain::default(), Some("pid 7 at 100"), ""),
+            task(&AllowedBrain::default(), Some("pid 7 at 100"), "y"),
             (1, true),
             "the app started again"
         );
@@ -387,6 +389,20 @@ mod tests {
             "never on disk"
         );
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn an_empty_line_left_over_from_a_pasted_task_is_no_yes() {
+        let d = dir("empty-line");
+        for answer in ["", "\n", "\r\n", " \n", "open Notes\n"] {
+            let (mut g, asked) = gate(&d.join(FILE), false, &[Some(answer)]);
+            assert!(
+                g.check(&names(&["Google"]), &mut |_| {}, &mut || {}).is_err(),
+                "{answer:?}"
+            );
+            assert!(asked.borrow()[0].contains("Type y"));
+        }
+        assert!(!d.join(FILE).exists());
     }
 
     #[test]
@@ -460,7 +476,7 @@ mod tests {
         let (mut g, asked) = gate(&path, false, &[None]);
         assert!(g.check(&names(&["OpenAI"]), &mut |_| {}, &mut || {}).is_err());
         assert_eq!(asked.borrow().len(), 1, "an unreadable file is no yes");
-        let (mut g, _) = gate(&path, false, &[Some("")]);
+        let (mut g, _) = gate(&path, false, &[Some("y")]);
         g.check(&names(&["OpenAI"]), &mut |_| {}, &mut || {}).unwrap();
         let (mut g, asked) = gate(&path, false, &[]);
         g.check(&names(&["OpenAI"]), &mut |_| {}, &mut || {}).unwrap();
@@ -473,7 +489,7 @@ mod tests {
         let d = dir("sharing");
         let path = d.join(FILE);
         let mut out = Vec::new();
-        let (g, asked) = gate(&path, false, &[None, Some("")]);
+        let (g, asked) = gate(&path, false, &[None, Some("y")]);
         let mut g = g.sharing("Open PA is sharing your full screen".into());
         assert!(g.check(&names(&["OpenAI"]), &mut |l| out.push(l), &mut || {}).is_err());
         assert!(out.is_empty(), "{out:?}");

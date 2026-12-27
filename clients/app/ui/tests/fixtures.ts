@@ -43,6 +43,7 @@ export function mockApi(over: Record<string, unknown> = {}) {
     boot: vi.fn(async () => ({ lang: 'en', fake: true, backend: 'fake', modes: ['dry-run', 'background', 'guide', 'drive'], gated: ['drive'], brain: { state: 'connected' } })),
     ask: vi.fn(async () => 1),
     stopTask: vi.fn(async () => true),
+    continueTask: vi.fn(async () => true),
     listTasks: vi.fn(async () => []),
     brainStatus: vi.fn(async () => ({ state: 'started' })),
     aiView: vi.fn(async () => aiView()),

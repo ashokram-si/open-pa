@@ -444,7 +444,9 @@ async def race(
     check: Callable[[ElementTable | None], str | None],
     log: Callable[..., None],
 ) -> tuple[bool, Any]:
-    """Ask the decision at once and check the table meanwhile.
+    """Ask the decision at once and check the table meanwhile. A table that is
+    already here is checked first: when it proves the task, the decision is
+    never asked, so its picture is not sent.
 
     Returns (True, None) when the table's proof comes first and holds: the
     decision is cancelled. Otherwise (False, the decision's answers). In
@@ -452,8 +454,21 @@ async def race(
     With no table source (a client that sends none) only the decision runs."""
     if table is None:
         return False, await decide()
-    decision = asyncio.ensure_future(decide())
     proof = asyncio.ensure_future(table())
+    try:
+        await asyncio.sleep(0)
+    except BaseException:
+        proof.cancel()
+        raise
+    if proof.done() and not SHADOW and proof.exception() is None:
+        try:
+            holds = check(proof.result()) is None
+        except Exception:  # said below, with the decision's answer
+            holds = False
+        if holds:
+            log(proved=True, shadow=False)
+            return True, None
+    decision = asyncio.ensure_future(decide())
     try:
         await asyncio.wait({decision, proof}, return_when=asyncio.FIRST_COMPLETED)
         first = proof.done() and not decision.done()

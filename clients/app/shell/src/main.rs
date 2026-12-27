@@ -23,6 +23,7 @@ use std::sync::{Arc, Mutex};
 use openpa_app_core::ai::Ai;
 use openpa_app_core::brain::{self, BrainManager, BrainStatus};
 use openpa_app_core::bridge::{AppError, Bridge, BridgeConfig, EventSink, MODES, TaskInfo};
+use openpa_app_core::forget;
 use openpa_app_core::history::History;
 use openpa_app_core::hotkey::HotkeySupport;
 use openpa_app_core::i18n::{self, Lang};
@@ -504,6 +505,12 @@ fn stop_task(app: State<'_, Arc<App>>, id: u64) -> bool {
     stopped
 }
 
+/// The user's Continue for a task that waits since the screen was locked.
+#[tauri::command]
+fn continue_task(app: State<'_, Arc<App>>, id: u64) -> bool {
+    app.bridge.go_on(id)
+}
+
 #[tauri::command]
 fn list_tasks(app: State<'_, Arc<App>>) -> Vec<TaskInfo> {
     app.bridge.tasks()
@@ -655,7 +662,28 @@ fn quit(app: &AppHandle) {
     app.exit(0);
 }
 
+/// `identifier` in tauri.conf.json: the name of the app's config folder.
+const BUNDLE_ID: &str = "io.github.ashokram-si.openpa.desktop";
+
+/// The uninstaller's `--forget keys` or `--forget history`. 0: all gone.
+fn forget(what: Result<forget::What, String>) -> Result<(), String> {
+    match what? {
+        forget::What::Keys => forget::keys(&KeyStore::os()),
+        forget::What::History => {
+            let data = forget::folder(&forget::data_folder().ok_or("no user folder")?);
+            let app = match std::env::var_os("APPDATA").filter(|d| !d.is_empty()) {
+                Some(dir) => forget::folder(&std::path::Path::new(&dir).join(BUNDLE_ID)),
+                None => Ok(()),
+            };
+            data.and(app)
+        }
+    }
+}
+
 fn main() {
+    if let Some(what) = forget::asked(std::env::args()) {
+        std::process::exit(forget(what).is_err().into());
+    }
     let fake = std::env::args().any(|a| a == "--fake");
     // One app per user session: a second start shows the first one's window.
     let running = match instance::first(fake) {
@@ -670,6 +698,7 @@ fn main() {
             boot,
             ask,
             stop_task,
+            continue_task,
             list_tasks,
             brain_status,
             ai_list::ai_view,

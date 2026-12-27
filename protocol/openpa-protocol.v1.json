@@ -23,7 +23,7 @@
   },
   "x-modes": ["dry-run", "background", "drive", "guide"],
   "x-default-mode": "dry-run",
-  "x-capabilities": ["ax.query", "ax.elements", "live", "voice.out", "draw", "draw.visible", "routines", "say.stream", "drive.ask", "target.switch", "activity.log", "undo", "providers", "speech.heard", "task.outcome"],
+  "x-capabilities": ["ax.query", "ax.elements", "ax.front", "live", "voice.out", "draw", "draw.visible", "routines", "say.stream", "drive.ask", "target.switch", "activity.log", "undo", "providers", "speech.heard", "task.outcome"],
   "x-client-errors": ["stale_target", "no_frame_mapping", "no_target_app", "off_target_window", "off_target_element", "file_window_unreachable", "element_disabled", "type_no_effect", "click_no_effect", "background_focus", "bad_command", "draw_limit", "draw_secure_field", "draw_paused", "secure_field"],
   "x-observed-via": ["ax-press", "ax-focus", "ax-insert", "ax-value", "ax-confirm", "ax-select", "pid-events", "hid-events", "dry-run", "noop", "overlay"],
   "x-draw": {
@@ -75,12 +75,12 @@
           "task.activate", "task.dismiss", "task.finish", "confirm.reply", "drive.reply", "client.state", "media.frame.meta",
           "live.start", "live.stop", "ax.result", "ax.elements", "memory.set", "answer.insert", "draw.event", "routines.set",
           "providers.list", "providers.set", "providers.consent", "providers.check", "ollama.pull", "ollama.cancel",
-          "undo.prepared", "undo.restored", "undo.request", "undo.keep", "receipt.get", "undo.preview", "demo.start",
+          "undo.prepared", "undo.restored", "undo.request", "undo.keep", "receipt.get", "undo.preview", "demo.start", "screen.lock", "task.continue",
           "session.created", "computer.label.updated", "computer.commands", "computer.safety.started",
           "computer.safety.finished", "confirm.request", "drive.request", "drive.answered", "drive.task", "ink.draw", "say", "say.partial", "task.updated", "clock.report", "model.call", "error",
           "live.state", "live.transcript", "live.activity", "ax.query", "speech.heard",
           "providers.state", "providers.checked", "providers.notice", "ollama.progress",
-          "undo.prepare", "undo.restore", "undo.report", "undo.recover", "receipt.show"
+          "undo.prepare", "undo.restore", "undo.report", "undo.recover", "receipt.show", "task.hold"
         ]},
         "id": {"type": "string", "minLength": 1, "maxLength": 128},
         "session": {"type": ["string", "null"], "maxLength": 128},
@@ -116,7 +116,9 @@
         {"if": {"properties": {"type": {"const": "undo.restored"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/UndoRestored"}}}},
         {"if": {"properties": {"type": {"const": "undo.request"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/UndoRequest"}}}},
         {"if": {"properties": {"type": {"enum": ["undo.keep", "receipt.get"]}}}, "then": {"properties": {"data": {"$ref": "#/$defs/UndoTaskRef"}}}},
-        {"if": {"properties": {"type": {"enum": ["demo.start", "undo.preview"]}}}, "then": {"properties": {"data": {"$ref": "#/$defs/Empty"}}}},
+        {"if": {"properties": {"type": {"enum": ["demo.start", "undo.preview", "task.continue"]}}}, "then": {"properties": {"data": {"$ref": "#/$defs/Empty"}}}},
+        {"if": {"properties": {"type": {"const": "screen.lock"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/ScreenLock"}}}},
+        {"if": {"properties": {"type": {"const": "task.hold"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/TaskHold"}}}},
         {"if": {"properties": {"type": {"const": "undo.prepare"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/UndoPrepare"}}}},
         {"if": {"properties": {"type": {"const": "undo.restore"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/UndoRestore"}}}},
         {"if": {"properties": {"type": {"const": "undo.report"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/UndoReport"}}}},
@@ -153,7 +155,7 @@
       "required": ["type", "id", "session", "ts", "data"]
     },
     "Empty": {
-      "x-events": ["live.stop", "demo.start", "undo.preview"], "x-direction": "client-to-brain",
+      "x-events": ["live.stop", "demo.start", "undo.preview", "task.continue"], "x-direction": "client-to-brain",
       "type": "object", "additionalProperties": false, "properties": {},
       "examples": [{}]
     },
@@ -418,7 +420,7 @@
     },
     "AXElements": {
       "x-events": ["ax.elements"], "x-direction": "client-to-brain", "x-swift": "AXElements",
-      "description": "Only from a client bound to one target app (pid plus start time).",
+      "description": "From a client bound to one target app (pid plus start time), or, with capability ax.front and no target app, the app in front: never the client itself, a password manager it hides, or an element another window covers. An element line then runs only in the same process, and in Drive only while that app is still in front (else stale_target).",
       "type": "object", "required": ["table", "frame_seq", "frame"], "additionalProperties": false,
       "properties": {
         "table": {"type": "string"},
@@ -640,6 +642,20 @@
       "type": "object", "required": ["scope"], "additionalProperties": false,
       "properties": {"scope": {"enum": ["last", "task"]}, "task": {"type": ["string", "null"]}, "ask_old": {"type": "boolean", "description": "Sent by the undo shortcut: a change more than an hour old is asked about first (confirm.request), as for a spoken undo."}},
       "examples": [{"scope": "last"}, {"scope": "task", "task": "3"}, {"scope": "task", "task": "3", "ask_old": true}]
+    },
+    "ScreenLock": {
+      "x-events": ["screen.lock"], "x-direction": "client-to-brain", "x-swift": "ScreenLock",
+      "description": "locked true: the screen was locked or another user took over the computer. The client stops capturing and reading first, sends this, and refuses a command that still arrives with an error that starts with held:. The brain then sends no command, asks nothing, takes no answer, picture or new request, and starts nothing queued. locked false: the user is back. Answered with task.hold.",
+      "type": "object", "required": ["locked"], "additionalProperties": false,
+      "properties": {"locked": {"type": "boolean"}},
+      "examples": [{"locked": true}]
+    },
+    "TaskHold": {
+      "x-events": ["task.hold"], "x-direction": "brain-to-client", "x-swift": "TaskHold",
+      "description": "locked: nothing goes on. paused: the user is back, and a task waits for the user's Continue (task.continue) or Stop; it takes a fresh picture first. none: nothing waits.",
+      "type": "object", "required": ["state"], "additionalProperties": false,
+      "properties": {"state": {"enum": ["locked", "paused", "none"]}},
+      "examples": [{"state": "paused"}]
     },
     "UndoTaskRef": {
       "x-events": ["undo.keep", "receipt.get"], "x-direction": "client-to-brain", "x-swift": "UndoTaskRef",

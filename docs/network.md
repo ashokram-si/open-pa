@@ -6,6 +6,10 @@ Open PA has no server, no account and no usage statistics. The app and the brain
 
 ## During a task
 
+A picture of the screen goes with a list: the names of the buttons and what is in the fields you can see in the app in front. Password fields go as "a password field is here" and nothing more. What is scrolled away, behind another window or black in the picture is left out. A name can be longer than what you see: an icon goes with the name its app gave it. Keys with a known form are hidden.
+
+The list is not kept: not in the receipt, the undo history or the log.
+
 Each receipt names these and counts what they got. If you stop a task just as a request goes out, the receipt may count one that never left. It never counts too few.
 
 | Address | What for | Who starts it |
@@ -28,6 +32,7 @@ If an address of your own stands in front of a company, the receipt says "throug
 | Ollama on this computer | The list of local models | You open the AI settings |
 | `ollama.com` | A local model. The Ollama program downloads it | You press Download |
 | `huggingface.co` and the file server it points to | The on-device speech model, checked against a fixed hash | You press Install |
+| `files.pythonhosted.org` (PyPI) | Windows only, once: numpy (13 MB), a part of the speech engine, checked against a fixed hash | You download your first speech model |
 | Apple | A speech language for macOS dictation. macOS downloads it | You press Download |
 | Microsoft | WebView2, the part of Windows that draws the app's windows. The installer downloads it if your PC doesn't have it, and Windows keeps it up to date | You install the Windows app |
 | `api.github.com`, `github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com` | Updates. **Off in this version: nothing is asked** | Nobody |

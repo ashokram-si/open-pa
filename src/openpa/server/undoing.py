@@ -30,7 +30,7 @@ from ..safety.acting import AgentActing, acting
 from ..safety.gate import AX_FOCUS_FAILED, SECURE_FIELD, Verdict, describe_command, typed_key
 from ..undo import Journal, UndoEngine, receipt
 from ..undo import journal as j
-from ..undo.approval import Approvals, fingerprint
+from ..undo.approval import HANDS, Approvals, fingerprint
 from ..undo.boundary import Boundary, where
 from ..undo.classify import MOUSE, MOVE_KEYS, ORDER, TEXT_ROLES, Facts, _role, classify, needs_hand, stricter, unread
 from ..undo.engine import NOT_POSSIBLE, Conflict
@@ -387,6 +387,8 @@ class SessionUndo:
         await asyncio.to_thread(self.service.open)  # opened long ago; drops what is too old
         s = self.s
         self.key = self._name(key)
+        if outside:
+            s.tool.keep(self.key)
         self.direct, self.sent, self.used, self.receivers = direct, {"requests": 0, "screenshots": 0}, None, []
         if self.recordings:
             self.sent["recordings"] = self.recordings
@@ -911,7 +913,9 @@ class SessionUndo:
     # -- putting it back
 
     def engine(self) -> UndoEngine:
-        return UndoEngine(self.journal, {"ui": self, "file": FileActions(self.journal, []), "task": TaskHandler()})
+        return UndoEngine(
+            self.journal, {"ui": self, "file": FileActions(self.journal, []), "task": TaskHandler()}, self.s.away.wait
+        )
 
     async def _restore(self, action: j.Action, expect: Any, value: Any) -> dict:
         d, rid = action.data, uuid.uuid4().hex
@@ -1030,18 +1034,24 @@ class SessionUndo:
         else:
             await self.show(action.task)
 
-    async def too_old(self, scope: str, task: str | None = None) -> bool:
-        """A spoken "undo" long after the last change probably means
-        something else: say what it would undo, and ask."""
+    async def said_no(self, scope: str, task: str | None = None, spoken: bool = False) -> bool:
+        """Say what an undo would undo, and ask; True unless the user agrees.
+        Asked when it was spoken, because speech to text also writes "undo the
+        last task" for other sentences, and long after the last change, when
+        it probably means something else. Not asked otherwise. A voice can't
+        agree to a spoken one: it is what may have been misheard."""
         find = self.journal and (self.journal.last_undoable if scope == "task" else self.journal.last_change)
         action = find() if find else None
         if action is not None and task is not None and action.task != task:
             left = [a for a in self.journal.task(task) if a.klass == j.UNDOABLE and a.state == j.DONE]
             action = left[-1] if left else None
-        if action is None or action.klass != j.UNDOABLE or time.time() - action.created < OLD_S:
+        if action is None or action.klass != j.UNDOABLE:
+            return False  # nothing it could undo
+        old = time.time() - action.created >= OLD_S
+        if not (spoken or old):
             return False
         key = uuid.uuid4().hex
-        when = time.strftime("%d %b, %H:%M", time.localtime(action.created))
+        when = time.strftime(" from %d %b, %H:%M", time.localtime(action.created)) if old else ""
         n = receipt.build(self.journal, action.task).can_undo if scope == "task" else 1
         what = "this" if n == 1 else f"{n} changes"
         newest = "" if n == 1 else "The newest: "
@@ -1051,11 +1061,12 @@ class SessionUndo:
             60,
             confirm_id=key,
             cmd_id=None,
-            summary=receipt.one_line(f"Undo {what} from {when}? {newest}{receipt.describe(action)}", 400),
+            summary=receipt.one_line(f"Undo {what}{when}? {newest}{receipt.describe(action)}", 400),
             countdown_s=60,
             action_class=j.UNDOABLE,
         )
-        return yes is not True
+        by = self.confirm_by.pop(key, None)
+        return yes is not True or (spoken and by not in HANDS)
 
     def newest_is_in(self, app: str) -> bool:
         action = self.journal.last_undoable() if self.journal is not None else None

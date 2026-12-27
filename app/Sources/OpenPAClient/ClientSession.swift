@@ -117,6 +117,7 @@ public struct SessionEvents {
     public var receipt: (Receipt) -> Void = { _ in }
     public var undoReport: (UndoReport) -> Void = { _ in }
     public var undoRecover: ([Receipt]) -> Void = { _ in }
+    public var taskHold: (TaskHold.State) -> Void = { _ in }
     public init() {}
 }
 
@@ -196,6 +197,22 @@ public final class ClientSession {
     /// The app an AX read looks at, and a target's process by name. Tests
     /// swap them to see which process would have been read.
     var appForAX: (String?, ProcessIdentity?) -> NSRunningApplication? = { AXSearch.app(target: $0, bound: $1) }
+    /// The app's windows are black in the picture when the user hides password
+    /// managers: then its texts stay here too. Replaceable in tests.
+    var isVault: (NSRunningApplication?) -> Bool = { ElementReader.isVault($0) }
+    var readTarget: (NSRunningApplication?, Mapping?, Int) -> (entries: [ElementEntry<AXNode>], truncated: Bool) = {
+        ElementReader.table(of: $0, mapping: $1, limit: $2)
+    }
+    /// The elements an `ax.query` answers with: on a shared screen only what
+    /// the last picture shows.
+    lazy var elementsForAX: (NSRunningApplication?, Mapping?, FrontView?) -> [AXElementInfo] = { [config, isVault] app, mapping, view in
+        if config.targetApp != nil {
+            return config.capture.hidePasswordManagers && isVault(app) ? [] : AXSearch.elements(of: app, mapping: mapping).1
+        }
+        guard let mapping else { return [] }
+        return ElementReader.frontTable(of: app, mapping: mapping, view: view,
+                                        hidesPasswordManagers: config.capture.hidePasswordManagers, limit: 300).entries.map(\.info)
+    }
     var processByName: (String) -> pid_t? = { ScreenCapturer.targetProcess($0)?.processIdentifier }
     /// Private mode with no process bound yet (capture not started) or any
     /// more (it stopped): AX answers and state reports read no process at
@@ -290,16 +307,18 @@ public final class ClientSession {
         return (win, owner.map { SecureFields.rects(pid: $0) } ?? [])
     }
 
-    public init(config: SessionConfig, overlay: OverlayController? = nil) {
+    /// `poster`: where Drive and Background input goes; nil = this Mac. Tests record it.
+    public init(config: SessionConfig, overlay: OverlayController? = nil, poster: EventPoster? = nil) {
         self.config = config
         confirmCountdown = config.confirmCountdown
         speakLive = OpenPA.liveVoiceOutput && config.speakLive
         self.overlay = overlay
-        executor = Executor(mode: config.mode, targetApp: config.targetApp, clock: clock)
+        executor = Executor(mode: config.mode, targetApp: config.targetApp, poster: poster, clock: clock)
         executor.restrictClicksToTarget = config.captureMode.restrictsClicks(targetApp: config.targetApp)
         simulation.targetApp = config.targetApp  // element commands check the target even in dry-run
         connection = BrainConnection(url: config.brainURL)
         history = FrameHistory(staleMs: config.staleMs)
+        executor.userLeft = { [weak self] in self?.away ?? false }
         let browser: () -> URL? = { [weak self] in
             guard let self, let target = self.config.targetApp else { return nil }
             let bound = self.capturer?.bound
@@ -475,6 +494,7 @@ public final class ClientSession {
             }
         }
         brainVerified = true
+        if startsAway() { setAway(true) }
         if config.captureEnabled {
             startCapture()
         } else if config.blankFrames {
@@ -496,11 +516,13 @@ public final class ClientSession {
                 self?.sendFrame(f)
             }
         }
+        c.onComing = { [weak self] n, m, v in DispatchQueue.main.async { self?.frameComing(n, mapping: m, view: v) } }
         c.seq = max(c.seq, lastFrameSeq)
         return c
     }
 
     func startCapture() {
+        guard !away else { return }  // starts when the user is back
         guard !sharingStoppedByUser else { return }  // the user stopped sharing: only a new session shares again
         let c = newCapturer()
         c.onLog = { [weak self] m in DispatchQueue.main.async { self?.events.log(m) } }
@@ -592,7 +614,7 @@ public final class ClientSession {
     /// capture that stopped itself (Private mode's shared app exited) stays
     /// stopped, even when a restart was already waiting.
     func restartsCapture(_ source: ScreenCapturer) -> Bool {
-        !closed && !sharingStoppedByUser && capturer === source && !source.stopped
+        !closed && !away && !sharingStoppedByUser && capturer === source && !source.stopped
     }
 
     func cancelCaptureRestart() {
@@ -649,17 +671,14 @@ public final class ClientSession {
         // a second instead of after the next wait (up to 30 s).
         let dc = DistributedNotificationCenter.default()
         lockObservers = [
-            dc.addObserver(forName: Self.screenLocked, object: nil, queue: .main) { [weak self] _ in
+            dc.addObserver(forName: LockWatch.lockedName, object: nil, queue: .main) { [weak self] _ in
                 DispatchQueue.main.async { self?.screensAsleep = true }
             },
-            dc.addObserver(forName: Self.screenUnlocked, object: nil, queue: .main) { [weak self] _ in
+            dc.addObserver(forName: LockWatch.unlockedName, object: nil, queue: .main) { [weak self] _ in
                 DispatchQueue.main.async { self?.screensWoke(why: "capture: the screen was unlocked") }
             },
         ]
     }
-
-    static let screenLocked = Notification.Name("com.apple.screenIsLocked")
-    static let screenUnlocked = Notification.Name("com.apple.screenIsUnlocked")
 
     /// The displays woke: a capture the system stopped, waiting or failed,
     /// starts again after a second, not after its next wait.
@@ -741,8 +760,70 @@ public final class ClientSession {
     // MARK: - Outgoing
 
     func send<T: Encodable>(_ type: String, _ payload: T) {
-        guard mayTalk, let data = try? JSONValue.from(payload) else { return }
+        guard mayTalk, !away || Self.sentWhileAway.contains(type), let data = try? JSONValue.from(payload) else { return }
         connection.send(Envelope(type: type, session: sessionID, ts: clock.now(), data: data))
+    }
+
+    // MARK: - The screen is locked, or another user has the Mac
+
+    /// Nothing is captured, read, asked or done until the user is back; then
+    /// the brain waits for Continue. Read on the executor's queue too.
+    public private(set) var away: Bool {
+        get { generationLock.withLock { _away } }
+        set { generationLock.withLock { _away = newValue } }
+    }
+    private var _away = false
+    /// Whether the user is away as the session opens. The app sets it.
+    public var startsAway: () -> Bool = { false }
+
+    /// How a step already sent ended, and what stops work or stays on this Mac.
+    static let sentWhileAway: Set<String> = [
+        EventType.screenLock, EventType.commandResults, EventType.inputNack, EventType.undoPrepared, EventType.undoRestored,
+        EventType.undoKeep, EventType.receiptGet, EventType.taskDismiss, EventType.taskFinish, EventType.liveStop,
+    ]
+    /// The brain knows what starts with `held:` ran nothing.
+    static let heldAway = "held: the screen is locked"
+
+    public func setAway(_ on: Bool) {
+        guard on != away else { return }
+        away = on
+        events.log("the user is \(public: on ? "away: the screen is locked or another user has the Mac" : "back")")
+        send(EventType.screenLock, ScreenLock(on))
+        if on {
+            cancelCaptureRestart()
+            capturer?.stop()
+            capturing = false
+            speechRun += 1
+            voice?.flush()
+            speaker?.stop()
+            // Said before the commands' answers, so the brain knows why.
+            let waiting = queue
+            queue.removeAll()
+            for cmd in waiting {
+                send(EventType.commandResults, CommandResults(results: [
+                    commandResult(cmd, ExecOutcome(ok: false, error: Self.heldAway, via: "none")),
+                ]))
+            }
+            busy = inFlight != nil
+            overlay?.model.withdrawConfirm()
+        } else if brainVerified, config.captureEnabled {
+            startCapture()
+        }
+    }
+
+    /// A request still waiting when the lock came is not sent later: say so.
+    private func startsLocked() -> Bool {
+        if away {
+            events.error(ErrorEvent(code: "screen_locked", message: "The screen was locked before this started, so nothing was sent. Ask again."))
+        }
+        return away
+    }
+
+    /// The user's Continue: the task goes on with a fresh picture.
+    public func continueTask() {
+        guard !away else { return }
+        resumeInput()
+        send(EventType.taskContinue, [String: String]())
     }
 
     public func resumeInput() {
@@ -754,12 +835,14 @@ public final class ClientSession {
     /// model task: the title may be model text, so it is never remembered.
     /// `corrects`: the user fixed what push to talk heard.
     public func sendText(_ text: String, replay: Bool = false, corrects: Bool = false) {
+        guard !startsLocked() else { return }
         resumeInput()
         send(EventType.inputTextAppend, InputTextAppend(text: text, replay: replay ? true : nil, corrects: corrects ? true : nil))
     }
 
     /// Push to talk this app turned into text itself: no audio is sent.
     public func sendHeard(_ heard: Heard, _ release: PushToTalk.Release) {
+        guard !startsLocked() else { return }
         resumeInput()
         let p = release.pointer
         send(EventType.inputTextAppend,
@@ -771,12 +854,12 @@ public final class ClientSession {
 
     /// The user is talking: the brain may get the model ready. An audio frame with nothing in it.
     public func talkStarted() {
-        guard mayTalk else { return }
+        guard mayTalk, !away else { return }
         connection.send(media: MediaFrame(kind: .pcm16, ts: clock.now(), seq: 0, payload: Data()))
     }
 
     public func sendAudio(_ chunk: Data, seq: UInt32) {
-        guard mayTalk else { return }
+        guard mayTalk, !away else { return }
         talk.keep(chunk)
         connection.send(media: MediaFrame(kind: .pcm16, ts: clock.now(), seq: seq, payload: chunk))
     }
@@ -937,6 +1020,7 @@ public final class ClientSession {
     static func axTarget(session: String?, query: String?) -> String? { session }
 
     func answerAX(_ q: AXQuery) {
+        guard !away else { return }  // the brain does not wait long for it
         // A session with a target app answers about that target only (in
         // Private mode, the process the capture is bound to); the query's own
         // `app` is ignored.
@@ -951,11 +1035,11 @@ public final class ClientSession {
             return
         }
         let t0 = Date()
-        let read = appForAX
+        let read = appForAX, list = elementsForAX, view = latestView
         axWork.async { [weak self] in
             let app = read(target, bound)
             // windows_only: the replan check wants window rects now, not the element walk.
-            let (name, els) = q.windows_only == true ? (app?.localizedName, []) : AXSearch.elements(of: app, mapping: mapping)
+            let (name, els) = q.windows_only == true ? (app?.localizedName, []) : (app?.localizedName, list(app, mapping, view))
             let wins = AXSearch.windowRects(of: app, mapping: mapping)
             let covers = AXSearch.coverRects(of: app, mapping: mapping)
             DispatchQueue.main.async {
@@ -1000,7 +1084,7 @@ public final class ClientSession {
     }
 
     func sendFrame(_ f: CapturedFrame) {
-        guard connection.isOpen, mayTalk else { return }
+        guard connection.isOpen, mayTalk, !away else { return }
         captureRecovered()
         lastFrameSeq = max(lastFrameSeq, f.seq)
         // A frame goes out: whatever held frames before (even a capture that
@@ -1015,49 +1099,110 @@ public final class ClientSession {
         if frames.count > 64, let oldest = frames.keys.min() { frames[oldest] = nil }
         latest = f.mapping
         events.frame(f)
-        refreshElements(seq: f.seq, mapping: f.mapping)
+        latestView = f.view
+        refreshElements(seq: f.seq, mapping: f.mapping, coming: f.coming, view: f.view)
     }
 
     // MARK: element tables (ax.elements)
 
     var tables = ElementTableStore<AXNode>()
     var lastTable: (id: String, entries: [ElementEntry<AXNode>], size: [Int], truncated: Bool)?
-    var readingElements = false
-    var pendingElements: (seq: UInt32, mapping: Mapping)?
+    /// The process each table in `tables` was read from.
+    var tableOwners: [String: ProcessIdentity] = [:]
     public private(set) var elementReads: [Double] = []  // ms per table read, for logs and benches
 
-    /// After each frame, read the target app's element table for it and send
-    /// it when it changed (else a short `unchanged` note, so the brain knows
-    /// the table it has still holds for this frame). Only with a target app:
-    /// the table holds that app's elements and nothing else (in Private mode,
-    /// of the process instance the capture is bound to). One read at a time;
-    /// the newest frame waiting goes next.
-    func refreshElements(seq: UInt32, mapping: Mapping) {
-        guard config.targetApp != nil, !stopped else { return }
-        let bound = capturer?.bound
-        if config.isPrivate && bound == nil { return }
-        if readingElements {
-            pendingElements = (seq, mapping)
-            return
-        }
-        readingElements = true
-        let target = config.targetApp
-        axWork.async { [weak self] in
-            let t0 = Date()
-            let app = AXSearch.app(target: target, bound: bound)
-            let (entries, truncated) = ElementReader.table(of: app, mapping: mapping)
-            let ms = Date().timeIntervalSince(t0) * 1000
-            DispatchQueue.main.async {
-                guard let self else { return }
-                self.readingElements = false
-                self.elementReads.append(ms)
-                if self.elementReads.count > 200 { self.elementReads.removeFirst(100) }
-                self.publishTable(seq: seq, mapping: mapping, entries: entries, truncated: truncated)
-                if let next = self.pendingElements {
-                    self.pendingElements = nil
-                    self.refreshElements(seq: next.seq, mapping: next.mapping)
-                }
+    struct TableRead {
+        var entries: [ElementEntry<AXNode>] = []
+        var truncated = false
+        var owner: ProcessIdentity?
+        var ms = 0.0
+    }
+    /// One read of the target app, or without one of the app in front. Runs on
+    /// `axWork`. Replaceable in tests.
+    lazy var readTable: (Mapping, ProcessIdentity?, FrontView?) -> TableRead = { [config, appForAX, isVault, readTarget] mapping, bound, view in
+        let t0 = Date()
+        let app = appForAX(config.targetApp, bound)
+        if config.targetApp != nil, config.capture.hidePasswordManagers, isVault(app) { return TableRead() }
+        let read = config.targetApp != nil ? readTarget(app, mapping, ElementOrdering.defaultLimit)
+            : ElementReader.frontTable(of: app, mapping: mapping, view: view, hidesPasswordManagers: config.capture.hidePasswordManagers)
+        return TableRead(entries: read.entries, truncated: read.truncated,
+                         owner: app.flatMap { ProcessIdentity.of($0.processIdentifier) }, ms: Date().timeIntervalSince(t0) * 1000)
+    }
+    /// The read under way, or done and waiting for its frame. `coming` is the
+    /// capture it began with (`ScreenCapturer.onComing`), `seq` its frame once
+    /// that is out.
+    private var reading: (coming: Int?, mapping: Mapping, seq: UInt32?, done: TableRead?)?
+    private var pendingElements: (seq: UInt32, mapping: Mapping, view: FrontView?)?
+    /// The screen as the newest frame was taken.
+    private var latestView: FrontView?
+
+    /// The process the capture is bound to, and whether a table may be read
+    /// at all: in Private mode never before there is one.
+    private var readsElements: Bool { !stopped && !away && mayTalk && (config.targetApp != nil ? !privateUnbound : !config.isPrivate) }
+
+    /// A frame is being encoded: read the elements meanwhile, so the picture
+    /// and the button list reach the brain together. The read starts after the
+    /// frame's pixels were captured, as one started after sending it would.
+    func frameComing(_ coming: Int, mapping: Mapping, view: FrontView? = nil) {
+        guard readsElements, connection.isOpen, pendingElements == nil else { return }
+        if let r = reading, r.done == nil { return }  // one read at a time
+        startRead(coming: coming, mapping: mapping, seq: nil, view: view)
+    }
+
+    /// With each frame, send the element table read for it when it changed
+    /// (else a short `unchanged` note, so the brain knows the table it has
+    /// still holds for this frame). With a target app the table holds that
+    /// app's elements and nothing else (in Private mode, of the process
+    /// instance the capture is bound to); on a shared screen, those of the app
+    /// in front that the picture shows. One read at a time; the newest frame
+    /// waiting goes next.
+    func refreshElements(seq: UInt32, mapping: Mapping, coming: Int? = nil, view: FrontView? = nil) {
+        guard readsElements else { return }
+        if var r = reading {
+            // Only the read that began with this very frame counts for it: an
+            // earlier one may have seen the screen as it was before.
+            if let coming, r.coming == coming, r.seq == nil, r.mapping == mapping {
+                r.seq = seq
+                reading = r
+                if let done = r.done { finishRead(done) }
+                return
             }
+            if r.done == nil {
+                pendingElements = (seq, mapping, view)
+                return
+            }
+        }
+        startRead(coming: nil, mapping: mapping, seq: seq, view: view)
+    }
+
+    private func startRead(coming: Int?, mapping: Mapping, seq: UInt32?, view: FrontView?) {
+        reading = (coming, mapping, seq, nil)
+        let read = readTable, bound = capturer?.bound
+        axWork.async { [weak self] in
+            let done = read(mapping, bound, view)
+            DispatchQueue.main.async { self?.finishRead(done) }
+        }
+    }
+
+    private func finishRead(_ done: TableRead) {
+        guard var r = reading else { return }
+        if r.done == nil {
+            elementReads.append(done.ms)
+            if elementReads.count > 200 { elementReads.removeFirst(100) }
+        }
+        if let seq = r.seq {
+            reading = nil
+            publishTable(seq: seq, mapping: r.mapping, entries: done.entries, truncated: done.truncated, owner: done.owner)
+        } else if pendingElements == nil {
+            r.done = done  // its frame is still being encoded, or was held back
+            reading = r
+            return
+        } else {
+            reading = nil  // its frame never came; a later one waits
+        }
+        if let next = pendingElements {
+            pendingElements = nil
+            refreshElements(seq: next.seq, mapping: next.mapping, view: next.view)
         }
     }
 
@@ -1067,17 +1212,19 @@ public final class ClientSession {
         return last.size == size && last.truncated == truncated && ElementOrdering.sameTable(last.entries, entries)
     }
 
-    func publishTable(seq: UInt32, mapping: Mapping, entries: [ElementEntry<AXNode>], truncated: Bool) {
+    func publishTable(seq: UInt32, mapping: Mapping, entries: [ElementEntry<AXNode>], truncated: Bool, owner: ProcessIdentity? = nil) {
         guard connection.isOpen else { return }
         // This read's own menu items, for the open-menu stale check, also
         // when the table goes out as unchanged.
         recordFrameMenuItems(seq: seq, entries: entries)
         let size = [mapping.shotW, mapping.shotH]
-        if let last = lastTable, sameTable(entries, truncated: truncated, size: size) {
+        if let last = lastTable, tableOwners[last.id] == owner, sameTable(entries, truncated: truncated, size: size) {
             send(EventType.axElements, AXElements(table: last.id, frameSeq: seq, frame: size, elements: nil, unchanged: true))
             return
         }
         let id = tables.add(entries)
+        tableOwners[id] = owner
+        tableOwners = tableOwners.filter { tables.order.contains($0.key) }
         lastTable = (id, entries, size, truncated)
         send(EventType.axElements, AXElements(table: id, frameSeq: seq, frame: size, elements: entries.map(\.info),
                                               truncated: truncated ? true : nil))
@@ -1190,7 +1337,7 @@ public final class ClientSession {
     }
 
     func publishState(force: Bool = false) {
-        guard mayTalk else { return }
+        guard mayTalk, !away else { return }
         let front = Apps.frontmost
         let p = Displays.pointer
         guard !busy || force else { return }
@@ -1314,7 +1461,7 @@ public final class ClientSession {
                 if s.outcome == "block" { overlay?.model.showError(s.reason ?? "Blocked for safety") }  // showError fits it in 40
             }
         case EventType.confirmRequest:
-            guard !takeoverPending else { return }
+            guard !takeoverPending, !away else { return }
             if let r = try? env.payload(ConfirmRequest.self) { confirm(r) }
         case EventType.undoPrepare:
             prepareUndo(env)
@@ -1324,6 +1471,8 @@ public final class ClientSession {
             if let r = strict(UndoReport.self, env) { events.undoReport(r) }
         case EventType.undoRecover:
             if let r = strict(UndoRecover.self, env) { events.undoRecover(r.tasks) }
+        case EventType.taskHold:
+            if let h = strict(TaskHold.self, env) { events.taskHold(h.state) }
         case EventType.receiptShow:
             if let r = strict(ReceiptShow.self, env) { events.receipt(r.receipt) }
         case EventType.inkDraw:
@@ -1437,7 +1586,7 @@ public final class ClientSession {
             return
         }
         func no(_ why: String) { send(EventType.undoPrepared, UndoPrepared(id: r.id, restorable: false, reason: why)) }
-        guard !takeoverPending, let backend = backend(for: r.cmd) else { return no("stopped") }
+        guard !takeoverPending, !away, let backend = backend(for: r.cmd) else { return no("stopped") }
         guard backend !== simulation, backend.mode != .guide, !privateUnbound else { return no("not_supported") }
         guard let command = command(of: r.cmd) else { return no("not_supported") }
         undo.prepare(id: r.id, command: command, element: element(of: r.cmd, command), point: globalPoint(command, r.cmd)) { [weak self] p in
@@ -1452,7 +1601,7 @@ public final class ClientSession {
             }
             return
         }
-        guard !stopped, !takeoverPending else {
+        guard !stopped, !takeoverPending, !away else {
             send(EventType.undoRestored, UndoRestored(id: r.id, outcome: "failed"))
             return
         }
@@ -1712,12 +1861,22 @@ public final class ClientSession {
 
     // MARK: - Commands
 
+    /// Letting go of a held key or button is safe at any time.
+    static func letsGo(_ cmd: WireCommand) -> Bool {
+        if case .release? = CommandParser.parse(cmd.line)?.command { return true }
+        return false
+    }
+
     /// Run queued commands one at a time; acknowledge each.
     func pump() {
         guard inFlight == nil, !queue.isEmpty else { return }
         let cmd = queue.removeFirst()
         inFlight = cmd
         busy = true
+        if away, !Self.letsGo(cmd) {
+            finish(cmd, ExecOutcome(ok: false, error: Self.heldAway, via: "none"))
+            return
+        }
         // The user can see that Open PA acts, and Stop it.
         if IndicatorWatch.check(.command) { events.log("indicator miss: cmd \(id: cmd.cmd_id), \(public: IndicatorWatch.counts)") }
         // An Insert's `type` line, checked before any backend is picked.
@@ -2016,7 +2175,7 @@ public final class ClientSession {
             finish(cmd, ExecOutcome(ok: false, error: "stale_target", via: "none"))
             return
         }
-        let mapping = latest
+        let mapping = latest, readIn = tableOwners[ref.table]
         if let o = overlay, let c = entry.snapshot.center, config.flyToTargets, !command.isShow {
             o.model.fly(to: CGPoint(x: c.x, y: c.y))
         }
@@ -2025,7 +2184,7 @@ public final class ClientSession {
             guard let self, self.generation == ticket else { return }
             let out = self.undoMoved(cmd, command, element: entry.ref, point: nil)
                 ?? backend.executeElement(command, node: entry.ref, expected: entry.snapshot, mapping: mapping,
-                                          axOnly: cmd.ax_only == true, confirmed: cmd.confirmed == true)
+                                          axOnly: cmd.ax_only == true, confirmed: cmd.confirmed == true, readIn: readIn)
             DispatchQueue.main.async {
                 guard self.generation == ticket else { return }
                 if out.ok, case .draw(let d) = command, let area = out.area {
@@ -2110,9 +2269,10 @@ public final class ClientSession {
         busy = false
         generation = UUID()
         undo.stop()  // a capture answers "stopped"; a restore changes nothing more
+        executor.askStop()  // a line half posted ends here, not at its end
         let released = work.sync {
             simulation.releaseAll()
-            return executor.releaseAll()
+            return executor.finishStop()
         }
         guard let scope else { return }
         if interruptPlan || !ids.isEmpty || scope == .escape || !released.isEmpty {

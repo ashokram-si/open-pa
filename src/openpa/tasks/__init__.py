@@ -6,7 +6,7 @@ import os
 import sqlite3
 import sys
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -220,7 +220,7 @@ class TaskStore:
             (task_id, self.session, kind, text, time.time()),
         )
 
-    def summary(self, current: str = "") -> str:
+    def summary(self, current: str = "", only: Collection[int] | None = None) -> str:
         """Every unfinished task on one short line. Its whole text can be a
         pasted document, and this goes out with every prompt. Only an active
         task other than `current` (in the prompt already) is given whole."""
@@ -232,4 +232,4 @@ class TaskStore:
             return f"#{task_id} [{status}] {title}"
 
         rows = self.db.execute("SELECT id, title, status FROM tasks WHERE status!='done' ORDER BY id")
-        return "\n".join(line(*r) for r in rows) or "none"
+        return "\n".join(line(*r) for r in rows if only is None or r[0] in only) or "none"

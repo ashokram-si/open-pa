@@ -52,9 +52,14 @@ on one side and not here fails the tests.
 - Full-screen capture is the default; Private mode binds to one app instance
   (pid plus start time) and fails closed (no window, no frame; a foreign frame
   or a reused pid stops capture for good).
-- Accessibility reads only the bound target. Secure text fields and everything
+- With a target app, Accessibility reads only that target. Without one (the
+  whole screen is shared), a client that says `ax.front` reads the app in
+  front: never itself, never a password manager it hides, and only what no
+  other window covers. A line on one of those elements runs only in the
+  process it was read from. Secure text fields and everything
   under them are never read or listed. Another app's name never goes to the
-  brain (`client.state.frontmost_app` is the target's name or null).
+  brain when one app is shared (`client.state.frontmost_app` is then the
+  target's name or null).
 - Esc twice stops everything (`computer.input.nack` with scope `escape`). A client
   that draws clears its drawings on one Esc and says so (`draw.event` cleared).
 - Drawings never post input and are never drawn over a password field.
@@ -89,6 +94,28 @@ Return counts only after 0.7 s and when it is not a held key; pressing the
 shortcut again, or typing anything else, never confirms. Esc closes.
 The Mac default is Control+Shift+Command+Z, the Windows one
 Ctrl+Alt+Shift+Backspace (Ctrl+Alt with a letter is AltGr, which types).
+
+**A spoken undo always asks** with `confirm.request`, naming the newest change,
+also when speech to text is sure: it writes an undo for other sentences too.
+Only a click or a key answers. Words that were typed or edited do not ask.
+
+## The locked screen
+
+Any client that can tell sends `screen.lock {locked}` when the screen is locked
+or another user takes over, and when the user is back.
+
+| Message | Direction | When |
+|---|---|---|
+| `screen.lock` | client to brain | `locked: true` at once, also right after `session.created` when the screen is already locked. |
+| `task.hold` | brain to client | `locked`, then `paused` when the user is back (show Continue and Stop), then `none`. |
+| `task.continue` | client to brain | The user pressed Continue. Only then does the task go on, with a picture sent after it. |
+
+While locked the client sends no picture, sound, element list or answer. It
+answers a command with an error that starts with `held:`, which means nothing
+ran. The brain asks no question, takes none as answered (open ones are asked
+again later) and starts nothing; other events get the error `screen_locked`.
+Stop, the receipt and the result of a step already sent still go through. A
+client with no Continue button stops the task instead.
 
 Three rules a client must keep: never send a password field's value, label or
 length; never press, type or force anything to restore beyond the one named

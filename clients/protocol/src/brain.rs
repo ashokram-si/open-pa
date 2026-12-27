@@ -518,6 +518,8 @@ pub enum ClientEvent {
     ReceiptGet(UndoTaskRef),
     UndoPreview,
     DemoStart,
+    ScreenLock(crate::ScreenLock),
+    TaskContinue,
 }
 
 /// One received text frame: the envelope's fields and the decoded event.
@@ -570,6 +572,8 @@ impl ClientEvent {
             ev::RECEIPT_GET => ClientEvent::ReceiptGet(d(kind, data)?),
             ev::UNDO_PREVIEW => d::<Empty>(kind, data).map(|_| ClientEvent::UndoPreview)?,
             ev::DEMO_START => d::<Empty>(kind, data).map(|_| ClientEvent::DemoStart)?,
+            ev::SCREEN_LOCK => ClientEvent::ScreenLock(d(kind, data)?),
+            ev::TASK_CONTINUE => d::<Empty>(kind, data).map(|_| ClientEvent::TaskContinue)?,
             other if BRAIN_TO_CLIENT.contains(&other) => return Err(format!("{other} goes brain to client")),
             other => return Err(format!("unknown event {other}")),
         })
@@ -611,6 +615,8 @@ impl ClientEvent {
             ClientEvent::ReceiptGet(_) => ev::RECEIPT_GET,
             ClientEvent::UndoPreview => ev::UNDO_PREVIEW,
             ClientEvent::DemoStart => ev::DEMO_START,
+            ClientEvent::ScreenLock(_) => ev::SCREEN_LOCK,
+            ClientEvent::TaskContinue => ev::TASK_CONTINUE,
         }
     }
 }

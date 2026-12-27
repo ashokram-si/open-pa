@@ -230,6 +230,9 @@ RAN_BEFORE = "earlier steps did run"
 # as does any changed frame or a change in the client's element table.
 STILL_TURNS_LIMIT = 3
 STILL_VERBS = frozenset({"click", "double", "drag", "scroll", "el_press"})
+# Turns of the event loop the check beside the next turn gets to end by itself
+# (Brain._run): enough for a proof that waits for nothing, no time otherwise.
+PROOF_TICKS = 8
 STILL_SAY_WAIT_MS = 1000
 # Alone these only page through a view: the picture has to move (freefall 1663).
 PAGING_KEYS = frozenset({"pageup", "pagedown", "home", "end"})
@@ -297,6 +300,13 @@ TEXT_ROLES = {
 # A client refused a line with `secure_field`: the focus is a password field,
 # or the client could not read it (it fails closed).
 SECURE_FOCUS_REASON = "always asks: credentials: the focused field is a password field, or could not be read"
+
+
+def without_copies(frames: list[Frame]) -> list[Frame]:
+    """`frames`, oldest first, without a picture that is the same bytes as the
+    one after it: sent twice it says nothing new and costs its full size. The
+    newest always stays."""
+    return [f for i, f in enumerate(frames) if i == len(frames) - 1 or f.jpeg != frames[i + 1].jpeg]
 
 
 def typed_kind(reason: str | None) -> str:
@@ -457,6 +467,10 @@ class BrainConfig:
     # the system, reach another app or copy the whole screen. Refused here
     # like Background's, with the rest of that turn.
     private_drive: bool = False
+    # The element tables are those of the app in front on a shared screen
+    # (session capability `ax.front`), not of one app the session keeps to:
+    # they say nothing about the other windows a point can land in.
+    front_tables: bool = False
 
 
 # macOS chords loginwindow handles even when posted to one app's process
@@ -1078,6 +1092,7 @@ class Brain:
         # when this changes while it types (Executor.user_event_count).
         self.takeovers = 0
         self.task_from_partial = False
+        self.outside_task = False  # another program asked (server/tool_calls.py): its words name nothing
         self.typed_task = False  # the task came from a text box, not from speech
         self._done_summary: str | None = None
         self._last_dispatch_t: float | None = None
@@ -1113,6 +1128,7 @@ class Brain:
         # What the act-or-wait questions asked with the overlapped step_done
         # said (_early_done): why the screen is not ready, or None.
         self._early_wait: str | None = None
+        self._early_asked = False  # its decision was sent: no table proved the task first
         self._early_wait_frame: Frame | None = None
         self._early_answers: list = []
         self._decide_blip: float | None = None  # the last _decide failed with a blip: seconds before asking again
@@ -1935,7 +1951,7 @@ class Brain:
         # The user's own request, never screen or planner text: only it can
         # let a lock, sleep, log out, restart, shut down or force quit ask
         # instead of being refused (gate.system_check).
-        request = getattr(self, "task", "") or ""
+        request = "" if getattr(self, "outside_task", False) else getattr(self, "task", "") or ""
         return {
             "targets": targets,
             "held": held,
@@ -3317,7 +3333,7 @@ class Brain:
 
     async def _turn(self, turn: int) -> tuple[int, bool]:
         """Run one planner turn. Returns (#commands, stopped_early)."""
-        frames = self.ring.latest(self.cfg.frames_per_turn)
+        frames = without_copies(self.ring.latest(self.cfg.frames_per_turn))
         frame = frames[-1]
         # Regenerate zoom labels only if the retry still sees the same frame.
         retry, self._retry_zoom = self._retry_zoom, None
@@ -3385,9 +3401,14 @@ class Brain:
             else None,
         )
         context = build_context(**parts)
-        # Private hints (the user's memory) and per-app notes reach the model but never the run log.
+        # Private hints (the user's memory), per-app notes and the texts of the app reach the model but never the run log.
         logged = build_context(
-            **{**parts, "hints": [h for h in self.hints if h not in self.private_hints], "app_notes": None}
+            **{
+                **parts,
+                "hints": [h for h in self.hints if h not in self.private_hints],
+                "app_notes": None,
+                "elements": None,
+            }
         )
         self.feedback = []
         # A model that reads text only never gets the screen.
@@ -4203,7 +4224,9 @@ class Brain:
             return v
         table = self.table
         if table is not None and table.elements:
-            return v  # a table names the targets; the gate judged the click by them
+            hit = self._hit(cmd.args["x"], cmd.args["y"]) if self.cfg.front_tables else None
+            if not self.cfg.front_tables or (hit is not None and element_names(hit)):
+                return v  # a table names the targets; the gate judged the click by them
         task = getattr(self, "task", "") or ""
         pays = bool(PAY_TASK.search(task))
         if not pays:
@@ -4566,11 +4589,12 @@ class Brain:
         this turn planned on: the same elements, names, values, places and
         states. The client reads the tree again after every frame it sends,
         so this costs a short wait (at most 200 ms), not an upload. False
-        whenever it cannot tell: no table this turn (full-screen sessions
-        send none), no read for this frame yet, a window that opened or
-        closed, or a frame of another size."""
+        whenever it cannot tell: no table this turn, only the front app's
+        table of a whole screen (another app's dialog leaves it as it was),
+        no read for this frame yet, a window that opened or closed, or a
+        frame of another size."""
         planned = self.table
-        if planned is None or self.elements is None or base is None:
+        if planned is None or self.elements is None or base is None or self.cfg.front_tables:
             return False
         if f.meta.get("windows") != base.meta.get("windows") or (f.width, f.height) != (base.width, base.height):
             return False
@@ -4720,10 +4744,14 @@ class Brain:
     def _elements_reacted(self) -> bool:
         """Background: the app is behind another window and its elements, read
         on a frame captured after the last action, differ from those before it
-        in more than their place or a clock. Only where the done check runs."""
+        in more than their place or a clock. Only where the done check runs,
+        and never by the list of whatever app is in front (`front_tables`):
+        that is another app than the one the action went to."""
         before = self._elements_at_mutation
         frame = self.ring.newest()
-        if not (self.cfg.background and self.cfg.verify_done) or before is None or frame is None:
+        if self.cfg.front_tables or not (self.cfg.background and self.cfg.verify_done):
+            return False
+        if before is None or frame is None:
             return False
         after = self.elements.for_frame(before.width, before.height) if self.elements else None
         if after is None or after is before or before.truncated or after.truncated:
@@ -4872,8 +4900,13 @@ class Brain:
         )
         text = f"Task: {task}\nExpected effect: everything the task asks for is complete."
         text += await self._app_state(frame)
+
+        def ask():
+            self._early_asked = True  # nothing proved it: the next turn starts beside the question
+            return self._decide([dq.step_done()] + settle.wait_questions(), text=text, images=[frame])
+
         proved, answers = await table_proof.race(
-            lambda: self._decide([dq.step_done()] + settle.wait_questions(), text=text, images=[frame]),
+            ask,
             (lambda: els.wait_for(frame.seq, frame.width, frame.height)) if els is not None else None,
             lambda after: table_proof.prove(task, lines, turn, after, frame, **ok),
             lambda **kw: self._log("table_proof", turn=turn, **kw),
@@ -4888,6 +4921,12 @@ class Brain:
         self._early_wait_frame, self._early_answers = frame, answers[1:]
         self.print(f"early step_done p={answers[0].probability:.2f} ({answers[0].latency_ms:.0f} ms)")
         return answers[0].probability
+
+    def _proved_at_once(self, early: asyncio.Task | None) -> bool:
+        if early is None or not early.done() or early.cancelled() or early.exception() is not None:
+            return False
+        p = early.result()
+        return p is not None and p >= self.cfg.early_done_threshold
 
     async def _verify_done(self, summary: str, retry_until: float | None = None) -> float | None:
         """step_done about the model's claim, or None without a verdict.
@@ -5080,7 +5119,7 @@ class Brain:
                 # Overlap: the planner starts on the same frame while step_done
                 # judges it; the planner's commands wait for the answer.
                 self._hold = asyncio.Event()
-                self._early_wait = None
+                self._early_wait, self._early_asked = None, False
                 early = asyncio.create_task(self._early_done())
             self._turn_mutated = False
             self._inspected = self._showed = self._refused_turn = False
@@ -5124,7 +5163,16 @@ class Brain:
             self._step_start_t = self.clock.now()
             self._held_reply = None
             found_done: float | None = None  # the early check said done, and the held reply only talks
-            turn_task = asyncio.create_task(self._turn(turn))
+            if early is not None:
+                # An element table already here may prove the task done
+                # (table_proof) without waiting for anything: then the planner
+                # is not asked, and no picture is sent, for a turn that would
+                # be dropped unrun below.
+                for _ in range(PROOF_TICKS if self._table0 is not None else 0):
+                    if early.done() or self._early_asked:
+                        break
+                    await asyncio.sleep(0)
+            turn_task = asyncio.create_task(asyncio.sleep(0) if self._proved_at_once(early) else self._turn(turn))
             if early is not None:
                 try:
                     p = await early

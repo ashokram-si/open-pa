@@ -994,7 +994,7 @@ def test_a_spoken_undo_has_the_limits_of_a_typed_one(monkeypatch, tmp_path, word
         answer = a.until("say")
         await say(a, words, confidence=0.9)
         await answer
-        assert len(a.confirms) == old  # an old change is asked about first
+        assert len(a.confirms) == 1  # always asked: what was heard may be another sentence
         assert a.fields["Title"] == ("hello" if old else "")
 
     run(monkeypatch, tmp_path, body, capabilities=["undo", "speech.heard"])

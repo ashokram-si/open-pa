@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-continue-task"
+description = "Enables the continue_task command without any pre-configured scope."
+commands.allow = ["continue_task"]
+
+[[permission]]
+identifier = "deny-continue-task"
+description = "Denies the continue_task command without any pre-configured scope."
+commands.deny = ["continue_task"]

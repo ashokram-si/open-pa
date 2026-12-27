@@ -58,7 +58,7 @@ Consent before the first frame: a run without `--text` connects, prints
 "connected, no screen sent" and exits. It sends no frame, and the client
 builds no screen or input backend for it.
 A real run with `--text` names those hosted services, and the brain itself
-when `--brain` is on another machine, then waits for Enter before its first
+when `--brain` is on another machine, then waits for `y` before its first
 frame (`--yes` accepts without asking; no terminal and no `--yes` sends no
 frame). A brain this run did not start could be any program, so it is asked
 about at every run, and `--yes` does not cover it: `--yes --allow-other-brain`

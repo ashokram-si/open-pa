@@ -1,6 +1,6 @@
 """The undo, cut-request and other-language recordings: macOS `say -o`, files only, never played.
 
-  python benchmarks/speech/more_sets.py undo|cut|languages|phrases dev|test OUT     needs numpy
+  python benchmarks/speech/more_sets.py undo|cut|languages|phrases|task|close dev|test OUT     needs numpy
 
 `dev` is what the word lists were written from. `test` was written down before
 them, and is only for the last measurement: change nothing because of it.
@@ -225,6 +225,146 @@ PHRASES = {
 }
 
 
+# One phrase for Mac and Windows. By then every English voice had been used, so
+# the unseen ones are voices of other languages that read English; those in
+# `test` had said nothing at all before.
+TASK_VOICES = {
+    "dev": DEV
+    + [
+        "Thomas",
+        "Anna",
+        "Alice",
+        "Luciana",
+        "Mónica (Spanish (Spain))",
+        "Xander",
+        "Paulina (Spanish (Mexico))",
+        "Amélie",
+    ]
+    + ["Jacques", "Joana", "Ellen", "Alva", "Nora", "Lekha", "Soumya", "Daria", "Kanya"],
+    "test": ["Sara", "Satu", "Zosia", "Zuzana", "Ioana", "Melina", "Milena", "Yelda", "Lesya", "Geeta", "Vani", "Piya"]
+    + ["Carmit", "Linh", "Damayanti", "Amira", "Kyoko", "Yuna", "Tingting"],
+}
+TASK = {
+    "undo": [
+        "Reverse the last task",
+        "Roll back the last task",
+        "Undo the last task",
+        "Reverse my last task",
+        "Roll back my last task",
+        "Reverse the last change",
+        "Roll back the last change",
+        "Undo the last change",
+    ],
+    "dev": [
+        "Rehearse the last task",
+        "Review the last task",
+        "Repeat the last task",
+        "Reverse the last word",
+        "Reverse the last two photos",
+        "Roll back the last update of the app",
+        "Roll the last tape",
+        "Read back the last task",
+        "Resume the last task",
+        "Reverse the last task list",
+        "What was the last task",
+        "Write down the last change",
+    ],
+}
+
+
+# Sentences that are nearly one of our phrases (the keys): the same start with
+# another ending, a similar sound, the phrase inside a longer request. Longer
+# ones are also cut early and late, so some cuts are the phrase itself.
+CLOSE = {
+    "dev": {
+        "undo": [
+            "Undo the formatting in the title",
+            "Undo Maria's edits",
+            "On due",
+            "And do the dishes",
+            "Undo button",
+        ],
+        "undo that": [
+            "Undo that last edit in the document",
+            "Under that",
+            "Undo that button for me",
+            "Untie that",
+            "And do that for Bob",
+        ],
+        "undo it": ["Undo it in the other window", "Undo its settings", "Until it stops", "And do it again"],
+        "undo the last one": ["Undo the last one in the list", "And do the last one first", "Under the last one"],
+        "undo everything": [
+            "Undo everything in the second paragraph",
+            "Undo everything I did on Monday",
+            "And do everything else",
+        ],
+        "undo the last task": [
+            "Undo the last paragraph",
+            "Undo the last two edits in the table",
+            "Undo the last ask",
+            "Under the last task",
+            "Undo my last message to Bob",
+        ],
+        "roll back the last task": [
+            "Roll back the last update",
+            "Roll back the last update of the app",
+            "Rolled bag the last task",
+            "Roll back the last ask",
+            "Roll back the blind",
+            "Roll back the last task in the project plan to Monday",
+        ],
+        "reverse the last task": [
+            "Reverse the last sentence",
+            "Rehearse the last task",
+            "Reverse the last ask",
+            "Reverse the last two photos",
+            "Reverse the last task list and print it",
+            "Rivers, the last task",
+        ],
+    },
+    "test": {
+        "undo": ["Undo the changes in the footer", "Undo Peter's comments", "Undue", "And do the laundry", "Undo menu"],
+        "undo that": [
+            "Undo that crop on the photo",
+            "Onto that",
+            "Undo that lock for me",
+            "Unload that",
+            "And do that for Anna",
+        ],
+        "undo it": ["Undo it on the other page", "Undo its colours", "Unto it", "And do it later"],
+        "undo the last one": ["Undo the last one on the page", "And do the last one next", "Until the last one"],
+        "undo everything": [
+            "Undo everything in the third column",
+            "Undo everything Peter wrote",
+            "And do everything today",
+        ],
+        "undo the last task": [
+            "Undo the last heading",
+            "Undo the last three rows in the sheet",
+            "Undo the last desk",
+            "And do the last task",
+            "Undo my last reply to Anna",
+        ],
+        "roll back the last task": [
+            "Roll back the last version",
+            "Roll back the last version of the file",
+            "Rolled back the last tax",
+            "Roll back the last test",
+            "Roll back the carpet",
+            "Roll back the last task on the board to Friday",
+        ],
+        "reverse the last task": [
+            "Reverse the last word",
+            "Rehearsed the last task",
+            "Reverse the last mask",
+            "Reverse the last four slides",
+            "Reverse the last task name and save it",
+            "Reserve the last desk",
+        ],
+    },
+}
+
+
 def E(language, names):
     return [f"{n} ({language})" for n in names]
 
@@ -445,6 +585,22 @@ def jobs(kind, which, out):
                         row = {"voice": voice, "kind": k, "text": text}
                         early = ((0.45, 0.7),) if k == "not" and len(text.split()) > 4 else ()
                         yield out, f"{v}_{k}_{i:02d}_{rate or 0}", row, rate, early
+    elif kind == "task":
+        for v, voice in enumerate(TASK_VOICES[which]):
+            for k, texts in (("undo", TASK["undo"]), ("not", TASK[which])):
+                for i, text in enumerate(texts):
+                    for rate in (160, 200, 235):
+                        early = ((0.45, 0.7), (0.7, 0.9)) if k == "not" and len(text.split()) > 4 else ()
+                        yield out, f"{v}_{k}_{i:02d}_{rate}", {"voice": voice, "kind": k, "text": text}, rate, early
+    elif kind == "close":
+        for v, voice in enumerate(TASK_VOICES[which]):
+            for i, (phrase, near) in enumerate(CLOSE[which].items()):
+                for rate in (170, 215):
+                    row = {"voice": voice, "phrase": phrase}
+                    yield out, f"{v}_undo_{i}_{rate}", row | {"kind": "undo", "text": phrase.capitalize()}, rate, ()
+                    for n, text in enumerate(near):
+                        early = ((0.3, 0.6), (0.6, 0.92)) if len(text.split()) > 4 else ()
+                        yield out, f"{v}_not_{i}{n}_{rate}", row | {"kind": "not", "text": text}, rate, early
     elif kind == "cut":
         for v, voice in enumerate(voices):
             for i, text in enumerate(REQUESTS[which]):

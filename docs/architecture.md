@@ -112,7 +112,7 @@ Rows expire after 30 days, also those with an unknown outcome and those in a dam
 
 ## Undo
 
-Rows are undone newest first. Before each one, the current value must equal the saved new value. If it doesn't, that change is kept and both values are shown. Older changes to the same thing are kept too, and everything else is still undone. "Undo that" is only ever about the newest change. If it can't be undone, Open PA says so and touches nothing. File undo also checks size, time and file identity, and never overwrites.
+Rows are undone newest first. Before each one, the current value must equal the saved new value. If it doesn't, that change is kept and both values are shown. Older changes to the same thing are kept too, and everything else is still undone. "Undo that" is only ever about the newest change. Spoken, it always asks first and names that change, because speech to text also writes it for other sentences. If it can't be undone, Open PA says so and touches nothing. File undo also checks size, time and file identity, and never overwrites.
 
 ## Files
 
@@ -121,6 +121,21 @@ File actions run in the brain, so Mac and Windows share one implementation. Only
 ## Approval
 
 An approval covers one journal row: action, target, content and screen state. A yes to one file or folder does not cover its folder or what is in it. It works once and expires after 120 seconds. Not undoable actions need a click or a key press, because a voice can come from a video. So does every button the rules do not know, in any language.
+
+## The locked screen
+
+When the screen is locked or another user takes over, a task stops before its next step. No picture, sound or button list is captured or sent, no question can be answered, and nothing that waits in a list starts. A step already sent may finish and is recorded. After unlocking the task stays paused until the user presses Continue, and it looks at the screen again first. A question that was open is asked again. Stop always works, and the receipt and undo stay complete. Live and the microphone go off. The time away counts for no limit. An app without a Continue button (the command-line clients, an undo in the Windows app) stops the task instead. `server/away.py` holds the rule; [the messages](../protocol/README.md#the-locked-screen) come from the app.
+
+## Other programs
+
+`openpa mcp` lets a program such as Claude Code use the running app ([setup](claude-code.md)). It goes through the same gate, limits, journal and receipts. `server/tool_calls.py` holds the only list of what it may do; answering a question and changing a setting are not on it.
+
+- The user says yes to the program first, by click or key. The yes ends with the app session.
+- Its words are never the user's: they name no folder, person or app for the limits, so those ask. They can't ask for a restart or a lock.
+- It may ask for the user's mode or one that touches less, and it can't name the AI.
+- A file command of its own always needs a click or a key, whatever the limits, the mode or the settings say. Hidden folders and settings folders are refused.
+- `server/tool_guard.py` refuses lines that would start Open PA or a terminal, type into one (or into a code editor, which has one inside), or touch the settings of Open PA or Claude Code. There is no yes for these.
+- It sees only its own tasks and receipts. An undo it asks for needs a click or a key.
 
 ## What we defend against
 

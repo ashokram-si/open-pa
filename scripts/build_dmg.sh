@@ -84,6 +84,11 @@ step "Signature"
 step "Leak check"
 "$HOST_PY" "$HELPER" leaks --app "$APP"
 
+# Signature, chip, names, licences, then the bundled brain against a fake
+# client in a sandbox. The app itself is not started.
+step "Bundle check"
+"$HOST_PY" "$ROOT/scripts/check_bundle.py" "$APP" --brain
+
 notarize() (  # file
   NOTARY_ARGS="$("$HOST_PY" "$HELPER" plan --field notary)"
   # One argument per line. Treat any wildcard characters in paths literally.
@@ -111,7 +116,13 @@ rm -rf "$ROOTDIR" "$DMG"
 mkdir -p "$ROOTDIR"
 ditto "$APP" "$ROOTDIR/OpenPA.app"
 ln -s /Applications "$ROOTDIR/Applications"
-hdiutil create -quiet -volname "Open PA" -srcfolder "$ROOTDIR" -fs APFS -format ULMO -ov "$DMG"
+# Packed in two steps: `hdiutil create` in the final format leaves unused space
+# in the file and makes the download twice as large.
+PLAIN="$WORK/plain.dmg"
+hdiutil create -quiet -volname "Open PA" -srcfolder "$ROOTDIR" -fs APFS -format UDRO -ov "$PLAIN"
+rm -f "$DMG"
+hdiutil convert -quiet "$PLAIN" -format ULMO -o "$DMG"
+rm -f "$PLAIN"
 rm -rf "$ROOTDIR"
 if [ -n "$IDENTITY" ]; then
   codesign --force --timestamp --sign "$IDENTITY" "$DMG"
@@ -124,7 +135,7 @@ if [ "$MODE" = notarize ]; then
   spctl --assess --type open --context context:primary-signature --verbose "$DMG"
 fi
 hdiutil verify -quiet "$DMG"
-( cd "$DIST" && shasum -a 256 OpenPA.dmg > SHA256SUMS )
+"$HOST_PY" "$ROOT/scripts/release_parts.py" "$DIST" >/dev/null  # SHA256SUMS and the parts list
 
 # ---------------------------------------------------------------- done
 END=$(date +%s)
@@ -138,10 +149,10 @@ case "$MODE" in
     echo "    Gatekeeper will block it on other Macs until it is notarized." ;;
   *)
     echo "    Ad-hoc signed. NOTARIZATION SKIPPED: $WHY."
-    echo "    Fine on this Mac; on another Mac, Gatekeeper blocks a downloaded copy"
-    echo "    (right-click > Open, or System Settings > Privacy & Security > Open Anyway)." ;;
+    echo "    Fine on this Mac; on another Mac, macOS blocks a downloaded copy the first time."
+    echo "    What to tell people: docs/install-mac.md. Permissions do not survive an update of this build." ;;
 esac
-echo "    Check it: scripts/check_dmg.sh $DMG"
+echo "    Check it: scripts/check_dmg.sh $DMG (--no-app first: do not start the app)"
 if [ "$CHECK" = 1 ]; then
   "$ROOT/scripts/check_dmg.sh" "$DMG"
 fi

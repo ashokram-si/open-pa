@@ -2010,6 +2010,9 @@ def build_parser() -> argparse.ArgumentParser:
     speech.set_defaults(func=cmd_speech_model)
     mcp = sub.add_parser("mcp", help="expose local brain tools over stdio or HTTP")
     mcp.add_argument("--http", metavar="127.0.0.1:8766")
+    mcp.add_argument(
+        "--without-app", action="store_true", help="when the app isn't running, do dry runs in this process"
+    )
     mcp.set_defaults(func=cmd_mcp)
     from .update import add_parser as add_update_parser
 
@@ -2508,7 +2511,11 @@ def cmd_speech_model(args):
 def cmd_mcp(args):
     from .mcp import run
 
-    run(args.http)
+    run(args.http, alone=args.without_app)
+
+
+# clients/app/core/src/brain.rs knows this number.
+BLOCKED_EXIT = 5
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -2523,6 +2530,21 @@ def main(argv: list[str] | None = None) -> int:
     except ConfigError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
+    except ImportError as exc:
+        # A file of ours that Windows refuses to load: a person needs the
+        # reason, not a traceback. The Windows app shows this line.
+        if sys.platform != "win32":
+            raise
+        from .audio.local_speech import refused_file
+
+        if not (name := refused_file(exc)):
+            raise
+        print(
+            f"error: Windows blocked a part of Open PA ({name}): Smart App Control, or a rule of your organisation. "
+            "Open PA can't start without it and does not get around that. Nothing was sent.",
+            file=sys.stderr,
+        )
+        return BLOCKED_EXIT
 
 
 if __name__ == "__main__":

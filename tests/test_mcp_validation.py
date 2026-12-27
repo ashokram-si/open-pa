@@ -58,6 +58,9 @@ def test_run_serves_a_valid_loopback_spec(monkeypatch):
             pass
 
     class _Bridge:
+        def __init__(self, alone):
+            assert alone is False  # no dry run of its own unless asked for
+
         async def close(self):
             pass
 
