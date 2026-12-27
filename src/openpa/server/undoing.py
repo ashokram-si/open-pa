@@ -771,7 +771,7 @@ class SessionUndo:
                 async with self.service.turn:
                     with acting():
                         engine = self.engine()
-                        report = await (engine.undo_last() if scope == "last" and not task else engine.undo_task(task))
+                        report = await (engine.undo_last(task) if scope == "last" else engine.undo_task(task))
             except AgentActing as exc:
                 await s.emit("error", code="busy_agent", message=str(exc))
             finally:

@@ -89,8 +89,10 @@ class UndoEngine:
     def _handler(self, action: Action) -> Any:
         return self.handlers.get(action.kind.split(".", 1)[0])
 
-    async def undo_last(self) -> Report | None:
-        """Undo the newest change, or say that it can't be undone."""
+    async def undo_last(self, task: str | None = None) -> Report | None:
+        """Undo the newest change (of `task`), or say that it can't be undone."""
+        if task:
+            return await self._undo(task, 1)
         newest = self.journal.last_change()
         return await self._undo(newest.task, 1) if newest else None
 

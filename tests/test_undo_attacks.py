@@ -522,3 +522,12 @@ def test_an_old_undo_everything_asks_about_everything(monkeypatch, tmp_path):
         assert "3 changes" in a.confirms[-1]["summary"], a.confirms[-1]
 
     run(monkeypatch, tmp_path, body)
+
+
+def test_last_with_a_task_undoes_one_change(monkeypatch, tmp_path):
+    async def body(a):
+        got = await a.ask("write it", [['type "a"'], ['type "b"'], WROTE])
+        assert (await undo(a, "last", task=got["task"]))["undone"] == 1
+        assert a.fields["Title"] == "a"
+
+    run(monkeypatch, tmp_path, body)
