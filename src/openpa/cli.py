@@ -1953,7 +1953,7 @@ def cmd_demo_undo(args) -> int:
     removed at the end. Your files and data folder are not touched."""
     import tempfile
 
-    from .undo.demo import demo
+    from .undo.demo import demo, moved_words, undone_words
     from .undo.journal import Journal
 
     async def show() -> bool:
@@ -1968,15 +1968,16 @@ def cmd_demo_undo(args) -> int:
                         case "plan":
                             print(f"Plan: {detail}")
                         case "moved":
-                            print(f"Moved {detail} files.")
+                            print(moved_words(detail))
                         case "receipt":
                             print("\n" + detail.as_text() + "\n")
                         case "undone":
                             exact = detail["exact"]
-                            print(f"Undid {detail['undone']} changes.")
+                            print(undone_words(detail))
             finally:
                 journal.close()
-        print("Every file is back exactly as it was." if exact else "Not everything went back. Please report this.")
+        if not exact:
+            print("Please report this.")
         return exact
 
     return 0 if asyncio.run(show()) else 1

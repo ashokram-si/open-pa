@@ -42,7 +42,7 @@ extension OnboardingView {
             .frame(maxWidth: .infinity, alignment: .leading)
             .animation(reduceMotion ? nil : Theme.Motion.snappy, value: state.firstLookLines)
             if case .done = state.firstLookState, state.receipts.receipt != nil {
-                ReceiptCard(model: state.receipts).frame(width: 316)
+                ReceiptCard(model: state.receipts, fits: 4).frame(width: 316)  // the stamp stays on the page
             }
         }
         .padding(.top, 12)
@@ -63,7 +63,7 @@ extension OnboardingView {
     @ViewBuilder var demoOutcome: some View {
         switch state.firstLookState {
         case .idle:
-            Text(demoOffered ? "It uses its own folder and removes it at the end. Your files are not touched, and nothing leaves this Mac."
+            Text(demoOffered ? "It uses its own folder and removes it at the end. Your files are not touched. Nothing is sent to an AI service."
                              : "The demo needs Open PA to start its own brain. You can go on without it.")
                 .font(.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
         case .running:

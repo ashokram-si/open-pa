@@ -191,6 +191,8 @@ import Testing
         guard case .done(let undone, _) = s.firstLookState else { Issue.record("\(s.firstLookState), log: \(s.brain.logTail())"); return }
         #expect(undone > 0 && took < 60)
         let receipt = try #require(s.receipts.receipt)
+        // Both sentences, the result and the receipt count the same things.
+        #expect(receipt.lines.count == undone && s.firstLookLines.filter { $0.contains("\(undone) changes") }.count == 2)
         #expect(ReceiptModel.isStamped(receipt) && ReceiptModel.ai(receipt) == "No AI used")
         #expect(s.needsDisclosure == false && s.session == nil)
         #expect(await until { s.ai.link.isOpen && s.ai.list != nil }, "the AI page is ready next")

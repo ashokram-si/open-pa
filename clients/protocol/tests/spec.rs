@@ -192,6 +192,10 @@ fn client_payloads_round_trip_with_every_field() {
     check::<RoutineStep>(&s, "RoutineStep");
     check::<AnswerInsert>(&s, "AnswerInsert");
     check::<DrawEvent>(&s, "DrawEvent");
+    check::<ProvidersSet>(&s, "ProvidersSet");
+    check::<ProvidersConsent>(&s, "ProvidersConsent");
+    check::<ProvidersCheck>(&s, "ProvidersCheck");
+    check::<OllamaPull>(&s, "OllamaPull");
     check::<UndoTarget>(&s, "UndoTarget");
     check::<UndoFacts>(&s, "UndoFacts");
     check::<UndoOutcome>(&s, "UndoOutcome");
@@ -199,10 +203,6 @@ fn client_payloads_round_trip_with_every_field() {
     check::<UndoRestored>(&s, "UndoRestored");
     check::<UndoRequest>(&s, "UndoRequest");
     check::<UndoTaskRef>(&s, "UndoTaskRef");
-    check::<ProvidersSet>(&s, "ProvidersSet");
-    check::<ProvidersConsent>(&s, "ProvidersConsent");
-    check::<ProvidersCheck>(&s, "ProvidersCheck");
-    check::<OllamaPull>(&s, "OllamaPull");
 }
 
 #[test]
