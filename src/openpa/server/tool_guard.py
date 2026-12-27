@@ -21,6 +21,8 @@ TERMINAL = "never opens a terminal or types into one"
 SETTINGS = "never changes the settings of Open PA or Claude Code"
 SYSTEM_FOLDER = "never changes hidden folders or folders where programs keep their settings"
 
+REMOTE = "this app shows another computer, where typing can run commands"
+
 KEY_VERBS = {"type", "el_type", "press", "hold"}
 SEEN_ONLY = {"say", "done", "note", "task", "wait", "inspect", "move", "release", "scroll", "copy", "el_point"}
 
@@ -53,6 +55,15 @@ _BUNDLES = re.compile(
 )
 # Not known as a terminal, but it may be one: the user is asked.
 _MAYBE = re.compile(r"(?i)term|shell|console|prompt|ssh|tty|cmd|\brepl\b")
+# Shows another computer: what is typed goes there, and this one can't see where.
+# Ids read from the program itself or its maker's own pages.
+_REMOTE = re.compile(
+    r"(?i)com\.apple\.(?:screensharing|remotedesktop)|com\.microsoft\.rdc\..+|com\.teamviewer\..+|"
+    r"com\.philandro\.anydesk.*|com\.carriez\.rustdesk|(?:mstsc|msrdcw?|teamviewer|anydesk|rustdesk)\.exe"
+)
+_REMOTE_NAME = re.compile(
+    r"(?i)vnc|\brdp\b|remote ?desktop|screen sharing|teamviewer|anydesk|rustdesk|^(?:windows app|mstsc|msrdcw?)$"
+)
 # Programs that are none, so Return there runs nothing. A terminal inside a web page is known by its field's name.
 _ORDINARY = re.compile(
     r"(?i)com\.apple\..+|com\.google\.chrome.*|org\.mozilla\..+|com\.microsoft\.(?:edgemac.*|word|excel|powerpoint|outlook|teams.*|onenote.*)|"
@@ -60,6 +71,7 @@ _ORDINARY = re.compile(
     r"(?:notepad|explorer|chrome|firefox|msedge|brave|winword|excel|powerpnt|outlook|olk|onenote|ms-teams|"
     r"calculatorapp|calc|mspaint|wordpad)\.exe"
 )
+_LINK = re.compile(r"(?i)https?://")
 _OURS = re.compile(r"(?i)open ?pa")
 # What opens one from inside another app: a menu item or a file's own name.
 _OPENS_TERMINAL = re.compile(
@@ -113,12 +125,18 @@ def unsure(cmd, *, apps: Iterable[tuple[str, str]] = (), keys: Iterable[str] = (
     terminal (`app_refused` did not know it), or nobody said which app it is."""
     if cmd.verb != "open" and cmd.verb not in KEY_VERBS:
         return ""
+    if cmd.verb == "open" and _LINK.match(cmd.args.get("text", "")):
+        return ""  # a page in the browser; "/terms" is not the name of an app
     known = [(_app_name(n or ""), b or "") for n, b in apps if n or b]
     if not known:
         return "Open PA can't tell which app this goes to"
     programs = [b for _, b in known if b]
+    if any(_REMOTE.fullmatch(b) for b in programs):
+        return REMOTE
     if programs and all(_ORDINARY.fullmatch(b) or b.lower() in EDITOR_APPS for b in programs):
         return ""
+    if any(_REMOTE_NAME.search(n) for n, _ in known):
+        return REMOTE
     if any(_MAYBE.search(n) or _MAYBE.search(b) for n, b in known):
         return "this app may be a terminal, where typing can run commands"
     down = {k.removeprefix("left").removeprefix("right") for k in keys}
@@ -161,7 +179,7 @@ def refused(cmd, *, targets: Sequence[dict] = (), focus: Sequence[dict] = (), ap
         return ""
     if verb == "open":
         name = args.get("text", "")
-        if re.match(r"(?i)https?://", name):
+        if _LINK.match(name):
             return ""
         why = next((w for a in apps if (w := app_refused(*a))), "")
         return why or app_refused(name) or text_refused(name)
