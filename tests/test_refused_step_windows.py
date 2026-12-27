@@ -21,12 +21,14 @@ TOTAL = dict(n=1, role="field", title="Total", x=4, y=10, w=80, h=16)
 NO_PRESS = "bad_command: element has no press action"
 READ_ONLY = "bad_command: the field is read-only"
 UNREADABLE = "bad_command: could not read the current field value"
+NO_TEXT = "bad_command: element takes no text"  # freefall 2399
 NO_POINT = "bad_command: no point for the click"
 
 STEPS = [
     pytest.param(["press #1"], NO_PRESS, "press action", id="press a slider"),
     pytest.param(['type #1 "8"'], READ_ONLY, "cannot be written", id="type into a read-only field"),
     pytest.param(['type #1 "8"'], UNREADABLE, "cannot be written", id="a field that cannot be read"),
+    pytest.param(['type #1 "8"'], NO_TEXT, "cannot be written", id="type into something that takes no text"),
     pytest.param(["move 20 20", "hold mouse left"], NO_POINT, "cannot be held", id="hold the mouse button"),
 ]
 
@@ -41,7 +43,7 @@ def task(monkeypatch, turns, error, times=1):
     async def run():
         async with client("background", platform="windows", decider="fake") as (ws, s):
             s.cfg.provider = "openrouter:test/planner"
-            await send(ws, "ax.elements", **payload(TOTAL if error in (READ_ONLY, UNREADABLE) else SLIDER))
+            await send(ws, "ax.elements", **payload(TOTAL if error in (READ_ONLY, UNREADABLE, NO_TEXT) else SLIDER))
             await asyncio.sleep(0.05)
             await send(ws, "input.text.append", text="please set the volume to eight")
             while True:
@@ -86,7 +88,7 @@ def test_control_everything_else_still_ends_the_task(monkeypatch, error):
 
 
 def test_control_drive_mode_is_unchanged():
-    for error in (NO_PRESS, READ_ONLY, UNREADABLE, NO_POINT):
+    for error in (NO_PRESS, READ_ONLY, UNREADABLE, NO_TEXT, NO_POINT):
         assert recoverable(error, "drive") is None  # the real pointer and keyboard
 
 

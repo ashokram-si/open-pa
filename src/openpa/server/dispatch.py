@@ -683,6 +683,7 @@ WINDOWS_REFUSALS = {
     "bad_command: element has no press action": "element_no_press",
     "bad_command: the field is read-only": "element_read_only",
     "bad_command: could not read the current field value": "element_read_only",
+    "bad_command: element takes no text": "element_read_only",
     "bad_command: no point for the click": "background_drag",
 }
 MAX_RECOVERIES = 2  # refusals in a row before the task stops
