@@ -33,6 +33,10 @@ if ($NoBrain) {
   Write-Host "2/4 brain"
   & (Join-Path $Here "stage-brain-windows.ps1") -HostPython $HostPython
   if ($LASTEXITCODE -ne 0) { throw "staging the brain failed" }
+  # Licence texts of the Rust and npm packages in this build. It stops the
+  # build when a new package names no licence or ships no text.
+  & $HostPython (Join-Path $Root "scripts\app_licences.py") --out (Join-Path $Here "stage\APP_LICENCES.txt")
+  if ($LASTEXITCODE -ne 0) { throw "collecting licence texts failed" }
   $Config = @("--config", "tauri.bundle.conf.json")
 }
 
