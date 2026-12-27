@@ -40,4 +40,38 @@ public enum ElementReader {
         let (numbered, cut) = ElementOrdering.numbered(entries, limit: limit)
         return (numbered, cut || found.count >= limit * 3)
     }
+
+    /// How long one read of the app in front may take: the brain waits 0.3 s
+    /// for a table before it plans without one.
+    static let frontBudget = 0.25
+
+    /// The table of the app in front on a shared screen: only what the
+    /// picture shows too (`FrontWindows`).
+    static func frontTable(of app: NSRunningApplication?, mapping: Mapping, hidesPasswordManagers: Bool,
+                           limit: Int = ElementOrdering.defaultLimit)
+        -> (entries: [ElementEntry<AXNode>], truncated: Bool)
+    {
+        guard let app else { return ([], false) }
+        let until = Date().addingTimeInterval(frontBudget)
+        let (_, found) = AXSearch.collect(of: app, mapping: mapping, limit: limit * 3, maxNodes: 4000, until: until)
+        // Read after the elements: a window that opened meanwhile counts.
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        let bundle = app.bundleIdentifier
+        let d = mapping.display
+        let entries: [ElementEntry<AXNode>] = found.compactMap { node, info in
+            let a = mapping.toGlobal(Double(info.x), Double(info.y))
+            let b = mapping.toGlobal(Double(info.x + info.w), Double(info.y + info.h))
+            guard FrontWindows.shows(CGRect(x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y), of: app.processIdentifier,
+                                     in: windows, display: CGRect(x: d.x, y: d.y, width: d.widthPt, height: d.heightPt),
+                                     hidden: { w in
+                                         hidesPasswordManagers && PasswordManagers.matches(
+                                             bundleID: bundle, appName: w[kCGWindowOwnerName as String] as? String,
+                                             title: w[kCGWindowName as String] as? String)
+                                     }),
+                  let snap = snapshot(node) else { return nil }
+            return ElementEntry(info: info, actionable: actionable.contains(info.role), snapshot: snap, ref: node)
+        }
+        let (numbered, cut) = ElementOrdering.numbered(entries, limit: limit)
+        return (numbered, cut || found.count >= limit * 3 || Date() >= until)
+    }
 }

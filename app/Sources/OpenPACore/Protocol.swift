@@ -1380,7 +1380,7 @@ public enum OpenPA {
     public static let liveVoiceOutput = false
     /// `focus.bundle`: every `ax_focus` names the app it was read in.
     /// `undo`: the old value is read before a change and can be put back.
-    public static let capabilities = ["ax.query", "ax.elements", "live", "focus.bundle", "undo", "providers"] + (liveVoiceOutput ? ["voice.out"] : [])
+    public static let capabilities = ["ax.query", "ax.elements", "ax.front", "live", "focus.bundle", "undo", "providers"] + (liveVoiceOutput ? ["voice.out"] : [])
     /// Instant commands that need no model or key (src/openpa/instant.py).
     public static let instantExamples = ["scroll down", "next tab", "zoom in", "open Safari", "again"]
 }

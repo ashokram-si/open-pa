@@ -27,6 +27,8 @@ public struct CapturedFrame: Sendable {
     /// When ScreenCaptureKit captured the pixels (session clock, at most `ts`);
     /// nil when unknown, e.g. the gray placeholder frame.
     public var captured: Double?
+    /// The `ScreenCapturer.onComing` call this frame followed.
+    public var coming: Int? = nil
 
     public var mapping: Mapping { Mapping(shotW: width, shotH: height, display: display) }
     public var meta: FrameMeta {
@@ -73,6 +75,11 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
     public let options: CaptureOptions
     let clock: SessionClock
     let onFrame: (CapturedFrame) -> Void
+    /// Its pixels are here and are about to be masked and encoded: what goes
+    /// out with the frame can be read meanwhile. Called on the capture queue,
+    /// with a number the frame carries too; the frame may still be held back.
+    var onComing: ((Int, Mapping) -> Void)?
+    private var coming = 0
     public var onError: ((String) -> Void)?
     /// The stream stopped: the system stopped it (its display slept, was
     /// unplugged or replaced) or the user did (`stoppedByUser`). Not called
@@ -745,6 +752,8 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
             fields = f + hiddenWindows()
             shown = nil
         }
+        coming += 1
+        onComing?(coming, Mapping(shotW: width, shotH: height, display: area))
         let layout = FrameLayout(width: width, height: height, area: area, hidden: fields,
                                  shown: shown?.map { CGRect(x: $0.x, y: $0.y, width: $0.w, height: $0.h) })
         let heartbeatDigest = changed?.isEmpty == true ? pixelDigest(pb) : nil
@@ -939,7 +948,7 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
         let rects = !full && changed?.isEmpty == false ? gate.changedRects : nil
         onFrame(CapturedFrame(jpeg: jpeg, seq: seq, ts: ts, width: layout.width, height: layout.height, display: layout.area,
                               changedRect: box, changedRects: rects, cropped: layout.area != fullDisplay,
-                              windows: windows, captured: captured))
+                              windows: windows, captured: captured, coming: coming))
     }
 
     static func jpeg(_ pb: CVPixelBuffer, quality: Double, context: CIContext) -> Data? {

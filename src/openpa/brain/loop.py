@@ -438,6 +438,10 @@ class BrainConfig:
     # the system, reach another app or copy the whole screen. Refused here
     # like Background's, with the rest of that turn.
     private_drive: bool = False
+    # The element tables are those of the app in front on a shared screen
+    # (session capability `ax.front`), not of one app the session keeps to:
+    # they say nothing about the other windows a point can land in.
+    front_tables: bool = False
 
 
 # macOS chords loginwindow handles even when posted to one app's process
@@ -4151,7 +4155,9 @@ class Brain:
             return v
         table = self.table
         if table is not None and table.elements:
-            return v  # a table names the targets; the gate judged the click by them
+            hit = self._hit(cmd.args["x"], cmd.args["y"]) if self.cfg.front_tables else None
+            if not self.cfg.front_tables or (hit is not None and element_names(hit)):
+                return v  # a table names the targets; the gate judged the click by them
         task = getattr(self, "task", "") or ""
         pays = bool(PAY_TASK.search(task))
         if not pays:
@@ -4504,11 +4510,12 @@ class Brain:
         this turn planned on: the same elements, names, values, places and
         states. The client reads the tree again after every frame it sends,
         so this costs a short wait (at most 200 ms), not an upload. False
-        whenever it cannot tell: no table this turn (full-screen sessions
-        send none), no read for this frame yet, a window that opened or
-        closed, or a frame of another size."""
+        whenever it cannot tell: no table this turn, only the front app's
+        table of a whole screen (another app's dialog leaves it as it was),
+        no read for this frame yet, a window that opened or closed, or a
+        frame of another size."""
         planned = self.table
-        if planned is None or self.elements is None or base is None:
+        if planned is None or self.elements is None or base is None or self.cfg.front_tables:
             return False
         if f.meta.get("windows") != base.meta.get("windows") or (f.width, f.height) != (base.width, base.height):
             return False

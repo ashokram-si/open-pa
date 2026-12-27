@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// What the client remembers about an element when it lists it in an
@@ -122,5 +123,37 @@ public struct ElementTableStore<Ref> {
     public mutating func removeAll() {
         tables.removeAll()
         order.removeAll()
+    }
+}
+
+/// Which elements of the app in front a whole-screen session may list: those
+/// the shared picture shows too. An element behind another app's window, or
+/// in a window the picture blacks out, is left out, also when only a part of
+/// it is covered: the name of what lies below must never stand for the
+/// control on top of it.
+public enum FrontWindows {
+    /// `rect` in Quartz global points; `windows` a CGWindowList answer, front
+    /// to back; `hidden` says a window is blacked out (password managers).
+    /// A window above the normal layer that spans the display (the Dock's, an
+    /// overlay tool's) is see-through and covers nothing.
+    public static func shows(_ rect: CGRect, of pid: pid_t, in windows: [[String: Any]], display: CGRect,
+                             me: pid_t = ProcessInfo.processInfo.processIdentifier,
+                             hidden: ([String: Any]) -> Bool) -> Bool {
+        let centre = CGPoint(x: rect.midX, y: rect.midY)
+        for w in windows {
+            guard let owner = (w[kCGWindowOwnerPID as String] as? NSNumber).map({ pid_t($0.int32Value) }), owner != me,
+                  let b = w[kCGWindowBounds as String] as? NSDictionary,
+                  let r = CGRect(dictionaryRepresentation: b as CFDictionary),
+                  ((w[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1) > 0 else { continue }
+            if owner == pid {
+                if r.contains(centre) { return !hidden(w) }
+                continue
+            }
+            let layer = (w[kCGWindowLayer as String] as? NSNumber)?.intValue ?? 0
+            let seen = r.intersection(display)
+            if layer != 0, !seen.isNull, seen.width * seen.height >= 0.9 * display.width * display.height { continue }
+            if r.intersects(rect) { return false }
+        }
+        return false
     }
 }

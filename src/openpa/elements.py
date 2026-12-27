@@ -7,8 +7,11 @@ element by id (`press #12`, `type #7 "Jev"`, `focus #3`) instead of guessing
 pixels. The client re-reads the element before acting and refuses with
 `stale_target` when its role, name or frame changed since the table.
 
-Privacy: tables are accepted only from a client that limits capture and input
-to one target app; the client reads only that app's process. Elements whose
+Privacy: tables are accepted from a client that limits capture and input to
+one target app and reads only that app's process, and from one that shares the
+whole screen and says it reads the app in front (`ax.front`): that client
+leaves out what its picture hides (password managers, itself) and what other
+windows cover. Elements whose
 centre is outside the frame are dropped here as well, so nothing the
 screenshot does not show reaches a model through the table.
 """

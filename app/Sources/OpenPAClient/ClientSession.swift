@@ -496,6 +496,7 @@ public final class ClientSession {
                 self?.sendFrame(f)
             }
         }
+        c.onComing = { [weak self] n, m in DispatchQueue.main.async { self?.frameComing(n, mapping: m) } }
         c.seq = max(c.seq, lastFrameSeq)
         return c
     }
@@ -994,63 +995,122 @@ public final class ClientSession {
         if frames.count > 64, let oldest = frames.keys.min() { frames[oldest] = nil }
         latest = f.mapping
         events.frame(f)
-        refreshElements(seq: f.seq, mapping: f.mapping)
+        refreshElements(seq: f.seq, mapping: f.mapping, coming: f.coming)
     }
 
     // MARK: element tables (ax.elements)
 
     var tables = ElementTableStore<AXNode>()
     var lastTable: (id: String, entries: [ElementEntry<AXNode>], size: [Int])?
-    var readingElements = false
-    var pendingElements: (seq: UInt32, mapping: Mapping)?
+    /// The process each table in `tables` was read from.
+    var tableOwners: [String: ProcessIdentity] = [:]
     public private(set) var elementReads: [Double] = []  // ms per table read, for logs and benches
 
-    /// After each frame, read the target app's element table for it and send
-    /// it when it changed (else a short `unchanged` note, so the brain knows
-    /// the table it has still holds for this frame). Only with a target app:
-    /// the table holds that app's elements and nothing else (in Private mode,
-    /// of the process instance the capture is bound to). One read at a time;
-    /// the newest frame waiting goes next.
-    func refreshElements(seq: UInt32, mapping: Mapping) {
-        guard config.targetApp != nil, !stopped else { return }
-        let bound = capturer?.bound
-        if config.isPrivate && bound == nil { return }
-        if readingElements {
-            pendingElements = (seq, mapping)
-            return
-        }
-        readingElements = true
-        let target = config.targetApp
-        axWork.async { [weak self] in
-            let t0 = Date()
-            let app = AXSearch.app(target: target, bound: bound)
-            let (entries, truncated) = ElementReader.table(of: app, mapping: mapping)
-            let ms = Date().timeIntervalSince(t0) * 1000
-            DispatchQueue.main.async {
-                guard let self else { return }
-                self.readingElements = false
-                self.elementReads.append(ms)
-                if self.elementReads.count > 200 { self.elementReads.removeFirst(100) }
-                self.publishTable(seq: seq, mapping: mapping, entries: entries, truncated: truncated)
-                if let next = self.pendingElements {
-                    self.pendingElements = nil
-                    self.refreshElements(seq: next.seq, mapping: next.mapping)
-                }
+    struct TableRead {
+        var entries: [ElementEntry<AXNode>] = []
+        var truncated = false
+        var owner: ProcessIdentity?
+        var ms = 0.0
+    }
+    /// One read of the target app, or without one of the app in front. Runs on
+    /// `axWork`. Replaceable in tests.
+    lazy var readTable: (Mapping, ProcessIdentity?) -> TableRead = { [config] mapping, bound in
+        let t0 = Date()
+        let app = AXSearch.app(target: config.targetApp, bound: bound)
+        let read = config.targetApp != nil ? ElementReader.table(of: app, mapping: mapping)
+            : ElementReader.frontTable(of: app, mapping: mapping, hidesPasswordManagers: config.capture.hidePasswordManagers)
+        return TableRead(entries: read.entries, truncated: read.truncated,
+                         owner: app.flatMap { ProcessIdentity.of($0.processIdentifier) }, ms: Date().timeIntervalSince(t0) * 1000)
+    }
+    /// The read under way, or done and waiting for its frame. `coming` is the
+    /// capture it began with (`ScreenCapturer.onComing`), `seq` its frame once
+    /// that is out.
+    private var reading: (coming: Int?, mapping: Mapping, seq: UInt32?, done: TableRead?)?
+    private var pendingElements: (seq: UInt32, mapping: Mapping)?
+
+    /// The process the capture is bound to, and whether a table may be read
+    /// at all: in Private mode never before there is one.
+    private var readsElements: Bool { !stopped && mayTalk && (config.targetApp != nil ? !privateUnbound : !config.isPrivate) }
+
+    /// A frame is being encoded: read the elements meanwhile, so the picture
+    /// and the button list reach the brain together. The read starts after the
+    /// frame's pixels were captured, as one started after sending it would.
+    func frameComing(_ coming: Int, mapping: Mapping) {
+        guard readsElements, connection.isOpen, pendingElements == nil else { return }
+        if let r = reading, r.done == nil { return }  // one read at a time
+        startRead(coming: coming, mapping: mapping, seq: nil)
+    }
+
+    /// With each frame, send the element table read for it when it changed
+    /// (else a short `unchanged` note, so the brain knows the table it has
+    /// still holds for this frame). With a target app the table holds that
+    /// app's elements and nothing else (in Private mode, of the process
+    /// instance the capture is bound to); on a shared screen, those of the app
+    /// in front that the picture shows. One read at a time; the newest frame
+    /// waiting goes next.
+    func refreshElements(seq: UInt32, mapping: Mapping, coming: Int? = nil) {
+        guard readsElements else { return }
+        if var r = reading {
+            // Only the read that began with this very frame counts for it: an
+            // earlier one may have seen the screen as it was before.
+            if let coming, r.coming == coming, r.seq == nil, r.mapping == mapping {
+                r.seq = seq
+                reading = r
+                if let done = r.done { finishRead(done) }
+                return
             }
+            if r.done == nil {
+                pendingElements = (seq, mapping)
+                return
+            }
+        }
+        startRead(coming: nil, mapping: mapping, seq: seq)
+    }
+
+    private func startRead(coming: Int?, mapping: Mapping, seq: UInt32?) {
+        reading = (coming, mapping, seq, nil)
+        let read = readTable, bound = capturer?.bound
+        axWork.async { [weak self] in
+            let done = read(mapping, bound)
+            DispatchQueue.main.async { self?.finishRead(done) }
         }
     }
 
-    func publishTable(seq: UInt32, mapping: Mapping, entries: [ElementEntry<AXNode>], truncated: Bool) {
+    private func finishRead(_ done: TableRead) {
+        guard var r = reading else { return }
+        if r.done == nil {
+            elementReads.append(done.ms)
+            if elementReads.count > 200 { elementReads.removeFirst(100) }
+        }
+        if let seq = r.seq {
+            reading = nil
+            publishTable(seq: seq, mapping: r.mapping, entries: done.entries, truncated: done.truncated, owner: done.owner)
+        } else if pendingElements == nil {
+            r.done = done  // its frame is still being encoded, or was held back
+            reading = r
+            return
+        } else {
+            reading = nil  // its frame never came; a later one waits
+        }
+        if let next = pendingElements {
+            pendingElements = nil
+            refreshElements(seq: next.seq, mapping: next.mapping)
+        }
+    }
+
+    func publishTable(seq: UInt32, mapping: Mapping, entries: [ElementEntry<AXNode>], truncated: Bool, owner: ProcessIdentity? = nil) {
         guard connection.isOpen else { return }
         // This read's own menu items, for the open-menu stale check, also
         // when the table goes out as unchanged.
         recordFrameMenuItems(seq: seq, entries: entries)
         let size = [mapping.shotW, mapping.shotH]
-        if let last = lastTable, last.size == size, ElementOrdering.sameTable(last.entries, entries) {
+        if let last = lastTable, last.size == size, tableOwners[last.id] == owner, ElementOrdering.sameTable(last.entries, entries) {
             send(EventType.axElements, AXElements(table: last.id, frameSeq: seq, frame: size, elements: nil, unchanged: true))
             return
         }
         let id = tables.add(entries)
+        tableOwners[id] = owner
+        tableOwners = tableOwners.filter { tables.order.contains($0.key) }
         lastTable = (id, entries, size)
         send(EventType.axElements, AXElements(table: id, frameSeq: seq, frame: size, elements: entries.map(\.info),
                                               truncated: truncated ? true : nil))
@@ -1978,7 +2038,7 @@ public final class ClientSession {
             finish(cmd, ExecOutcome(ok: false, error: "stale_target", via: "none"))
             return
         }
-        let mapping = latest
+        let mapping = latest, readIn = tableOwners[ref.table]
         if let o = overlay, let c = entry.snapshot.center, config.flyToTargets, !command.isShow {
             o.model.fly(to: CGPoint(x: c.x, y: c.y))
         }
@@ -1987,7 +2047,7 @@ public final class ClientSession {
             guard let self, self.generation == ticket else { return }
             let out = self.undoMoved(cmd, command, element: entry.ref, point: nil)
                 ?? backend.executeElement(command, node: entry.ref, expected: entry.snapshot, mapping: mapping,
-                                          axOnly: cmd.ax_only == true, confirmed: cmd.confirmed == true)
+                                          axOnly: cmd.ax_only == true, confirmed: cmd.confirmed == true, readIn: readIn)
             DispatchQueue.main.async {
                 guard self.generation == ticket else { return }
                 if out.ok, case .draw(let d) = command, let area = out.area {

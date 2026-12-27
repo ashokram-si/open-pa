@@ -78,10 +78,15 @@ public enum AXSearch {
 
     /// The walk behind `elements` and the element table (`ElementReader`):
     /// each listed element with its AX handle.
-    static func collect(of a: NSRunningApplication?, mapping: Mapping?, limit: Int, maxNodes: Int) -> (String?, [(AXNode, AXElementInfo)]) {
+    /// `until`: stop reading then, with what was found so far, and give up on
+    /// one unanswered read after 0.1 s. For any app that happens to be in
+    /// front: a slow one must not hold up the reads that follow.
+    static func collect(of a: NSRunningApplication?, mapping: Mapping?, limit: Int, maxNodes: Int,
+                        until: Date? = nil) -> (String?, [(AXNode, AXElementInfo)]) {
         guard let a, let m = mapping else { return (nil, []) }
         let root = AXNode.application(pid: a.processIdentifier)
         var out: [(AXNode, AXElementInfo)] = []
+        if until != nil { AXUIElementSetMessagingTimeout(root.element, 0.1) }
         let windows = root.allWindows
         // Open menus, popovers, sheets and dialogs are walked first, so the
         // node and element caps never cut them for controls behind them.
@@ -99,6 +104,13 @@ public enum AXSearch {
         var seen = 0
         while let (n, ancestor, dialog, inherited, isRoot) = stack.popLast(), seen < maxNodes, out.count < limit {
             seen += 1
+            if let until {
+                if Date() >= until { break }
+                AXUIElementSetMessagingTimeout(n.element, 0.1)
+            }
+            // The time-out sticks to the object: back to the usual one, or a
+            // press that opens a dialog would look failed after 0.1 s.
+            defer { if until != nil { AXUIElementSetMessagingTimeout(n.element, 0) } }
             // An open container is walked once, from its own entry: not again
             // from its window, nor from a dialog window it sits in (a popover
             // or sheet inside a dialog).

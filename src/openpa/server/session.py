@@ -1364,10 +1364,11 @@ class Session:
             case "ax.result":
                 self.resolve(d["query_id"], d)
             case "ax.elements":
-                # Only from a client bound to one target app: its tables hold
-                # that app's elements and nothing else (PROTOCOL.md).
-                if not self.target_app or self.local:
-                    raise ValueError("element tables need a client with a target app")
+                # From a client bound to one target app (its tables hold that
+                # app's elements and nothing else), or one that says it reads
+                # the app in front (protocol/README.md).
+                if not self.reads_elements:
+                    raise ValueError("element tables need a client with a target app, or ax.front")
                 self.elements.receive(d)
             case "task.activate" | "task.dismiss" | "task.finish":
                 key = int(d["task_id"])
@@ -1465,6 +1466,16 @@ class Session:
                 self._published_tasks[t.id] = version
 
     @property
+    def front_tables(self):
+        """The client's element tables are the front app's: no app is shared,
+        and the screen may show others."""
+        return not self.target_app and not self.local and "ax.front" in self.capabilities
+
+    @property
+    def reads_elements(self):
+        return self.front_tables or bool(self.target_app) and not self.local
+
+    @property
     def private_capture(self):
         """Frames show only the target app's windows (Private mode)."""
         return bool(self.target_app) and self.capture_mode == "app" and not self.local
@@ -1507,7 +1518,7 @@ class Session:
             gate=WireGate(self, decision),
             printer=lambda _: None,
             pointer=None if guide else self.pointer(),  # the pointer lane clicks: never in Guide
-            elements=self.elements if self.target_app and not self.local else None,
+            elements=self.elements if self.reads_elements else None,
             app_notes=AppNotes.in_data_dir(cfg.data_dir) if self.app_notes and getattr(cfg, "data_dir", "") else None,
             telemetry=self.telemetry,
             frames_held=lambda: self.frames_held,
@@ -1526,6 +1537,7 @@ class Session:
                 app_client=not self.local,
                 files=planning and model is None and self.undo.on,
                 background=self.mode == "background",
+                front_tables=self.front_tables,
                 private_drive=self.mode == "drive" and self.capture_mode == "app" and bool(self.target_app),
                 # Drawing is a client feature: only a client that says it
                 # draws (capability `draw`) gets shapes, cards and ink.
