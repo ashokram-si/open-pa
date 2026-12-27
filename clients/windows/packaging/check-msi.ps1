@@ -3,7 +3,7 @@
   Install the built Open PA MSI, check what a user sees, then remove it.
 
 .DESCRIPTION
-  For a throwaway Windows machine (the msi CI job), run as administrator. It
+  For a throwaway Windows machine (a virtual machine or a spare PC), run as administrator. It
   installs the MSI silently and checks:
   - Apps and features lists Open PA (an uninstall entry named Open PA, with
     its version and the uninstall command);

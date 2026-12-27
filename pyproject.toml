@@ -97,7 +97,7 @@ local-stt = [
   "humanfriendly==10.1; python_version >= '3.12' and python_version < '3.14'",
   "packaging==26.4; python_version >= '3.12' and python_version < '3.14'",
 ]
-# coverage: the CI gate's coverage floor (make ci-python); no dependencies of its own.
+# coverage: the local gate's coverage floor (make ci-python); no dependencies of its own.
 dev = ["pytest==9.2.0", "iniconfig==2.3.1", "packaging==26.4", "pluggy==1.7.0", "pygments==2.21.0",
        "coverage==7.18.0"]
 
@@ -117,7 +117,7 @@ testpaths = ["tests"]
 addopts = "-q"
 markers = ["real_warm: the test calls providers._http.warm itself (conftest stubs it everywhere else)"]
 
-# CI gate (make ci, docs in CONTRIBUTING.md). Ruff runs on every Python file in
+# The local gate (make ci, docs in CONTRIBUTING.md). Ruff runs on every Python file in
 # the repo; files ignored by git are skipped.
 [tool.ruff]
 line-length = 120
@@ -146,7 +146,7 @@ warn_unused_configs = true
 source = ["openpa"]
 branch = false
 data_file = ".scratch/coverage/.coverage"
-# CI combines the Mac shards' data on another machine.
+# ci-coverage combines the shards' data, which may come from another folder.
 relative_files = true
 
 [tool.coverage.report]

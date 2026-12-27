@@ -31,7 +31,7 @@ param(
   # one python.org lists for python-<version>-embed-amd64.zip.
   [ValidatePattern('^3\.\d+\.\d+$')] [string] $PythonVersion = "3.13.17",
   [ValidatePattern('^[0-9a-fA-F]{64}$')] [string] $PythonSha256 = "9e35319bffedab8b36ad44d8f377cb4f1733bcec257a0b6d04d94f01486ddb38",
-  # A full Python of the same major.minor that runs pip (CI: actions/setup-python).
+  # A full Python of the same major.minor that runs pip.
   [string] $HostPython = "python",
   [string] $Version = "0.3.1",
   [string] $WixVersion = "5.0.2"
@@ -53,7 +53,7 @@ Write-Host "1/4 client (release)"
 # and the cargo registry (which holds the user name); map both to neutral names.
 # The C runtime is linked in (crt-static): a clean Windows has no Visual C++
 # runtime, and the v0.2.0 client, which needed VCRUNTIME140.dll, could not
-# start there. The CI runners have it installed, so only the import check
+# start there. GitHub's runners and most PCs have it installed, so only the import check
 # below catches that.
 $CargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME ".cargo" }
 $PreviousRustFlags = $env:RUSTFLAGS
@@ -329,6 +329,10 @@ try {
 } finally {
   Pop-Location
 }
+
+# What the package ships: launchers, Start menu entry, PATH, setup pages.
+& $HostPython -I (Join-Path $Root "scripts\ci\check_msi.py") tables $Msi
+if ($LASTEXITCODE -ne 0) { throw "the MSI is incomplete (see above)" }
 
 $Hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $Msi).Hash
 Write-Host "built $Msi"

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Print the test files of one CI shard, one per line. Stdlib only.
+"""Print the test files of one shard, one per line. Stdlib only.
 
     python3 scripts/ci/shard.py 2/5
 
@@ -73,7 +73,7 @@ def main(argv: list[str]) -> int:
     files = shard(int(m.group(1)), int(m.group(2)), test_files())
     if not files:
         raise SystemExit("shard.py: an empty shard would run every test")  # pytest with no paths
-    # Plain newlines on Windows too: the CI step splits the output in bash.
+    # Plain newlines on Windows too: bash splits the output in bash.
     sys.stdout.reconfigure(newline="\n")
     print("\n".join(files))
     return 0
