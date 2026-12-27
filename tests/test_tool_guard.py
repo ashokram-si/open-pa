@@ -166,11 +166,16 @@ def test_a_renamed_terminal_is_still_one(monkeypatch, tmp_path, how, line):
     run(monkeypatch, tmp_path, body, confirmations=False)
 
 
+@pytest.mark.parametrize("undo", [True, False])
 @pytest.mark.parametrize("line", ['type "x"', "press return", 'open "Hackterm"'])
-def test_an_app_that_may_be_a_terminal_asks_also_with_questions_off(monkeypatch, tmp_path, line):
+def test_an_app_that_may_be_a_terminal_asks_also_with_questions_off(monkeypatch, tmp_path, line, undo):
     async def body(a, c):
+        if not undo:
+            monkeypatch.setattr(type(a.s.undo), "on", property(lambda _self: False))
         a.running.add("Hackterm")
         a.app = "Hackterm"
+        await a.state(app="Hackterm")
+        await asyncio.sleep(0.05)
         a.yes = False
         await c.ok("act", lines=[line])
         assert a.confirms and not a.lines()

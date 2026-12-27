@@ -337,7 +337,9 @@ class WireGate(SafetyGate):
             line = self.undo.line(s.cmd_id) if self.undo else None
             if why := self.outside_refused(cmd, self._landed.pop(id(cmd), {}), line and line.seen):
                 v = Verdict("deny", why)
-            elif why := tool_guard.unsure(cmd, apps=self._apps, keys=self._keys):
+            # `wanted`, not `on`: the only apps another program is let into
+            # (tool_calls.py `enter`), also in a mode where undo is off.
+            elif s.undo.wanted and (why := tool_guard.unsure(cmd, apps=self._apps, keys=self._keys)):
                 v = Verdict(
                     "confirm", "; ".join(filter(None, [v.reason, why])), v.risk, v.decision_ms, v.backend, force=True
                 )
