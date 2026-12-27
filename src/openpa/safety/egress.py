@@ -54,6 +54,10 @@ def is_local(kind: str, spec: str, cfg: Config) -> bool:
     if _ollama_cloud(spec):
         return False
     vendor, rest = split_spec(spec)
+    if vendor == "routes":  # the user's list: local when every provider on it is
+        from ..providers.routed import all_local
+
+        return kind == "provider" and all_local(cfg)
     if kind == "decider":
         if vendor in OFFLINE_DECIDERS:
             return True

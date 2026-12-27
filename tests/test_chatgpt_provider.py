@@ -1256,6 +1256,67 @@ def test_codex_error_keeps_plain_messages_and_cut_json():
     assert cut.startswith('Codex error: {"type":"error"') and 'Set the model to "default"' in cut
 
 
+@pytest.mark.parametrize(
+    "err",
+    [
+        {"message": "You've hit your usage limit.", "codexErrorInfo": "usageLimitExceeded"},
+        {"message": "try later", "codexErrorInfo": {"projectSpendLimitExceeded": {}}},
+        {"message": "You have hit your usage limit. Upgrade to Pro"},
+    ],
+)
+def test_a_used_up_plan_reads_plainly(err):
+    assert chatgpt.codex_error("Codex error", err, "") == f"Codex error: {chatgpt.PLAN_LIMIT}"
+
+
+def test_a_sign_in_that_ended_reads_plainly():
+    said = chatgpt.codex_error("Codex error", {"message": "401", "codexErrorInfo": "unauthorized"}, "")
+    assert "not signed in" in said and chatgpt.SIGN_IN_HINT in said
+
+
+def test_a_request_is_counted_before_codex_gets_it_and_can_be_refused(codex):
+    p = provider_for(codex)
+    counted = []
+    p.on_request = lambda: counted.append([e["in"].get("method") for e in codex.entries() if "in" in e])
+    collect(p)
+    assert len(counted) == 1 and "turn/start" not in counted[0]
+
+    def refuse():
+        raise ProviderError("the limit is reached")
+
+    p = provider_for(codex)
+    p.on_request = refuse
+    before = sum(e["in"].get("method") == "turn/start" for e in codex.entries() if "in" in e)
+    with pytest.raises(ProviderError, match="the limit is reached"):
+        collect(p)
+    assert sum(e["in"].get("method") == "turn/start" for e in codex.entries() if "in" in e) == before
+
+
+_opened: list[str] | None = None
+
+
+def _watch_open(event, args):
+    if event == "open" and _opened is not None:
+        _opened.append(str(args[0]))
+
+
+def test_open_pa_never_opens_codexs_sign_in_file(codex, tmp_path, monkeypatch):
+    """Codex keeps its tokens in $CODEX_HOME/auth.json; only Codex reads it."""
+    global _opened
+    home = tmp_path / "codex-home"
+    home.mkdir()
+    (home / "auth.json").write_text('{"tokens": {"access_token": "SECRETTOKEN"}}')
+    monkeypatch.setenv("CODEX_HOME", str(home))
+    sys.addaudithook(_watch_open)  # cannot be removed; it does nothing while _opened is None
+    _opened = []
+    try:
+        collect(provider_for(codex))
+        chatgpt.login_status(str(codex.exe))
+        seen = _opened
+    finally:
+        _opened = None
+    assert seen and not [f for f in seen if f.endswith("auth.json") or "codex-home" in f]
+
+
 def test_stopping_mid_turn_interrupts_codex():
     """Esc twice cancels the brain's task while Codex is still thinking."""
 
