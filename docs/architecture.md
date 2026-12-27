@@ -78,6 +78,7 @@ brain -> app  receipt.show   {receipt}                       when a task ends, a
 app -> brain  receipt.get    {task}                          answered with receipt.show
 brain -> app  undo.recover   {tasks}                         at start, if a task was cut off
 app -> brain  undo.keep      {task}
+app -> brain  undo.preview   {}                              show the last task's receipt, undo nothing
 app -> brain  demo.start     {}                              the demo, without AI or network
 ```
 
@@ -111,7 +112,7 @@ Rows expire after 30 days, also those with an unknown outcome and those in a dam
 
 ## Undo
 
-Rows are undone newest first. Before each one, the current value must equal the saved new value. If it doesn't, that change is kept and both values are shown. Older changes to the same thing are kept too, and everything else is still undone. "Undo that" is only ever about the newest change. If it can't be undone, Open PA says so and touches nothing. File undo also checks size, time and file identity, and never overwrites.
+Rows are undone newest first. Before each one, the current value must equal the saved new value. If it doesn't, that change is kept and both values are shown. Older changes to the same thing are kept too, and everything else is still undone. "Undo that" is only ever about the newest change. Spoken, it always asks first and names that change, because speech to text also writes it for other sentences. If it can't be undone, Open PA says so and touches nothing. File undo also checks size, time and file identity, and never overwrites.
 
 ## Files
 

@@ -137,6 +137,13 @@ class TaskStore:
             self._write_history(kind, text, task_id)
         return self.get(task_id)
 
+    def finished_within(self, seconds: float) -> bool:
+        """A task ended in the last `seconds`."""
+        since = time.time() - seconds
+        return (
+            self.db.execute("SELECT 1 FROM tasks WHERE status='done' AND updated >= ?", (since,)).fetchone() is not None
+        )
+
     def get(self, task_id: int) -> Task | None:
         r = self.db.execute("SELECT id, title, status FROM tasks WHERE id=?", (task_id,)).fetchone()
         return self._row(r) if r else None

@@ -17,7 +17,7 @@ from pathlib import Path
 from ..datadir import UNDO_FILE as FILE_NAME
 from ..private_dir import ensure_private_dir
 from ..redact import MAX_SCAN, redact_value
-from ..typed_text import SAID_SECRET, holds_secret
+from ..typed_text import hide_secrets, holds_secret
 from .journal import KEEP_DAYS, Journal, JournalTampered
 
 LOCK_NAME = "undo.lock"
@@ -26,7 +26,7 @@ log = logging.getLogger("openpa.undo")
 
 def is_secret(text: str) -> bool:
     """`text` must never reach the disk."""
-    if holds_secret(text) or SAID_SECRET.search(text):
+    if holds_secret(text) or hide_secrets(text) != text:
         return True
     # Pieces overlap, so a key across a cut is seen whole in one of them.
     step = MAX_SCAN - 4096
