@@ -25,7 +25,9 @@ def decide(row: dict, after_task: bool) -> tuple[str, str]:
         return "nothing", ""
     if control := heard.control(text, False, row.get("alternatives", ()), after_task):
         return ("run" if control.sure else "ask"), control.text
-    return ("run" if heard.judge(text, row.get("confidence"), row.get("clipped", False)) == "run" else "ask"), text
+    also = [t for t in map(clean_transcript, row.get("alternatives", ())) if t]
+    status = heard.judge(text, row.get("confidence"), row.get("clipped", False), also=also)
+    return ("run" if status == "run" else "ask"), text
 
 
 def outcome(kind: str, said: str, what: str, text: str) -> str:

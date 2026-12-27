@@ -133,7 +133,7 @@ _QUESTION = re.compile(r"^(?:what|who|where|when|which|why|how|whose|is|are|was|
 # A command that still needs its object, place or content.
 _OPEN_REQUEST = re.compile(
     r"^(?:please )?(?:"
-    r"(?:open|close|search(?: for)?|find|move|drag|rename|delete|remove|create|write|turn(?: on| off)?|take|put|set|send|remind me|tell|add|change|"
+    r"(?:open|close|search for|find|move|drag|rename|delete|remove|create|write|turn(?: on| off)?|take|put|set|send|remind me|tell|add|change|"
     r"make|print|share|forward|reply that)"
     r"|(?:move|drag) (?!.*\b(?:to|in|into|onto|on|up|down|left|right|back|forward|here|there|out|under|over|after|before|above|"
     r"below|off|away|next)\b).+"
@@ -194,11 +194,18 @@ def clipped(pcm: bytes, rate: int) -> bool:
 _NOTHING_SAID = frozenset("i oh uh um ah eh hm hmm".split())
 
 
-def judge(text: str, confidence: float | None = None, cut_off: bool = False, language: str = "") -> str:
-    """ "run", "cut" or "unsure" for a cleaned, non-empty transcript."""
+def judge(
+    text: str,
+    confidence: float | None = None,
+    cut_off: bool = False,
+    language: str = "",
+    also: Sequence[str] = (),
+) -> str:
+    """ "run", "cut" or "unsure" for a cleaned, non-empty transcript. `also`:
+    as for control(); one of them often keeps the last "with" or "of"."""
     if is_stop(text):
         return "run"  # a stop is never questioned
-    if unfinished(text) or cut_off:
+    if cut_off or any(unfinished(t) for t in (text, *also)):
         return "cut"
     least = UNSURE if spoken_words.covered(text, language) else UNSURE_ELSEWHERE
     if _norm(text) in _NOTHING_SAID or (confidence is not None and confidence < least):

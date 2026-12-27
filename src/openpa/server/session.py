@@ -1024,7 +1024,7 @@ class Session:
                 await self.stop()
                 return
             cut_off = clipped or (bool(pcm) and heard_text.clipped(pcm, 24000))
-            status = heard_text.judge(text, confidence, cut_off, self.cfg.stt_language)
+            status = heard_text.judge(text, confidence, cut_off, self.cfg.stt_language, also)
             if status != "run":
                 await self.ask_heard(text, status)
                 return

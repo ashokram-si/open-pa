@@ -191,6 +191,12 @@ def test_a_complete_command_runs(text):
     assert judge(text, 0.9) == "run"
 
 
+def test_the_other_recognizer_can_show_that_a_sentence_was_cut():
+    assert judge("Share this document", 0.9, also=["Share this document with."]) == "cut"
+    assert judge("Share this document", 0.9, also=["Share the document."]) == "run"
+    assert judge("Stop", 0.9, also=["Stop the"]) == "run"
+
+
 def test_a_language_without_checks_is_asked_about_sooner():
     assert judge("\u041e\u0442\u043a\u0440\u043e\u0439 \u043f\u0430\u043f\u043a\u0443", 0.5) == "unsure"
     assert judge("Otw\u00f3rz folder", 0.5, language="pl") == "unsure"

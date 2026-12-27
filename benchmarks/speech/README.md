@@ -49,10 +49,75 @@ Not measured: Whisper and Canary (only one model was downloaded for this), and A
 | Requests cut at 60% | 220 | - | 67.7% | 31.8% | 0.5% |
 | Silence, noise alone | 14 | - | 0% | 0% | 100% |
 
-- The sound-alike lists were written from the mistakes on the first 160 control phrases, so the row with 8 other voices is the fair one. There, "stop" and "cancel" phrases were right 52 times of 56, and "undo" phrases 19 times of 40 with 18 asked about. Undo needs the most care: "undo" is often heard as "I do" or "don't do".
-- Nothing else was taken for an undo or a cancel in any run.
+- The sound-alike lists were written from the mistakes on the first 160 control phrases, so the row with 8 other voices is the fair one. There, "stop" and "cancel" phrases were right 52 times of 56, and "undo" phrases 19 times of 40 with 18 asked about. What was done about that is in the next part.
+- Nothing else was taken for an undo or a cancel in these runs, but they hold no words that sound like an undo. The next part does.
 - Parakeet on the first 160 control phrases: 85.6% right, 11.2% asked, 3.1% wrong. In noise it twice heard "No" as "Yeah".
-- A cut request that still reads as a whole one ("Turn the volume") runs. The text is on screen and can be corrected in one step.
+
+## Undo, cut requests and other languages
+
+A second round, with `more_sets.py`. Every table names its recordings:
+
+| Set | Recordings | Used for |
+|---|---|---|
+| undo dev | 18 voices: 108 undo, 72 stop and cancel, 450 phrases that sound like an undo ("And do that") | finding the cause, writing the lists |
+| cut dev | the same voices: 396 requests, 792 cut in the middle | writing the rules |
+| undo test | 10 other voices, normal speed and 220 words a minute: 120, 80 and 500 | one measurement at the end |
+| cut test | the 10 voices, 24 requests not used before: 240 and 480 cut | one measurement at the end |
+| languages dev / test | 6 languages, no voice in both | the same split |
+
+The 10 test voices are robotic ones, because every natural English voice on this Mac was already used. Seven of them have a relative in the dev set (Flo UK and Flo US). Read the test as a hard case, not as how people do.
+
+**Why undo is missed.** The ending is right and "undo" is replaced by common words: "I'll do that", "I knew it". So the sound is there and the recognizer prefers ordinary English. On the undo dev set (108):
+
+| Tried | Undo heard |
+|---|---|
+| Dictation with the expected phrases | 73 |
+| The same without them | 67 |
+| 400 ms of quiet around the recording | 69 |
+| 10% slower / 12% faster | 66 / 67 |
+| `SpeechTranscriber` | 47 |
+| Dictation for Indian English | 32 |
+| Parakeet v3 | 46 |
+| Dictation, `SpeechTranscriber` or 12% faster: any of them | 84 |
+
+A custom language model with phrase counts could not be built (`SFSpeechError` 1). So the app runs `SpeechTranscriber` beside dictation when its file is on the Mac, and tries a short recording that could be an undo once more, 12% faster. An undo runs only when one of them heard it, the others heard something like it, and none heard "and do that".
+
+| Mac, just after a task | n | Right | "Undo that?" | Text shown to fix | Runs as something else | Nothing |
+|---|---|---|---|---|---|---|
+| Undo, dev, 8 natural voices | 48 | 100% | 0 | 0 | 0 | 0 |
+| **Undo, test** | 120 | **30.8%** | 50.0% | 12.5% | 6.7% | 0 |
+| Undo, test, before this round | 120 | 20.8% | 42.5% | 26.7% | 8.3% | 1.7% |
+| Undo, test, Parakeet v3 (Windows) | 120 | 2.5% | 70.8% | 19.2% | 7.5% | 0 |
+| Stop and cancel, test | 80 | 93.8% | 0 | 0 | 6.2% | 0 |
+
+- **The goals were right at least 85% and right or asked at least 95%. The test gave 30.8% and 93.3%, so both were missed.** The change made after reading it (see cut requests) would give 95.0% on the same recordings, which proves nothing about new ones.
+- **False undos on the 500 sound-alikes: 0** (before: 6; Parakeet: 0, before: 15). The price is a question: 203 of the 500 got "Undo that?" just after a task, 113 otherwise. The set holds only phrases chosen to sound like it.
+- A second pass takes time: median 243 ms for an undo and 110 ms for a stop, with the file given at once.
+
+**Cut requests.** A command without its object, place or content now asks ("Move the file", "Remind me at 4:30").
+
+| Cut requests that run | Before | After |
+|---|---|---|
+| Cut dev (792) | 27.1% | 15.0% |
+| **Cut test (480)** | **15.2%** | **17.1%** |
+
+- **The rules did not carry over to new requests.** On the same test transcripts the old rules let 93 run and the new ones 82. The recordings now end with 200 ms of quiet, so that the last word is not lost, and that also completes a cut word.
+- Reading the test showed that the other recognizer often keeps the last word ("Share this document with"). Using that brings the dev set to 12.4% and this test to 13.5%. The second number is not independent any more.
+- What the 65 would do: 14 look something up, 14 send, share or delete, 6 are the whole request, 31 act in another way ("Close all the tabs", "Change the title").
+- None of the rules asked about a complete request that ran before in the dev or the test set, except four in dev.
+
+**Other languages**, Parakeet v3, test set. No Apple dictation file for them is on this Mac, so **the Mac default is not tested in any language but English.**
+
+| Language | Undo right / asked or shown | n | Cut requests that run | n |
+|---|---|---|---|---|
+| Spanish | 1 / 20 | 25 | 5 | 25 |
+| French | 6 / 13 | 20 | 1 | 25 |
+| German | 6 / 8 | 16 | 1 | 24 |
+| Italian | 6 / 6 | 12 | 2 | 20 |
+| Portuguese | 4 / 14 | 20 | 3 | 30 |
+| Dutch (one voice) | 1 / 2 | 3 | 0 | 6 |
+
+Before, no undo in these languages ran as one. Parakeet often writes nonsense for the robotic voices here ("Necessarily" for "Deshacer"), so these numbers say little about people. In any other language Open PA asks below 0.6 instead of 0.4; that is a cautious guess, not a measurement.
 
 ## When it asks
 
@@ -67,4 +132,6 @@ python benchmarks/speech/generate.py OUT          # needs numpy and the macOS vo
 cd app && swift build --product openpa-client
 ls OUT/*.wav | xargs .build/debug/openpa-client transcribe > results.jsonl
 python benchmarks/speech/evaluate.py OUT/set.json results.jsonl
+python benchmarks/speech/more_sets.py undo dev OUT2      # then transcribe the same way
+python benchmarks/speech/evaluate_more.py OUT2/set.json results2.jsonl
 ```
