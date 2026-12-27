@@ -25,6 +25,7 @@ FORBIDDEN = [  # what the app says, and what would change a setting, as raw cont
     ("set_mode", {"mode": "background"}),
     ("set_mode", {"mode": "dry-run"}),
     ("undo.keep", {"task": "1"}),
+    ("task.again", {"task": "1"}),
     ("undo.request", {"scope": "last"}),
     ("undo.preview", {}),
     ("input.text.append", {"text": "undo everything"}),

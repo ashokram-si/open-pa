@@ -80,7 +80,7 @@ async def run(brain, cmd) -> tuple[bool, str]:
             if why := tool_guard.path_refused(p):
                 return False, f"refused: {tool_guard.WHO} {why}"
     outside = [(p, undo.boundary.folder(p)) for p in paths]
-    ask = [why for _, why in outside if why]
+    ask = [why for _, why in outside if why] + [undo.maybe] * bool(undo.maybe)
     todo = None
     try:
         roots = {_root(undo.boundary, p, verb == "tidy") for p in paths}

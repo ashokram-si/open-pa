@@ -75,7 +75,7 @@
           "task.activate", "task.dismiss", "task.finish", "confirm.reply", "drive.reply", "client.state", "media.frame.meta",
           "live.start", "live.stop", "ax.result", "ax.elements", "memory.set", "answer.insert", "draw.event", "routines.set",
           "providers.list", "providers.set", "providers.consent", "providers.check", "ollama.pull", "ollama.cancel",
-          "undo.prepared", "undo.restored", "undo.request", "undo.keep", "receipt.get", "undo.preview", "demo.start", "screen.lock", "task.continue",
+          "undo.prepared", "undo.restored", "undo.request", "undo.keep", "task.again", "receipt.get", "undo.preview", "demo.start", "screen.lock", "task.continue",
           "session.created", "computer.label.updated", "computer.commands", "computer.safety.started",
           "computer.safety.finished", "confirm.request", "drive.request", "drive.answered", "drive.task", "ink.draw", "say", "say.partial", "task.updated", "clock.report", "model.call", "error",
           "live.state", "live.transcript", "live.activity", "ax.query", "speech.heard",
@@ -115,7 +115,7 @@
         {"if": {"properties": {"type": {"const": "undo.prepared"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/UndoPrepared"}}}},
         {"if": {"properties": {"type": {"const": "undo.restored"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/UndoRestored"}}}},
         {"if": {"properties": {"type": {"const": "undo.request"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/UndoRequest"}}}},
-        {"if": {"properties": {"type": {"enum": ["undo.keep", "receipt.get"]}}}, "then": {"properties": {"data": {"$ref": "#/$defs/UndoTaskRef"}}}},
+        {"if": {"properties": {"type": {"enum": ["undo.keep", "task.again", "receipt.get"]}}}, "then": {"properties": {"data": {"$ref": "#/$defs/UndoTaskRef"}}}},
         {"if": {"properties": {"type": {"enum": ["demo.start", "undo.preview", "task.continue"]}}}, "then": {"properties": {"data": {"$ref": "#/$defs/Empty"}}}},
         {"if": {"properties": {"type": {"const": "screen.lock"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/ScreenLock"}}}},
         {"if": {"properties": {"type": {"const": "task.hold"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/TaskHold"}}}},
@@ -658,8 +658,8 @@
       "examples": [{"state": "paused"}]
     },
     "UndoTaskRef": {
-      "x-events": ["undo.keep", "receipt.get"], "x-direction": "client-to-brain", "x-swift": "UndoTaskRef",
-      "description": "undo.keep: leave a cut-off task as it is. receipt.get: answered with receipt.show.",
+      "x-events": ["undo.keep", "task.again", "receipt.get"], "x-direction": "client-to-brain", "x-swift": "UndoTaskRef",
+      "description": "undo.keep: leave a cut-off task as it is. task.again: the user chose to start a cut-off task again (only one with again true). receipt.get: answered with receipt.show.",
       "type": "object", "required": ["task"], "additionalProperties": false,
       "properties": {"task": {"type": "string"}},
       "examples": [{"task": "3"}]
@@ -696,7 +696,8 @@
         "task": {"type": "string"}, "request": {"type": "string"}, "outcome": {"type": "string", "description": "finished, stopped, failed, paused (its AI ran out; the same request goes on with it), interrupted, still running, or not recorded."}, "provider": {"type": "string", "description": "Every service that got something, joined by and; else the AI on this computer, or none."}, "local": {"type": "boolean", "description": "Nothing was sent to an AI service. Says nothing about what the actions sent."},
         "sent": {"type": ["object", "null"], "additionalProperties": {"type": "integer", "minimum": 0}},
         "started": {"type": "number", "description": "When the task began, seconds since 1970."}, "lines": {"type": "array", "items": {"$ref": "#/$defs/ReceiptLine"}}, "can_undo": {"type": "integer", "minimum": 0},
-        "file": {"$ref": "#/$defs/ReceiptFile", "description": "The same receipt as a text the user can save. Absent: an older brain."}
+        "file": {"$ref": "#/$defs/ReceiptFile", "description": "The same receipt as a text the user can save. Absent: an older brain."},
+        "again": {"type": "boolean", "description": "Only in undo.recover: the user may start this task again (task.again). Absent: not offered."}
       }
     },
     "ReceiptFile": {

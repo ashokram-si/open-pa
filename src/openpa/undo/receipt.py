@@ -33,9 +33,15 @@ def one_line(text: str, most: int = 200) -> str:
 class TaskRecord:
     """The journal's own entry for a task: what was asked, and how it ended."""
 
-    def __init__(self, journal: Journal, task: str, request: str, provider: str, local: bool):
+    def __init__(
+        self, journal: Journal, task: str, request: str, provider: str, local: bool, restart: dict | None = None
+    ):
+        """`restart`: only for the user's own task, what it needs to be started
+        again after a crash ({"mode", "app", "typed"})."""
         self.journal = journal
         data = {"request": request, "provider": provider, "local": local}
+        if restart is not None:
+            data["restart"] = restart
         self.id = journal.prepare(task, TASK, NO_EFFECT, data).id
         journal.mark(self.id, RUNNING)
 
@@ -80,6 +86,7 @@ class Receipt:
     # What a saved copy would tell about the user: "text" (their words, names
     # on the screen), "files" (names of files and folders).
     holds: list[str] = field(default_factory=list)
+    again: bool = False  # a cut-off task the user may start again
 
     @property
     def can_undo(self) -> int:
@@ -88,6 +95,8 @@ class Receipt:
     def as_dict(self) -> dict[str, Any]:
         out = {**self.__dict__, "lines": [x.__dict__ for x in self.lines], "can_undo": self.can_undo}
         del out["holds"]
+        if not self.again:
+            del out["again"]
         return {**out, "file": self.as_file()}
 
     def as_file(self) -> dict[str, Any]:
@@ -182,6 +191,29 @@ def _can_undo(a: Action) -> bool:
     if "restore" not in d:
         return True
     return "after" in d and (d["restore"] != "app" or d.get("target", {}).get("pid") is not None)
+
+
+@dataclass
+class Restart:
+    """A cut-off task the user may start again. `unclear`: what may already
+    have happened, for the user only; the planner never gets it."""
+
+    request: str
+    mode: str
+    app: str
+    typed: bool
+    unclear: list[str]
+
+
+def restart(journal: Journal, task: str) -> Restart | None:
+    """None: not the user's own words, not all of them, or it was not cut off."""
+    actions = journal.task(task)
+    d = next((a.data for a in actions if a.kind == TASK), {})
+    r = d.get("restart")
+    if d.get("outcome") != "interrupted" or not isinstance(r, dict) or not d.get("request"):
+        return None
+    unclear = [x.text for x in build(journal, task).lines if x.state == "unclear"]
+    return Restart(d["request"], r["mode"], r["app"], bool(r.get("typed")), unclear)
 
 
 def build(journal: Journal, task: str) -> Receipt:

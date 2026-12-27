@@ -33,6 +33,7 @@ public enum EventType {
     public static let undoRestored = "undo.restored"
     public static let undoRequest = "undo.request"
     public static let undoKeep = "undo.keep"
+    public static let taskAgain = "task.again"
     public static let receiptGet = "receipt.get"
     /// The screen was locked or another user took over, or the user is back.
     public static let screenLock = "screen.lock"
@@ -1359,9 +1360,11 @@ public struct Receipt: Codable, Equatable, Sendable {
     public var can_undo: Int
     /// The receipt as a text to save. Nil: an older brain.
     public var file: ReceiptFile?
+    /// Only for a cut-off task: the user may start it again (`task.again`).
+    public var again: Bool?
 
     public init(task: String, request: String, outcome: String, provider: String, local: Bool, sent: [String: Int]?, started: Double,
-                lines: [ReceiptLine], file: ReceiptFile? = nil) {
+                lines: [ReceiptLine], file: ReceiptFile? = nil, again: Bool? = nil) {
         self.task = task
         self.request = request
         self.outcome = outcome
@@ -1372,6 +1375,7 @@ public struct Receipt: Codable, Equatable, Sendable {
         self.lines = lines
         can_undo = lines.filter(\.can_undo).count
         self.file = file
+        self.again = again
     }
 }
 
@@ -1408,7 +1412,7 @@ public struct TaskHold: Codable, Equatable, Sendable {
     public var state: State
 }
 
-/// `receipt.get` and `undo.keep`.
+/// `receipt.get`, `undo.keep` and `task.again`.
 public struct UndoTaskRef: Codable, Equatable, Sendable {
     public var task: String
 

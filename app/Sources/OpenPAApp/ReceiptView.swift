@@ -142,6 +142,16 @@ struct InterruptedCard: View {
                     Spacer(minLength: 0)
                     if more > 0 { Text("\(more) more").font(T.callout).foregroundStyle(Paper.ink2) }
                 }
+                if receipt.again == true {
+                    PaperRule()
+                    if let warning = ReceiptModel.mayHaveHappened(receipt) {
+                        Text(warning).font(T.callout.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                    }
+                    Text(ReceiptModel.againHint).font(T.callout).foregroundStyle(Paper.ink2).fixedSize(horizontal: false, vertical: true)
+                    Button("Start again") { model.startAgain() }.buttonStyle(PaperButton())
+                        .disabled(!model.canStartAgain)
+                        .accessibilityHint(ReceiptModel.mayHaveHappened(receipt) ?? ReceiptModel.againHint)
+                }
             }
         }
         .padding(16).padding(.bottom, 6)

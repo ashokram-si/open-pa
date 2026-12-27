@@ -28,6 +28,7 @@ final class ReceiptModel: ObservableObject {
     var sendPreview: () -> Void = {}
     var sendAskedUndo: (String) -> Void = { _ in }
     var sendKeep: (String) -> Void = { _ in }
+    var sendAgain: (String) -> Void = { _ in }
     var sendDemo: () -> Void = {}
     var sendStop: () -> Void = {}
     /// Asks where to save the file, with this warning in the panel.
@@ -44,6 +45,7 @@ final class ReceiptModel: ObservableObject {
     static let patience: Double = 90
     private var turn = 0
     private var undoing: String?  // the interrupted task being undone
+    private var starting: String?  // the interrupted task being started again
 
     // MARK: From the brain
 
@@ -52,6 +54,7 @@ final class ReceiptModel: ObservableObject {
     func disconnected() {
         available = false
         asking = nil
+        starting = nil
         interrupted = []  // asked again after the next connection
         if working != nil { end(problem: "The connection dropped. Check your apps to see what was undone.") }
     }
@@ -86,7 +89,9 @@ final class ReceiptModel: ObservableObject {
 
     func received(interrupted tasks: [Receipt]) {
         interrupted = tasks
-        guard let first = tasks.first else { return }
+        starting = nil
+        problem = nil
+        guard let first = tasks.first else { return hide() }  // the last one was started again
         announce("\(Self.interruptedTitle). \(first.request)")
         show()
     }
@@ -95,6 +100,10 @@ final class ReceiptModel: ObservableObject {
     func failed(_ why: String) {
         if asking == .waiting, working == nil {  // there is nothing to undo
             asking = nil
+            return tell(why)
+        }
+        if starting != nil {  // the task and its question stay
+            starting = nil
             return tell(why)
         }
         guard working != nil else { return }
@@ -114,6 +123,7 @@ final class ReceiptModel: ObservableObject {
     /// when the card came up is not an answer.
     static let settle = 0.7
     static let previewPatience: Double = 3
+    static let startPatience: Double = 10
 
     /// The shortcut only shows what the last task changed. Pressed again, or
     /// held, it still only shows it.
@@ -206,17 +216,35 @@ final class ReceiptModel: ObservableObject {
     }
 
     func undoInterrupted() {
-        guard available, working == nil, let task = interrupted.first?.task else { return }
+        guard available, working == nil, starting == nil, let task = interrupted.first?.task else { return }
         undoing = task
         begin(.everything(task: task))
         sendUndo(task)
     }
 
     func keepInterrupted() {
-        guard working == nil, let task = interrupted.first?.task else { return }
+        guard working == nil, starting == nil, let task = interrupted.first?.task else { return }
         interrupted.removeFirst()
         sendKeep(task)
         if interrupted.isEmpty, receipt == nil { hide() }
+    }
+
+    var canStartAgain: Bool { available && working == nil && starting == nil && interrupted.first?.again == true }
+
+    /// Only from the user's click. The brain has the words, the mode and the
+    /// app, and answers with the tasks that are left, or why it can't.
+    func startAgain() {
+        guard canStartAgain, let task = interrupted.first?.task else { return }
+        starting = task
+        problem = nil
+        turn += 1
+        let mine = turn
+        hide()  // gives the keyboard back to the user's app
+        after(Self.startPatience) { [weak self] in
+            guard let self, self.turn == mine, self.starting != nil else { return }
+            self.failed("No answer came back. Check if the task is running before you start it again.")
+        }
+        sendAgain(task)
     }
 
     /// The command box offers the demo unless its receipt would take the place
@@ -307,6 +335,16 @@ final class ReceiptModel: ObservableObject {
     static let clearPhrase = "roll back the last task"
 
     static let interruptedTitle = "This task was cut off"
+
+    static let againHint = "Start again uses your own words, from the beginning. Open PA looks at the screen again and asks you everything again."
+
+    /// Said before the user chooses: what may be done twice.
+    static func mayHaveHappened(_ r: Receipt) -> String? {
+        let unclear = r.lines.filter { mark($0) == .unclear }.map(\.text)
+        guard r.again == true, let first = unclear.first else { return nil }
+        let more = unclear.count > 1 ? " (and \(unclear.count - 1) more)" : ""
+        return "Please check first: we can't tell if this happened: \(first)\(more). If you start again, Open PA asks before every change."
+    }
 
     static func count(_ n: Int, _ one: String) -> String { "\(n) \(one)\(n == 1 ? "" : "s")" }
 
