@@ -15,6 +15,7 @@ import json
 import ssl
 import time
 from collections import deque
+from contextlib import suppress
 from typing import Any, AsyncIterator, Sequence
 from urllib.parse import urlencode
 
@@ -115,6 +116,8 @@ class OpenAIRealtimeBackend:
         self._seq = 0
         self.frames_sent = 0
         self.reconnects = 0
+        # A reply is running or asked for; asked for, not begun yet; one more is due after it.
+        self._replying = self._reply_asked = self._reply_due = False
         self._playback = PlaybackMatch() if speak and self.vendor == "openai" else None
 
     def url(self) -> str:
@@ -163,6 +166,7 @@ class OpenAIRealtimeBackend:
         self._images.clear()
         self._crops_since_full = 0
         self.prefers_crops = False  # no full screen in the new conversation yet
+        self._replying = self._reply_asked = self._reply_due = False
 
     async def _send(self, payload: dict) -> None:
         if self._ws is None:
@@ -216,7 +220,28 @@ class OpenAIRealtimeBackend:
                 "item": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": text}]},
             }
         )
-        await self._send({"type": "response.create"})
+        await self._ask_reply()
+
+    async def _ask_reply(self) -> None:
+        """Ask for a reply, or once the running one ends: the API refuses a
+        second reply while one runs. One later reply answers all that came."""
+        if self._replying:
+            self._reply_due = True
+            return
+        self._replying = self._reply_asked = True
+        try:
+            await self._send({"type": "response.create"})
+        except BaseException:
+            self._replying = self._reply_asked = False  # it never left
+            raise
+
+    async def _reply_over(self) -> None:
+        """No reply is running any more: ask for the one that is due."""
+        self._replying = self._reply_asked = False
+        if self._reply_due:
+            self._reply_due = False
+            with suppress(ConnectionClosed):  # the next read reports it
+                await self._ask_reply()
 
     async def send_tool_result(self, call_id: str, name: str, result: dict) -> None:
         await self._send(
@@ -227,7 +252,7 @@ class OpenAIRealtimeBackend:
         )
         # A stopped tool must not start another spoken turn during teardown.
         if result.get("cancelled") is not True:
-            await self._send({"type": "response.create"})
+            await self._ask_reply()
 
     async def events(self) -> AsyncIterator[LiveEvent]:
         spoken: deque[str] = deque(maxlen=64)  # ids of the latest speeches, the newest last
@@ -274,7 +299,10 @@ class OpenAIRealtimeBackend:
                 except ValueError:
                     args = {"_raw": ev.get("arguments")}
                 yield LiveEvent("tool_call", call_id=ev.get("call_id", ""), name=ev.get("name", ""), args=args)
+            elif kind == "response.created":
+                self._replying, self._reply_asked = True, False
             elif kind == "response.done":
+                await self._reply_over()
                 resp = ev.get("response") or {}
                 if resp.get("status") == "cancelled":
                     if self._playback is not None:
@@ -286,6 +314,12 @@ class OpenAIRealtimeBackend:
                 yield LiveEvent("turn_complete", args={"whole": whole} if whole else {})
             elif kind == "error":
                 err = ev.get("error") or {}
+                if self._reply_asked:
+                    if err.get("code") == "conversation_already_has_active_response":
+                        # The server began one on its own just before: ask again when it ends.
+                        self._reply_asked, self._reply_due = False, True
+                    else:
+                        await self._reply_over()  # the asked-for reply never began
                 yield LiveEvent("error", text=str(err.get("code") or err.get("message") or "error"))
 
     async def close(self) -> None:
