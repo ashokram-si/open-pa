@@ -15,6 +15,15 @@ Open PA started from these files, then renamed and changed them. The git history
 
 Comments such as "public #831" refer to issues and pull requests in the Freefall repository, not in Open PA's.
 
+## Freefall pull requests #1706 and #1979
+
+- Source: https://github.com/walidboulanouar/freefall/pull/1706 by sathvik3115 and https://github.com/walidboulanouar/freefall/pull/1979 by sricharan1710, not merged there
+- Copyright: Copyright (c) 2026 their authors and the Freefall contributors
+- Licence: MIT, the same text as [LICENSES/Freefall-MIT.txt](LICENSES/Freefall-MIT.txt)
+- Used in: `clients/app/` (the Windows desktop app), `clients/core/src/ui.rs` and `clients/core/tests/ui_fake.rs`
+
+Smaller parts of them are in `clients/core/src/runner.rs`, `clients/core/src/session.rs`, `src/openpa/cli.py` and `src/openpa/providers/chatgpt.py`.
+
 ## Voice-control-agent (a fork of Freefall)
 
 - Source: https://github.com/aievolutionpl/Voice-control-agent, file `src/freefall/act/windows.py`
@@ -65,4 +74,4 @@ Freefall ported this part to Python and changed it. Open PA uses it only when a 
 
 ## Packages fetched at build time
 
-Python packages are pinned in `scripts/brain-lock.txt` and `scripts/brain-lock-windows.txt`, and Rust crates in `clients/Cargo.lock`. They are not copied into this repository. Each keeps its own licence.
+Python packages are pinned in `scripts/brain-lock.txt` and `scripts/brain-lock-windows.txt`, Rust crates in `clients/Cargo.lock` and `clients/app/shell/Cargo.lock`, and npm packages in `clients/app/ui/package-lock.json`. They are not copied into this repository. Each keeps its own licence.
