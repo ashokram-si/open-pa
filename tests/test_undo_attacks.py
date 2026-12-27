@@ -509,3 +509,16 @@ def test_rows_expire_while_the_brain_keeps_running(monkeypatch, tmp_path):
             assert not ui(b)
 
     asyncio.run(body())
+
+
+def test_an_old_undo_everything_asks_about_everything(monkeypatch, tmp_path):
+    async def body(a):
+        await a.ask("write it", [['type "a"'], ['type "b"'], ['type "c"'], WROTE])
+        monkeypatch.setattr("openpa.server.undoing.OLD_S", -1)
+        a.yes = False
+        said = a.until("say")
+        await a.send("input.text.append", text="undo everything")
+        await said
+        assert "3 changes" in a.confirms[-1]["summary"], a.confirms[-1]
+
+    run(monkeypatch, tmp_path, body)

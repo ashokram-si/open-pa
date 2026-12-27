@@ -2718,7 +2718,7 @@ class Session:
 
         async def run():
             try:
-                if ask_if_old and await self.undo.too_old():
+                if ask_if_old and await self.undo.too_old(scope):
                     text = "Nothing was undone."
                 else:
                     text = await self.undo.run(scope, task)

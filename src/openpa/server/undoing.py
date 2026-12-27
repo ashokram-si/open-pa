@@ -797,21 +797,25 @@ class SessionUndo:
             text += f". The newest: {left[0].reason}" if left[0].reason else "."
         return text.strip() or "There is nothing left to undo there."
 
-    async def too_old(self) -> bool:
+    async def too_old(self, scope: str) -> bool:
         """A spoken "undo" long after the last change probably means
         something else: say what it would undo, and ask."""
-        action = self.journal.last_change() if self.journal is not None else None
+        find = self.journal and (self.journal.last_undoable if scope == "task" else self.journal.last_change)
+        action = find() if find else None
         if action is None or action.klass != j.UNDOABLE or time.time() - action.created < OLD_S:
             return False
         key = uuid.uuid4().hex
         when = time.strftime("%d %b, %H:%M", time.localtime(action.created))
+        n = receipt.build(self.journal, action.task).can_undo if scope == "task" else 1
+        what = "this" if n == 1 else f"{n} changes"
+        newest = "" if n == 1 else "The newest: "
         yes = await self.s.request(
             key,
             "confirm.request",
             60,
             confirm_id=key,
             cmd_id=None,
-            summary=f"Undo this from {when}? {receipt.describe(action)}",
+            summary=receipt.one_line(f"Undo {what} from {when}? {newest}{receipt.describe(action)}", 400),
             countdown_s=60,
             action_class=j.UNDOABLE,
         )
