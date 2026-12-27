@@ -91,20 +91,20 @@ public enum BrainLaunch {
         let place = localEndpoint(url).map { "port \($0.port)" } ?? "the brain's port"
         return "An Open PA brain this app did not start is using \(place), so Open PA did not connect to it. "
             + "Quit that brain, or to use a brain you started yourself, turn off Start the brain automatically "
-            + "in Settings > Brain."
+            + "in Settings > Models."
     }
 
     /// The brain URL's port and the next `count` are all held by other programs.
     public static func portsTakenMessage(port: Int, count: Int) -> String {
         "Port \(port) and the next \(count) are used by other programs (not an Open PA brain), so Open PA's brain "
             + "could not start. Quit one of them (to see which: lsof -nP -iTCP:\(port) -sTCP:LISTEN), "
-            + "or set another port in Settings > Brain."
+            + "or set another port in Settings > Models."
     }
 
     /// What the app says when auto-start is on but the brain it started is
     /// not there to prove itself; it opens no session then.
     public static let ownBrainMissingNote = "The brain Open PA started is not running, so Open PA did not connect. Retry, "
-        + "or to use a brain you started yourself, turn off Start the brain automatically in Settings > Brain."
+        + "or to use a brain you started yourself, turn off Start the brain automatically in Settings > Models."
 
     /// Constant-time comparison of two proofs.
     public static func proofsMatch(_ a: String, _ b: String) -> Bool {
@@ -132,7 +132,7 @@ public enum BrainLaunch {
     public static func externalBrainNote(brainURL: String) -> String {
         let url = URLComponents(string: brainURL.trimmingCharacters(in: .whitespacesAndNewlines))?.url
         let note = url.flatMap(remoteNote).map { $0 + " " } ?? ""
-        return note + "Using the brain already running at \(url.map(displayURL) ?? "the address in Settings > Brain"). "
+        return note + "Using the brain already running at \(url.map(displayURL) ?? "the address in Settings > Models"). "
             + "Open PA did not start it, so it uses its own AI settings and keys, not the ones here."
     }
 
@@ -276,7 +276,7 @@ public enum BrainLaunch {
         return out
     }
 
-    /// The outcome of checking a brain URL from Settings > Brain.
+    /// The outcome of checking a brain URL from Settings > Models.
     public enum URLCheck: Equatable, Sendable {
         case ok(URL)
         /// Not an absolute ws:// or wss:// URL with a host.
@@ -288,7 +288,7 @@ public enum BrainLaunch {
     }
 
     /// Plain `ws` only to this Mac, or to the one LAN host the user allowed
-    /// in Settings > Brain (`allowedLANHost`, compared case-insensitively).
+    /// in Settings > Models (`allowedLANHost`, compared case-insensitively).
     /// Everything else needs `wss`.
     public static func checkSessionURL(_ value: String, allowedLANHost: String? = nil) -> URLCheck {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -322,10 +322,10 @@ public enum BrainLaunch {
     public static func refusal(_ check: URLCheck) -> String? {
         switch check {
         case .ok: return nil
-        case .invalid: return "Enter a valid ws:// or wss:// address in Settings > Brain."
+        case .invalid: return "Enter a valid ws:// or wss:// address in Settings > Models."
         case .plainLANNotAllowed(let host):
             return "Plain ws:// sends your screen unencrypted. To use the brain at \(host) on your network, "
-                + "allow it in Settings > Brain, or use wss://."
+                + "allow it in Settings > Models, or use wss://."
         case .plainRemote:
             return "Plain ws:// works only for this Mac or a local network address you allow. "
                 + "Use wss:// for a brain on another machine."
