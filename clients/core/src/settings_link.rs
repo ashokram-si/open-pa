@@ -145,7 +145,8 @@ mod tests {
     }
 
     fn answer(t: &mut MemTransport, kind: &str, data: Value) {
-        t.send_text(encode(kind, Some("s"), 0.0, 1, &data)).unwrap();
+        // The link may have hung up already, which is what some tests are about.
+        let _ = t.send_text(encode(kind, Some("s"), 0.0, 1, &data));
     }
 
     /// The brain's side of a connection whose other end runs `serve`.
