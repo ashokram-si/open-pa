@@ -25,7 +25,7 @@ import pytest
 from brain_host import as_brain_host
 
 from openpa.commands import Command
-from openpa.safety import gate as g
+from openpa.safety import gate as g, more_shell
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "clients/brain/gate/tests/fixtures/gate_cases.json"
@@ -217,6 +217,13 @@ def test_the_rust_gate_compiles_the_python_patterns():
     assert _rust_raw("PS_STRING") == g._PS_STRING
     assert _rust_raw("WIN_COMMAND_WORD") == g.WIN_COMMAND_WORD.pattern
     assert _rust_raw("WIN_SHELL_WORD") == g.WIN_SHELL_WORD.pattern
+    assert _rust_raw("AGENT_LAUNCHER") == g._AGENT_LAUNCHER.pattern
+    assert _rust_raw("AGENT_SCRIPT") == g._AGENT_SCRIPT.pattern
+    for name in more_shell.PATTERNS:
+        found = getattr(more_shell, name)
+        own = f"MORE_{name.lstrip('_')}"
+        named = {f"{own}_{i}": p for i, p in enumerate(found)} if isinstance(found, tuple) else {own: found}
+        assert {k: _rust_raw(k) for k in named} == {k: p.pattern for k, p in named.items()}
     # The agent patterns (agent.rs) are exported as escaped string literals.
     src = PATTERNS.read_text(encoding="utf-8")
     for name in ("_OPENPA_AGENT", "_CHECKS_OFF", "_QUOTED", "_COMMAND_END", "_CONTINUATION"):

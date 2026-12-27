@@ -233,19 +233,15 @@ pub const WINDOWS_DENY_MORE: &str = r#"(?:
           | start\s++(?:/\w++(?::\w++)?\s++|"[^"\r\n]*+"\s++(?=[^\s/]))*+
         )++
         )[@(\s]{0,64}+(?:&\s*+)?+(?:["'](?:[a-z]:|\$env:\w++)?(?:[^"':\r\n\\/]{0,255}+[\\/]){1,24}|(?:[a-z]:|\$env:\w++)?(?:[^\s;&|(){}<>'":\\/]{0,255}+[\\/]){1,24})?["']?(?:
-            (?:del|erase|rd|rmdir|deltree|diskpart|shutdown|taskkill|bcdedit|cipher\s++/w|
+            (?:del|erase|rd|rmdir|deltree|diskpart|shutdown|taskkill|bcdedit|
                remove-item|ri|rm|clear-disk|initialize-disk|format-volume|remove-partition|
                remove-volume|stop-computer|restart-computer|stop-process|invoke-expression|iex)
                (?:\.exe)?(?=["']?(?:[\s/;&]|$))
           | format(?:\.com|\.exe)?["']?\s++(?:[a-z]:|/)
-          | (?:remove-itemproperty|clear-itemproperty|clear-content|clear-item)(?=\s|$)
-          | (?:rp|clp|clc|cli)(?=\s++["']?(?:-\w|[a-z]++:|[\\/.$%~*]|[\w*?-]++\.\w))
+          | spps(?:\.exe)?\s|cipher(?:\.exe)?[\"']?\s+/w|kill(?:\.exe)?\s+(?:-(?:id|name|inputobject|force|f)\b|\d+\s*(?:$|[;&|)'\"\r\n]))|remove-itemproperty\b|clear-(?:content|item|itemproperty|recyclebin)\b|(?:rp|clp|clc|cli)(?=\s++[\"']?(?:-\w|[a-z]++:|[\\/.$%~*]|[\w*?-]++\.\w))|robocopy(?:\.exe)?[\"']?\s[^;&|\r\n]*?\s/(?:mir|purge|move?)\b|wmic(?:\.exe)?[\"']?\s[^;&|\r\n]*?\b(?:delete\b|call\s++[\"']?(?:terminate|uninstall|delete|reboot|shutdown|win32shutdown)\b)
           | sc(?:\.exe)?["']?\s++(?:["']?\\\\[^\s"']++["']?\s++)?+delete\b
           | reg(?:\.exe)?["']?\s++(?:delete|import|restore)\b
           | vssadmin(?:\.exe)?["']?\s++delete\b
-          | wmic(?:\.exe)?["']?\s[^;&|\r\n]*?\b(?:delete\b|call\s++["']?
-               (?:terminate|uninstall|delete|reboot|shutdown|win32shutdown)\b)
-          | robocopy(?:\.exe)?["']?\s[^;&|\r\n]*?\s/(?:mir|purge|move?)(?=\s|["';&|)]|$)
         )
       | \[(?:system\.)?io\.(?:file|directory)\]::(?:delete|move|replace|writeall\w*+)\s*+\(
       | \[(?:system\.)?io\.file\]::create(?:text)?\s*+\(
@@ -255,7 +251,7 @@ pub const WINDOWS_DENY_MORE: &str = r#"(?:
 
 /// `openpa.safety.gate.WIN_MORE_WORD` (re.I): without one, WINDOWS_DENY_MORE
 /// is not run on a reading.
-pub const WIN_MORE_WORD: &str = r#"del|erase|rd|rm|ri|diskpart|shutdown|taskkill|bcdedit|cipher|disk|format|volume|partition|computer|process|expression|iex|content|item|rp|cl[cip]|sc|reg|vssadmin|wmic|robocopy|io\.|fileio|powershell|pwsh"#;
+pub const WIN_MORE_WORD: &str = r#"del|erase|rd|rm|ri|diskpart|shutdown|taskkill|bcdedit|cipher|disk|format|volume|partition|computer|process|expression|iex|content|item|recycle|spps|kill|rp|cl[cip]|sc|reg|vssadmin|wmic|robocopy|io\.|fileio|powershell|pwsh"#;
 
 /// `openpa.safety.gate._WIN_SPLIT_VAR`: a cmd variable touching a letter.
 pub const WIN_SPLIT_VAR: &str = r#"(?<=[A-Za-z])%[A-Za-z_][\w#$@.{}()-]*+(?::[^%\r\n]*+)?%|%[A-Za-z_][\w#$@.{}()-]*+(?::[^%\r\n]*+)?%(?=[A-Za-z])|(?<=[A-Za-z])![A-Za-z_][\w#$@.{}()-]*+(?::[^!\r\n]*+)?!|![A-Za-z_][\w#$@.{}()-]*+(?::[^!\r\n]*+)?!(?=[A-Za-z])"#;
@@ -289,3 +285,81 @@ pub const COMMAND_END: &str = "[;&|`)\u{3}\\\u{a}\\\u{b}\\\u{c}\\\u{d}\u{1c}\u{1
 
 /// `openpa.safety.gate._CONTINUATION`, as written (no flags).
 pub const CONTINUATION: &str = "\\\\[\u{3}\\\u{a}\\\u{b}\\\u{c}\\\u{d}\u{1c}\u{1d}\u{1e}\u{85}\u{2028}\u{2029}]";
+
+/// `openpa.safety.gate._AGENT_LAUNCHER` (re.I).
+pub const AGENT_LAUNCHER: &str = r#"(?<![^\s"'`;&|(])(?:"[^"\r\n]*[\\/]|'[^'\r\n]*[\\/]|(?:[^\s"'`;&|\\/]*+[\\/])*+)(?:pythonw?[\d.]*|pyw?)(?:\.exe)?["']?(?:\s+-(?!m\s)[\w.-]++)*+\s+(?=-m\s+openpa)"#;
+
+/// `openpa.safety.gate._AGENT_SCRIPT` (re.I).
+pub const AGENT_SCRIPT: &str = r#"(?<=openpa)\.(?:cmd|bat)(?=["']?\s)"#;
+
+/// `openpa.safety.more_shell._FETCH` (re.I).
+pub const MORE_FETCH: &str = r#"\b(?:curl|wget)\b"#;
+
+/// `openpa.safety.more_shell._EMPTY` (no flags).
+pub const MORE_EMPTY: &str = r#"\$[@*]|\$\{[@*]\}|``"#;
+
+/// `openpa.safety.more_shell._QUOTED_PAREN` (no flags).
+pub const MORE_QUOTED_PAREN: &str = r#"'[()]'|["][()]["]"#;
+
+/// `openpa.safety.more_shell._INNER_SUBSTITUTION` (no flags).
+pub const MORE_INNER_SUBSTITUTION: &str = r#"\$\([^()\r\n`]*+\)"#;
+
+/// `openpa.safety.more_shell._OTHER_FETCH` (re.I | re.A).
+pub const MORE_OTHER_FETCH: &str = r#"(?<![\w.-])(?:wget2|curlie|xhs?|https?|aria2c)(?=\s)"#;
+
+/// `openpa.safety.more_shell._OTHER_SHELL` (re.I | re.M | re.A).
+pub const MORE_OTHER_SHELL: &str = r#"((?:^|[|;&(]|\bxargs|\bsudo|\benv|\bexec|\bnohup)\s*(?:[^\s|;&()<>`'\"/]*+/)*+)(?:r?bash|r?ksh|oksh|lksh|pdksh|osh|ysh|hush|xonsh|elvish|nu|nushell)(?=\s|$|[;&|)])"#;
+
+/// `openpa.safety.more_shell._INTERPRETER` (re.I | re.A).
+pub const MORE_INTERPRETER: &str = r#"(?<![\w.-])(?:(pythonw?[\d.]*|pyw?)|(perl[\d.]*|ruby)|(node(?:js)?)|(php[\d.]*)|(osascript))(?:\.exe)?(?=\s)"#;
+
+/// `openpa.safety.more_shell._VALUE_OPTIONS`[0] (re.I | re.A).
+pub const MORE_VALUE_OPTIONS_0: &str = r#"(?:\s+--(?!eval|print|command)[\w-]+=[^\s;&|()]+|\s+-(?:[wx]\s+|\d[\d.]*(?:-\d+)?(?=\s|$))(?:(?<=\s)[^\s;&|()-][^\s;&|()]*)?)"#;
+
+/// `openpa.safety.more_shell._VALUE_OPTIONS`[1] (re.I | re.A).
+pub const MORE_VALUE_OPTIONS_1: &str = r#"(?:\s+--(?!eval|print|command)[\w-]+=[^\s;&|()]+|\s+-(?-i:[IrE])\s+[^\s;&|()-][^\s;&|()]*)"#;
+
+/// `openpa.safety.more_shell._VALUE_OPTIONS`[2] (re.I | re.A).
+pub const MORE_VALUE_OPTIONS_2: &str = r#"(?:\s+--(?!eval|print|command)[\w-]+=[^\s;&|()]+|\s+(?:-r|--(?:require|import|loader))\s+[^\s;&|()-][^\s;&|()]*)"#;
+
+/// `openpa.safety.more_shell._VALUE_OPTIONS`[3] (re.I | re.A).
+pub const MORE_VALUE_OPTIONS_3: &str = r#"(?:\s+--(?!eval|print|command)[\w-]+=[^\s;&|()]+|\s+-[dcz]\s+[^\s;&|()-][^\s;&|()]*)"#;
+
+/// `openpa.safety.more_shell._VALUE_OPTIONS`[4] (re.I | re.A).
+pub const MORE_VALUE_OPTIONS_4: &str = r#"(?:\s+--(?!eval|print|command)[\w-]+=[^\s;&|()]+|\s+-l\s+[^\s;&|()-][^\s;&|()]*)"#;
+
+/// `openpa.safety.more_shell._FLAG` (re.I | re.A).
+pub const MORE_FLAG: &str = r#"\s+--?(?![cemrp](?:\s|$))[\w.-]+(?=\s|$|[;&|)])"#;
+
+/// `openpa.safety.more_shell.UNIX_DENY` (re.I | re.M).
+pub const MORE_UNIX_DENY: &str = r#"(?:^|[;&|(`\s/])dd\s(?:(?!\bdd\b)[^;&|\r\n])*?\b(?:if|of)=|(?:^|[;&|(`\s/])(?:mke2fs|mkdosfs|mkntfs|mkswap|blkdiscard)\s|(?:^|[;&|(`\s/])wipefs\s(?:(?!\bwipefs\b)[^;&|\r\n])*?(?<=\s)(?:-[a-z]*a|--all\b)|\bdiskutil\s+(?:secureerase|zerodisk|randomdisk|reformat|partitiondisk|apfs\s+delete)|(?:^|[;&|(`\s/])find\s(?:(?!\bfind\b)[^;&|\r\n])*?\s(?:-delete(?=\s|$|[;&|)])|-(?:exec|execdir|ok)\s+(?:/\S*/)?(?:rm|shred)\b)|\beval\s+[\"']?(?:\$\s*\(|`)[^)`\r\n]*\bbase64\b|\b(?:curl|wget)\b(?:(?!\b(?:curl|wget)\b)[^\r\n])*?\|\s*(?:\S*/)?(?:python[0-9.]*|perl[0-9.]*|ruby|node(?:js)?|php[0-9.]*|osascript|pwsh|powershell)\s*(?:[0-9]?<\s*/(?:dev/stdin|dev/fd/0|proc/self/fd/0)|[0-9]?<&\s*0|(?:<\s*)?<\s*\(\s*cat\s*\))|(?:^|[;&|(`\s/])(?:chmod|chown|chgrp)\s+(?:-\S+\s+)*(?:-[a-z]*r[a-z]*|--recursive)\s+(?:-\S+\s+)*\S+\s+(?:/|~|\$home|/(?:etc|usr|bin|sbin|var|lib|system|library|applications|users|home|private|opt)/?)[*]?(?=\s|$|[;&|)])|(?:^|[;&|(`\s/])truncate\s(?:(?!\btruncate\b)[^;&|\r\n])*?(?<=\s)/(?:etc|usr|bin|sbin|var|lib|system|library|private|dev)/|(?:^|[;&|(`\s/])mv\s+(?:-\S+\s+)*(?:/|~|\$home|/(?:etc|usr|bin|sbin|var|lib|system|library|applications|users|home|private)/?)[*]?\s"#;
+
+/// `openpa.safety.more_shell.WINDOWS_DENY` (re.I | re.M).
+pub const MORE_WINDOWS_DENY: &str = r#"(?:^|[;&|({'\"\r\n]|\b(?:cmd|powershell|pwsh)(?:\.exe)?[\"']?(?:\s+[-/][\w:]+)*\s+|\b(?:start|call)\s+)\s*+[@'\"]?(?:[^\s;&|(){}<>'\":]*[\\/])?(?:spps(?:\.exe)?\s|cipher(?:\.exe)?[\"']?\s+/w|kill(?:\.exe)?\s+(?:-(?:id|name|inputobject|force|f)\b|\d+\s*(?:$|[;&|)'\"\r\n]))|remove-itemproperty\b|clear-(?:content|item|itemproperty|recyclebin)\b|(?:rp|clp|clc|cli)(?=\s++[\"']?(?:-\w|[a-z]++:|[\\/.$%~*]|[\w*?-]++\.\w))|robocopy(?:\.exe)?[\"']?\s[^;&|\r\n]*?\s/(?:mir|purge|move?)\b|wmic(?:\.exe)?[\"']?\s[^;&|\r\n]*?\b(?:delete\b|call\s++[\"']?(?:terminate|uninstall|delete|reboot|shutdown|win32shutdown)\b))"#;
+
+/// `openpa.safety.more_shell.WINDOWS_ASK` (re.I | re.M).
+pub const MORE_WINDOWS_ASK: &str = r#"(?:^|[;&|({'\"\r\n]|\b(?:cmd|powershell|pwsh)(?:\.exe)?[\"']?(?:\s+[-/][\w:]+)*\s+|\b(?:start|call)\s+)\s*+[@'\"]?(?:[^\s;&|(){}<>'\":]*[\\/])?(?:(?:stop|restart|suspend|remove|set)-service\b|spsv\s|sc(?:\.exe)?\s+(?:['\"]?\\\\[^\s'\"]+['\"]?\s+)?(?:stop|pause|config)\s|net1?(?:\.exe)?\s+(?:stop|pause)\s|wmic(?:\.exe)?\s[^;&|\r\n]*?\bcall\s+(?:stopservice|pauseservice|changestartmode)\b|set-content\b|takeown(?:\.exe)?\s+/|icacls(?:\.exe)?\s[^;&|\r\n]*?\s/(?:deny|remove|reset|setowner|grant|restore|setintegritylevel|inheritance:r)\b)"#;
+
+/// `openpa.safety.more_shell._PS_CONCAT` (no flags).
+pub const MORE_PS_CONCAT: &str = r#"'\s*\+\s*'|["]\s*\+\s*["]"#;
+
+/// `openpa.safety.more_shell._PS_GET_COMMAND` (re.I).
+pub const MORE_PS_GET_COMMAND: &str = r#"&\s*\(\s*(?:get-command|gcm)\s+(?:-name\s+)?['\"]?([\w-]+)['\"]?\s*\)"#;
+
+/// `openpa.safety.more_shell._PS_ASSIGN` (no flags).
+pub const MORE_PS_ASSIGN: &str = r#"\$(?:\{[^\r\n{}]+\}|[\w:]+)\s*=(?!=)\s*"#;
+
+/// `openpa.safety.more_shell._PS_CALLS_NAME` (no flags).
+pub const MORE_PS_CALLS_NAME: &str = r#"&\s*[($]"#;
+
+/// `openpa.safety.more_shell._CMD_FOR` (re.I).
+pub const MORE_CMD_FOR: &str = r#"\bfor\s+(?:/\w\s+)?(?:[^\s%;&|]+\s+)?%{1,2}\w\s[^;&|\r\n]*?\bdo\s+"#;
+
+/// `openpa.safety.more_shell._CMD_IF` (re.I).
+pub const MORE_CMD_IF: &str = r#"\bif\s+(?:/i\s+)?(?:not\s+)?(?:exist\s+(?:\"[^\"\r\n]*\"|\S+)|defined\s+\w+|errorlevel\s+\d+|[^\s=]+==[^\s;&|]+|\S+\s+(?:equ|neq|lss|leq|gtr|geq)\s+\S+)\s+"#;
+
+/// `openpa.safety.more_shell._QUOTED_EXE` (no flags).
+pub const MORE_QUOTED_EXE: &str = r#"(?:"[^"'\r\n]*[\\/](?=[^"'\r\n]*")|'[^"'\r\n]*[\\/](?=[^"'\r\n]*'))([\w-]+(?:\.exe|\.com)?)["']"#;
+
+/// `openpa.safety.more_shell._DOUBLE_DASH` (re.I).
+pub const MORE_DOUBLE_DASH: &str = r#"(?<=\s)--(?=[a-z])"#;

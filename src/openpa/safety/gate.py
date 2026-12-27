@@ -718,24 +718,17 @@ _WIN_FOLDER = (
     rf"""(?:["']{_WIN_DRIVE}(?:[^"':\r\n\\/]{{0,255}}+[\\/]){{1,24}}"""
     rf"""|{_WIN_DRIVE}(?:[^\s;&|(){{}}<>'":\\/]{{0,255}}+[\\/]){{1,24}})?["']?"""
 )
-# An argument that is a path or a switch, so "cli tools" stays prose.
-_WIN_PATH_ARG = r"""(?=\s++["']?(?:-\w|[a-z]++:|[\\/.$%~*]|[\w*?-]++\.\w))"""
-_WIN_REST = r"[^;&|\r\n]*?"
 WINDOWS_DENY_MORE = re.compile(
     rf"""{_WIN_POSITION}{_WIN_FOLDER}(?:
-            (?:del|erase|rd|rmdir|deltree|diskpart|shutdown|taskkill|bcdedit|cipher\s++/w|
+            (?:del|erase|rd|rmdir|deltree|diskpart|shutdown|taskkill|bcdedit|
                remove-item|ri|rm|clear-disk|initialize-disk|format-volume|remove-partition|
                remove-volume|stop-computer|restart-computer|stop-process|invoke-expression|iex)
                (?:\.exe)?(?=["']?(?:[\s/;&]|$))
           | format(?:\.com|\.exe)?["']?\s++(?:[a-z]:|/)
-          | (?:remove-itemproperty|clear-itemproperty|clear-content|clear-item)(?=\s|$)
-          | (?:rp|clp|clc|cli){_WIN_PATH_ARG}
+          | {more_shell.WINDOWS_DATA_LOSS}
           | sc(?:\.exe)?["']?\s++(?:["']?\\\\[^\s"']++["']?\s++)?+delete\b
           | reg(?:\.exe)?["']?\s++(?:delete|import|restore)\b
           | vssadmin(?:\.exe)?["']?\s++delete\b
-          | wmic(?:\.exe)?["']?\s{_WIN_REST}\b(?:delete\b|call\s++["']?
-               (?:terminate|uninstall|delete|reboot|shutdown|win32shutdown)\b)
-          | robocopy(?:\.exe)?["']?\s{_WIN_REST}\s/(?:mir|purge|move?)(?=\s|["';&|)]|$)
         )
       | \[(?:system\.)?io\.(?:file|directory)\]::(?:delete|move|replace|writeall\w*+)\s*+\(
       | \[(?:system\.)?io\.file\]::create(?:text)?\s*+\(
@@ -747,7 +740,7 @@ WINDOWS_DENY_MORE = re.compile(
 # A match of WINDOWS_DENY_MORE holds one of these; without one it is not run.
 WIN_MORE_WORD = re.compile(
     r"del|erase|rd|rm|ri|diskpart|shutdown|taskkill|bcdedit|cipher|disk|format|volume|partition|computer|"
-    r"process|expression|iex|content|item|rp|cl[cip]|sc|reg|vssadmin|wmic|robocopy|"
+    r"process|expression|iex|content|item|recycle|spps|kill|rp|cl[cip]|sc|reg|vssadmin|wmic|robocopy|"
     r"io\.|fileio|powershell|pwsh",
     re.I,
 )
@@ -3084,7 +3077,7 @@ class SafetyGate:
         # After the agent deny: "sc stop WinDefend && openpa run
         # --yes-live x" is refused, not asked.
         if self.platform == "windows" and windows_asks(text):
-            return Verdict("confirm", DEFENDER_REASON)
+            return Verdict("confirm", DEFENDER_REASON, force=True)
         if self.platform == "windows" and more_shell.windows_asks(more_shell.plain_windows(text)):
             return Verdict("confirm", more_shell.ASK_REASON, force=True)
         if agent == "confirm":

@@ -48,7 +48,7 @@ fn deny_re() -> &'static Fancy {
             ignore_case: true,
             multiline: true,
             verbose: false,
-            dotall: false,
+            ..Flags::default()
         };
         build(&translate(pypatterns::DENY_TEXT, flags))
     })
@@ -61,7 +61,7 @@ fn windows_deny_re() -> &'static Fancy {
             ignore_case: true,
             multiline: false,
             verbose: true,
-            dotall: false,
+            ..Flags::default()
         };
         build(&translate(pypatterns::WINDOWS_DENY_TEXT, flags))
     })
@@ -74,7 +74,7 @@ fn windows_deny_v1_re() -> &'static Fancy {
             ignore_case: true,
             multiline: false,
             verbose: true,
-            dotall: false,
+            ..Flags::default()
         };
         build(&translate(pypatterns::WINDOWS_DENY_TEXT_V1, flags))
     })
@@ -87,7 +87,7 @@ fn windows_anywhere_re() -> &'static Fancy {
             ignore_case: true,
             multiline: false,
             verbose: true,
-            dotall: false,
+            ..Flags::default()
         };
         build(&translate(pypatterns::WINDOWS_DENY_TEXT_ANYWHERE, flags))
     })
@@ -201,7 +201,7 @@ fn windows_extra_re(pattern: &'static str, cell: &'static OnceLock<Fancy>) -> &'
             ignore_case: true,
             multiline: false,
             verbose: true,
-            dotall: false,
+            ..Flags::default()
         };
         build(&translate(pattern, flags))
     })
@@ -235,7 +235,7 @@ fn ignore_case_re(pattern: &'static str, cell: &'static OnceLock<Fancy>) -> &'st
             ignore_case: true,
             multiline: false,
             verbose: false,
-            dotall: false,
+            ..Flags::default()
         };
         build(&translate(pattern, flags))
     })
@@ -261,7 +261,7 @@ fn plain_re(pattern: &'static str, cell: &'static OnceLock<Fancy>) -> &'static F
             ignore_case: false,
             multiline: false,
             verbose: false,
-            dotall: false,
+            ..Flags::default()
         };
         build(&translate(pattern, flags))
     })
@@ -424,7 +424,7 @@ fn windows_ask_re() -> &'static Fancy {
             ignore_case: true,
             multiline: false,
             verbose: false,
-            dotall: false,
+            ..Flags::default()
         };
         build(&translate(pypatterns::WINDOWS_ASK_TEXT, flags))
     })
