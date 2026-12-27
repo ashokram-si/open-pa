@@ -109,6 +109,10 @@ struct UndoReader<Node: UndoNode> {
         var prepared: UndoPrepared
         /// Typing into a formatted text (nil for everything else).
         var insertion: UndoInsertion?
+        /// The new value the brain was told after the action.
+        var told: JSONValue?
+        /// Undo has put it back.
+        var undone = false
     }
 
     static var maxText: Int { 100_000 }
@@ -530,8 +534,10 @@ struct UndoReader<Node: UndoNode> {
                   name(n, info) == t.label else { return nil }
             return n
         }
+        // The control itself is still there, and this is another one like it.
+        if let known, known.undoInfo() != nil { return found.first { $0.undoSame(known) } }
         if found.count == 1 { return found[0] }
-        return known.flatMap { k in found.first { $0.undoSame(k) } }
+        return nil
     }
 
     // MARK: - Reading
