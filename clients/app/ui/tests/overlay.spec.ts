@@ -222,6 +222,11 @@ describe('PillApp approval card', () => {
     expect(w.get('[data-action="now"]').text()).toBe('Do it')
   })
 
+  it('keeps line breaks only in the words to type', async () => {
+    const { w } = await open()
+    expect(w.findAll('.exact').map((x) => x.classes().includes('typed'))).toEqual([false, false, true])
+  })
+
   it('asks a plain question when it can be undone, and stays a pill without details', async () => {
     expect((await open({ class: 'undoable' })).w.text()).toContain('Is this OK?')
     const plain = await open({ class: 'undoable', target: '', content: '' } as never)

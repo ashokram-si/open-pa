@@ -24,12 +24,13 @@ export function isStamped(r: Receipt): boolean {
 export const changes = (n: number): string => (n === 1 ? t('undo.changes.one') : format('undo.changes.many', { n }))
 
 export function ending(r: Receipt): string | null {
-  const key = { stopped: 'stopped', failed: 'failed', interrupted: 'interrupted', 'still running': 'running' }[r.outcome]
+  const key = { stopped: 'stopped', failed: 'failed', interrupted: 'interrupted', 'still running': 'running', paused: 'paused', 'not recorded': 'unsaved' }[r.outcome]
   return key ? t('receipt.end.' + key) : null
 }
 
 export function ai(r: Receipt): string {
   if (['', 'no AI', 'none'].includes(r.provider)) return t('receipt.ai.none')
+  if (r.provider === 'not known') return t('receipt.ai.unknown')
   return r.local ? format('receipt.ai.local', { name: r.provider }) : r.provider
 }
 

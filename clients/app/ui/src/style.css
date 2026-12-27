@@ -197,7 +197,9 @@ body:has(.paper-room), body:has(.pill-room) { background: transparent; }
 .paper dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; font-size: 12px; align-items: baseline; }
 .paper dt { color: var(--ink2); }
 .paper #pill-what { gap: 8px 12px; }
-.paper .exact { font-size: 13px; font-weight: 600; white-space: pre-wrap; }
+.paper .exact { font-size: 13px; font-weight: 600; }
+/* Only the text to type keeps its line breaks. */
+.paper .exact.typed { white-space: pre-wrap; }
 /* Fades out at the bottom, so it never looks complete when it isn't. */
 .paper .scrolls { overflow-y: auto; padding-bottom: 26px; mask: linear-gradient(#000 calc(100% - 26px), #0000); }
 .paper .exact.scrolls { max-height: 118px; }

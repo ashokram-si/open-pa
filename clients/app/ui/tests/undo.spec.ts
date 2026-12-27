@@ -182,10 +182,16 @@ describe('the words', () => {
   it('never claims more about AI and sending than was counted', () => {
     expect(ai(receipt({ provider: 'no AI' }))).toBe('No AI used')
     expect(ai(receipt({ provider: 'Ollama', local: true }))).toBe('Ollama, on this computer')
-    expect(sent(receipt({ local: true }))).toBe('Nothing left this computer')
+    expect(sent(receipt({ local: true }))).toBe('Nothing was sent to an AI service')
     expect(sent(receipt({ sent: null }))).toBe('Not counted, the task was cut off')
     expect(sent(receipt({ sent: { requests: 0 } }))).toBe('Nothing')
     expect(ending(receipt({ outcome: 'interrupted' }))).toBe('Cut off before the end.')
+    expect(ending(receipt({ outcome: 'paused' }))).toContain('Paused')
+    expect(ending(receipt({ outcome: 'not recorded' }))).toBe('How it ended was not saved.')
+    // Nobody wrote it down: that is not "No AI used".
+    expect(ai(receipt({ provider: 'not known' }))).toBe('Not known')
+    const two = receipt({ provider: 'OpenAI and the pointer server x', sent: { requests: 1, 'live sessions': 2 } })
+    expect([ai(two), sent(two)]).toEqual(['OpenAI and the pointer server x', '2 live sessions, 1 request'])
     expect(ending(receipt())).toBeNull()
   })
 })

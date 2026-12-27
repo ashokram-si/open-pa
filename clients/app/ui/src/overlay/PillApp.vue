@@ -83,7 +83,7 @@ onBeforeUnmount(() => {
         <dl id="pill-what">
           <template v-for="[name, text] in rows" :key="name">
             <dt>{{ name }}</dt>
-            <dd><div class="exact" :class="{ scrolls: scrolls(text!) }" :tabindex="scrolls(text!) ? 0 : undefined">{{ text }}</div></dd>
+            <dd><div class="exact" :class="{ scrolls: scrolls(text!), typed: name === t('approve.text') }" :tabindex="scrolls(text!) ? 0 : undefined">{{ text }}</div></dd>
           </template>
         </dl>
         <hr />

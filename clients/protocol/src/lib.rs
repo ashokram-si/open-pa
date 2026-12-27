@@ -525,14 +525,24 @@ pub struct ConfirmRequest {
     pub confirm_id: String,
     #[serde(default)]
     pub cmd_id: Option<String>,
+    #[serde(deserialize_with = "undo::line")]
     pub summary: String,
     pub countdown_s: f64,
-    /// The exact action (undo sessions): show these four as they are.
+    /// The exact action (undo sessions): show these four as they are. Only
+    /// `content`, the text to type, keeps its line breaks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub action_class: Option<undo::ActionClass>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "undo::some_line"
+    )]
     pub action: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "undo::some_line",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub target: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content: Option<String>,

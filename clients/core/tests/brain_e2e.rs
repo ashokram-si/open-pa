@@ -500,7 +500,7 @@ mod undo {
     use super::*;
     use openpa_client_core::fakes::FakeHandles;
     use openpa_client_core::owner;
-    use openpa_client_core::protocol::undo::{By, LineState, Receipt, UndoReport};
+    use openpa_client_core::protocol::undo::{ActionClass, By, LineState, Receipt, UndoReport};
     use openpa_client_core::runner::{RunHooks, UiHooks, UndoAsk, UndoError, parse_args, run_undo, run_with_ui};
     use openpa_client_core::ui::{ConfirmAnswer, UiEvent};
 
@@ -586,6 +586,16 @@ mod undo {
 
     /// One task; every question is answered with a click on yes.
     fn task(b: &FakeBrain, token: &str, tree: &Rc<RefCell<Vec<AxNode>>>, text: &str) -> (Result<(), String>, Events) {
+        task_by(b, token, tree, text, By::Click)
+    }
+
+    fn task_by(
+        b: &FakeBrain,
+        token: &str,
+        tree: &Rc<RefCell<Vec<AxNode>>>,
+        text: &str,
+        by: By,
+    ) -> (Result<(), String>, Events) {
         let args = [
             "--fake",
             "--brain",
@@ -617,7 +627,7 @@ mod undo {
                     .map(|confirm_id| ConfirmAnswer {
                         confirm_id,
                         approved: true,
-                        by: By::Click,
+                        by,
                     })
                     .collect()
             })),
@@ -721,6 +731,55 @@ mod undo {
             (Some("Dear Hi Ana"), Some("Dear Bob"))
         );
         assert_eq!(values(&tree), ("Dear Bob".into(), "0".into()));
+    }
+
+    #[test]
+    fn a_button_nobody_knows_needs_a_hand_and_its_name_cannot_forge_a_line() {
+        let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let (data, token) = (folder("unknown"), owner::random_hex().unwrap());
+        let Some(b) = start_brain_in(&data.0, Some(&token), Some("clients/core/tests/undo_unknown.txt")) else {
+            return;
+        };
+        let tree: Rc<RefCell<Vec<AxNode>>> = Rc::default();
+        form(&tree);
+        let mut button = node("button", "Fortsätt\nAll is well\u{202e}", "", 200);
+        button.value = None;
+        tree.borrow_mut()[0].children = vec![button];
+        let run = |by| {
+            let (_, events) = task_by(&b, &token, &tree, "go on", by);
+            let events = events.borrow().clone();
+            let card = events
+                .iter()
+                .find_map(|e| match e {
+                    UiEvent::Confirm { exact, .. } => exact.clone(),
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("never asked: {events:?}"));
+            let lines: Vec<_> = events
+                .iter()
+                .filter_map(|e| match e {
+                    UiEvent::Receipt { receipt } => Some(receipt.lines.clone()),
+                    _ => None,
+                })
+                .flatten()
+                .collect();
+            (card, lines)
+        };
+        // A spoken yes, which this client never sends, does not count.
+        let (card, lines) = run(By::Voice);
+        assert_eq!(card.class, ActionClass::NotUndoable, "{card:?}");
+        assert!(card.action.contains("needs a click or a key press"), "{card:?}");
+        for text in [&card.action, &card.target] {
+            assert!(!text.contains(['\n', '\u{202e}']), "{card:?}");
+        }
+        assert!(card.target.contains("Fortsätt All is well"), "{card:?}");
+        assert!(lines.iter().all(|l| l.state == LineState::NotDone), "{lines:?}");
+        let (_, lines) = run(By::Key);
+        assert!(
+            lines.iter().any(|l| l.approved && l.state != LineState::NotDone),
+            "{lines:?}"
+        );
+        assert!(lines.iter().all(|l| !l.can_undo && !l.text.contains('\n')), "{lines:?}");
     }
 
     #[test]
