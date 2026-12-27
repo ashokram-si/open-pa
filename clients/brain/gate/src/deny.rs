@@ -217,6 +217,17 @@ fn windows_launch_re() -> &'static Fancy {
     windows_extra_re(pypatterns::WINDOWS_DENY_LAUNCH, &RE)
 }
 
+fn windows_more_re() -> &'static Fancy {
+    static RE: OnceLock<Fancy> = OnceLock::new();
+    windows_extra_re(pypatterns::WINDOWS_DENY_MORE, &RE)
+}
+
+/// Python `WIN_MORE_WORD`: without one, `WINDOWS_DENY_MORE` cannot match.
+fn windows_more_word_re() -> &'static Fancy {
+    static RE: OnceLock<Fancy> = OnceLock::new();
+    ignore_case_re(pypatterns::WIN_MORE_WORD, &RE)
+}
+
 /// A Python pattern compiled with `re.I` only (`WIN_COMMAND_WORD`, `WIN_SHELL_WORD`).
 fn ignore_case_re(pattern: &'static str, cell: &'static OnceLock<Fancy>) -> &'static Fancy {
     cell.get_or_init(|| {
@@ -352,15 +363,16 @@ fn windows_deny_texts(text: &str) -> Result<Vec<String>, fancy_regex::Error> {
     Ok(out)
 }
 
-/// WINDOWS_DENY_COMMAND and WINDOWS_DENY_LAUNCH on each of
-/// `windows_deny_texts`.
+/// WINDOWS_DENY_COMMAND, WINDOWS_DENY_LAUNCH and WINDOWS_DENY_MORE on each
+/// of `windows_deny_texts`.
 fn windows_extra_search(text: &str) -> Result<bool, fancy_regex::Error> {
     for t in windows_deny_texts(text)? {
         // Both patterns only on a reading with a command word, and the
         // launch pattern only with a shell word too, as Python does.
-        if windows_command_word_re().is_match(&t)?
+        if (windows_command_word_re().is_match(&t)?
             && (windows_command_re().is_match(&t)?
-                || (windows_shell_word_re().is_match(&t)? && windows_launch_re().is_match(&t)?))
+                || (windows_shell_word_re().is_match(&t)? && windows_launch_re().is_match(&t)?)))
+            || (windows_more_word_re().is_match(&t)? && windows_more_re().is_match(&t)?)
         {
             return Ok(true);
         }
