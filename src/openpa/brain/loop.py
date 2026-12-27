@@ -1089,6 +1089,7 @@ class Brain:
         # when this changes while it types (Executor.user_event_count).
         self.takeovers = 0
         self.task_from_partial = False
+        self.outside_task = False  # another program asked (server/tool_calls.py): its words name nothing
         self.typed_task = False  # the task came from a text box, not from speech
         self._done_summary: str | None = None
         self._last_dispatch_t: float | None = None
@@ -1946,7 +1947,7 @@ class Brain:
         # The user's own request, never screen or planner text: only it can
         # let a lock, sleep, log out, restart, shut down or force quit ask
         # instead of being refused (gate.system_check).
-        request = getattr(self, "task", "") or ""
+        request = "" if getattr(self, "outside_task", False) else getattr(self, "task", "") or ""
         return {
             "targets": targets,
             "held": held,

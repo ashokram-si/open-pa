@@ -35,7 +35,9 @@ from ..commands import (
     MAX_ACT_LINES,
     MUTATING,
     Command,
+    Rejected,
     describe_command,
+    parse_file_line,
     parse_line,
     quote,
     visible_controls,
@@ -1964,9 +1966,15 @@ class SessionBrain(Brain):
                 table = await self.elements.wait_for(frame.seq, frame.width, frame.height)
             else:
                 table = self.elements.for_frame(frame.width, frame.height)
-        commands = [parse_line(line, width=frame.width, height=frame.height, elements=table) for line in lines]
+        commands = [
+            self.cfg.files
+            and parse_file_line(line)
+            or parse_line(line, width=frame.width, height=frame.height, elements=table)
+            for line in lines
+        ]
         if any(not isinstance(c, Command) or "\n" in line or "\r" in line for c, line in zip(commands, lines)):
-            raise ValueError("invalid command batch")
+            why = next((f": {c.reason}" for c in commands if isinstance(c, Rejected) and self.outside_task), "")
+            raise ValueError(f"invalid command batch{why}")
         self.task = "Direct commands"
         self._step_start_t = self.clock.now()  # a `wait` in this batch counts from its own lines
         # The gate names what a pixel click lands on from this table (a

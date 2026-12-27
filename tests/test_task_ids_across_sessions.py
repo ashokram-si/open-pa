@@ -63,6 +63,7 @@ async def app_session(hub, tmp, name):
         await send(ws, "session.create", mode="dry-run", modes=["dry-run"], **owner_fields())
         await until(ws, "session.created", brain=f"openpa/{__version__}")
         (s,) = set(hub.sessions) - before
+        s.tool.allowed.add("no name given")  # the user let the program in (test_claude_tool.py)
         yield ws, s
     for _ in range(100):  # the brain drops the session when the socket closes
         if s not in hub.sessions:
@@ -81,6 +82,7 @@ def test_an_id_from_before_a_reconnect_never_answers_for_a_newer_task():
         with socket_dir() as tmp:
             async with app_session(h, tmp, "a") as (_, a):
                 first = a.tasks.add("Open the report", activate=True)
+                a.tool.tasks.add(first.id)
                 a.stopped.add(first.id)
                 status = await control(h, op="task_status", id=first.id)
                 assert status["value"]["state"] == "stopped"
@@ -91,6 +93,7 @@ def test_an_id_from_before_a_reconnect_never_answers_for_a_newer_task():
                 assert gone == {"error": "unknown task: not started in this app session"}
                 # Its first task, with the same title, gets a new id.
                 second = b.tasks.add("Open the report", activate=True)
+                b.tool.tasks.add(second.id)
                 assert second.id != first.id
                 b.tasks.done(second.id)
                 assert await control(h, op="task_status", id=first.id) == gone, "never the newer task"
@@ -136,6 +139,7 @@ def test_an_id_from_before_a_brain_restart_never_answers_for_a_newer_task():
             old = hub()
             async with app_session(old, tmp, "a") as (_, a):
                 first = a.tasks.add("Open the report", activate=True)
+                a.tool.tasks.add(first.id)
                 a.stopped.add(first.id)
                 status = await control(old, op="task_status", id=first.id)
                 assert status["value"]["state"] == "stopped"
@@ -145,6 +149,7 @@ def test_an_id_from_before_a_brain_restart_never_answers_for_a_newer_task():
             async with app_session(fresh, tmp, "a") as (_, b):
                 # Client B's first task, with the same title, gets a new id.
                 second = b.tasks.add("Open the report", activate=True)
+                b.tool.tasks.add(second.id)
                 assert second.id != first.id
                 b.tasks.done(second.id)
                 # Client A never saw the offline interval; its old id must not

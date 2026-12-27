@@ -128,7 +128,7 @@ def scripted(session, statuses, log, hold=None):
     run with status "hold" waits on."""
     made = []
 
-    def brain(provider=None, decider=None, planning=False, model=None):
+    def brain(provider=None, decider=None, planning=False, model=None, outside=False):
         status = statuses[len(made)]
 
         async def go(title):

@@ -121,6 +121,15 @@ File actions run in the brain, so Mac and Windows share one implementation. Only
 
 An approval covers one journal row: action, target, content and screen state. A yes to one file or folder does not cover its folder or what is in it. It works once and expires after 120 seconds. Not undoable actions need a click or a key press, because a voice can come from a video. So does every button the rules do not know, in any language.
 
+## Other programs
+
+`openpa mcp` lets a program such as Claude Code use the running app ([setup](claude-code.md)). It goes through the same gate, limits, journal and receipts. `server/tool_calls.py` holds the only list of what it may do; answering a question and changing a setting are not on it.
+
+- The user says yes to the program first, by click or key. The yes ends with the app session.
+- Its words are never the user's: they name no folder, person or app for the limits, so those ask. They can't ask for a restart or a lock.
+- It may ask for the user's mode or one that touches less, and it can't name the AI.
+- It sees only its own tasks and receipts. An undo it asks for needs a click or a key.
+
 ## What we defend against
 
 | Threat | Defence | What remains |

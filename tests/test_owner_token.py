@@ -96,9 +96,19 @@ def test_mcp_control_still_reaches_the_apps_session(monkeypatch):
                     assert json.loads(await app.recv())["type"] == "session.created"
                 assert (await _create(hub)).code == 1008  # a stranger is refused; the app stays the only session
                 bridge = mcp.Bridge()
-                assert await bridge.call("tasks") == []
+                asked = asyncio.create_task(bridge.call("tasks"))
+                async with asyncio.timeout(3):  # the user lets the program in first (test_claude_tool.py)
+                    while (event := json.loads(await app.recv()))["type"] != "confirm.request":
+                        pass
+                await app.send(
+                    json.dumps(
+                        {"type": "confirm.reply", "data": {"confirm_id": event["data"]["confirm_id"], "approved": True}}
+                    )
+                )
+                assert await asked == []
                 assert bridge.local is None  # the app's session answered, not a local fallback
-                assert await bridge.call("set_mode", mode="dry-run") == {"mode": "dry-run"}
+                with pytest.raises(ValueError, match="Only the user"):
+                    await bridge.call("set_mode", mode="dry-run")
                 assert len(hub.sessions) == 1
 
     asyncio.run(run())
