@@ -5,8 +5,8 @@ to Program Files and added bin\\ to PATH, so to a new user it looked like
 nothing happened. The installer now shows the license, its progress and a
 last page that names the install folder; a Start menu entry starts the brain
 and asks for tasks through a cmd launcher (no new program); and Apps and
-features lists Open PA. The CI and release msi jobs install the built MSI,
-check all of that and remove it (check-msi.ps1). These tests read the files;
+features lists OpenPA. The CI msi job installs the built MSI,
+checks all of that and removes it (check-msi.ps1). These tests read the files;
 the MSI is built and installed on Windows in CI.
 """
 
@@ -26,9 +26,7 @@ WXS_TEXT = (PKG / "OpenPA.wxs").read_text(encoding="utf-8")
 SCRIPT = (PKG / "build-msi.ps1").read_text(encoding="utf-8")
 START = (PKG / "openpa.cmd").read_text(encoding="utf-8")
 CHECK = (PKG / "check-msi.ps1").read_text(encoding="utf-8")
-WORKFLOWS = {
-    name: (ROOT / ".github/workflows" / name).read_text(encoding="utf-8") for name in ("ci.yml", "release.yml")
-}
+WORKFLOW = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
 W = "{http://wixtoolset.org/schemas/v4/wxs}"
 UI = "{http://wixtoolset.org/schemas/v4/wxs/ui}"
 
@@ -320,10 +318,9 @@ def test_the_launcher_stops_when_the_client_fails_and_never_says_ready(tmp_path)
     assert code == 1 and "within a minute" in out and connected not in out and probes == 61 and started
 
 
-def test_ci_and_release_install_check_and_remove_the_msi():
-    for name, text in WORKFLOWS.items():
-        job = re.search(r"(?ms)^  msi:\n(.*?)(?=^  [\w-]+:\n|\Z)", text).group(1)
-        assert job.index("build-msi.ps1") < job.index("check-msi.ps1"), name
+def test_ci_installs_checks_and_removes_the_msi():
+    job = re.search(r"(?ms)^  msi:\n(.*?)(?=^  [\w-]+:\n|\Z)", WORKFLOW).group(1)
+    assert job.index("build-msi.ps1 -HostPython") < job.index("check-msi.ps1 -Msi")
     for needle in (
         'DisplayName -ceq "Open PA"',
         "Start Menu\\Programs\\Open PA.lnk",

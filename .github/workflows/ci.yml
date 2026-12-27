@@ -1,0 +1,400 @@
+# The merge gate, on every pull request and every push to main. Mac and Windows
+# only: the Ubuntu jobs read files and never build or run the app.
+# Branch protection needs one check, `ci-ok`: it fails unless every other job passed.
+# Read-only token, no secrets, no pull_request_target, actions pinned by commit
+# (enforced by `make ci-workflows`).
+#
+# A free account runs 5 macOS jobs at once, so there are exactly 5 of them.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # The project's names, only here (tests/test_ci_gate.py checks them against the tree).
+  CRATE_PREFIX: openpa
+  ENV_PREFIX: OPENPA
+  PRODUCT: OpenPA
+  RUST_TOOLCHAIN: "1.98.1"
+  PYTHONDONTWRITEBYTECODE: "1"
+  CARGO_TERM_COLOR: never
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # ---------------------------------------------------------------- files only (Ubuntu)
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            scripts/ci/requirements-tools.txt
+      - name: Rust toolchain (pinned)
+        run: rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component rustfmt --no-self-update
+      - name: ruff, ruff format, cargo fmt; mypy count (report only)
+        run: make ci-lint
+      - name: Swift source rules
+        run: make ci-swift-lint
+
+  workflows:
+    name: workflows
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: actionlint, zizmor and the workflow policy
+        run: make ci-workflows
+      - name: No machine paths, personal emails or merge conflict markers
+        run: make ci-leaks ci-conflicts
+
+  secrets:
+    name: secrets
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: gitleaks on the full history
+        run: make ci-secrets
+
+  audit:
+    name: audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Rust toolchain (pinned; cargo-deny reads the crate graph with it)
+        run: rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update
+      - name: Known vulnerabilities, licences and sources (pip-audit, cargo-deny)
+        run: make ci-deps ci-licences
+
+  dependency-review:
+    name: dependency-review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: New dependencies with a high advisory or a licence outside the list fail
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec  # v5.0.1
+        with:
+          fail-on-severity: high
+          allow-licenses: MIT, MIT-0, MIT-CMU, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, MPL-2.0, PSF-2.0, Python-2.0, Unicode-3.0, Unlicense, 0BSD, Zlib, CC0-1.0, IJG
+          comment-summary-in-pr: never
+
+  # ---------------------------------------------------------------- Python
+  python-macos:
+    name: python-macos (${{ matrix.shard }}/3)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Tests with coverage
+        env:
+          SHARD: ${{ matrix.shard }}/3
+        run: make ci-python
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: coverage-${{ matrix.shard }}
+          path: .scratch/coverage/coverage-*
+          include-hidden-files: true  # .scratch
+          if-no-files-found: error
+          retention-days: 1
+
+  coverage:
+    name: coverage
+    needs: python-macos
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: coverage-*
+          path: .scratch/coverage
+          merge-multiple: true
+      - name: Coverage floor over all three shards; every risky request still asks
+        run: make ci-coverage ci-recall
+
+  # Tests that cannot pass on Windows yet are skipped one by one in tests/conftest.py.
+  python-windows:
+    name: python-windows (${{ matrix.shard }}/5)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install
+        run: python -m pip install --disable-pip-version-check -e ".[dev]"
+      - name: Tests
+        env:
+          SHARD: ${{ matrix.shard }}/5
+        run: |
+          files=$(python scripts/ci/shard.py "$SHARD")
+          # One argument per file: no test path has a space (shard.py checks).
+          # shellcheck disable=SC2086
+          python -m pytest -p no:cacheprovider $files
+
+  # ---------------------------------------------------------------- Rust
+  # Build caches are saved on main only and read everywhere, so pull requests
+  # cannot fill the 10 GB the repository has.
+  rust-macos:
+    name: rust-macos
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Rust toolchain (pinned)
+        run: rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component clippy --no-self-update
+      - id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            clients/target
+          key: rust-macos-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles('clients/Cargo.lock') }}
+      - name: Clippy (warnings are errors) and every client test, with the real brain
+        env:
+          # The deny patterns' timing guard: a shorter set on pull requests.
+          BACKTRACKING: ${{ github.event_name == 'pull_request' && 'pr' || 'full' }}
+        run: make ci-rust-host
+      - if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            clients/target
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+  rust-windows:
+    name: rust-windows
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Rust toolchain (pinned)
+        run: rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component clippy --no-self-update
+      - id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            clients/target
+          key: rust-windows-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles('clients/Cargo.lock') }}
+      - name: Install the brain for the client tests
+        run: |
+          python -m pip install --disable-pip-version-check -e ".[dev]"
+          echo "${ENV_PREFIX}_PYTHON=$(python -c 'import sys; print(sys.executable)')" >> "$GITHUB_ENV"
+      - name: Clippy (warnings are errors)
+        run: rustup run "$RUST_TOOLCHAIN" cargo clippy --locked --manifest-path clients/Cargo.toml --workspace --all-targets -- -D warnings
+      - name: Every client test, with the real brain
+        run: rustup run "$RUST_TOOLCHAIN" cargo test --locked --manifest-path clients/Cargo.toml
+      - if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            clients/target
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+  # The closest thing to a real PC before one is used: the runner's own Windows
+  # desktop. The client binds to a fixture window, types and presses through UI
+  # Automation, captures the screen and hooks the keyboard.
+  windows-desktop:
+    name: windows-desktop
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Rust toolchain (pinned)
+        run: rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            clients/target
+          key: rust-windows-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles('clients/Cargo.lock') }}
+      - name: Install the brain, and allow the desktop tests
+        run: |
+          python -m pip install --disable-pip-version-check -e ".[dev]"
+          echo "${ENV_PREFIX}_PYTHON=$(python -c 'import sys; print(sys.executable)')" >> "$GITHUB_ENV"
+          echo "${ENV_PREFIX}_WINDOWS_E2E=1" >> "$GITHUB_ENV"
+      # One process per test, as the client runs: its Windows backends start
+      # once per process. Every test runs even when one fails.
+      - name: Fixture window, UI Automation, capture and hooks
+        run: |
+          e2e() { rustup run "$RUST_TOOLCHAIN" cargo test --locked --manifest-path clients/Cargo.toml -p "$CRATE_PREFIX-windows" --test e2e_windows -- "$@"; }
+          tests=$(e2e --list --format terse | sed -n 's/: test$//p')
+          [ -n "$tests" ] || { echo "::error::no desktop tests listed"; exit 1; }
+          failed=""
+          for t in $tests; do
+            echo "== $t"
+            e2e --exact "$t" --test-threads=1 --nocapture || failed="$failed $t"
+          done
+          [ -z "$failed" ] || { echo "::error::failed:$failed"; exit 1; }
+
+  # Built, installed on the runner, checked and removed. Never uploaded or published.
+  msi:
+    name: msi
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      # The same minor version as the Python the MSI bundles (build-msi.ps1).
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Rust toolchain (pinned)
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update
+          echo "RUSTUP_TOOLCHAIN=$RUST_TOOLCHAIN" >> "$GITHUB_ENV"
+      - name: Build the MSI
+        shell: pwsh
+        run: clients/windows/packaging/build-msi.ps1 -HostPython python
+      - name: Install, check and remove the MSI
+        shell: pwsh
+        run: |
+          $msi = @(Get-ChildItem clients/windows/packaging/out -Filter "$env:PRODUCT-*-x64.msi")
+          if ($msi.Count -ne 1) { throw "expected one built MSI, found $($msi.Count)" }
+          # What the package ships: launchers, Start menu entry, PATH, setup pages.
+          python -I scripts/ci/check_msi.py tables $msi[0].FullName
+          if ($LASTEXITCODE -ne 0) { throw "the MSI is incomplete (see above)" }
+          clients/windows/packaging/check-msi.ps1 -Msi $msi[0].FullName
+
+  # ---------------------------------------------------------------- Swift
+  swift:
+    name: swift
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain
+        run: |
+          sw_vers
+          swift --version
+      - name: swift build and swift test
+        run: make ci-swift
+
+  # ---------------------------------------------------------------- the one required check
+  ci-ok:
+    name: ci-ok
+    if: always()
+    needs:
+      - lint
+      - workflows
+      - secrets
+      - audit
+      - dependency-review
+      - python-macos
+      - coverage
+      - python-windows
+      - rust-macos
+      - rust-windows
+      - windows-desktop
+      - msi
+      - swift
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed (dependency-review runs on pull requests only)
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          bad=$(jq -r --arg event "$EVENT" 'to_entries[]
+            | select(.value.result != "success")
+            | select((.key == "dependency-review" and .value.result == "skipped" and $event == "push") | not)
+            | "\(.key): \(.value.result)"' <<< "$NEEDS")
+          [ -z "$bad" ] || { echo "$bad"; exit 1; }

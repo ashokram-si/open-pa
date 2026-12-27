@@ -1,6 +1,5 @@
-"""One version for a release: every copy matches pyproject.toml, and the Release
-workflow refuses a tag that does not. A copy that lags makes a release that
-reports the wrong version (openpa --version, the MSI, the Mac updater)."""
+"""One version for a release: every copy matches pyproject.toml. A copy
+that lags makes a release that reports the wrong version (openpa --version, the MSI, the Mac updater)."""
 
 from __future__ import annotations
 
@@ -61,13 +60,3 @@ def test_the_msi_build_defaults_to_it():
 def test_the_msi_check_example_names_it():
     script = (ROOT / "clients" / "windows" / "packaging" / "check-msi.ps1").read_text(encoding="utf-8")
     assert re.findall(r"out/OpenPA-(\d+\.\d+\.\d+)-x64\.msi", script) == [VERSION]
-
-
-def test_the_release_workflow_refuses_a_tag_for_another_version():
-    text = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
-    job = re.search(r"(?ms)^  version:\n(.*?)(?=^  [\w-]+:\n)", text)
-    assert job, "no version job in release.yml"
-    assert "pyproject.toml" in job.group(1) and "GITHUB_REF_NAME" in job.group(1)
-    for build in ("dmg", "msi"):
-        m = re.search(rf"(?ms)^  {build}:\n(.*?)(?=^  [\w-]+:\n)", text)
-        assert m and re.search(r"^    needs: \[?version\]?$", m.group(1), re.M), f"{build} must need version"
