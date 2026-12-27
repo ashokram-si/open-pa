@@ -146,7 +146,8 @@ def next_step(exc: BaseException) -> str | None:
     """What the user can do about a failed model call, in one sentence."""
     for e in _chain(exc):
         status = _status(e)
-        if status in (401, 403):
+        # Google answers a wrong key with 400 ("API key not valid").
+        if status in (401, 403) or (status == 400 and "api key" in str(e).lower()):
             return "Re-enter the key in Settings > Models (or check the key variable for the command line)."
         if status == 429:
             return "Wait a minute or pick another model."

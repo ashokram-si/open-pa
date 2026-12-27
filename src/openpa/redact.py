@@ -149,10 +149,12 @@ def configured_secrets() -> list[str]:
     (`+`, `/`, `=` in a base64 key), so that form is scrubbed as well."""
     from urllib.parse import quote
 
+    from .config import clean_key
+
     values: set[str] = set()
     for name in _secret_env_names():
         value = os.environ.get(name, "")
-        for v in (value, value.strip()):
+        for v in (value, value.strip(), clean_key(value)):
             values.add(v)
             values.add(quote(v, safe=""))
     return sorted((v for v in values if len(v) >= _MIN_SECRET_LEN), key=len, reverse=True)
