@@ -28,7 +28,26 @@ def lucky(make, n):
 
 
 TIME = lucky(str, 1718000000000)
+DATES = {
+    "Android": lucky(lambda i: f"Screenshot_20240611-14{i}", 2500),
+    "Windows": lucky(lambda i: f"Screenshot 2024-06-11 14{i}", 2500),
+    "Signal": lucky(lambda i: f"signal-2024-06-11-14{i}", 2500),
+    "Signal with milliseconds": lucky(lambda i: f"signal-2024-06-11-14-25-30-{i}", 100),
+    "a camera": lucky(lambda i: f"202406111425{i}", 10),
+    "a second copy": lucky(lambda i: f"20240611-14{i} 2", 2500),
+}
 OTHERS = {
+    "month 13": lucky(lambda i: f"20241311-14{i}", 2500),
+    "30 February": lucky(lambda i: f"20240230-14{i}", 2500),
+    "hour 24": lucky(lambda i: f"20240611-24{i}", 2500),
+    "the year 2000": lucky(lambda i: f"20000611-14{i}", 2500),
+    "the year 2034": lucky(lambda i: f"20340611-14{i}", 2500),
+    "18 digits": lucky(lambda i: f"20240611142530{i}", 1000),
+    "a received file": lucky(lambda i: f"received_1234567890123{i}", 100),
+    "a Mir card": lucky(lambda i: f"2200061114253{i}", 100),
+    "a Mastercard": lucky(lambda i: f"2221061114253{i}", 100),
+    "15 digits of an old enRoute card": lucky(lambda i: f"201406111425{i}", 300),
+    "said to be a card, with a date": "card 20240611-142530",
     "14 digits": lucky(str, 17180000000000),
     "13 digits of an old Visa card": lucky(str, 4222222222000),
     "13 digits from 2 on": lucky(str, 2000000000000),
@@ -71,6 +90,13 @@ def test_a_photo_named_by_its_time_is_an_ordinary_file(monkeypatch, tmp_path, ho
             assert (await undo(a, "task"))["undone"] == 4 and tree(home) == before
 
     asyncio.run(body())
+
+
+@pytest.mark.parametrize("name", DATES.values(), ids=DATES)
+def test_a_name_with_its_date_and_time_is_ordinary(place, tmp_path, name):
+    assert is_secret(name)  # as typed text nothing changed
+    row = place.rename("t", tmp_path / "in" / "a.jpg", f"{name}.jpg")
+    assert row.state == j.DONE and row.data["dst"].endswith(f"{name}.jpg")
 
 
 @pytest.mark.parametrize("name", OTHERS.values(), ids=OTHERS)
