@@ -49,6 +49,14 @@ pub mod ev {
     pub const UNDO_KEEP: &str = "undo.keep";
     pub const RECEIPT_GET: &str = "receipt.get";
     pub const DEMO_START: &str = "demo.start";
+    /// The AI settings screen (protocol/README.md, "AI providers"), on the
+    /// settings connection.
+    pub const PROVIDERS_LIST: &str = "providers.list";
+    pub const PROVIDERS_SET: &str = "providers.set";
+    pub const PROVIDERS_CONSENT: &str = "providers.consent";
+    pub const PROVIDERS_CHECK: &str = "providers.check";
+    pub const OLLAMA_PULL: &str = "ollama.pull";
+    pub const OLLAMA_CANCEL: &str = "ollama.cancel";
     // brain -> client
     pub const SESSION_CREATED: &str = "session.created";
     pub const LABEL_UPDATED: &str = "computer.label.updated";
@@ -82,12 +90,16 @@ pub mod ev {
     pub const UNDO_REPORT: &str = "undo.report";
     pub const UNDO_RECOVER: &str = "undo.recover";
     pub const RECEIPT_SHOW: &str = "receipt.show";
+    pub const PROVIDERS_STATE: &str = "providers.state";
+    pub const PROVIDERS_CHECKED: &str = "providers.checked";
+    pub const PROVIDERS_NOTICE: &str = "providers.notice";
+    pub const OLLAMA_PROGRESS: &str = "ollama.progress";
     /// What push to talk heard, and whether it runs. Sent only to clients
     /// with the `speech.heard` capability.
     pub const SPEECH_HEARD: &str = "speech.heard";
 }
 
-pub const CLIENT_TO_BRAIN: [&str; 26] = [
+pub const CLIENT_TO_BRAIN: [&str; 32] = [
     ev::SESSION_CREATE,
     ev::INPUT_TEXT_APPEND,
     ev::INPUT_AUDIO_END,
@@ -114,8 +126,14 @@ pub const CLIENT_TO_BRAIN: [&str; 26] = [
     ev::UNDO_KEEP,
     ev::RECEIPT_GET,
     ev::DEMO_START,
+    ev::PROVIDERS_LIST,
+    ev::PROVIDERS_SET,
+    ev::PROVIDERS_CONSENT,
+    ev::PROVIDERS_CHECK,
+    ev::OLLAMA_PULL,
+    ev::OLLAMA_CANCEL,
 ];
-pub const BRAIN_TO_CLIENT: [&str; 26] = [
+pub const BRAIN_TO_CLIENT: [&str; 30] = [
     ev::SESSION_CREATED,
     ev::LABEL_UPDATED,
     ev::COMMANDS,
@@ -141,6 +159,10 @@ pub const BRAIN_TO_CLIENT: [&str; 26] = [
     ev::UNDO_REPORT,
     ev::UNDO_RECOVER,
     ev::RECEIPT_SHOW,
+    ev::PROVIDERS_STATE,
+    ev::PROVIDERS_CHECKED,
+    ev::PROVIDERS_NOTICE,
+    ev::OLLAMA_PROGRESS,
     ev::SPEECH_HEARD,
 ];
 

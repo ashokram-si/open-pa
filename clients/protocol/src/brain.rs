@@ -66,6 +66,8 @@ pub struct SessionCreate {
     pub platform: Option<Platform>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app_notes: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub purpose: Option<Purpose>,
     /// The app that started the brain proves its owner token with a fresh
     /// nonce and HMAC-SHA256(token, "openpa owner app\n" + nonce); the
     /// token itself never crosses the socket.
@@ -414,6 +416,69 @@ pub struct DrawEvent {
     pub by: Option<DrawBy>,
 }
 
+/// "purpose" of `session.create`: a connection for the AI settings only.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Purpose {
+    Settings,
+}
+
+/// Keeps `null` (clear this setting) apart from a missing field (leave it).
+fn given<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<T>>, D::Error> {
+    Option::<T>::deserialize(d).map(Some)
+}
+
+/// One provider's settings, or the order. `Some(None)` clears a setting.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
+#[serde(deny_unknown_fields)]
+pub struct ProvidersSet {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    #[serde(default, deserialize_with = "given", skip_serializing_if = "Option::is_none")]
+    pub model: Option<Option<String>>,
+    #[serde(default, deserialize_with = "given", skip_serializing_if = "Option::is_none")]
+    pub usd_per_day: Option<Option<f64>>,
+    #[serde(default, deserialize_with = "given", skip_serializing_if = "Option::is_none")]
+    pub usd_in: Option<Option<f64>>,
+    #[serde(default, deserialize_with = "given", skip_serializing_if = "Option::is_none")]
+    pub usd_out: Option<Option<f64>>,
+    #[serde(default, deserialize_with = "given", skip_serializing_if = "Option::is_none")]
+    pub base_url: Option<Option<String>>,
+    #[serde(default, deserialize_with = "given", skip_serializing_if = "Option::is_none")]
+    pub tier: Option<Option<String>>,
+    #[serde(default, deserialize_with = "given", skip_serializing_if = "Option::is_none")]
+    pub region_ok: Option<Option<bool>>,
+    #[serde(default, deserialize_with = "given", skip_serializing_if = "Option::is_none")]
+    pub vision: Option<Option<bool>>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ProvidersConsent {
+    pub id: String,
+    /// Who receives the data, exactly as the user read it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receiver: Option<String>,
+    pub accept: bool,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ProvidersCheck {
+    pub id: String,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct OllamaPull {
+    pub model: String,
+    pub agreed_gb: f64,
+}
+
 /// A decoded client event, as the brain receives it.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ClientEvent {
@@ -443,6 +508,12 @@ pub enum ClientEvent {
     UndoKeep(UndoTaskRef),
     ReceiptGet(UndoTaskRef),
     DemoStart,
+    ProvidersList,
+    ProvidersSet(ProvidersSet),
+    ProvidersConsent(ProvidersConsent),
+    ProvidersCheck(ProvidersCheck),
+    OllamaPull(OllamaPull),
+    OllamaCancel,
 }
 
 /// One received text frame: the envelope's fields and the decoded event.
@@ -488,6 +559,12 @@ impl ClientEvent {
             ev::UNDO_KEEP => ClientEvent::UndoKeep(d(kind, data)?),
             ev::RECEIPT_GET => ClientEvent::ReceiptGet(d(kind, data)?),
             ev::DEMO_START => d::<Empty>(kind, data).map(|_| ClientEvent::DemoStart)?,
+            ev::PROVIDERS_LIST => d::<Empty>(kind, data).map(|_| ClientEvent::ProvidersList)?,
+            ev::PROVIDERS_SET => ClientEvent::ProvidersSet(d(kind, data)?),
+            ev::PROVIDERS_CONSENT => ClientEvent::ProvidersConsent(d(kind, data)?),
+            ev::PROVIDERS_CHECK => ClientEvent::ProvidersCheck(d(kind, data)?),
+            ev::OLLAMA_PULL => ClientEvent::OllamaPull(d(kind, data)?),
+            ev::OLLAMA_CANCEL => d::<Empty>(kind, data).map(|_| ClientEvent::OllamaCancel)?,
             other if BRAIN_TO_CLIENT.contains(&other) => return Err(format!("{other} goes brain to client")),
             other => return Err(format!("unknown event {other}")),
         })
@@ -522,6 +599,12 @@ impl ClientEvent {
             ClientEvent::UndoKeep(_) => ev::UNDO_KEEP,
             ClientEvent::ReceiptGet(_) => ev::RECEIPT_GET,
             ClientEvent::DemoStart => ev::DEMO_START,
+            ClientEvent::ProvidersList => ev::PROVIDERS_LIST,
+            ClientEvent::ProvidersSet(_) => ev::PROVIDERS_SET,
+            ClientEvent::ProvidersConsent(_) => ev::PROVIDERS_CONSENT,
+            ClientEvent::ProvidersCheck(_) => ev::PROVIDERS_CHECK,
+            ClientEvent::OllamaPull(_) => ev::OLLAMA_PULL,
+            ClientEvent::OllamaCancel => ev::OLLAMA_CANCEL,
         }
     }
 }

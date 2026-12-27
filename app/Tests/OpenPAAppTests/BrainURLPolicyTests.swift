@@ -4,7 +4,7 @@ import OpenPACore
 import Testing
 @testable import OpenPAApp
 
-/// The external brain URL (Settings > Brain): plain ws only for this Mac or a
+/// The external brain URL (Settings > Models): plain ws only for this Mac or a
 /// LAN host the user allowed, a visible note whenever frames leave this Mac,
 /// Private mode and consent unchanged by the URL, and no credential from the
 /// URL in anything the app shows or logs.
@@ -36,7 +36,7 @@ private let at = "@"
     #expect(state.session == nil)
     #expect(state.lanHostAwaitingAllow == "192.168.1.20")
     #expect(state.remoteBrainNote == nil)  // nothing will be sent yet
-    state.allowedLANBrainHost = "192.168.1.20"  // Settings > Brain: Allow plain ws:// to 192.168.1.20
+    state.allowedLANBrainHost = "192.168.1.20"  // Settings > Models: Allow plain ws:// to 192.168.1.20
     #expect(state.brainURLCheck == .ok(URL(string: "ws://192.168.1.20:8765/v1/session")!))
     #expect(state.lanHostAwaitingAllow == nil)
     // A different host is not covered by that allow.
@@ -71,6 +71,7 @@ private let at = "@"
     let state = onboardingState()
     state.quietSessions = true  // no capture, no input tap: only the socket, to a host that never resolves
     state.brainURL = "wss://alice:canary-pw-aaaa\(at)brain.example.invalid:9443/v1/session?t=\(canary)"
+    state.consent = Disclosure.Consent(accepted: Set(state.needsYes))  // that computer was allowed
     state.connect()
     defer { state.session?.close() }
     let note = state.brainNote ?? ""
@@ -105,6 +106,9 @@ private let at = "@"
     state.brainURL = "wss://brain.example.com/v1/session"
     state.connect()
     #expect(state.session == nil && state.status == .off && state.needsDisclosure)
+    // OPA-ai-21: that computer gets the frames, so the question names it, without its credentials.
+    #expect(state.disclosureText.contains("the computer at brain.example.com"))
+    #expect(state.needsYes == ["the computer at brain.example.com"])
 }
 
 // 4. A close reason that names the URL reaches the UI without its credentials.
@@ -115,6 +119,7 @@ private let at = "@"
     state.quietSessions = true
     let raw = "wss://alice:canary-pw-aaaa\(at)brain.example.invalid/v1/session?t=\(canary)"
     state.brainURL = raw
+    state.consent = Disclosure.Consent(accepted: Set(state.needsYes))
     state.connect()
     guard let s = state.session else { Issue.record("no session"); return }
     s.events.disconnected("Could not connect to \(raw)")

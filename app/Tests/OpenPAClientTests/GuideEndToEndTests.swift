@@ -13,7 +13,7 @@ import UniformTypeIdentifiers
 /// must land on the search field with the label, the click must never reach
 /// the client, and FixtureApp must be untouched.
 ///
-/// The frame is synthetic (like KeysEndToEndTests), so this runs while
+/// The frame is synthetic, so this runs while
 /// FixtureApp has no on-screen window (another app in full screen); the
 /// element table, the re-read before pointing and the overlay are real.
 /// app/scripts/e2e_guide.sh runs the same flow with real screen capture.

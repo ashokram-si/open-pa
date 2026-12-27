@@ -12,23 +12,70 @@ public enum Theme {
         })
     }
 
+    /// One colour, as hex, so the contrast test checks the exact values drawn.
+    public struct Pair: Equatable, Sendable {
+        public let light: UInt32, dark: UInt32
+        public init(_ light: UInt32, _ dark: UInt32) { self.light = light; self.dark = dark }
+        public var color: Color { Theme.dynamic(light, dark) }
+    }
+
+    /// Every colour that text is drawn in or on. The one accent is orange: a
+    /// readable tone for words, icons and lines (`accent`) and a deep one
+    /// behind white words (`accentFill`).
+    public enum Hex {
+        public static let accent = Pair(0xB33A10, 0xFF8A63)
+        public static let accentFill = Pair(0xC93C12, 0xC93C12)
+        public static let onAccent = Pair(0xFFFFFF, 0xFFFFFF)
+        public static let hold = Pair(0x855600, 0xFFBB2E)
+        public static let cutaway = Pair(0xC2213F, 0xFF7A93)
+        public static let landed = Pair(0x137A50, 0x4FD39A)
+        public static let ink = Pair(0x15171C, 0xF3F4F7)
+        public static let ink2 = Pair(0x50555F, 0xB4B9C4)
+        public static let ink3 = Pair(0x646A76, 0x969CA9)
+        public static let surface = Pair(0xFFFFFF, 0x1D1F26)
+        public static let surfaceSunken = Pair(0xF2F3F5, 0x15171C)
+        /// The system's grouped form behind the Settings pages.
+        public static let form = Pair(0xECECEE, 0x2C2C2E)
+        public static let paper = Pair(0xFFFCF3, 0xF3ECDB)
+        public static let paperInk = Pair(0x17150F, 0x17150F)
+        public static let paperMark = Pair(0xFFD02E, 0xFFD02E)
+        public static let paperStamp = Pair(0xD3122A, 0xD3122A)
+    }
+
+    /// WCAG 2.1 contrast of two sRGB colours, 1 to 21.
+    public static func contrast(_ a: UInt32, _ b: UInt32) -> Double {
+        let la = luminance(a), lb = luminance(b)
+        return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+    }
+
+    public static func luminance(_ hex: UInt32) -> Double {
+        func ch(_ v: UInt32) -> Double {
+            let c = Double(v) / 255
+            return c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * ch((hex >> 16) & 0xFF) + 0.7152 * ch((hex >> 8) & 0xFF) + 0.0722 * ch(hex & 0xFF)
+    }
+
+    /// Black or white, whichever is easier to read on `fill`; white when it is good enough.
+    public static func words(on fill: UInt32) -> UInt32 { contrast(0xFFFFFF, fill) >= 4.5 ? 0xFFFFFF : 0x000000 }
+
     public enum Palette {
-        public static let canopy = dynamic(0xFF6233, 0xFF7246)
-        public static let canopyHi = dynamic(0xFF8F61, 0xFF9C73)
-        public static let canopyDeep = dynamic(0xE34A1C, 0xF0582B)
-        public static let canopySoft = dynamic(0xFF6233, 0xFF7246, la: 0.12, da: 0.16)
-        public static let sky = dynamic(0x5E9BFF, 0x7EAFFF)
-        public static let hold = dynamic(0xF2A600, 0xFFBB2E)
-        public static let holdDeep = dynamic(0xD48A00, 0xE8A010)
-        public static let cutaway = dynamic(0xE3365A, 0xFF5577)
-        public static let landed = dynamic(0x1FA971, 0x38C98B)
-        public static let ink = dynamic(0x15171C, 0xF3F4F7)
-        public static let ink2 = dynamic(0x5A606C, 0xA4A9B5)
-        public static let ink3 = dynamic(0x8C919C, 0x6D7380)
+        /// Orange words, icons and lines. Never behind white words: that is `canopyFill`.
+        public static let canopy = Hex.accent.color
+        public static let canopyFill = Hex.accentFill.color
+        public static let onCanopy = Hex.onAccent.color
+        public static let canopySoft = dynamic(0xC93C12, 0xFF8A63, la: 0.12, da: 0.16)
+        public static let sky = dynamic(0x2F6BD8, 0x7EAFFF)
+        public static let hold = Hex.hold.color
+        public static let cutaway = Hex.cutaway.color
+        public static let landed = Hex.landed.color
+        public static let ink = Hex.ink.color
+        public static let ink2 = Hex.ink2.color
+        public static let ink3 = Hex.ink3.color
         public static let hairline = dynamic(0x15171C, 0xFFFFFF, la: 0.10, da: 0.09)
         public static let hairlineStrong = dynamic(0x15171C, 0xFFFFFF, la: 0.16, da: 0.16)
-        public static let surface = dynamic(0xFFFFFF, 0x1D1F26)
-        public static let surfaceSunken = dynamic(0xF2F3F5, 0x15171C)
+        public static let surface = Hex.surface.color
+        public static let surfaceSunken = Hex.surfaceSunken.color
         public static let materialTint = dynamic(0xFFFFFF, 0x1E2028, la: 0.72, da: 0.78)
         public static let stratos = Color(nsColor: NSColor(hex: 0x0E1222))
     }
@@ -36,20 +83,22 @@ public enum Theme {
     /// The receipt: ink on warm paper, in light and dark alike. In dark mode
     /// the paper is a little dimmer.
     public enum Paper {
-        public static let sheet = dynamic(0xFFFCF3, 0xF3ECDB)
-        public static let ink = Color(nsColor: NSColor(hex: 0x17150F))
+        public static let sheet = Hex.paper.color
+        public static let ink = Hex.paperInk.color
         public static let ink2 = Color(nsColor: NSColor(hex: 0x17150F, alpha: 0.72))
         public static let rule = Color(nsColor: NSColor(hex: 0x17150F, alpha: 0.35))
-        public static let mark = Color(nsColor: NSColor(hex: 0xFFD02E))
-        public static let stamp = Color(nsColor: NSColor(hex: 0xD3122A))
+        public static let mark = Hex.paperMark.color
+        public static let stamp = Hex.paperStamp.color
     }
 
     public enum Gradient {
         public static func colors(for s: BuddyState) -> [Color] {
             switch s {
-            case .waiting, .paused: return [Palette.hold.opacity(0.85), Palette.hold, Palette.holdDeep]
-            case .error: return [Palette.cutaway.opacity(0.85), Palette.cutaway, Palette.cutaway]
-            default: return [Palette.canopyHi, Palette.canopy, Palette.canopyDeep]
+            // Deep enough for the white glyph on it.
+            case .waiting, .paused: return [0xB07300, 0x946200, 0x855600].map { Color(nsColor: NSColor(hex: $0)) }
+            case .error: return [0xE3365A, 0xC2213F, 0xC2213F].map { Color(nsColor: NSColor(hex: $0)) }
+            case .done: return [0xE65A2C, 0xC93C12, 0xB33A10].map { Color(nsColor: NSColor(hex: $0)) }
+            default: return [0xFF8F61, 0xFF6233, 0xE34A1C].map { Color(nsColor: NSColor(hex: $0)) }
             }
         }
         public static func body(for s: BuddyState) -> LinearGradient {

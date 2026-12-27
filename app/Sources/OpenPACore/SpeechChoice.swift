@@ -36,6 +36,8 @@ public struct HostedSpeech: Equatable, Sendable, Identifiable {
     public let id: String  // the brain's --stt spec
     public let company: String
     public let keyAccount: String
+    /// Its row in the AI list (`AIVoice.id`), where the user's yes is kept.
+    public var rowID: String { "speech:" + (id.split(separator: ":").first.map(String.init) ?? "") }
 
     public static let all: [HostedSpeech] = [
         .init(id: "openai:gpt-4o-mini-transcribe", company: "OpenAI", keyAccount: "OPENAI_API_KEY"),
