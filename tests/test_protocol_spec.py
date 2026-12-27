@@ -405,16 +405,27 @@ def compatible(swift: str, types: set[str] | None) -> bool:
     return js in types
 
 
+# The undo messages: the Mac app's half lands from its own branch. Until then
+# Protocol.swift may lack these, and only these. Empty this set after that.
+PENDING_SWIFT = {
+    *("undo.prepare", "undo.prepared", "undo.restore", "undo.restored", "undo.request", "undo.report"),
+    *("undo.recover", "undo.keep", "receipt.show", "receipt.get", "demo.start"),
+}
+
+
 def test_swift_declares_the_same_events():
     names = swift_event_names(swift_source())
-    assert names[C2B] == set(events(C2B))
-    assert names[B2C] == set(events(B2C))
+    for direction in (C2B, B2C):
+        spec = set(events(direction))
+        assert spec - PENDING_SWIFT <= names[direction] <= spec
 
 
 def test_swift_codable_fields_agree_with_the_spec():
     structs = swift_structs(swift_source())
     mapped = {d["x-swift"]: (n, d) for n, d in DEFS.items() if "x-swift" in d}
     assert len(mapped) >= 25
+    pending = {d["x-swift-pending"]: (n, d) for n, d in DEFS.items() if "x-swift-pending" in d}
+    mapped |= {name: v for name, v in pending.items() if name in structs}
     for swift_name, (def_name, schema) in mapped.items():
         assert swift_name in structs, f"{swift_name} ({def_name}) missing from Protocol.swift"
         fields = structs[swift_name]

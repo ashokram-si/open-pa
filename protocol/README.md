@@ -12,7 +12,8 @@ validates against the schema; binary frames carry media with a 13-byte header
   schema each type uses. Brain frames always carry `id`, `session` and `ts`.
 - One `$defs` entry per payload, with `x-events` (the event names that use it),
   `x-direction` (`client-to-brain` or `brain-to-client`), `x-swift` (the
-  Swift type) and `examples`.
+  Swift type) and `examples`. `x-swift-pending` names a Swift type that is
+  checked as soon as `Protocol.swift` has it.
 - `x-media`, `x-modes` (`dry-run` is the default), `x-capabilities`,
   `x-client-errors` and `x-observed-via`: the enumerations clients share.
 - `x-draw`: drawing on screen (shapes, ink, the answer card): the lines, options,
@@ -60,6 +61,34 @@ on one side and not here fails the tests.
 - Drawings never post input and are never drawn over a password field.
 - A client without UI denies every `confirm.request`.
 - The brain listens on loopback only unless the user opts into a remote brain.
+
+## Undo and receipts
+
+A client that lists `undo` in `session.create.capabilities` (and sees
+`session.created.undo == true`) gets the messages below. Any other client gets
+none of them, and works as before. The design is in `docs/architecture.md`.
+
+| Message | Direction | When |
+|---|---|---|
+| `undo.prepare` / `undo.prepared` | brain asks | Before a line that may change something. Read only. Answer within 300 ms, or it counts as "can't be put back". It comes again with the same id after the user said yes, to check that nothing moved. |
+| `computer.commands` with `journal_id` | brain to client | The result then carries `undo`: `{id, outcome, after}`. |
+| `confirm.request` with `action_class`, `action`, `target`, `content` | brain to client | Show exactly this. |
+| `confirm.reply` with `by` | client to brain | `click`, `key` or `voice`. Missing counts as voice, which is not enough for `not_undoable`. |
+| `undo.request` | client to brain | `last`, or a whole `task`. A running task stops first. |
+| `undo.restore` / `undo.restored` | brain asks | Put `value` back only if the target is the same and its value equals `expect`. With `expect` equal to `value` it is only a check: write nothing. |
+| `undo.report`, `receipt.show` | brain to client | The end of every undo; the end of every task. |
+| `undo.recover` | brain to client | After `session.created`, when a task was cut off. Answer with `undo.request` or `undo.keep`. |
+| `receipt.get` | client to brain | Show a task's receipt again. |
+| `demo.start` | client to brain | The demo: a sample folder, no AI, no network. |
+
+Three rules a client must keep: never send a password field's value, label or
+length; never press, type or force anything to restore beyond the one named
+control; and say `unknown` when it can't tell if an action happened, because
+the brain then never sends it again.
+
+`error` codes: `undo_history` (the history was damaged or can't be saved),
+`needs_click` (a spoken yes was not enough), `changed` (files changed while the
+user was asked), `undo_busy`, `undo` and `demo`.
 
 ## Saved routines
 

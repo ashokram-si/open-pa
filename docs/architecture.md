@@ -30,7 +30,7 @@ An action with an unknown outcome is never retried automatically.
 
 ## New messages
 
-A client that supports undo lists `undo` in its capabilities. Without it, the brain treats every change on screen as not undoable. Existing messages keep their meaning.
+A client that supports undo lists `undo` in its capabilities. Without it, nothing is written to the journal and the brain asks as it did before. Existing messages keep their meaning.
 
 Before a changing action:
 
@@ -93,7 +93,7 @@ Rows expire after 30 days by default. Detected secrets are not stored, so those 
 
 ## Undo
 
-Rows are undone newest first. Before each one, the current value must equal the saved new value. If it doesn't, undo stops and shows both. File undo also checks size, time and file identity, and never overwrites.
+Rows are undone newest first. Before each one, the current value must equal the saved new value. If it doesn't, that change and older changes to the same thing stay, the rest is still undone, and the report shows both values. File undo also checks size, time and file identity, and never overwrites.
 
 ## Files
 
