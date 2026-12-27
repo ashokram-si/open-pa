@@ -458,3 +458,13 @@ def test_a_second_app_does_not_break_an_undo_that_runs(monkeypatch, tmp_path):
                 assert (await report)["undone"] == 1 and ui(a)[0].state == j.UNDONE
 
     asyncio.run(body())
+
+
+def test_keys_pressed_into_a_password_field_are_not_kept(monkeypatch, tmp_path):
+    async def body(a):
+        a.facts = {"password": True, "label": ""}
+        got = await a.ask("log me in", [["press h", "press u"], WROTE])
+        assert not [r.data["keys"] for r in ui(a) if r.data.get("keys")], ui(a)
+        assert "Pressed h" not in str(got) and "Pressed u" not in str(got)
+
+    run(monkeypatch, tmp_path, body)

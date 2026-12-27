@@ -487,7 +487,7 @@ class SessionUndo:
             kind = "type"
             if not hidden:
                 data["typed"] = len(line.content)
-        elif cmd.verb in ("press", "hold"):
+        elif cmd.verb in ("press", "hold") and not hidden:  # each key is a letter of the password
             data["keys"] = "+".join(cmd.args.get("keys") or [str(cmd.args.get("key", ""))])
         elif cmd.verb == "open" and not data["app"]:
             data["app"] = HIDDEN if line.secret else line.content
