@@ -373,13 +373,6 @@ def test_bad_speech_fields_are_refused(bad):
         play([{"text": "x", **bad}])
 
 
-def test_and_do_that_is_an_undo_only_from_an_app_that_never_says_what_else_was_heard():
-    assert control("And do that.", also=None, just_done=True) == Control("undo that", True)
-    assert control("And do that.", also=None) == Control("undo that", False)
-    assert control("And do that.", also=(), just_done=True) == Control("undo that", False)
-    assert control("I'll do that.", also=None, just_done=True) == Control("undo that", False)
-
-
 @pytest.mark.parametrize(
     "heard",
     ["Roll back the last task.", "Rollback the last task", "Rolled back my last task", "reverse the last task"]
@@ -412,3 +405,10 @@ def test_one_step_or_the_whole_task_is_asked_when_the_recognizers_differ():
 )
 def test_words_that_only_look_like_the_clear_phrases_do_not_undo(said):
     assert control(said) is None and phrases.match(said) is None
+
+
+@pytest.mark.parametrize("also", [(), ("And do that.",), ("Undo that.",)])
+def test_and_do_that_never_undoes_by_itself(also):
+    """People say it, so whatever the app reports, just after a task it is a question."""
+    found = control("And do that.", also=also, just_done=True)
+    assert found is not None and not found.sure and found.text == "undo that"

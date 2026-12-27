@@ -97,22 +97,14 @@ def heard_undo(texts: Sequence[str]) -> bool:
     return any(pattern.match(_norm(t)) for t in texts for pattern, _ in _UNDO)
 
 
-def control(text: str, busy: bool = False, also: Sequence[str] | None = (), just_done: bool = False) -> Control | None:
+def control(text: str, busy: bool = False, also: Sequence[str] = (), just_done: bool = False) -> Control | None:
     """The control phrase this transcript stands for; None for anything else.
 
     `busy`: a task runs. A likely "cancel" then stops it without a question,
     because stopping is always safe. `also`: what other recognizers on this
     computer wrote for the same recording. `just_done`: a task has just
-    finished, so an undo is likely.
-
-    `also` None: the app never says what other recognizers heard. The rules
-    above were measured with apps that do, so for the others "and do that"
-    just after a task stays the undo it was before them."""
+    finished, so an undo is likely."""
     said = _norm(text)
-    if also is None:
-        if just_done and said.startswith("and do ") and (found := _AND_DO.match(said)):
-            return Control(_undo(found["what"]), True)
-        also = ()
     others = [o for o in map(_norm, also) if o]
     for pattern, phrase in _CERTAIN:
         if pattern.match(said):

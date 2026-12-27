@@ -104,8 +104,7 @@ An app can turn a push to talk into text itself (Open PA for Mac does) or send
 the sound. Its own text goes in `input.text.append` with `spoken: true`, and
 with `confidence` (0 to 1, the least sure word), `clipped` (the recording was
 cut), `alternatives` (what other recognizers on the computer wrote for the same
-recording; an empty list when there is only one, because without the field "and
-do that" just after a task is taken for an undo) and `pointer` (where it was as the keys came up). A recording goes as
+recording) and `pointer` (where it was as the keys came up). A recording goes as
 audio frames, then `input.audio.end` with the same `pointer` and `clipped`.
 The brain treats both the same way.
 
@@ -118,6 +117,7 @@ probably meant: ask "Undo that?" beside the pointer. Mostly it was not one, so
 that question never takes the keyboard, never touches a draft and goes away by
 itself (8 s on the Mac); the undo shortcut or a button answers it. A client
 without `speech.heard` gets an `error` that asks to say it again. "Stop" is never questioned.
+"And do that" only ever asks, whatever the client reports.
 
 `input.text.append` with `corrects: true` replaces the last spoken request: the
 brain stops the task it started, if that still runs, and does the new one.

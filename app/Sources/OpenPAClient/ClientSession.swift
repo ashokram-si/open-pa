@@ -765,7 +765,7 @@ public final class ClientSession {
         send(EventType.inputTextAppend,
              InputTextAppend(text: heard.text, spoken: true, confidence: heard.confidence.map { min(1, max(0, $0)) },
                              clipped: release.clipped ? true : nil,
-                             alternatives: Array(heard.alternatives.prefix(4)),  // none heard is sent too: see the protocol
+                             alternatives: Array(heard.alternatives.prefix(4)),
                              pointer: .init(x: Double(p.x).rounded(), y: Double(p.y).rounded())))
     }
 

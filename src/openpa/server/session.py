@@ -1054,7 +1054,7 @@ class Session:
             raise exc from None
 
     async def heard(
-        self, text: str, confidence: float | None = None, clipped: bool = False, also: tuple[str, ...] | None = ()
+        self, text: str, confidence: float | None = None, clipped: bool = False, also: tuple[str, ...] = ()
     ) -> None:
         """A transcript the app made on this computer: the same path as this
         brain's own (noise tags dropped, a stop word stops, an unsure or cut
@@ -1096,8 +1096,7 @@ class Session:
             # those are not a request, so nothing is planned for them.
             confidence = getattr(text, "confidence", None)
             text = clean_transcript(text)
-            reported = also is not None
-            also = [t for t in map(clean_transcript, also or ()) if t]
+            also = [t for t in map(clean_transcript, also) if t]
             if not text and also:  # one recognizer heard nothing, another did: never sure
                 text, confidence = also[0], 0.0
             if not text:
@@ -1110,9 +1109,7 @@ class Session:
             busy = any(job and not job.done() for job in (self.job, self.list_job))
             # An open Drive question gets the words as they are: "I do" is a yes there.
             just_done = self.tasks.finished_within(JUST_DONE_S)
-            if self.drive_open is None and (
-                control := heard_text.control(text, busy, also if reported else None, just_done)
-            ):
+            if self.drive_open is None and (control := heard_text.control(text, busy, also, just_done)):
                 if not control.sure:
                     await self.ask_heard(control.text, "unsure", heard=text)
                     return
@@ -1314,7 +1311,7 @@ class Session:
                     # (after a `speech_fallback`, input.audio.end carried it).
                     if "pointer" in d:
                         self.request_pointer = _point(d["pointer"])
-                    await self.heard(d["text"], confidence, clipped, tuple(also) if "alternatives" in d else None)
+                    await self.heard(d["text"], confidence, clipped, tuple(also))
                 elif corrects:
                     self.request_pointer = None
                     await self.corrected(d["text"])
