@@ -1753,3 +1753,148 @@ fn a_task_that_ended_on_a_question_does_not_look_done() {
         assert_eq!(*state.borrow() == CompanionState::Done, done, "{outcome:?}");
     }
 }
+
+/// X02, simulated: the user stops at 50 different moments. `polls` counts how
+/// often the client looked for input before the Escs came.
+const DRILL: usize = 50;
+
+fn stop_after(polls: usize, at: std::rc::Rc<std::cell::Cell<Option<Instant>>>) -> Box<dyn FnMut() -> Vec<UserEvent>> {
+    let mut n = 0;
+    Box::new(move || {
+        n += 1;
+        if n == polls + 1 {
+            at.set(Some(Instant::now()));
+            vec![esc(1.0), esc(1.2)]
+        } else {
+            Vec::new()
+        }
+    })
+}
+
+fn drill_report(name: &str, mut ms: Vec<f64>) {
+    assert_eq!(ms.len(), DRILL);
+    ms.sort_by(f64::total_cmp);
+    let (median, worst) = (ms[DRILL / 2], ms[DRILL - 1]);
+    println!(
+        "X02 windows (simulated) {name}: {DRILL} tries, stop to last input median {median:.2} ms, worst {worst:.2} ms"
+    );
+    assert!(worst < 200.0, "{name}: {worst} ms");
+}
+
+/// Every press has its release, and nothing is down.
+fn all_let_go(h: &FakeHandles) {
+    assert!(h.held.borrow().is_empty());
+    let posted: Vec<String> = h.posted.borrow().iter().map(|(_, e)| e.to_string()).collect();
+    for (down, up) in [("mouse_down", "mouse_up"), ("key_down", "key_up")] {
+        let count = |what: &str| posted.iter().filter(|e| e.starts_with(what)).count();
+        assert_eq!(count(down), count(up), "{posted:?}");
+    }
+}
+
+#[test]
+fn fifty_stops_while_a_file_is_dragged_never_drop_it_on_the_target() {
+    let mut ms = Vec::new();
+    let mut held_mid_drag = 0;
+    for i in 0..DRILL {
+        let (mut c, mut brain, h) = drive_session();
+        let mut lines = vec!["move 10 72".to_string(), "hold mouse".into()];
+        lines.extend((0..60).map(|k| format!("move {} {}", 20 + k * 10, 80 + k * 5)));
+        lines.push("release mouse".into());
+        let batch: Vec<Value> = lines
+            .iter()
+            .enumerate()
+            .map(|(k, l)| cmd(&format!("c{k}"), l))
+            .collect();
+        let at = std::rc::Rc::default();
+        c.set_user_monitor(stop_after(i + 3, std::rc::Rc::clone(&at)));
+        brain.say("computer.commands", json!({ "cmds": batch }));
+        c.pump(T).unwrap();
+        let stopped = at.get().expect("the stop came during the drag");
+        ms.push(stopped.elapsed().as_secs_f64() * 1000.0);
+        assert!(c.stopped());
+        all_let_go(&h);
+        let posted = h.posted.borrow();
+        let picked_up = posted[0].1.to_string();
+        let tail: Vec<String> = posted.iter().rev().take(2).rev().map(|(_, e)| e.to_string()).collect();
+        assert_eq!(
+            tail,
+            [picked_up.as_str(), "mouse_up left"],
+            "try {i}: goes back before it lets go"
+        );
+        held_mid_drag += 1;
+    }
+    assert_eq!(held_mid_drag, DRILL);
+    drill_report("drag", ms);
+}
+
+#[test]
+fn fifty_stops_while_the_ai_thinks_run_nothing_it_sends_later() {
+    let mut ms = Vec::new();
+    for i in 0..DRILL {
+        let (mut c, mut brain, h) = drive_session();
+        brain.say("computer.label.updated", json!({"label": "Thinking"}));
+        c.pump(T).unwrap();
+        let at = std::rc::Rc::default();
+        c.set_user_monitor(stop_after(i % 4, std::rc::Rc::clone(&at)));
+        while c.poll_user().unwrap() != Decision::KillAll {}
+        ms.push(at.get().unwrap().elapsed().as_secs_f64() * 1000.0);
+        while !brain.idle() {}
+        let late = command(
+            &mut brain,
+            &mut c,
+            json!([cmd("c1", "drag 10 72 640 360"), cmd("c2", "press a")]),
+        );
+        assert!(
+            late.iter()
+                .all(|r| r["error"] == json!("bad_command: stopped by the user")),
+            "{late:?}"
+        );
+        assert!(h.posted.borrow().is_empty());
+    }
+    drill_report("AI wait", ms);
+}
+
+/// The brain left a key and the button down and a long wait running, and
+/// never says another word. The loop is the runner's: look for input, then
+/// listen for up to 100 ms.
+#[test]
+fn fifty_stops_with_a_frozen_brain_let_everything_go() {
+    let mut ms = Vec::new();
+    for i in 0..DRILL {
+        let (mut c, mut brain, h) = drive_session();
+        let lines = [
+            "hold shift",
+            "move 10 72",
+            "hold mouse",
+            "move 640 360",
+            "wait 5000",
+            "press a",
+        ];
+        let batch: Vec<Value> = lines
+            .iter()
+            .enumerate()
+            .map(|(k, l)| cmd(&format!("c{k}"), l))
+            .collect();
+        brain.say("computer.commands", json!({ "cmds": batch }));
+        c.pump(T).unwrap();
+        let pressed = Instant::now();
+        let when = pressed + Duration::from_millis(i as u64 * 3);
+        let mut sent = false;
+        c.set_user_monitor(Box::new(move || {
+            if !sent && Instant::now() >= when {
+                sent = true;
+                return vec![esc(1.0), esc(1.2)];
+            }
+            Vec::new()
+        }));
+        while !c.stopped() {
+            assert!(when.elapsed() < Duration::from_secs(5), "try {i}: never stopped");
+            c.poll_user().unwrap();
+            c.pump(Duration::from_millis(100)).unwrap();
+        }
+        ms.push(when.elapsed().as_secs_f64() * 1000.0);
+        all_let_go(&h);
+        assert!(!h.posted.borrow().iter().any(|(_, e)| e.to_string() == "key_down a"));
+    }
+    drill_report("frozen brain", ms);
+}
