@@ -18,6 +18,7 @@ from ..undo import journal as j
 from ..undo import tidy
 from ..undo.approval import fingerprint
 from ..undo.files import FileActions, Refused, identity
+from ..undo.receipt import one_line
 
 ACTION = {
     "mkdir": "Create a folder",
@@ -92,21 +93,24 @@ async def run(brain, cmd) -> tuple[bool, str]:
         summary = todo.as_text() if todo else f"{ACTION[verb]}: {' to '.join(_short(p) for p in paths)}"
         if verb == "rename":
             summary += f" to {args['to']}"
-        by = await _ask(brain, undo, verb, summary, ask, shown, paths, now)
+        by = await _ask(brain, undo, verb, args, summary, ask, shown, paths, now)
         if by is None:
             brain.killswitch.trigger("not done: the user did not say yes")
             return False, "the user said no"
         for p, why in outside:
             if why:
-                undo.widen("folder", p if verb == "tidy" else str(Path(p).expanduser().parent))
+                if verb in ("mkdir", "tidy"):  # a yes to one file or folder covers no other, nor what is in it
+                    undo.widen("folder", p)
     if brain._stopping():
         return False, "stopped"
     return await _work(brain, undo, actions, verb, args, todo)
 
 
-async def _ask(brain, undo, verb, summary, why, shown, paths, now) -> str | None:
+async def _ask(brain, undo, verb, args, summary, why, shown, paths, now) -> str | None:
     """The user's yes to exactly this, still true when it returns."""
     s, key = brain.executor.s, uuid.uuid4().hex
+    names = [args["to"]] if verb == "rename" else []
+    plan = [summary] if verb == "tidy" else []
     await s.label("Waiting for you")
     yes = await s.request(
         key,
@@ -114,12 +118,13 @@ async def _ask(brain, undo, verb, summary, why, shown, paths, now) -> str | None
         60,
         confirm_id=key,
         cmd_id=s.cmd_id,
-        summary=" ".join([summary, *why]),
+        summary=one_line(" ".join([summary, *why]), 4000),
         countdown_s=60,
         action_class=j.UNDOABLE,
         action=ACTION[verb],
-        target=", ".join(_short(p) for p in paths),
-        content="",
+        # A card may show only these: with the new name, the plan and the reasons.
+        target=one_line(" to ".join([*(_short(p) for p in paths), *names]), 4000),
+        content=one_line(" ".join([*plan, *why]), 4000),
     )
     await s.label("Working")
     by = undo.confirm_by.pop(key, None) or "voice"

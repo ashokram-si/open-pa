@@ -16,6 +16,7 @@ import asyncio
 import logging
 import time
 import uuid
+from urllib.parse import urlsplit
 from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -30,9 +31,10 @@ from ..undo import Journal, UndoEngine, receipt
 from ..undo import journal as j
 from ..undo.approval import Approvals, fingerprint
 from ..undo.boundary import Boundary
-from ..undo.classify import TEXT_ROLES, Facts, _role, classify, stricter
+from ..undo.classify import MOVE_KEYS, TEXT_ROLES, Facts, _role, classify, needs_hand, stricter, unread
 from ..undo.engine import NOT_POSSIBLE, Conflict
 from ..undo.files import FileActions
+from ..undo.journal import is_busy
 from ..undo.receipt import TaskHandler, TaskRecord
 
 log = logging.getLogger("openpa.undo")
@@ -49,6 +51,8 @@ OURS = ("open pa", "openpa")
 CANT = "this can't be undone"
 UNSURE = "I can't tell if this can be undone"
 NOT_SAVED = "its old value could not be saved, so this can't be undone"
+NOT_KNOWN_BUTTON = "I don't know what this does, so it needs a click or a key press"
+NO_VOICE_UNKNOWN = NOT_KNOWN_BUTTON + ". A spoken yes is not enough. Nothing was done."
 NO_VOICE = "This can't be undone, so it needs a click or a key press. A spoken yes is not enough. Nothing was done."
 PICKS = {"menuitem", "listitem", "option"}  # choosing one can put its name somewhere
 
@@ -62,6 +66,8 @@ class Line:
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
     klass: str = j.UNSURE
     why: str = UNSURE  # why it asks, when it does
+    hand: bool = False  # only a click or a key press may say yes
+    strange: bool = False  # it asks even when the user's own words are the command
     item: dict | None = None
     seen: dict | None = None  # the app's checked answer to undo.prepare
     row: str | None = None  # its journal row
@@ -79,6 +85,7 @@ def _text(value: Any, most: int = 1000) -> bool:
     return isinstance(value, str) and len(value) <= most
 
 
+FACTS = ("role", "label", "password", "rich", "search", "editor", "was_running")
 NAMES = ("app", "bundle", "window", "role", "label", "identifier", "path")
 
 
@@ -118,6 +125,7 @@ def checked(d: Any) -> dict | None:
             return None
         if not isinstance(facts.get("was_running"), (bool, type(None))):
             return None
+        facts = {k: facts.get(k) for k in FACTS}  # a newer app may say more
     if target is not None and not _target(target):
         return None
     if not isinstance(before, (str, bool, type(None))) or (isinstance(before, str) and len(before) > MAX_VALUE):
@@ -144,6 +152,20 @@ class Counted:
         return await self._decider.decide(questions, *args, **kw)
 
 
+class CountedPointer:
+    """The pointer lane, counting its use."""
+
+    def __init__(self, pointer, count):
+        self._pointer, self._count = pointer, count
+
+    def __getattr__(self, name):
+        return getattr(self._pointer, name)
+
+    async def point(self, *args, **kw):
+        self._count()
+        return await self._pointer.point(*args, **kw)
+
+
 class SessionUndo:
     def __init__(self, session, service=None):
         self.s = session
@@ -162,7 +184,11 @@ class SessionUndo:
         self._start_apps: set[str] = set()
         self.sent: dict[str, int] | None = None
         self.used: str | None = None  # the hosted or local model that was really asked
-        self.remote = False
+        self.receivers: list[str] = []  # services not on this computer that got something
+        self.recordings = 0  # sent to a hosted speech service since the last task
+        self.voice: str | None = None  # that service
+        self._saving: set[asyncio.Task] = set()
+        self.observed = 0  # pictures another program (MCP) got since the last task
         self.confirm_by: dict[str, str] = {}  # how each open question was answered
 
     # -- the session
@@ -187,7 +213,8 @@ class SessionUndo:
             await self.s.emit("error", code="undo_history", message=notice)
         if self.journal is None or not self.service.recovers:
             return
-        cut = await self.engine().recover(skip=lambda task: task in self.service.active)
+        async with self.service.turn:
+            cut = await self.engine().recover(skip=lambda task: task in self.service.active)
         shown = [r for r in (receipt.build(self.journal, task) for task in cut) if r.lines]
         if shown:
             await self.s.emit("undo.recover", tasks=[r.as_dict() for r in shown])
@@ -204,32 +231,109 @@ class SessionUndo:
         except Exception:  # noqa: BLE001 - unclear is not local
             return False
 
+    def heard(self) -> None:
+        """The user's voice goes to the configured speech service now. The next
+        task's receipt says so: that task is what they said."""
+        spec = self.s.cfg.stt
+        try:
+            local = egress.stt_is_local(spec, self.s.cfg)
+        except Exception:  # noqa: BLE001 - unclear is not local
+            local = False
+        if not local:
+            self.recordings, self.voice = self.recordings + 1, self.label(spec)
+
     def count(self, kind: str, spec: str, images: int) -> None:
         """A request went out. What stays on this computer isn't counted."""
         if self.sent is None:
             return
-        if kind == "provider":
-            self.used = self.label(spec)
-        if not self.is_local(kind, spec):
-            self.remote = True
-            self.used = self.used or self.label(spec)
-            self.sent["requests"] += 1
-            self.sent["screenshots"] += images
+        if self.is_local(kind, spec):
+            if kind == "provider":
+                self.used = self.label(spec)
+            return
+        self.left(self.label(spec), images)
+
+    def left(self, name: str, images: int, what: str = "requests") -> None:
+        """Something went to `name`, a service that isn't on this computer."""
+        if self.sent is None:
+            return
+        if name not in self.receivers:
+            self.receivers.append(name)
+        self.sent[what] = self.sent.get(what, 0) + 1
+        self.sent["screenshots"] += images
+
+    def count_routed(self, provider, images: int) -> None:
+        """A turn by the user's AI list (providers/routed.py), which has chosen
+        who gets it. Counted when it really goes out: the list may refuse it."""
+        route = provider.route
+
+        def sent() -> None:
+            name = f"{route.label} {route.model}".strip()
+            if route.leaves_computer:
+                self.left(name, images if route.vision else 0)
+            else:
+                self.used = name
+
+        real = provider.provider
+        if not hasattr(real, "on_request"):
+            return sent()
+        ask = real.on_request
+
+        def on_request() -> None:
+            ask()  # raises when the list refuses it
+            sent()
+
+        real.on_request = on_request
+
+    def pointed(self, pointer):
+        """The pointer lane, counted when a server elsewhere gets the picture."""
+        if pointer is None or not self.wanted or egress._pointer_is_local(self.s.cfg):
+            return pointer
+        from ..point import pointer_url
+
+        host = urlsplit(pointer_url(self.s.cfg.pointer, self.s.cfg)).hostname
+        return CountedPointer(pointer, lambda: self.left(f"the pointer server {host}", 0, "pointer sessions"))
 
     def counted(self, decider, spec: str):
         if decider is None or not self.wanted:
             return decider
         return Counted(decider, lambda images: self.count("decider", spec, images))
 
-    async def recorded(self, run, request: str, *, user: bool, direct=False, key: str | None = None, show=True):
+    async def recorded(
+        self,
+        run,
+        request: str,
+        *,
+        user: bool,
+        direct=False,
+        key: str | None = None,
+        show=True,
+        live=None,
+        outside=False,
+    ):
         """Run one task (`run()` is its coroutine) with its own journal entry
         and receipt. `user`: the words are the user's own. Anything else (a
-        model's or another program's request) names nothing for the limits."""
+        model's or another program's request) names nothing for the limits.
+        `live`: the Live provider that heard the user and wrote the lines.
+        `outside`: another program wrote them, maybe with an AI of its own."""
         if not self.wanted:
             return await run()
+        await asyncio.to_thread(self.service.open)  # opened long ago; drops what is too old
         s = self.s
         self.key = self._name(key)
-        self.direct, self.sent, self.used, self.remote = direct, {"requests": 0, "screenshots": 0}, None, False
+        self.direct, self.sent, self.used, self.receivers = direct, {"requests": 0, "screenshots": 0}, None, []
+        if self.recordings:
+            self.sent["recordings"] = self.recordings
+            self.receivers.append(self.voice)
+            self.recordings = 0
+        shots, self.observed = self.observed, 0
+        if outside or shots and not user:
+            self.receivers.append("another program")
+            self.sent["screenshots"] += shots
+        if live is not None:
+            if self.is_local("provider", live):
+                self.used = self.label(live)
+            else:
+                self.left(self.label(live), 0, "live sessions")
         self.approvals.cancel_all()
         front = s.target_app or s.state.get("frontmost_app")
         front = front if isinstance(front, str) and front.casefold() not in OURS else None
@@ -241,7 +345,10 @@ class SessionUndo:
         try:
             if self.journal is not None:
                 with suppress(Exception):  # a full disk: every change asks (prepare)
-                    record = TaskRecord(self.journal, self.key, request, "none", local=True)
+                    # Nothing is known yet: a crash must not leave "nothing was sent" behind.
+                    record = await asyncio.to_thread(
+                        TaskRecord, self.journal, self.key, request, receipt.NOT_KNOWN, local=False
+                    )
             result = await run()
             outcome = self._outcome(key)
             return result
@@ -255,12 +362,20 @@ class SessionUndo:
             self.approvals.cancel_all()
             self.service.active.discard(name)
             if record is not None:
+                provider = " and ".join(self.receivers) or self.used or "none"
+                local, only_changes = not self.receivers, key is None or not self.on
+                saved = True
+
+                async def shown() -> None:
+                    if show:
+                        # A question answered in Guide, or lines that changed nothing
+                        # for another program, need no receipt on screen.
+                        await self.show(name, only_changes=only_changes)
+
                 with suppress(Exception):
-                    record.end(outcome, sent, provider=self.used or "none", local=not self.remote)
-                if show:
-                    # A question answered in Guide, or lines that changed nothing
-                    # for another program, need no receipt on screen.
-                    await self.show(name, only_changes=key is None or not self.on)
+                    saved = self._save(lambda: record.end(outcome, sent, provider=provider, local=local), then=shown)
+                if saved:
+                    await shown()
 
     def _name(self, key: str | None) -> str:
         """The task's own id, as the app knows it. A task run again is a new
@@ -277,6 +392,8 @@ class SessionUndo:
     def _outcome(self, key: str | None) -> str:
         if key is None or not key.isdigit() or int(key) not in self.s.stopped:
             return "finished"
+        if self.s.end_status == "paused":
+            return "paused"  # its AI ran out; the same request goes on with it
         return "stopped" if self.s.stopping or self.s.end_status == "stopped" else "failed"
 
     async def show(self, task: str, only_changes: bool = False) -> None:
@@ -331,7 +448,9 @@ class SessionUndo:
         line = Line(cmd, self.s.cmd_id)
         try:
             args = self._args(cmd, brain.gate)
-            quiet = classify(cmd.verb, args) == j.NO_EFFECT
+            keys = args.get("keys") or [args.get("key")]
+            # An arrow key changes a slider or a choice: what has focus decides.
+            quiet = classify(cmd.verb, args) == j.NO_EFFECT and not MOVE_KEYS & {str(k).lower() for k in keys}
             item = brain.executor.item(cmd, frame, image=False)
             line.item = item if isinstance(item, dict) else None
             if line.item is not None and not quiet:
@@ -393,12 +512,16 @@ class SessionUndo:
             line.why = NOT_SAVED
         elif line.klass == j.FINAL:
             line.why = CANT
+        line.hand = needs_hand(line.klass, cmd.verb, args, facts)
+        if line.hand and line.klass == j.UNSURE:
+            line.why = NOT_KNOWN_BUTTON
+            line.strange = unread(facts.label)
         if cmd.verb in ("type", "el_type", "open"):
             line.content = cmd.args.get("text", "")
             line.secret = facts.password or self.service_secret(line.content)
         name = "a password field" if facts.password else raw.get("label") or target.get("label") or ""
         app = target.get("app") or ""
-        line.where = f"{name or raw.get('role') or 'the screen'}{f' in {app}' if app else ''}"
+        line.where = receipt.one_line(f"{name or raw.get('role') or 'the screen'}{f' in {app}' if app else ''}")
 
     @staticmethod
     def service_secret(text: str) -> bool:
@@ -457,7 +580,7 @@ class SessionUndo:
             kind = "type"
             if not hidden:
                 data["typed"] = len(line.content)
-        elif cmd.verb in ("press", "hold"):
+        elif cmd.verb in ("press", "hold") and not hidden:  # each key is a letter of the password
             data["keys"] = "+".join(cmd.args.get("keys") or [str(cmd.args.get("key", ""))])
         elif cmd.verb == "open" and not data["app"]:
             data["app"] = HIDDEN if line.secret else line.content
@@ -470,7 +593,8 @@ class SessionUndo:
                 else "toggle"
                 if isinstance(before, bool)
                 else "text"
-                if kind in ("type", "key") or _role(facts.get("role", "")) in TEXT_ROLES - {"combobox"}
+                if kind == "type"
+                or _role(facts.get("role", "")) in (TEXT_ROLES if kind == "key" else TEXT_ROLES - {"combobox"})
                 else "choice"
             )
             data |= {"before": before, "target": target, "restore": restore}
@@ -505,7 +629,7 @@ class SessionUndo:
 
     def reasons(self, line: Line) -> list[str]:
         why = [sentence for _, _, sentence in line.outside]
-        if line.klass == j.FINAL or (line.klass == j.UNSURE and not self.direct):
+        if line.klass == j.FINAL or (line.klass == j.UNSURE and (line.strange or not self.direct)):
             why.append(line.why)
         return why
 
@@ -527,7 +651,11 @@ class SessionUndo:
             return {}
         content = HIDDEN if line.secret else line.content[:2000]
         action = {"type": "Type", "el_type": "Type", "open": "Open"}.get(cmd.verb) or describe_command(cmd)
-        return dict(action_class=line.klass, action=action, target=line.where, content=content)
+        # A card may show only these, so the reasons are part of the action.
+        action = ". ".join([action, *(w.rstrip(".") for w in self.reasons(line))])
+        # An app offers a spoken yes for every class but this one.
+        klass = j.FINAL if line.hand else line.klass
+        return dict(action_class=klass, action=action, target=line.where, content=content)
 
     async def approve(self, cmd_id: str, by: str | None) -> bool:
         """The user said yes. False when this yes does not count."""
@@ -535,12 +663,14 @@ class SessionUndo:
         if line is None:
             return True
         line.asked = True
-        if not self.approvals.grant(line.id, line.print_, line.klass, by or "voice"):
-            await self.s.emit("error", code="needs_click", message=NO_VOICE)
+        if not self.approvals.grant(line.id, line.print_, j.FINAL if line.hand else line.klass, by or "voice"):
+            message = NO_VOICE if line.klass == j.FINAL else NO_VOICE_UNKNOWN
+            await self.s.emit("error", code="needs_click", message=message)
             return False
         line.by = by or "voice"
         for kind, value, _ in line.outside:
-            self.widen(kind, value)
+            if kind != "folder":  # a yes to show a folder is not one to change what is in it
+                self.widen(kind, value)
         return True
 
     def widen(self, kind: str, value: str) -> None:
@@ -558,6 +688,11 @@ class SessionUndo:
             # The user took a while. Look again: a yes is for what was there.
             if line.seen is not None:
                 line.seen = await self.look(line.id, line.item)
+            elif line.item is not None and line.klass != j.FINAL and (late := await self.look(line.id, line.item)):
+                # Nobody knew what it was when it was asked. If it is final,
+                # that yes was for less, and may have been spoken.
+                if classify(line.cmd.verb, line.cmd.args, Facts(**(late["facts"] or {}))) == j.FINAL:
+                    return "changed"
             if not self.approvals.use(line.id, self._print(line)):
                 return "changed"
         elif self.reasons(line):
@@ -626,10 +761,34 @@ class SessionUndo:
         if error.startswith((AX_FOCUS_FAILED, SECURE_FIELD)) and state == j.FAILED:
             data["again"] = True  # the brain asks and sends it as a new row
         try:
-            self.journal.mark(line.row, state, **data)
+            self._save(lambda: self.journal.mark(line.row, state, **data))
             line.state = state
         except Exception as exc:  # noqa: BLE001 - it stays open: "unclear", settled later
             log.error("undo journal: %s", type(exc).__name__)
+
+    def _save(self, write, then=None) -> bool:
+        """Write down how something ended. While another process holds the
+        history it is written a little later, off the loop: stop can't wait.
+        `then`: a coroutine function to run after a late write."""
+        try:
+            write()
+            return True
+        except Exception as exc:
+            if not is_busy(exc):
+                raise
+
+        async def later() -> None:
+            try:
+                await asyncio.to_thread(write)
+            except Exception as exc:  # noqa: BLE001 - it stays open: "unclear", settled later
+                log.error("undo journal: %s", type(exc).__name__)
+            if then is not None:
+                await then()
+
+        task = asyncio.create_task(later())
+        self._saving.add(task)
+        task.add_done_callback(self._saving.discard)
+        return False
 
     def late_result(self, reply: dict) -> None:
         """A result that came after a stop or a time-out: the only change it
@@ -642,7 +801,7 @@ class SessionUndo:
         if state in (j.DONE, j.FAILED):
             del self.late[row]
             with suppress(Exception):
-                self.journal.mark(row, state, **(found if state == j.DONE else {}))
+                self._save(lambda: self.journal.mark(row, state, **(found if state == j.DONE else {})))
 
     def finish(self) -> None:
         """The line is over. One that never went out changed nothing."""
@@ -669,11 +828,11 @@ class SessionUndo:
     async def undo(self, action: j.Action) -> None:
         """The engine's handler for screen changes."""
         d = action.data
-        what = d.get("label") or d.get("app") or "It"
+        what = receipt.one_line(d.get("label") or d.get("app") or "It")
         if "after" not in d or "target" not in d:
             raise Conflict(f"{what}: its new value isn't known, so it was left as it is.")
-        if d["restore"] == "toggle" and d["after"] == d["before"] or d["after"] == d["before"]:
-            return  # it changed nothing
+        # Also when both values are equal: then the app only looks. It may have
+        # shown the change after it said there was none.
         reply = await self._restore(action, d["after"], d["before"])
         now = reply.get("now")
         match reply.get("outcome"):
@@ -736,9 +895,10 @@ class SessionUndo:
         if self.journal is not None:
             await s.label("Working")
             try:
-                with acting():
-                    engine = self.engine()
-                    report = await (engine.undo_last() if scope == "last" and not task else engine.undo_task(task))
+                async with self.service.turn:
+                    with acting():
+                        engine = self.engine()
+                        report = await (engine.undo_last(task) if scope == "last" else engine.undo_task(task))
             except AgentActing as exc:
                 await s.emit("error", code="busy_agent", message=str(exc))
             finally:
@@ -764,21 +924,25 @@ class SessionUndo:
             text += f". The newest: {left[0].reason}" if left[0].reason else "."
         return text.strip() or "There is nothing left to undo there."
 
-    async def too_old(self) -> bool:
+    async def too_old(self, scope: str) -> bool:
         """A spoken "undo" long after the last change probably means
         something else: say what it would undo, and ask."""
-        action = self.journal.last_change() if self.journal is not None else None
+        find = self.journal and (self.journal.last_undoable if scope == "task" else self.journal.last_change)
+        action = find() if find else None
         if action is None or action.klass != j.UNDOABLE or time.time() - action.created < OLD_S:
             return False
         key = uuid.uuid4().hex
         when = time.strftime("%d %b, %H:%M", time.localtime(action.created))
+        n = receipt.build(self.journal, action.task).can_undo if scope == "task" else 1
+        what = "this" if n == 1 else f"{n} changes"
+        newest = "" if n == 1 else "The newest: "
         yes = await self.s.request(
             key,
             "confirm.request",
             60,
             confirm_id=key,
             cmd_id=None,
-            summary=f"Undo this from {when}? {receipt.describe(action)}",
+            summary=receipt.one_line(f"Undo {what} from {when}? {newest}{receipt.describe(action)}", 400),
             countdown_s=60,
             action_class=j.UNDOABLE,
         )

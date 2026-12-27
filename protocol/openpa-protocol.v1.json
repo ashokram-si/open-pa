@@ -553,7 +553,7 @@
         "cmd_id": {"type": ["string", "null"]},
         "summary": {"type": "string"},
         "countdown_s": {"type": "number"},
-        "action_class": {"$ref": "#/$defs/ActionClass", "description": "Only to a client with capability undo, as are the three below: the class the brain's fixed rules gave this action. not_undoable needs a click or a key."},
+        "action_class": {"$ref": "#/$defs/ActionClass", "description": "Only to a client with capability undo, as are the three below: the class the brain's fixed rules gave this action. not_undoable needs a click or a key. A button the rules do not know is sent as not_undoable too, in any language."},
         "action": {"type": "string", "description": "The exact action."},
         "target": {"type": "string", "description": "What it acts on."},
         "content": {"type": "string", "description": "What it types or opens; \"(hidden)\" for a secret."}
@@ -676,7 +676,7 @@
       "description": "One task, built from the journal, never from what the AI says it did. sent: what left the computer, by kind; null when the task was cut off and nobody counted. Never holds typed text.",
       "type": "object", "required": ["task", "request", "outcome", "provider", "local", "sent", "started", "lines", "can_undo"], "additionalProperties": false,
       "properties": {
-        "task": {"type": "string"}, "request": {"type": "string"}, "outcome": {"type": "string", "description": "finished, stopped, failed, interrupted or still running."}, "provider": {"type": "string"}, "local": {"type": "boolean"},
+        "task": {"type": "string"}, "request": {"type": "string"}, "outcome": {"type": "string", "description": "finished, stopped, failed, paused (its AI ran out; the same request goes on with it), interrupted, still running, or not recorded."}, "provider": {"type": "string", "description": "Every service that got something, joined by and; else the AI on this computer, or none."}, "local": {"type": "boolean", "description": "Nothing was sent to an AI service. Says nothing about what the actions sent."},
         "sent": {"type": ["object", "null"], "additionalProperties": {"type": "integer", "minimum": 0}},
         "started": {"type": "number", "description": "When the task began, seconds since 1970."}, "lines": {"type": "array", "items": {"$ref": "#/$defs/ReceiptLine"}}, "can_undo": {"type": "integer", "minimum": 0}
       }

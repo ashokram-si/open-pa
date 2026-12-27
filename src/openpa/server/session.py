@@ -88,11 +88,22 @@ class NoUndo:
     def counted(self, decider, _spec):
         return decider
 
+    def count_routed(self, *_):
+        pass
+
     def count(self, *_):
         pass
 
     def late_result(self, _reply):
         pass
+
+    observed = 0
+
+    def heard(self):
+        pass
+
+    def pointed(self, pointer):
+        return pointer
 
     def keep(self, _task):
         raise ValueError("undo needs the capability undo")
@@ -1018,7 +1029,9 @@ class Session:
         error tells the app (`speech_fallback`), which can use Apple's
         on-device speech. Nothing is sent anywhere on the fallback path."""
         try:
-            return await self.speech().transcribe(pcm, 24000)
+            speech = self.speech()
+            self.undo.heard()
+            return await speech.transcribe(pcm, 24000)
         except AudioTooLong:
             raise
         except Exception as exc:
@@ -1063,6 +1076,7 @@ class Session:
             if text is None and early is not None:
                 # Started in the pause before release; None when they spoke
                 # again after it, or it failed: then transcribe it all.
+                self.undo.heard()
                 text = await early.take()
                 if text is not None and self.telemetry:
                     self.telemetry.event("stt_early", wait_ms=round(early.stats.wait_ms, 1))
@@ -1084,7 +1098,8 @@ class Session:
                 if not control.sure:
                     await self.ask_heard(text, "unsure")
                     return
-                confidence = None  # a phrase from a short, known list
+                if not text.startswith("undo"):
+                    confidence = None  # a phrase from a short, known list, and it changes nothing
             if is_stop(text):
                 # "stop", "arrête", "توقف" ...: stop like Esc twice, even while
                 # a task runs (a new task would only be refused as busy).
@@ -1321,8 +1336,10 @@ class Session:
                         self.undo.late_result(r)
             case "confirm.reply":
                 if d["confirm_id"] != getattr(self, "cmd_id", None):
-                    if self.undo.wanted and d["confirm_id"] in self.pending:
-                        # Anything but a click or a key counts as voice.
+                    asked = self.pending.get(d["confirm_id"])
+                    if self.undo.wanted and asked is not None and not asked.done():
+                        # Anything but a click or a key counts as voice. The first
+                        # answer counts, so a later one can't say how it was given.
                         by = d.get("by")
                         self.undo.confirm_by[d["confirm_id"]] = by if by in ("click", "key") else "voice"
                     self.resolve(d["confirm_id"], d["approved"] is True)
@@ -1488,7 +1505,7 @@ class Session:
             return None
         from ..point import get_pointer
 
-        return get_pointer(self.cfg.pointer, self.cfg)
+        return self.undo.pointed(get_pointer(self.cfg.pointer, self.cfg))
 
     def brain(self, provider=None, decider=None, planning=False, model=None):
         """planning=True: the provider writes the lines (a task), not the owner (`act`).
@@ -2743,7 +2760,9 @@ class Session:
                 return [self.held_message()]
             await self.fresh()
             try:
-                return await self.undo.recorded(lambda: self.brain().raw(lines), "Live", user=False, show=False)
+                return await self.undo.recorded(
+                    lambda: self.brain().raw(lines), "Live", user=False, show=False, live=backend or "unknown"
+                )
             finally:
                 await self.label("Listening")
 
@@ -2788,12 +2807,12 @@ class Session:
         self.job = self.recorded_job(run, "Insert the answer", user=True, direct=True)
         return self.job
 
-    def recorded_job(self, run, request, *, user, direct=False, key=None):
+    def recorded_job(self, run, request, *, user, direct=False, key=None, outside=False):
         """The session job for `run`, with its journal entry and receipt for
         a client with undo (server/undoing.py)."""
         if not self.undo.wanted:
             return asyncio.create_task(run())
-        return asyncio.create_task(self.undo.recorded(run, request, user=user, direct=direct, key=key))
+        return asyncio.create_task(self.undo.recorded(run, request, user=user, direct=direct, key=key, outside=outside))
 
     async def start_undo(self, scope, task=None, *, ask_if_old=False, say=False):
         """Undo without AI. A running task is stopped first: what it did so
@@ -2808,7 +2827,7 @@ class Session:
 
         async def run():
             try:
-                if ask_if_old and await self.undo.too_old():
+                if ask_if_old and await self.undo.too_old(scope):
                     text = "Nothing was undone."
                 else:
                     text = await self.undo.run(scope, task)
@@ -2997,6 +3016,7 @@ class Session:
                     raise ValueError("no screen frame")
                 await self.fresh()
                 f = self.ring.newest()
+                self.undo.observed += 1
                 return dict(
                     jpeg=f.b64(),
                     seq=f.seq,
@@ -3043,7 +3063,7 @@ class Session:
                     await self.fresh()
                     return await self.brain().raw(args["lines"])
 
-                self.job = self.recorded_job(act, "Direct commands from another program", user=False)
+                self.job = self.recorded_job(act, "Direct commands from another program", user=False, outside=True)
                 try:
                     return await self.job
                 except asyncio.CancelledError:
