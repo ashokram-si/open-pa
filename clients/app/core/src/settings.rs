@@ -47,6 +47,14 @@ pub struct Settings {
     /// "Allow Drive mode": Drive uses the real pointer and keyboard. Off by
     /// default; only the user's explicit action in Settings turns it on.
     pub drive_consent: bool,
+    /// Apps the user added to the ones Open PA never touches, by the name in
+    /// the app list. Password managers and Open PA itself are always on it.
+    pub never_touch: Vec<String>,
+    /// Ask GitHub once a day whether there is a new version. Off until the
+    /// user turns it on; it only shows the page's address.
+    pub tell_new_version: bool,
+    /// The new version the user already put away with Later.
+    pub version_seen: String,
 }
 
 impl Default for Settings {
@@ -70,6 +78,9 @@ impl Default for Settings {
             private_app: String::new(),
             mic_device: String::new(),
             drive_consent: false,
+            never_touch: Vec::new(),
+            tell_new_version: false,
+            version_seen: String::new(),
         }
     }
 }
@@ -138,6 +149,17 @@ impl Settings {
         if self.private_app.chars().count() > 100 || self.private_app.chars().any(char::is_control) {
             return Err("bad app name".into());
         }
+        if !self.version_seen.is_empty() && crate::brain_cli::version_numbers(&self.version_seen).is_none() {
+            self.version_seen.clear();
+        }
+        if self.never_touch.len() > 100
+            || self
+                .never_touch
+                .iter()
+                .any(|a| a.trim().is_empty() || a.chars().count() > 100 || a.chars().any(char::is_control))
+        {
+            return Err("bad name in the list of apps never touched".into());
+        }
         if !["demo", "agent", "share", "permissions", "voice", "practice", "done"]
             .contains(&self.onboarding_step.as_str())
         {
@@ -197,8 +219,17 @@ impl SettingsStore {
             s.undo_shortcut.clear();
         }
         if s.validate().is_err() {
-            s = Settings::default();
+            // The rest falls back to the defaults, but no app leaves the list.
+            let mut kept = Settings {
+                never_touch: std::mem::take(&mut s.never_touch),
+                ..Settings::default()
+            };
+            if kept.validate().is_err() {
+                kept.never_touch.clear();
+            }
+            s = kept;
         }
+        openpa_client_core::privacy::set_never_touch(&s.never_touch);
         SettingsStore {
             path: Some(path),
             value: Arc::new(Mutex::new(s)),
@@ -218,6 +249,7 @@ impl SettingsStore {
         if let Some(path) = &self.path {
             write_private(path, &serde_json::to_vec_pretty(&next).map_err(|e| e.to_string())?)?;
         }
+        openpa_client_core::privacy::set_never_touch(&next.never_touch);
         *guard = next.clone();
         Ok(next)
     }
@@ -261,6 +293,7 @@ mod tests {
         assert!(!s.voice_on, "spoken replies are off until turned on");
         assert!(!s.onboarded && s.auto_start_brain && !s.launch_at_login);
         assert!(!s.drive_consent, "Drive is off until the user allows it");
+        assert!(!s.tell_new_version, "GitHub is not asked until the user says yes");
         assert_eq!(s.talk_shortcut, "ctrl+space");
     }
 

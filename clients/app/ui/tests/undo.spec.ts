@@ -55,6 +55,23 @@ describe('the receipt', () => {
     expect(w.get('dl').text()).toContain('1 request, 2 screenshots')
   })
 
+  it('saves as a file only after it said what the file holds', async () => {
+    const receiptSave = vi.fn(async () => 'Open PA receipt 2026-12-27 18.30.txt')
+    const file = { name: 'x.txt', text: 'secret-free', holds: ['text', 'files'] as ('text' | 'files')[] }
+    const { w, button, push } = await open({ receipt: receipt({ file }) }, { receiptSave })
+    await button('save').trigger('click')
+    expect(w.get('#save-ask').text()).toContain('your own words and names of your files')
+    await button('save-no').trigger('click')
+    expect(receiptSave).not.toHaveBeenCalled()
+    await button('save').trigger('click')
+    await button('save-yes').trigger('click')
+    await flushPromises()
+    expect(receiptSave).toHaveBeenCalledOnce()
+    expect(w.get('#save-said').text()).toBe('Saved in Downloads: Open PA receipt 2026-12-27 18.30.txt')
+    await push({ receipt: receipt() })
+    expect(w.find('[data-action="save"]').exists()).toBe(false) // an older brain
+  })
+
   it('sends one fixed word per button, and is described to a screen reader', async () => {
     const { api, w, button } = await open({ receipt: receipt() })
     expect(w.get('[role="status"]').text()).toBe('Receipt. 2 changes. 2 can be undone.')

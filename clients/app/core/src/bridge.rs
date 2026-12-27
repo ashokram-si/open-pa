@@ -584,6 +584,9 @@ impl Bridge {
         if private.is_some_and(|p| p.chars().count() > 100 || p.chars().any(char::is_control)) {
             return Err(AppError::with("generic", "bad app name"));
         }
+        if private.is_some_and(|p| openpa_client_core::privacy::is_never_touch(p, "")) {
+            return Err(AppError::new("never_touch"));
+        }
         let text = text.map(str::trim);
         if text.is_some_and(|t| t.chars().count() > MAX_TEXT) {
             return Err(AppError::with("generic", "request too long"));
@@ -923,7 +926,6 @@ impl Bridge {
             seconds: self.cfg.seconds,
             yes: false,
             allow_other_brain: false,
-            show_password_managers: false,
         };
         let name = self.factory.client_name();
         let this = self.clone();

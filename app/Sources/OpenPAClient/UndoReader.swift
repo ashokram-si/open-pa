@@ -57,6 +57,8 @@ struct UndoApps<Node: UndoNode> {
     var bundleAt: (String) -> String
     /// Asks an app to quit the normal way. Never forced.
     var quit: (pid_t) -> Bool
+    /// On the list of apps Open PA never touches.
+    var neverTouched: (pid_t) -> Bool = { _ in false }
 }
 
 /// Stops undo before it changes anything more. A change and the stop share
@@ -346,6 +348,9 @@ struct UndoReader<Node: UndoNode> {
             return UndoRestored(id: r.id, outcome: word, now: long ? nil : v)
         }
         guard let expect = r.expect, let value = r.value, let kind = Kind(rawValue: r.kind) else { return say("failed") }
+        // Put on the list since the action: not even an undo touches it.
+        let pid = kind == .app ? apps.running(r.target.identifier) : r.target.pid.flatMap { pid_t(exactly: $0) }
+        if let pid, apps.neverTouched(pid) { return say("failed") }
         if kind == .app { return restoreApp(r, launched: launched, gate: gate) }
         guard let node = find(r.target, known: known) else { return say("gone") }
         guard let info = node.undoInfo() else { return say("gone") }

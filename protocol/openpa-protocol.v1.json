@@ -695,15 +695,23 @@
       "properties": {
         "task": {"type": "string"}, "request": {"type": "string"}, "outcome": {"type": "string", "description": "finished, stopped, failed, paused (its AI ran out; the same request goes on with it), interrupted, still running, or not recorded."}, "provider": {"type": "string", "description": "Every service that got something, joined by and; else the AI on this computer, or none."}, "local": {"type": "boolean", "description": "Nothing was sent to an AI service. Says nothing about what the actions sent."},
         "sent": {"type": ["object", "null"], "additionalProperties": {"type": "integer", "minimum": 0}},
-        "started": {"type": "number", "description": "When the task began, seconds since 1970."}, "lines": {"type": "array", "items": {"$ref": "#/$defs/ReceiptLine"}}, "can_undo": {"type": "integer", "minimum": 0}
+        "started": {"type": "number", "description": "When the task began, seconds since 1970."}, "lines": {"type": "array", "items": {"$ref": "#/$defs/ReceiptLine"}}, "can_undo": {"type": "integer", "minimum": 0},
+        "file": {"$ref": "#/$defs/ReceiptFile", "description": "The same receipt as a text the user can save. Absent: an older brain."}
       }
+    },
+    "ReceiptFile": {
+      "x-swift": "ReceiptFile", "x-direction": "brain-to-client",
+      "description": "A receipt as plain text, with keys hidden once more. holds: what it tells about the user, which the client says before it saves. The client writes it only where the user chose, never by itself.",
+      "type": "object", "required": ["name", "text", "holds"], "additionalProperties": false,
+      "properties": {"name": {"type": "string", "description": "A file name, no folder."}, "text": {"type": "string"}, "holds": {"type": "array", "items": {"enum": ["text", "files"]}}}
     },
     "ReceiptShow": {
       "x-events": ["receipt.show"], "x-direction": "brain-to-client", "x-swift": "ReceiptShow",
       "description": "When a task ends, after an undo, and as the answer to receipt.get and undo.preview.",
       "type": "object", "required": ["receipt"], "additionalProperties": false,
       "properties": {"receipt": {"$ref": "#/$defs/Receipt"}},
-      "examples": [{"receipt": {"task": "3", "request": "Fill in the title", "outcome": "finished", "provider": "Ollama", "local": true, "sent": {"requests": 2, "screenshots": 2}, "started": 1.5, "lines": [{"text": "Typed 6 characters into Title in Notes", "state": "done", "can_undo": true, "approved": false}], "can_undo": 1}}]
+      "examples": [{"receipt": {"task": "3", "request": "Fill in the title", "outcome": "finished", "provider": "Ollama", "local": true, "sent": {"requests": 2, "screenshots": 2}, "started": 1.5, "lines": [{"text": "Typed 6 characters into Title in Notes", "state": "done", "can_undo": true, "approved": false}], "can_undo": 1}},
+                   {"receipt": {"task": "3", "request": "Fill in the title", "outcome": "finished", "provider": "Ollama", "local": true, "sent": {"requests": 2, "screenshots": 2}, "started": 1.5, "lines": [{"text": "Typed 6 characters into Title in Notes", "state": "done", "can_undo": true, "approved": false}], "can_undo": 1, "file": {"name": "Open PA receipt 2026-07-01 09.30.txt", "text": "Open PA receipt\n", "holds": ["text"]}}}]
     },
     "UndoRecover": {
       "x-events": ["undo.recover"], "x-direction": "brain-to-client", "x-swift": "UndoRecover",

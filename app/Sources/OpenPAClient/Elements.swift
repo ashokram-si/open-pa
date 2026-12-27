@@ -41,7 +41,7 @@ public enum ElementReader {
         return (numbered, cut || found.count >= limit * 3)
     }
 
-    /// A password manager, or System Settings with its passwords open.
+    /// A password manager, an app the user added to that list, or System Settings with its passwords open.
     static func isVault(_ app: NSRunningApplication?) -> Bool {
         guard let app else { return false }
         func matches(_ title: String?) -> Bool {

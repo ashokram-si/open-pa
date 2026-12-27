@@ -35,7 +35,8 @@ If an address of your own stands in front of a company, the receipt says "throug
 | `files.pythonhosted.org` (PyPI) | Windows only, once: numpy (13 MB), a part of the speech engine, checked against a fixed hash | You download your first speech model |
 | Apple | A speech language for macOS dictation. macOS downloads it | You press Download |
 | Microsoft | WebView2, the part of Windows that draws the app's windows. The installer downloads it if your PC doesn't have it, and Windows keeps it up to date | You install the Windows app |
-| `api.github.com`, `github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com` | Updates. **Off in this version: nothing is asked** | Nobody |
+| `api.github.com` | Is there a new version. **Off until you say yes.** Then one request a day at most, for the public list of releases. It doesn't say who you are or which version you have. You get a link, nothing is downloaded | The app, if you turned it on in Settings |
+| `github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com` | Installing updates by itself. **Off in this version: nothing is asked** | Nobody |
 | ChatGPT, through the Codex program | Is it signed in, and a new sign-in | You open the AI settings or press Sign in |
 
 Speech recorded early, before a task begins, is on the receipt of the task it starts. If no task starts there is no receipt.

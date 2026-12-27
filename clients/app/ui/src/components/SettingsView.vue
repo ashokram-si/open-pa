@@ -7,11 +7,12 @@ import { format, setLang, t } from '../i18n'
 import type { AiView, BrainStatus, NotesAnswer, SettingsView, SpeechProgress, SpeechStatus } from '../types'
 import type { AiApi } from './AiDetail.vue'
 import AiModels from './AiModels.vue'
+import NeverTouch from './NeverTouch.vue'
 
 type SettingsApi = AiApi & Pick<
   Api,
   | 'aiView' | 'settingsSet' | 'speechStatus' | 'speechInstall'
-  | 'speechCancel' | 'speechRemove' | 'onSpeech' | 'notes' | 'historyClear'
+  | 'speechCancel' | 'speechRemove' | 'onSpeech' | 'notes' | 'historyClear' | 'listApps'
 >
 const props = defineProps<{ api: SettingsApi; view: SettingsView; ai: AiView; brain: BrainStatus }>()
 const emit = defineEmits<{ changed: [SettingsView]; share: []; restartOnboarding: [] }>()
@@ -228,6 +229,7 @@ onBeforeUnmount(() => {
 
     <h2>{{ t('settings.privacy') }}</h2>
     <button type="button" @click="emit('share')">{{ t('privacy.disclosure') }}</button>
+    <NeverTouch :api="api" :apps="s.never_touch" @change="set({ never_touch: $event })" />
     <h3>{{ t('privacy.notes') }}</h3>
     <p class="muted">{{ t('privacy.notes.hint') }}</p>
     <ul v-if="notes && Object.keys(notes.apps).length" class="notes" data-testid="notes">
@@ -254,6 +256,8 @@ onBeforeUnmount(() => {
       <option value="nl">Nederlands</option>
     </select>
     <label class="check"><input type="checkbox" :checked="s.launch_at_login" @change="set({ launch_at_login: ($event.target as HTMLInputElement).checked })" /> {{ t('general.login') }}</label>
+    <label class="check"><input type="checkbox" data-testid="tell-version" :checked="s.tell_new_version" @change="set({ tell_new_version: ($event.target as HTMLInputElement).checked })" /> {{ t('version.tell') }}</label>
+    <p class="muted">{{ t('version.tell.hint') }}</p>
     <button type="button" @click="emit('restartOnboarding')">{{ t('general.onboarding') }}</button>
   </section>
 </template>

@@ -63,7 +63,7 @@ def test_newer_release_found(gh, feed_dir, key):
     assert out["status"] == "available"
     assert out["version"] == "0.3.0" and out["tag"] == "v0.3.0"
     assert out["asset"] == {
-        "name": "OpenPA-macOS.dmg",
+        "name": "OpenPA.dmg",
         "size": len(DMG),
         "sha256": hashlib.sha256(DMG).hexdigest(),
         "team_id": "ABCDE12345",
@@ -226,20 +226,20 @@ def test_download_verifies_and_writes_only_into_folder(gh, feed_dir, key, tmp_pa
     seen = []
     out = update.download("0.2.0", out_dir, "macos-arm64", feed(gh, keys), progress=lambda g, t: seen.append(g))
     assert out["status"] == "downloaded"
-    assert Path(out["path"]) == out_dir / "OpenPA-macOS.dmg"
+    assert Path(out["path"]) == out_dir / "OpenPA.dmg"
     assert Path(out["path"]).read_bytes() == DMG
     assert seen[-1] == len(DMG)
     if sys.platform != "win32":  # POSIX modes; Windows reports 0o777 for any folder
         assert oct(out_dir.stat().st_mode & 0o777) == "0o700"
     new = set(tmp_path.rglob("*")) - before
     assert all(p == out_dir.parent or out_dir in p.parents or p == out_dir for p in new), new
-    assert sorted(p.name for p in out_dir.iterdir()) == ["OpenPA-macOS.dmg"]
+    assert sorted(p.name for p in out_dir.iterdir()) == ["OpenPA.dmg"]
 
 
 def test_sha256_mismatch_refused_and_deleted(gh, feed_dir, key, tmp_path):
     priv, keys = key
     d = release(feed_dir, "0.3.0", priv)
-    (d / "OpenPA-macOS.dmg").write_bytes(b"X" * len(DMG))  # same size, other bytes
+    (d / "OpenPA.dmg").write_bytes(b"X" * len(DMG))  # same size, other bytes
     out_dir = tmp_path / "dl"
     with pytest.raises(UpdateError, match="SHA-256"):
         update.download("0.2.0", out_dir, "macos-arm64", feed(gh, keys))
@@ -249,7 +249,7 @@ def test_sha256_mismatch_refused_and_deleted(gh, feed_dir, key, tmp_path):
 def test_size_over_cap_refused_and_deleted(gh, feed_dir, key, tmp_path):
     priv, keys = key
     d = release(feed_dir, "0.3.0", priv)
-    (d / "OpenPA-macOS.dmg").write_bytes(DMG + b"more")
+    (d / "OpenPA.dmg").write_bytes(DMG + b"more")
     out_dir = tmp_path / "dl"
     with pytest.raises(UpdateError, match="larger than the signed manifest"):
         update.download("0.2.0", out_dir, "macos-arm64", feed(gh, keys))
@@ -259,7 +259,7 @@ def test_size_over_cap_refused_and_deleted(gh, feed_dir, key, tmp_path):
 def test_short_download_refused(gh, feed_dir, key, tmp_path):
     priv, keys = key
     d = release(feed_dir, "0.3.0", priv)
-    (d / "OpenPA-macOS.dmg").write_bytes(DMG[:-10])
+    (d / "OpenPA.dmg").write_bytes(DMG[:-10])
     with pytest.raises(UpdateError, match="stopped early"):
         update.download("0.2.0", tmp_path / "dl", "macos-arm64", feed(gh, keys))
 
@@ -267,10 +267,10 @@ def test_short_download_refused(gh, feed_dir, key, tmp_path):
 def test_redirect_to_foreign_host_refused(gh, feed_dir, key, tmp_path):
     priv, keys = key
     release(feed_dir, "0.3.0", priv)
-    gh.redirects["OpenPA-macOS.dmg"] = "http://127.0.0.2:9/evil.dmg"
+    gh.redirects["OpenPA.dmg"] = "http://127.0.0.2:9/evil.dmg"
     with pytest.raises(UpdateError, match="Refused a download from http://127.0.0.2:9"):
         update.download("0.2.0", tmp_path / "dl", "macos-arm64", feed(gh, keys))
-    gh.redirects["OpenPA-macOS.dmg"] = "https://evil.example.com/x.dmg"
+    gh.redirects["OpenPA.dmg"] = "https://evil.example.com/x.dmg"
     with pytest.raises(UpdateError, match="evil.example.com"):
         update.download("0.2.0", tmp_path / "dl", "macos-arm64", feed(gh, keys))
     assert list((tmp_path / "dl").iterdir()) == []
@@ -280,7 +280,7 @@ def test_redirect_within_allowed_host_followed(gh, feed_dir, key, tmp_path):
     priv, keys = key
     d = release(feed_dir, "0.3.0", priv)
     (d / "moved.dmg").write_bytes(DMG)
-    gh.redirects["OpenPA-macOS.dmg"] = f"{gh.base}/{update.FEED_REPO}/releases/download/v0.3.0/moved.dmg"
+    gh.redirects["OpenPA.dmg"] = f"{gh.base}/{update.FEED_REPO}/releases/download/v0.3.0/moved.dmg"
     assert update.download("0.2.0", tmp_path / "dl", "macos-arm64", feed(gh, keys))["status"] == "downloaded"
 
 

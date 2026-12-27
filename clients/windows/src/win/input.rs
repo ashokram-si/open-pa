@@ -27,10 +27,11 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VIRTUAL_KEY, VkKeyScanExW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumChildWindows, GUITHREADINFO, GWL_STYLE, GetClassNameW, GetCursorPos, GetForegroundWindow, GetGUIThreadInfo,
-    GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsChild, IsHungAppWindow, IsWindow,
-    IsWindowVisible, PostMessageW, RealGetWindowClassW, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_SWAPBUTTON,
-    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_NULL, WindowFromPoint,
+    EnumChildWindows, GA_ROOT, GUITHREADINFO, GWL_STYLE, GetAncestor, GetClassNameW, GetCursorPos, GetForegroundWindow,
+    GetGUIThreadInfo, GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsChild,
+    IsHungAppWindow, IsWindow, IsWindowVisible, PostMessageW, RealGetWindowClassW, SM_CXVIRTUALSCREEN,
+    SM_CYVIRTUALSCREEN, SM_SWAPBUTTON, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SMTO_ABORTIFHUNG, SendMessageTimeoutW,
+    WM_NULL, WindowFromPoint,
 };
 use windows::core::{BOOL, Interface};
 
@@ -733,6 +734,30 @@ impl WinInput {
                 owned_by(front, target),
             )?;
         }
+        // Any app but one on the list of apps never touched.
+        let free = |w: HWND| !probe::never_touch(probe::owner_of(w).0);
+        if target.is_none() {
+            let mut cursor = POINT::default();
+            // SAFETY: plain reads; the windows are only asked who owns them.
+            let front = unsafe {
+                let _ = GetCursorPos(&mut cursor);
+                GetForegroundWindow()
+            };
+            let at = |x: f64, y: f64| {
+                // SAFETY: plain queries.
+                free(unsafe {
+                    GetAncestor(
+                        WindowFromPoint(POINT {
+                            x: x.floor() as i32,
+                            y: y.floor() as i32,
+                        }),
+                        GA_ROOT,
+                    )
+                })
+            };
+            keys::require_on_target(events, (cursor.x as f64, cursor.y as f64), &at, free(front))
+                .map_err(|_| openpa_client_core::privacy::NEVER_TOUCH.to_string())?;
+        }
         let (screen, front_layout) = screen_and_layout();
         let layout = self.held_layout.for_batch(front_layout);
         // Checked again before each typed character after the first (#939
@@ -744,7 +769,10 @@ impl WinInput {
             |held: &Held| keys::modifier_guard(&|vk| unsafe { GetAsyncKeyState(vk as i32) } < 0, &keys::held_vks(held));
         // SAFETY: a plain read.
         let front = || unsafe { GetForegroundWindow() }.0 as isize;
-        let on_target = |w: isize| target.is_none_or(|t| owned_by(HWND(w as *mut _), t));
+        let on_target = |w: isize| match target {
+            Some(t) => owned_by(HWND(w as *mut _), t),
+            None => free(HWND(w as *mut _)),
+        };
         let is_start =
             |w: isize| probe::image_path(probe::pid_of(probe::hwnd(w))).is_some_and(|p| keys::is_start_image(&p));
         let mut watch = keys::TypingWatch::new(&user_input, &modifiers, &front, &on_target);

@@ -283,7 +283,7 @@ pub async fn speech_remove(app: State<'_, Arc<App>>, model: String) -> Result<()
 
 // ---- History, app notes, permissions, onboarding ----
 
-use openpa_app_core::brain_cli::{NotesAction, NotesAnswer};
+use openpa_app_core::brain_cli::{NewVersion, NotesAction, NotesAnswer};
 use openpa_app_core::history::Entry;
 use openpa_app_core::onboarding::{Facts, Flow, Step};
 use openpa_app_core::permissions::{self, Row};
@@ -318,6 +318,23 @@ pub async fn notes(
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// A newer version, if the user asked to be told and did not put it away yet.
+/// Off: the brain is not even started for it.
+#[tauri::command]
+pub async fn new_version(app: State<'_, Arc<App>>) -> Result<Option<NewVersion>, String> {
+    let app = app.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if app.fake || !app.settings.get().tell_new_version {
+            return None;
+        }
+        let found = cli(&app).ok()?.new_version()?;
+        let s = app.settings.get();
+        (s.tell_new_version && s.version_seen != found.version).then_some(found)
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]

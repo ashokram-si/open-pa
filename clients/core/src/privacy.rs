@@ -11,6 +11,8 @@
 //! everything under them are never listed. The OS crates normalize roles
 //! (UI Automation control types, AT-SPI roles) before calling in here.
 
+use std::sync::RwLock;
+
 use crate::protocol::{AxElement, DisplayInfo};
 
 /// One app instance. A pid alone can be reused; the start time pins it.
@@ -140,6 +142,34 @@ pub fn is_password_manager(exe: &str, title: &str) -> bool {
         .iter()
         .any(|(owner, t)| app.starts_with(owner) && title == *t)
 }
+
+/// The apps the user added to the ones Open PA never touches, squashed.
+static ADDED: RwLock<Vec<String>> = RwLock::new(Vec::new());
+
+fn app_name(exe: &str) -> String {
+    let file = exe.rsplit(['/', '\\']).next().unwrap_or(exe).to_lowercase();
+    squash(file.strip_suffix(".exe").unwrap_or(&file))
+}
+
+/// The user's own list, the same for every session of this program: a change
+/// counts at once, also for a task that runs. Names as in the app list, the
+/// file name of the executable.
+pub fn set_never_touch(names: &[String]) {
+    let names = names.iter().map(|n| app_name(n)).filter(|n| !n.is_empty()).collect();
+    *ADDED.write().unwrap_or_else(|e| e.into_inner()) = names;
+}
+
+/// Whether Open PA must leave a window alone: a password manager, or an app
+/// the user added. Frames black it out, its controls are never listed, and
+/// the session refuses every action on it.
+pub fn is_never_touch(exe: &str, title: &str) -> bool {
+    let app = app_name(exe);
+    is_password_manager(exe, title)
+        || (!app.is_empty() && ADDED.read().unwrap_or_else(|e| e.into_inner()).contains(&app))
+}
+
+/// The error of a line for an app on that list; nothing was done.
+pub const NEVER_TOUCH: &str = "never_touch";
 
 /// The parts of `hide` inside `display`, for the plan.
 pub fn hidden_rects(hide: &[[f64; 4]], display: [f64; 4]) -> Vec<[f64; 4]> {
@@ -334,6 +364,11 @@ pub fn plan_capture(
 /// Answers whether a pid is still the same process.
 pub trait ProcessProbe {
     fn start_time(&self, pid: u32) -> Option<u64>;
+    /// The process is on the list of apps Open PA never touches
+    /// (`is_never_touch`), or is Open PA itself.
+    fn never_touch(&self, _pid: u32) -> bool {
+        false
+    }
 }
 
 /// Checks every frame before it is sent. In Private mode the first frame from
@@ -1074,6 +1109,21 @@ mod tests {
         ] {
             assert!(!is_password_manager(exe, title), "{exe} {title}");
         }
+    }
+
+    #[test]
+    fn the_users_own_list_goes_through_the_same_rule() {
+        let bank = r"C:\Program Files\Fixture\FixtureBank.exe";
+        assert!(!is_never_touch(bank, ""));
+        set_never_touch(&["FixtureBank".into(), " ".into()]);
+        assert!(is_never_touch(bank, "") && is_never_touch("fixturebank", ""));
+        assert!(!is_never_touch(r"C:\x\FixtureBankTwo.exe", "") && !is_never_touch("", ""));
+        set_never_touch(&[]);
+        assert!(!is_never_touch(bank, ""));
+        assert!(
+            is_never_touch("Bitwarden.exe", ""),
+            "a password manager cannot be taken off"
+        );
     }
 
     #[test]

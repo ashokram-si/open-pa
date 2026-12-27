@@ -40,6 +40,7 @@
     "allow-undo-show",
     "allow-receipts-model",
     "allow-notes",
+    "allow-new-version",
     "allow-permissions-check",
     "allow-onboarding",
     "allow-fit-popover",

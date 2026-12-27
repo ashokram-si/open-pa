@@ -149,3 +149,36 @@ import Testing
         #expect(parts.allSatisfy { $0.intersection(hole).isEmpty })
     }
 }
+
+/// OPA-oth-8: the user's own list goes through the same rule as the password managers.
+@Suite(.serialized) struct NeverTouchListTests {
+    @Test func anAddedAppIsHiddenLikeAPasswordManagerAndCanBeTakenOff() throws {
+        let bank = PasswordManagers.App(name: "Fixture Bank", bundleID: "com.example.fixturebank")
+        defer { PasswordManagers.others = [] }
+        #expect(!PasswordManagers.matches(bundleID: bank.bundleID, appName: bank.name, title: nil))
+        PasswordManagers.others = [bank]
+        #expect(PasswordManagers.matches(bundleID: "com.example.FixtureBank", appName: "Other name", title: nil))
+        #expect(PasswordManagers.matches(bundleID: nil, appName: "fixture bank", title: nil))
+        #expect(!PasswordManagers.matches(bundleID: "com.example.other", appName: "Fixture Bank Two", title: nil))
+        #expect(!PasswordManagers.isBuiltIn(bundleID: bank.bundleID, appName: bank.name, title: nil))
+        let window: [String: Any] = [
+            kCGWindowOwnerPID as String: 77, kCGWindowOwnerName as String: "Fixture Bank", kCGWindowIsOnscreen as String: true,
+            kCGWindowBounds as String: CGRect(x: 1, y: 2, width: 30, height: 40).dictionaryRepresentation,
+        ]
+        #expect(PasswordManagers.rects([window]) { _ in nil } == [CGRect(x: 1, y: 2, width: 30, height: 40)])
+        PasswordManagers.others = []
+        #expect(PasswordManagers.rects([window]) { _ in nil }.isEmpty)
+        // Taking everything off never takes a password manager off.
+        #expect(PasswordManagers.matches(bundleID: "com.bitwarden.desktop", appName: nil, title: nil))
+    }
+
+    @Test func theListIsKept() throws {
+        let name = "openpa.test.\(UUID().uuidString)"
+        let d = try #require(UserDefaults(suiteName: name))
+        defer { d.removePersistentDomain(forName: name) }
+        #expect(PasswordManagers.load(d).isEmpty)
+        let apps = [PasswordManagers.App(name: "Fixture Bank", bundleID: nil)]
+        PasswordManagers.save(apps, d)
+        #expect(PasswordManagers.load(d) == apps)
+    }
+}

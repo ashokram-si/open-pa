@@ -17,6 +17,8 @@ steps for that first run are in [docs/windows-test.md](../../docs/windows-test.m
 
 ## What it may do
 
+- It works inside the one app you choose. It can't open apps, folders or links yet,
+  so open the app first. If you ask for it anyway, it says so.
 - It talks only to the brain on this computer (loopback). The pages make no
   network calls and can only use the commands in `shell/capabilities/`.
 - Nothing is captured or recorded for a task before you accept who receives it.
@@ -28,7 +30,11 @@ steps for that first run are in [docs/windows-test.md](../../docs/windows-test.m
 - Drive mode (the real pointer and keyboard) is locked: `DRIVE_VERIFIED` in
   `shell/src/main.rs` becomes true only after it was checked on a real Windows
   desktop. Even then the user must allow it in Settings.
-- There is no updater.
+- Apps it never touches: password managers, Open PA itself and the apps you add in
+  Settings, Privacy. It refuses every action in them where it would act, their
+  windows are black in the picture and their controls are not listed.
+- There is no updater. If the user turns it on in Settings, the brain asks GitHub
+  once a day at most whether there is a new version. The app shows the address.
 
 ## Smart App Control
 
@@ -64,7 +70,8 @@ pwsh clients/app/packaging/build-windows.ps1          # the installer, in packag
 The first command lists what the PC needs: Python 3.13, Rust, Node.js, Microsoft's C++
 tools with the Windows SDK (`rc.exe`; `llvm-rc` alone is not enough, the linker needs
 the SDK's libraries), the Visual C++ runtime and 15 GB. PowerShell 7 runs it. The
-result is one unsigned `.exe` and its `SHA256SUMS`.
+result is one unsigned `OpenPA-Setup-x64.exe`, the only Windows installer a release
+carries, with `SHA256SUMS` and the parts list.
 
 The brain's Python comes from python.org with a pinned SHA-256, its packages from the
 hash-locked list. numpy is tried and then left out ([why](../../THIRD_PARTY_NOTICES.md#microsofts-visual-c-runtime-on-windows)).

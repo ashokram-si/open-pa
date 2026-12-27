@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from ..redact import redact, scrub_long_tokens
 from .journal import DONE, FAILED, KEPT, NO_EFFECT, PREPARED, RUNNING, UNDOABLE, UNDONE, Action, Journal
 
 TASK = "task.info"
@@ -73,15 +74,34 @@ class Receipt:
     sent: dict[str, int] | None
     started: float
     lines: list[Line] = field(default_factory=list)
+    # What a saved copy would tell about the user: "text" (their words, names
+    # on the screen), "files" (names of files and folders).
+    holds: list[str] = field(default_factory=list)
 
     @property
     def can_undo(self) -> int:
         return sum(x.can_undo for x in self.lines)
 
     def as_dict(self) -> dict[str, Any]:
-        return {**self.__dict__, "lines": [x.__dict__ for x in self.lines], "can_undo": self.can_undo}
+        out = {**self.__dict__, "lines": [x.__dict__ for x in self.lines], "can_undo": self.can_undo}
+        del out["holds"]
+        return {**out, "file": self.as_file()}
+
+    def as_file(self) -> dict[str, Any]:
+        """For "Save as file": a name, the text, and what it holds, which the
+        app says before it saves. Keys are hidden once more: the text leaves the
+        journal here, and a key can be set after the task ran."""
+        text = "\n".join(scrub_long_tokens(redact(x)) for x in self._lines())
+        name = time.strftime("Open PA receipt %Y-%m-%d %H.%M.txt", time.localtime(self.started))
+        return {"name": name, "text": text + "\n", "holds": self.holds}
 
     def as_text(self) -> str:
+        out = self._lines()
+        if self.can_undo:
+            out.append(f"You can still undo {self.can_undo} of these.")
+        return "\n".join(out)
+
+    def _lines(self) -> list[str]:
         out = [f"Open PA receipt, {time.strftime('%d %b %Y %H:%M', time.localtime(self.started))}"]
         asked = one_line(self.request, 2000)
         if not asked.startswith(OTHER_PROGRAM):
@@ -94,10 +114,7 @@ class Receipt:
             out.append(f"- {x.text}" + (f" ({', '.join(notes)})" if notes else ""))
         if not self.lines:
             out.append("Nothing was changed.")
-        out += ["", self.privacy()]
-        if self.can_undo:
-            out.append(f"You can still undo {self.can_undo} of these.")
-        return "\n".join(out)
+        return [*out, "", self.privacy()]
 
     def privacy(self) -> str:
         if self.local:
@@ -176,10 +193,15 @@ def build(journal: Journal, task: str) -> Receipt:
         d.get("sent"),
         actions[0].created if actions else time.time(),
     )
+    if "request" in d:
+        receipt.holds.append("text")
     words = {DONE: "done", KEPT: "unclear", UNDONE: "undone", FAILED: "not done", PREPARED: "not done"}
     for a in actions:
         if a.klass == NO_EFFECT or (a.state == FAILED and a.data.get("again")):
             continue  # the same line went out again as its own row
         state = words.get(a.state, "unclear")
+        kind = "files" if a.kind.startswith("file.") else "text"
+        if kind not in receipt.holds:
+            receipt.holds.append(kind)
         receipt.lines.append(Line(one_line(describe(a), 400), state, _can_undo(a), bool(a.data.get("approved"))))
     return receipt

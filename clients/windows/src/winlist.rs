@@ -8,7 +8,7 @@
 
 use std::net::SocketAddr;
 
-use openpa_client_core::privacy::{TargetBinding, WindowInfo, is_password_manager, visible_vaults_for};
+use openpa_client_core::privacy::{TargetBinding, WindowInfo, is_never_touch, visible_vaults_for};
 
 /// Which monitor streams a re-enumerated layout invalidates (#748), pure:
 /// a stream (keyed by -(display index + 1)) survives only when its monitor
@@ -185,7 +185,8 @@ pub fn window_infos(raws: &[RawWindow], start_time: &dyn Fn(u32) -> Option<u64>)
         .collect()
 }
 
-/// On-screen windows of password managers (privacy::is_password_manager), by
+/// On-screen windows of password managers and of the apps the user added to
+/// the list of apps never touched (privacy::is_never_touch), by
 /// the image path of the app that owns each window (`exe`) and its title.
 /// Frames black them out, in full screen and in Private mode. With
 /// `target_pid` (Private mode), a vault of that process is covered only by
@@ -202,7 +203,7 @@ pub fn password_manager_rects_for(
         raws,
         |w| {
             let (pid, _) = owner(w);
-            w.on_screen() && is_password_manager(&exe(pid).unwrap_or_default(), &title(w.hwnd))
+            w.on_screen() && is_never_touch(&exe(pid).unwrap_or_default(), &title(w.hwnd))
         },
         |w| w.on_screen() && !w.see_through && !w.excluded_from_capture,
         |w| target_pid.is_some_and(|pid| owner(w).0 == pid),

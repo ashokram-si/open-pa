@@ -343,3 +343,24 @@ private let mixed = UndoReport(task: "t1", undone: 1, stopped: true, rows: [
         }
     }
 }
+
+/// OPA-oth-12: the save panel says what the file holds, and gets a plain name.
+@MainActor
+@Test func aReceiptIsSavedWithAWarningAboutWhatItHolds() {
+    let m = ReceiptModel()
+    var asked: [String] = []
+    m.save = { _, warning in asked.append(warning) }
+    var r = receipt()
+    m.received(r)
+    m.saveAsFile()
+    #expect(!m.canSave && asked.isEmpty)  // an older brain sends no text
+    r.file = ReceiptFile(name: "Open PA receipt 2026-12-27 18.30.txt", text: "x", holds: ["text", "files"])
+    m.received(r)
+    m.saveAsFile()
+    #expect(asked == ["The file will hold your own words and names of your files. Anyone who gets it can read them."])
+    #expect(ReceiptModel.holds(ReceiptFile(name: "", text: "", holds: [])).contains("nothing you wrote"))
+    #expect(ReceiptModel.fileName(r.file!) == "Open PA receipt 2026-12-27 18.30.txt")
+    for bad in ["../../x.txt", "Open PA receipt /x.txt", "a.command", ""] {
+        #expect(ReceiptModel.fileName(ReceiptFile(name: bad, text: "", holds: [])) == "Open PA receipt.txt")
+    }
+}
