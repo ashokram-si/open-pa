@@ -28,6 +28,7 @@ If an address of your own stands in front of a company, the receipt says "throug
 | Ollama on this computer | The list of local models | You open the AI settings |
 | `ollama.com` | A local model. The Ollama program downloads it | You press Download |
 | `huggingface.co` and the file server it points to | The on-device speech model, checked against a fixed hash | You press Install |
+| `files.pythonhosted.org` (PyPI) | Windows only, once: numpy (13 MB), a part of the speech engine, checked against a fixed hash | You download your first speech model |
 | Apple | A speech language for macOS dictation. macOS downloads it | You press Download |
 | Microsoft | WebView2, the part of Windows that draws the app's windows. The installer downloads it if your PC doesn't have it, and Windows keeps it up to date | You install the Windows app |
 | `api.github.com`, `github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com` | Updates. **Off in this version: nothing is asked** | Nobody |

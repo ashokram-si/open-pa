@@ -96,6 +96,7 @@
   "stt.use": "Use",
   "stt.ready": "Ready",
   "stt.missing": "Not downloaded",
+  "stt.first": "The first download also gets numpy (13 MB), a part of the speech engine, from pypi.org.",
   "stt.progress": "Downloading {p} %",
   "stt.needs_runtime": "The brain's speech runtime is not installed.",
   "stt.needs_vc": "On-device speech needs the Microsoft Visual C++ runtime, and this PC doesn't have it. Get it from Microsoft at aka.ms/vc14/vc_redist.x64.exe, install it, then restart Open PA. Until then you can type.",
