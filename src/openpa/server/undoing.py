@@ -32,7 +32,19 @@ from ..undo import Journal, UndoEngine, receipt
 from ..undo import journal as j
 from ..undo.approval import Approvals, fingerprint
 from ..undo.boundary import Boundary, where
-from ..undo.classify import MOUSE, MOVE_KEYS, ORDER, TEXT_ROLES, Facts, _role, classify, needs_hand, stricter, unread
+from ..undo.classify import (
+    MOUSE,
+    MOVE_KEYS,
+    ORDER,
+    TEXT_ROLES,
+    Facts,
+    _role,
+    classify,
+    is_screenshot,
+    needs_hand,
+    stricter,
+    unread,
+)
 from ..undo.engine import NOT_POSSIBLE, Conflict
 from ..undo.files import FileActions
 from ..undo.journal import is_busy
@@ -662,7 +674,13 @@ class SessionUndo:
         line.outside = list({v: (k, v, why) for k, v, why in found}.values())
 
     def _journal(self, line: Line) -> None:
-        if line.klass == j.NO_EFFECT:
+        shot = line.klass == j.NO_EFFECT and line.cmd.verb == "press" and is_screenshot(line.cmd.args)
+        if line.klass == j.NO_EFFECT and not shot:
+            return
+        if shot:  # nothing to undo, but it leaves a file: the receipt says so
+            if self.journal is not None and self.key is not None:
+                with suppress(Exception):
+                    line.row = self.journal.prepare(self.key, "ui.screenshot", j.NO_EFFECT, {}, line.id).id
             return
         if self.journal is None or self.key is None:
             line.klass, line.why = stricter(line.klass, j.UNSURE), line.why or NOT_SAVED
@@ -828,7 +846,9 @@ class SessionUndo:
             if state is None:
                 state = j.DONE if reply.get("ok") is True else j.FAILED if nothing else j.UNKNOWN
         self._mark(line, state, found, error)
-        if state == j.UNKNOWN:
+        if state == j.UNKNOWN and line.klass == j.NO_EFFECT:
+            self._mark(line, j.KEPT)  # a screenshot: "unclear", and nothing to look at or ask about later
+        elif state == j.UNKNOWN:
             self.late[line.row] = None
         return state
 

@@ -129,3 +129,46 @@ def test_text_to_action_under_50_ms(monkeypatch, tmp_path):
     run(monkeypatch, tmp_path, body)
     print(f"text to action: median {statistics.median(took):.1f} ms, max {max(took):.1f} ms")
     assert statistics.median(took) < 50
+
+
+@pytest.mark.parametrize("ok", [True, False])
+def test_a_screenshot_is_on_the_receipt(monkeypatch, tmp_path, ok):
+    """OPA-ai-54: it leaves a file. The receipt says so, and that undo can't take it back."""
+
+    async def body(a):
+        seen = a.do
+        a.do = lambda c: seen(c) if ok or c["line"].startswith("open") else seen(c, ok=False, error="refused")
+        for text in ("open Calculator", "take a screenshot"):
+            shown = a.until("receipt.show")
+            await a.send("input.text.append", text=text)
+            await a.look()
+            receipt = (await shown)["receipt"]
+        (line,) = receipt["lines"]
+        assert line == {"text": "Took a screenshot of the whole screen", "state": "done" if ok else "not done",
+                        "can_undo": False, "approved": False}  # fmt: skip
+        assert not a.confirms
+        report = a.until("undo.report")
+        await a.send("undo.request", scope="task", task=receipt["task"])
+        assert (await report)["undone"] == 0
+        report = a.until("undo.report")
+        await a.send("undo.request", scope="last")  # the app opened before: the last thing undo can take back
+        assert (await report)["undone"] == 1
+
+    run(monkeypatch, tmp_path, body)
+
+
+def test_a_screenshot_nobody_answered_for_is_unclear_and_never_asked_about(monkeypatch, tmp_path):
+    async def body(a):
+        sent, shown = a.until("computer.commands"), a.until("receipt.show")
+
+        async def silent(_c):
+            pass
+
+        a.do = silent
+        await a.send("input.text.append", text="take a screenshot")
+        await sent
+        await a.send("input.text.append", text="stop")
+        assert [x["state"] for x in (await shown)["receipt"]["lines"]] == ["unclear"]
+        assert not a.s.undo.journal.unfinished()
+
+    run(monkeypatch, tmp_path, body)

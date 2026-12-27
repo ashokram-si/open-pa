@@ -206,6 +206,10 @@ def _return(facts: Facts, typed: bool = False) -> str:
     return _edit(facts, typed) if facts.editor else FINAL
 
 
+def is_screenshot(args: Mapping[str, Any]) -> bool:
+    return frozenset(str(k).lower() for k in args.get("keys") or ()) in SCREENSHOTS
+
+
 def _keys(args: Mapping[str, Any], facts: Facts) -> str:
     keys = args.get("keys") or args.get("key") or ()
     keys = frozenset(str(k).lower() for k in (keys.split("+") if isinstance(keys, str) else keys))
