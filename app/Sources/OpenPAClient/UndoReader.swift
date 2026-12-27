@@ -376,18 +376,19 @@ struct UndoReader<Node: UndoNode> {
                     let moved = !Self.same(v, before)
                     if let typed {
                         if (moved || (ok && checked)), steady || (ok && checked), Self.holds(typed, v.string ?? "") {
-                            guard let i = c.insertion else { return say("done", v) }
+                            let ours = Self.onlyOurs(before: before.string ?? "", typed: typed, now: v.string ?? "")
+                            guard let i = c.insertion else { return ours ? say("done", v) : say("done") }
                             // It is there, but the new value is told only when
                             // undo can take out exactly this and nothing else.
                             guard let mine = inserted(i, node, before: before.string ?? "", now: v.string ?? "", typed: typed) else {
                                 found?(nil)
-                                return c.prepared.facts?.rich == true ? say("done") : say("done", v)
+                                return ours && c.prepared.facts?.rich != true ? say("done", v) : say("done")
                             }
                             found?(mine)
                             return say("done", v)
                         }
                     } else if moved, steady {
-                        return say("done", v)
+                        return Self.onlyOurs(before: before.string ?? "", typed: nil, now: v.string ?? "") ? say("done", v) : say("done")
                     }
                 case .app, .none: break
                 }
@@ -404,6 +405,24 @@ struct UndoReader<Node: UndoNode> {
         // Formatted, and not exactly what was typed: no value, so undo leaves it alone.
         if c.insertion != nil, c.prepared.facts?.rich == true { return say("unknown") }
         return say("unknown", c.kind == .text && (last?.string?.unicodeScalars.count ?? 0) > Self.maxText ? nil : last)
+    }
+
+    /// Is the new text the old one with exactly what was typed in one place,
+    /// or in place of one stretch? For a key (`typed` nil): one stretch less,
+    /// or spaces and lines in one place. Anything more may be what the user
+    /// typed at the same moment, and putting the old text back would lose it.
+    static func onlyOurs(before: String, typed: String?, now: String) -> Bool {
+        func plain(_ s: String) -> [UInt8] { exact(s.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")) }
+        let old = plain(before), new = plain(now)
+        let head = zip(old, new).prefix { $0 == $1 }.count
+        let tail = zip(old.reversed(), new.reversed()).prefix { $0 == $1 }.count
+        guard let typed else {
+            let rest = min(tail, old.count - head, new.count - head)
+            return new[head..<(new.count - rest)].allSatisfy { [9, 10, 32].contains($0) }
+        }
+        let ours = plain(typed), kept = new.count - ours.count
+        guard kept >= 0, kept <= old.count, kept - tail <= head else { return false }
+        return (max(0, kept - tail)...min(head, kept)).contains { new[$0..<($0 + ours.count)].elementsEqual(ours) }
     }
 
     /// The typed text is there. Fields that format what is typed (a phone

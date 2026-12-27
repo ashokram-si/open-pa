@@ -253,6 +253,38 @@ fn text_goes_there_and_back() {
     assert_eq!(r.text(f), "old");
 }
 
+/// The user's letter lands while ours is read back (OPA-sec-88).
+#[test]
+fn a_letter_of_the_user_is_never_undone() {
+    for now in ["Ann Leez", "zAnn Lee", "Ann Lee ", "Ann. Lee"] {
+        for via in ["pid-events", "ax-value"] {
+            let mut r = Room::new();
+            let f = r.field("Name", "Ann");
+            r.prepare(&Subject::Field(row(f)));
+            r.set(f, |c| c.text = Some(now.into()));
+            let a = r.after(via, true, true, Some(" Lee"));
+            assert_eq!((a.outcome, a.after), (Happened::Done, None), "{now} {via}");
+        }
+    }
+    let yes = [
+        ("", Some("a"), "a"),
+        ("old text", Some("new"), "new text"),
+        ("aaa", Some("a"), "aaaa"),
+        ("a\r\nb", Some("x\ny"), "a\nbx\ry"),
+        ("été", Some("é"), "étéé"),
+        ("Ann", None, "An"),
+        ("  a", None, "  a\n  "),
+    ];
+    let no = [
+        ("", Some("a"), "ab"),
+        ("Ann", Some(" Lee"), "Ann Le"),
+        ("", Some("0612345678"), "06-12345678"),
+        ("Ann", None, "Anz"),
+    ];
+    assert!(yes.iter().all(|(old, typed, now)| only_ours(old, *typed, now)));
+    assert!(!no.iter().any(|(old, typed, now)| only_ours(old, *typed, now)));
+}
+
 #[test]
 fn a_password_field_gives_its_role_and_nothing_else() {
     let mut r = Room::new();

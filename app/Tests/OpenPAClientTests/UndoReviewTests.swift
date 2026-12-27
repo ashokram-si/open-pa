@@ -36,6 +36,34 @@ import Testing
         return await withCheckedContinuation { c in desk.restore(r) { c.resume(returning: $0) } }
     }
 
+    /// The user's letter lands while ours is read back (OPA-sec-88).
+    @Test(arguments: ["AXTextField", "AXTextArea"], ["Ann Leez", "zAnn Lee", "Ann zLee", "Ann Lee ", "Ann. Lee"])
+    func aLetterOfTheUserIsNeverUndone(role: String, now: String) {
+        let field = FakeControl(role, "Name", value: "Ann")
+        let mac = FakeMac([field])
+        let c = mac.reader.capture(id: "j", subject: .field({ field }), typing: " Lee")
+        field.value = .string(now)
+        for via in ["pid-events", "ax-insert"] {
+            let out = mac.reader.after(c, id: "j", ok: true, posted: true, via: via, typed: " Lee").outcome
+            // It happened or can't be seen. No value: undo leaves it alone and says so.
+            #expect(out.after == nil || out.outcome == "unknown", "\(via)")
+        }
+    }
+
+    @Test func onlyWhatWasTypedCountsAsOurs() {
+        typealias R = UndoReader<FakeControl>
+        for (old, typed, now) in [("", "a", "a"), ("Ann", " Lee", "Ann Lee"), ("ab", "b", "abb"), ("old text", "new", "new text"), ("aaa", "a", "aaaa"),
+                                  ("a\r\nb", "x\ny", "a\nbx\ry"), ("", "\"hi\"", "\u{201C}hi\u{201D}"), ("été", "é", "étéé"), ("same", "", "same")] {
+            #expect(R.onlyOurs(before: old, typed: typed, now: now), "\(old) \(now)")
+        }
+        for (old, typed, now) in [("", "a", "ab"), ("Ann", " Lee", "Ann Le"), ("ab", "c", "acbz"), ("", "0612345678", "06-12345678"), ("Ann", "é", "Anne")] {
+            #expect(!R.onlyOurs(before: old, typed: typed, now: now), "\(old) \(now)")
+        }
+        // Keys: Delete, Space, Return with its indent; not a letter with them.
+        for (old, now) in [("Ann", "An"), ("Ann", "Ann "), ("  a", "  a\n  "), ("one two", "one ")] { #expect(R.onlyOurs(before: old, typed: nil, now: now)) }
+        for (old, now) in [("Ann", "Anz"), ("Ann", "Ann z")] { #expect(!R.onlyOurs(before: old, typed: nil, now: now)) }
+    }
+
     @Test func aTwinWindowIsNeverUndoneInstead() async throws {
         let (_, f, desk, aim) = twins()
         let one = await type(desk, "1", f[0], "Lunch")

@@ -252,6 +252,38 @@ fn holds(typed: &str, value: &str) -> bool {
     !t.is_empty() && core(&v).contains(&t)
 }
 
+/// Is the new text the old one with exactly what was typed in one place, or in
+/// place of one stretch? For a key (`typed` None): one stretch less, or spaces
+/// and lines in one place. Anything more may be what the user typed at the same
+/// moment, and putting the old text back would lose it.
+fn only_ours(before: &str, typed: Option<&str>, now: &str) -> bool {
+    let plain = |s: &str| {
+        s.replace("\r\n", "\n")
+            .replace('\r', "\n")
+            .replace('\u{a0}', " ")
+            .replace(['\u{201c}', '\u{201d}'], "\"")
+            .replace(['\u{2018}', '\u{2019}'], "'")
+            .into_bytes()
+    };
+    let (old, new) = (plain(before), plain(now));
+    let head = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
+    let tail = old
+        .iter()
+        .rev()
+        .zip(new.iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    let Some(typed) = typed else {
+        let rest = tail.min(old.len() - head).min(new.len() - head);
+        return new[head..new.len() - rest].iter().all(u8::is_ascii_whitespace);
+    };
+    let ours = plain(typed);
+    let Some(kept) = new.len().checked_sub(ours.len()) else {
+        return false;
+    };
+    kept <= old.len() && (kept.saturating_sub(tail)..=head.min(kept)).any(|at| new[at..at + ours.len()] == ours[..])
+}
+
 fn options<N: Node>(group: &N) -> Vec<(N, Info)> {
     group
         .children()
@@ -695,7 +727,14 @@ impl<D: Desk> Undo for Bound<'_, D> {
                     _ => false,
                 };
                 if done {
-                    return say(Happened::Done, now);
+                    // Told only when undo would take back nothing of the user's.
+                    let told = match (before, v) {
+                        (UndoValue::Text(old), UndoValue::Text(new)) if *kind == RestoreKind::Text => {
+                            only_ours(old, did.typed, new)
+                        }
+                        _ => true,
+                    };
+                    return say(Happened::Done, now.filter(|_| told));
                 }
             }
             last = now;
