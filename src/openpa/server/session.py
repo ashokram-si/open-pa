@@ -1045,7 +1045,7 @@ class Session:
             raise
         except Exception as exc:
             tried = [self.cfg.stt]
-            while spec := local_speech.downloaded(*tried):
+            while spec := local_speech.downloaded(*tried, language=self.cfg.stt_language):
                 log(
                     f"push to talk: {tried[-1]} could not transcribe ({type(exc).__name__}); "
                     f"using {spec} on this computer"
