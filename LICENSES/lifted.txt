@@ -14,3 +14,5 @@ BENCHMARKS.md | Freefall
 Makefile | Freefall
 clients/windows/src/keys.rs | Voice-control-agent (a fork of Freefall)
 clients/brain/pycompat/src/pyclass.rs | Unicode Character Database
+src/openpa/ollama.py | OpenJarvis
+src/openpa/ollama.py | Open Ultron
