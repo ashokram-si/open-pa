@@ -211,6 +211,11 @@ def test_the_launcher_leaves_the_brain_its_token_and_the_tasks_to_the_client():
     assert "--mode" not in body, "the Start menu entry runs in the client's default mode, dry-run"
     source = (PKG.parent / "src/lib.rs").read_text(encoding="utf-8")
     assert "ask::args(&given)" in source
+    # freefall 2555: options were dropped and another task was asked for.
+    assert body.index('if not "%~1"=="" goto no_options') < body.index('"%CLIENT%"')
+    assert "takes no options" in START.split(":no_options", 1)[1]
+    # freefall 1826: this code is Smart App Control stopping the client.
+    assert 'if not "%CODE%"=="1073751882" goto stop\necho Windows may have blocked it: Smart App Control' in START
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="runs the launcher in cmd.exe")

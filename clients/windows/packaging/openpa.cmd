@@ -6,6 +6,8 @@ rem the bundled brain unless one already answers, and gives it its owner
 rem token on stdin: this script never holds the token (other programs of this
 rem user can read a process's environment).
 setlocal EnableExtensions DisableDelayedExpansion
+rem Options given here would be dropped without a word: say so instead.
+if not "%~1"=="" goto no_options
 title Open PA
 set "HERE=%~dp0"
 set "CLIENT=%HERE%bin\openpa-windows.exe"
@@ -31,7 +33,15 @@ if "%CODE%"=="1" goto stop
 echo Open PA cannot start: the Windows client exited with code %CODE%:
 echo   "%CLIENT%"
 echo Run that file in a terminal to see the error, or reinstall Open PA.
+if not "%CODE%"=="1073751882" goto stop
+echo Windows may have blocked it: Smart App Control stops programs that are
+echo not signed, and reinstalling does not change that.
 goto stop
+
+:no_options
+echo openpa.cmd takes no options: it asks for each task. For options use
+echo openpa, openpa-windows or openpa-brain.cmd (each with --help).
+exit /b 2
 
 :other_openpa
 echo Open PA is already running: its brain serves only the Open PA that

@@ -51,7 +51,7 @@ pub fn run(
     say(READY);
     while let Some(line) = next(PROMPT) {
         let task = line.trim();
-        if task.is_empty() {
+        if task.trim_matches(['"', ' ']).is_empty() {
             continue;
         }
         // Someone else's brain is looked for again before each task; ours
@@ -132,6 +132,16 @@ mod tests {
             ]
         );
         assert!(said.starts_with(READY));
+    }
+
+    /// freefall 1061 and 1292: cmd.exe turned `open C:\` into `open C:"`, cut a
+    /// long line in two tasks, and sent a line of only quotes or spaces.
+    #[test]
+    fn a_line_is_one_task_exactly_as_typed() {
+        let long = format!("open C:\\ {}", "x".repeat(1200));
+        let (_, seen, _) = session(&["open C:\\\r\n", &long, "\"\"\n", "  \n"], &[None], |_| None);
+        let texts: Vec<_> = seen.into_iter().filter_map(|(_, text, _)| text).collect();
+        assert_eq!(texts, ["open C:\\".to_string(), long]);
     }
 
     #[test]
