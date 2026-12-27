@@ -225,7 +225,7 @@ struct SettingsView: View {
                 }
                 Text(state.sendingText + ".").font(T.callout).foregroundStyle(P.ink2)
                 Text(state.captureMode == .screen
-                     ? "Every window on the display you are using streams to the model while Open PA runs, plus your voice and the text of the app you are using."
+                     ? "Every window on the display you are using streams to the model while Open PA runs, plus your voice and the text of the app you are using: names of buttons and what is in the fields you can see."
                      : "Only that app's windows are sent; everything else is blacked out, and Open PA reads and acts in that app only.")
                     .font(T.callout).foregroundStyle(P.ink2)
                 if state.companion.memoryEnabled {

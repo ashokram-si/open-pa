@@ -76,13 +76,14 @@ def test_the_brain_proves_the_owner_token_only_to_the_app():
     asyncio.run(run())
 
 
-def test_mcp_control_still_reaches_the_apps_session(monkeypatch):
+def test_mcp_control_still_reaches_the_apps_session(monkeypatch, tmp_path):
     """MCP reaches the app's brain over the owner-only control channel, not a
     WebSocket session, so closing every other session leaves it working."""
     from openpa import mcp, server
 
     async def run():
-        hub = Hub(Config(provider="fake", decider="fake"), owner_token=APP_OWNER_TOKEN)
+        cfg = Config(provider="fake", decider="fake", data_dir=str(tmp_path))
+        hub = Hub(cfg, owner_token=APP_OWNER_TOKEN)
         with socket_dir() as tmp:
             path = Path(tmp) / "control"
             if sys.platform == "win32":
@@ -91,14 +92,22 @@ def test_mcp_control_still_reaches_the_apps_session(monkeypatch):
                 control = await asyncio.start_unix_server(hub.control, str(path))
             monkeypatch.setattr(mcp, "socket_path", lambda _port: path)
             async with control, ws_connection(hub.websocket, tmp + "/ws") as app:
-                await app.send(json.dumps({"type": "session.create", "data": {"modes": ["dry-run"], **owner_fields()}}))
+                create = {"modes": ["dry-run"], "capabilities": ["undo"], **owner_fields()}
+                await app.send(json.dumps({"type": "session.create", "data": create}))
                 async with asyncio.timeout(3):
                     assert json.loads(await app.recv())["type"] == "session.created"
                 assert (await _create(hub)).code == 1008  # a stranger is refused; the app stays the only session
                 bridge = mcp.Bridge()
-                assert await bridge.call("tasks") == []
+                asked = asyncio.create_task(bridge.call("tasks"))
+                async with asyncio.timeout(3):  # the user lets the program in first (test_claude_tool.py)
+                    while (event := json.loads(await app.recv()))["type"] != "confirm.request":
+                        pass
+                yes = {"confirm_id": event["data"]["confirm_id"], "approved": True, "by": "click"}
+                await app.send(json.dumps({"type": "confirm.reply", "data": yes}))
+                assert await asked == []
                 assert bridge.local is None  # the app's session answered, not a local fallback
-                assert await bridge.call("set_mode", mode="dry-run") == {"mode": "dry-run"}
+                with pytest.raises(ValueError, match="Only the user"):
+                    await bridge.call("set_mode", mode="dry-run")
                 assert len(hub.sessions) == 1
 
     asyncio.run(run())

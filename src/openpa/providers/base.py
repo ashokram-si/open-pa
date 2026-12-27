@@ -227,6 +227,9 @@ class StreamTiming:
     done_at: float | None = None
     input_tokens: int | None = None
     output_tokens: int | None = None
+    # `input_tokens` as billed, where some of them cost more or less than the
+    # plain price (a cached prompt); None: all at the plain price.
+    paid_input: float | None = None
     # Dollars the provider itself billed for this request (OpenRouter's
     # `usage.cost`); None when it does not say. Never estimated here.
     cost_usd: float | None = None

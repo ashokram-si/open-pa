@@ -19,6 +19,9 @@ NOT_KNOWN = "not known"
 BREAKS = re.compile("[\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]+")
 
 
+OTHER_PROGRAM = "Another program"  # a request that starts so is not the user's
+
+
 def one_line(text: str, most: int = 200) -> str:
     """A name from the screen or the disk, so that it can't add a line of its
     own to a receipt or a question."""
@@ -80,7 +83,10 @@ class Receipt:
 
     def as_text(self) -> str:
         out = [f"Open PA receipt, {time.strftime('%d %b %Y %H:%M', time.localtime(self.started))}"]
-        out += [f"You asked: {one_line(self.request, 2000)}", f"Result: {self.outcome}", ""]
+        asked = one_line(self.request, 2000)
+        if not asked.startswith(OTHER_PROGRAM):
+            asked = f"You asked: {asked}"
+        out += [asked, f"Result: {self.outcome}", ""]
         for x in self.lines:
             notes = [x.state] if x.state != "done" else []
             notes += ["you approved this"] if x.approved else []

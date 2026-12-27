@@ -234,7 +234,14 @@ def test_risk_question_marks_element_text_as_untrusted():
 # ----------------------------------------------------------------- server
 @asynccontextmanager
 async def client(
-    mode="background", target="FixtureApp", decider="local", script=None, monkeypatch=None, modes=None, platform=None
+    mode="background",
+    target="FixtureApp",
+    decider="local",
+    script=None,
+    monkeypatch=None,
+    modes=None,
+    platform=None,
+    capabilities=None,
 ):
     """`platform`: the client's OS in session.create; None leaves it out (the brain's own OS)."""
     hub = Hub(Config(provider="fake", decider=decider, stt="fake:search"))
@@ -245,6 +252,8 @@ async def client(
                 create["target_app"] = target
             if platform:
                 create["platform"] = platform
+            if capabilities:
+                create["capabilities"] = capabilities
             await send(ws, "session.create", **create)
             await until(ws, "session.created")
             await ws.send(frame())
@@ -563,3 +572,47 @@ def test_planner_history_keeps_the_last_twelve_with_their_names():
     Brain._note_element(b, parse_line("press #2", elements=table(SEARCH)), "ok")
     out = Brain._planner_history(b)
     assert len(out) == 12 and out[0] == "click 3 3 (ok)" and out[-1] == 'press #2 on button "Search" (ok)'
+
+
+KEY = "sk-" + "example" * 4
+
+
+def test_a_key_in_a_field_never_reaches_a_model_as_text():
+    """OPA-sec-75: hidden as everywhere else, also when the cut falls inside it."""
+    long = "x" * 190 + " " + KEY
+    table = parse_table(
+        dict(
+            table="t",
+            frame_seq=1,
+            frame=[W, H],
+            elements=[{**FIELD, "value": KEY}, {**SEARCH, "title": f"Copy {KEY}"}, {**RESULT, "value": long}],
+        )
+    )
+    seen = str(table.lines()) + table.state_text() + str(table.elements)
+    assert "example" not in seen and "[redacted]" in seen and 'button "Search"' not in seen
+
+
+def test_the_run_log_never_keeps_what_the_fields_of_the_app_hold(monkeypatch, tmp_path):
+    """OPA-sec-77: the list goes to the model of this turn, and nowhere else."""
+    from undo_fake_app import app, make_hub
+
+    async def run():
+        hub = make_hub(monkeypatch, tmp_path / "data", 0.0)
+        hub.cfg.log_sessions, hub.cfg.runs_dir = True, str(tmp_path / "runs")
+        async with app(monkeypatch, tmp_path / "data", hub=hub, capabilities=["undo", "ax.front"]) as a:
+            table = payload({**FIELD, "value": "my diary"}, seq=17)
+            await a.send("ax.elements", **table)
+            a.plan([['done "ok"']])
+            shown = a.until("receipt.show")
+            await a.send("input.text.append", text="what is here?")
+            await a.look()
+            await a.send("ax.elements", **{**table, "frame_seq": a.s.ring.newest().seq})
+            await shown
+            assert "my diary" in str(a.planner.seen)
+
+    (tmp_path / "data").mkdir()
+    asyncio.run(run())
+    kept = "".join(p.read_text() for p in (tmp_path / "runs").rglob("*") if p.is_file())
+    assert "what is here?" in kept and "my diary" not in kept
+    data = b"".join(p.read_bytes() for p in (tmp_path / "data").rglob("*") if p.is_file())
+    assert b"my diary" not in data

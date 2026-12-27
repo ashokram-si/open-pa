@@ -1,0 +1,7 @@
+{
+  "baseline_commit": "39a6b9e",
+  "step_faster_than_freefall_percent": 30,
+  "instant_text_to_action_ms": 50,
+  "undo_prepare_and_record_ms": 10,
+  "stop_to_last_input_ms": 200
+}

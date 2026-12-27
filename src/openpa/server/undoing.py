@@ -387,6 +387,8 @@ class SessionUndo:
         await asyncio.to_thread(self.service.open)  # opened long ago; drops what is too old
         s = self.s
         self.key = self._name(key)
+        if outside:
+            s.tool.keep(self.key)
         self.direct, self.sent, self.used, self.receivers = direct, {"requests": 0, "screenshots": 0}, None, []
         if self.recordings:
             self.sent["recordings"] = self.recordings

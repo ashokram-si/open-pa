@@ -15,7 +15,6 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import lru_cache
-from importlib import resources
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -78,6 +77,8 @@ def known() -> list[str]:
 
 @lru_cache(maxsize=1)
 def prices() -> dict[str, dict[str, list[float]]]:
+    from importlib import resources  # start-up never needs it
+
     return json.loads(resources.files("openpa").joinpath("prices.json").read_text(encoding="utf-8"))["prices"]
 
 
