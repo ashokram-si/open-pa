@@ -482,6 +482,12 @@ mod tests {
         TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap()
     }
 
+    /// Nothing listens here. A port from `free_addr` can be another test's a
+    /// moment later, and then it looks as if the brain had started.
+    fn silent_addr() -> SocketAddr {
+        "127.0.0.1:1".parse().unwrap()
+    }
+
     #[test]
     fn python_is_found_by_install_layout_or_override() {
         let root = std::env::temp_dir().join(format!("ff-app-layout-{}", std::process::id()));
@@ -648,8 +654,8 @@ mod tests {
     #[test]
     fn a_missing_program_names_only_the_program() {
         let env = vec![("OPENAI_API_KEY".to_string(), Secret::new("<KEY>"))];
-        let cmd = command(Path::new("openpa-no-such-python"), free_addr(), &env, &[]);
-        let err = StartedBrain::start(cmd, free_addr(), START_WAIT, None).err().unwrap();
+        let cmd = command(Path::new("openpa-no-such-python"), silent_addr(), &env, &[]);
+        let err = StartedBrain::start(cmd, silent_addr(), START_WAIT, None).err().unwrap();
         assert!(
             err.starts_with("cannot start the brain (openpa-no-such-python):"),
             "{err}"
@@ -667,7 +673,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_brain_that_exits_at_once_reports_its_output() {
-        let addr = free_addr();
+        let addr = silent_addr();
         let err = StartedBrain::start(sh("echo oops >&2; exit 3"), addr, START_WAIT, None)
             .err()
             .unwrap();
@@ -682,7 +688,7 @@ mod tests {
     #[test]
     fn a_brain_windows_blocked_says_only_why() {
         let start = |script: &str| {
-            StartedBrain::start(sh(script), free_addr(), START_WAIT, None)
+            StartedBrain::start(sh(script), silent_addr(), START_WAIT, None)
                 .err()
                 .unwrap()
         };
@@ -729,7 +735,7 @@ mod tests {
     #[test]
     fn a_silent_brain_is_stopped_after_the_wait() {
         let t = Instant::now();
-        let err = StartedBrain::start(sh("exec sleep 30"), free_addr(), Duration::from_millis(400), None)
+        let err = StartedBrain::start(sh("exec sleep 30"), silent_addr(), Duration::from_millis(400), None)
             .err()
             .unwrap();
         assert!(
