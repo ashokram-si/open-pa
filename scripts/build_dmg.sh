@@ -116,7 +116,13 @@ rm -rf "$ROOTDIR" "$DMG"
 mkdir -p "$ROOTDIR"
 ditto "$APP" "$ROOTDIR/OpenPA.app"
 ln -s /Applications "$ROOTDIR/Applications"
-hdiutil create -quiet -volname "Open PA" -srcfolder "$ROOTDIR" -fs APFS -format ULMO -ov "$DMG"
+# Packed in two steps: `hdiutil create` in the final format leaves unused space
+# in the file and makes the download twice as large.
+PLAIN="$WORK/plain.dmg"
+hdiutil create -quiet -volname "Open PA" -srcfolder "$ROOTDIR" -fs APFS -format UDRO -ov "$PLAIN"
+rm -f "$DMG"
+hdiutil convert -quiet "$PLAIN" -format ULMO -o "$DMG"
+rm -f "$PLAIN"
 rm -rf "$ROOTDIR"
 if [ -n "$IDENTITY" ]; then
   codesign --force --timestamp --sign "$IDENTITY" "$DMG"

@@ -112,3 +112,9 @@ def test_nobody_is_told_to_switch_protection_off():
     ):
         assert step in page
     assert "—" not in page
+
+
+def test_the_dmg_is_packed_in_two_steps():
+    """In one step hdiutil leaves the file twice as large (OPA-rel-8)."""
+    text = (ROOT / "scripts/build_dmg.sh").read_text()
+    assert "-format UDRO" in text and 'hdiutil convert -quiet "$PLAIN" -format ULMO' in text
