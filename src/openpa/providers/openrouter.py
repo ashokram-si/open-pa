@@ -9,6 +9,8 @@ effort they all accept (`low`), its text excluded, and `max_tokens` raised by
 REASONING_HEADROOM: reasoning tokens count against `max_tokens`, so without it
 a 600-token turn can spend everything thinking and return no command. The
 provider remembers it for later turns.
+
+`openrouter:free` is not one model: openrouter_free.py picks from a list.
 """
 
 from __future__ import annotations
@@ -54,6 +56,10 @@ class OpenRouterProvider(OpenAICompatibleProvider):
             # Keep latency low: no reasoning tokens unless the model requires them.
             p["reasoning"] = {"enabled": False}
         p["usage"] = {"include": True}
+        # Only providers that do not keep or train on what we send: the
+        # request carries a screenshot. OpenRouter answers 404 when a model has
+        # none; that is an error for the user, never a reason to drop this.
+        p["provider"] = {"data_collection": "deny"}
         return p
 
     async def stream(
@@ -96,5 +102,9 @@ async def list_models(base_url: str = "https://openrouter.ai/api/v1") -> list[di
     return models if isinstance(models, list) else []
 
 
-def create(model: str, config) -> OpenRouterProvider:
+def create(model: str, config):
+    from .openrouter_free import FREE, FreeOpenRouter
+
+    if model == FREE:
+        return FreeOpenRouter(config.api_key("openrouter"), config.base_url("openrouter"))
     return OpenRouterProvider(model, config.api_key("openrouter"), config.base_url("openrouter"))

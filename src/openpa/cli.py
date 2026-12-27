@@ -124,6 +124,7 @@ def _key_vendor(spec: str) -> str | None:
         "heuristic",
         "none",
         "fake",
+        "routes",  # the user's list: each provider says itself when its key is missing
         "off",  # push to talk turned off (audio/stt.py OffSTT)
         "nemotron",
         "ollama",
@@ -1018,6 +1019,7 @@ async def _run_async(args, cfg: Config) -> int:
     from .decide import get_decider
     from .providers import get_provider
     from .providers._http import aclose_all
+    from .providers.routed import session_config
     from .safety import KillSwitch, SafetyGate, terminal_confirm
     from .safety.acting import held
     from .tasks import Task, TaskStore, queue
@@ -1030,6 +1032,7 @@ async def _run_async(args, cfg: Config) -> int:
     mode = "LIVE" if live else "dry-run (nothing is injected)"
     out(f"openpa {__version__} | mode={mode} | session {tele.session_id}")
 
+    cfg = session_config(cfg)
     provider = get_provider(cfg.provider, cfg)
     for note in cfg.kept_local:
         out(f"note: {note}")
@@ -1736,7 +1739,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     r = sub.add_parser("run", help="run the agent loop")
     common(r)
-    r.add_argument("--provider", help="vendor:model, e.g. openrouter:anthropic/claude-haiku-5.5")
+    r.add_argument("--provider", help="vendor:model, e.g. openrouter:free, or routes: for your own list")
     r.add_argument(
         "--decider",
         help="local | openai:gpt-6-luna | gemini-decision[:gemini-decision-2] | structured:<provider> | jev | nemotron",

@@ -264,7 +264,7 @@ def clean_key(value: str | None) -> str:
 
 @dataclass
 class Config:
-    provider: str = "openrouter:anthropic/claude-haiku-5.5"  # model_picks.json best overall
+    provider: str = "openrouter:free"  # the user's own free key (free_models.json); the app starts with `routes:`
     decider: str = "openai:gpt-6-luna"
     dry_run: bool = True
 
@@ -405,6 +405,12 @@ class Config:
         url = self.base_url_unchecked(vendor)
         if url:
             check_base_url(vendor, url)
+            if vendor == "ollama" and not _is_loopback(urlsplit(url).hostname):
+                # "Ollama" means this computer everywhere in the app.
+                raise ValueError(
+                    "Ollama's address must be on this computer. For an Ollama somewhere else, add it as its own "
+                    "provider: Settings > Models > Ollama on another computer (or openai-compatible with its base URL)"
+                )
         return url
 
     def base_url_unchecked(self, vendor: str) -> str:

@@ -72,6 +72,7 @@ class JevDecider:
         if self.openrouter:
             # OpenRouter takes inline image parts in a `state` array.
             path = "decisions"
+            body["provider"] = {"data_collection": "deny"}  # as every OpenRouter request
             body["state"] = [json.dumps(evidence)] + [
                 {
                     "type": "image_url",
