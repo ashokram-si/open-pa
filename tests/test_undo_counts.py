@@ -7,6 +7,7 @@ import asyncio
 import os
 import re
 import sqlite3
+import threading
 import time
 from pathlib import Path
 
@@ -185,5 +186,40 @@ def test_undo_does_nothing_while_the_history_stays_blocked(monkeypatch, tmp_path
         never.set_result(None)
         a.hub.undo.saving.discard(never)
         assert (await undo(a, "task"))["undone"] == 1 and a.fields["Title"] == ""
+
+    go(monkeypatch, tmp_path, body)
+
+
+@pytest.mark.parametrize("stops", [1, 2, 4])
+def test_undo_waits_for_the_file_in_progress_after_two_stops(monkeypatch, tmp_path, home, stops):  # noqa: F811
+    """A spoken "stop" and the Esc key can come together. The file being moved
+    is finished all the same, and only then the undo looks at it."""
+    (home / "Downloads" / "Old").mkdir()
+    rename, moving, go_on = osfile.rename_new, threading.Event(), threading.Event()
+
+    def slow(*a):
+        if not moving.is_set():
+            moving.set()
+            assert go_on.wait(10)
+        rename(*a)
+
+    monkeypatch.setattr(osfile, "rename_new", slow)
+
+    async def body(a):
+        before = tree(home)
+        a.plan([['move "~/Downloads/b.jpg" "~/Downloads/Old/b.jpg"', 'done "ok"']])
+        await a.look()
+        await a.send("input.text.append", text="Sort my Downloads folder")
+        assert await asyncio.to_thread(moving.wait, 10)
+        waiting = []
+        for _ in range(stops):
+            waiting.append(asyncio.create_task(a.s.stop()))
+            await asyncio.sleep(0.03)
+        assert not any(w.done() for w in waiting)
+        asyncio.get_running_loop().call_later(0.3, go_on.set)
+        assert (await undo(a, "task"))["undone"] == 1
+        await asyncio.gather(*waiting)
+        assert tree(home) == before
+        assert [x.state for x in a.journal._select("") if x.kind == "file.move"] == [j.UNDONE]
 
     go(monkeypatch, tmp_path, body)
