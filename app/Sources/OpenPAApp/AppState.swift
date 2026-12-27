@@ -2038,7 +2038,10 @@ enum HistoryStore {
     }
     static func save(_ t: [TaskRecord], session: String?) {
         guard enabled else { return }
-        if let d = encoded(t, session: session) { try? d.write(to: url, options: .atomic) }
+        if let d = encoded(t, session: session) {
+            try? d.write(to: url, options: .atomic)
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        }
     }
     /// The file's bytes: the kept records, each typed value only as its length.
     static func encoded(_ t: [TaskRecord], session: String?) -> Data? {
@@ -2051,8 +2054,8 @@ extension TaskRecord {
     /// text as lengths, the values those steps typed scrubbed from its notes
     /// and from its other steps (a `done` or `say` line may quote one), and
     /// a request that was itself typing (the instant `type hello world`) as
-    /// `type [typed 11 chars]`. Any other title stays as asked: Replay runs
-    /// it again.
+    /// `type [typed 11 chars]`. A password or card number in the request is
+    /// left out. Any other title stays as asked: Replay runs it again.
     var persisted: TaskRecord {
         let typed = steps.compactMap(\.typedText)
         var r = self
@@ -2067,11 +2070,13 @@ extension TaskRecord {
         if let value = Self.typedRequest(title), typed.contains(value) {
             r.title = "\(title.split(separator: " ", maxSplits: 1)[0]) \(Self.length(value))"
         }
+        r.title = SaidSecret.hide(r.title)
+        r.notes = r.notes.map(SaidSecret.hide)
         return r
     }
 
-    /// A title saved as a length: Replay has nothing to run.
-    var titleIsRedacted: Bool { title.contains("[typed ") }
+    /// A title saved as a length, or without its secret: Replay has nothing to run.
+    var titleIsRedacted: Bool { title.contains("[typed ") || title.contains(SaidSecret.mark) || title.contains("[redacted") }
 
     static func length(_ v: String) -> String {
         let n = v.unicodeScalars.count
