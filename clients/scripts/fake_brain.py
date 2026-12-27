@@ -21,7 +21,7 @@ async def main(args) -> None:
     cfg = Config(
         provider=args.provider,
         decider="fake",
-        stt="whisper-local" if args.local_whisper else "fake:search",
+        stt="whisper-local" if args.local_whisper else f"fake:{args.heard}",
         stt_language="en" if args.local_whisper else "",
         data_dir=args.data_dir,
     )
@@ -37,5 +37,6 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--provider", default="fake:demo")
     ap.add_argument("--local-whisper", action="store_true", help="use the loopback server for speech fixtures")
+    ap.add_argument("--heard", default="search", help="what push to talk hears")
     ap.add_argument("--data-dir", required=True)
     asyncio.run(main(ap.parse_args()))

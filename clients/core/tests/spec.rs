@@ -68,7 +68,7 @@ fn same_events_media_header_and_modes() {
         .collect();
     assert_eq!(s["x-modes"], json!(modes));
     assert_eq!(s["x-endpoint"]["default_url"], json!(DEFAULT_BRAIN_URL));
-    for cap in CAPABILITIES.into_iter().chain([OUTCOME_CAPABILITY]) {
+    for cap in CAPABILITIES.into_iter().chain([HEARD_CAPABILITY, OUTCOME_CAPABILITY]) {
         assert!(s["x-capabilities"].as_array().unwrap().contains(&json!(cap)));
     }
 }
@@ -174,6 +174,7 @@ fn client_payloads_fit_the_spec() {
                 after_cmd: Some("c_1".into()),
                 bundle: None,
             }),
+            frames_held: Some("minimized".into()),
         },
     );
     let me = TargetBinding { pid: 1, start_time: 2 };

@@ -106,6 +106,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             self.show("disclosure")
         }
 
+        state.askAboutBrain = { [weak self] place in
+            // Return and Space press Don't use it: a yes needs a click.
+            self?.updates?.alert("Use the brain at \(place)?",
+                        "Open PA did not start this brain. Another program did, and what it says about itself can't be "
+                            + "checked. It gets your screen, your voice and what you type, and it can control the app "
+                            + "you use. Allow it only if you started it yourself.",
+                        buttons: ["Use it", "Don't use it"], safeDefault: 1) == .alertFirstButtonReturn
+        }
+
         state.receipts.show = { [weak self] in
             if self?.state.firstLook != true { self?.receiptPanel.show() }  // the first page shows its own receipt
         }

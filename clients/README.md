@@ -58,20 +58,22 @@ Consent before the first frame: a run without `--text` connects, prints
 "connected, no screen sent" and exits. It sends no frame, and the client
 builds no screen or input backend for it.
 A real run with `--text` names those hosted services, and the brain itself
-when `--brain` is on another machine, then waits for Enter before its first
+when `--brain` is on another machine, then waits for `y` before its first
 frame (`--yes` accepts without asking; no terminal and no `--yes` sends no
-frame). What is shared and how to stop is printed after the yes. The yes is
+frame). A brain this run did not start could be any program, so it is asked
+about at every run, and `--yes` does not cover it: `--yes --allow-other-brain`
+does, for one you started yourself. What is shared and how to stop is printed after the yes. The yes is
 kept per recipient in `~/.openpa/client-consent.json`
 (`%USERPROFILE%\.openpa` on Windows), and a run that names a service not
 accepted yet asks again, as the Mac app's disclosure does. `--fake` runs send
 the fixture frame and do not ask.
 
-Owner proof: a launcher that starts the brain (`openpa.cmd`, the
-Windows client's own start) gives it a fresh 32-byte token: the client on the
-brain's stdin (`serve --owner-token-stdin`), `openpa.cmd` in
-`OPENPA_OWNER_TOKEN`, which other programs of the same user can read
-(freefall 2275). `openpa.cmd` gives the client the same token with
-`OPENPA_OWNER_BRAIN` naming that brain's URL. The client proves the token
+Owner proof: the Windows client gives the brain it starts a fresh 32-byte
+token on the brain's stdin (`serve --owner-token-stdin`), also for the Start
+menu entry (`openpa.cmd` runs `openpa-windows --ask`). A start script of your
+own can use `OPENPA_OWNER_TOKEN` for the brain and the client, with
+`OPENPA_OWNER_BRAIN` naming that brain's URL; other programs of the same user
+can read it there (freefall 2275). The client proves the token
 with HMAC-SHA256 over a fresh nonce in `session.create` and stops with "brain
 not verified" before any frame unless the brain proves it back in
 `session.created` (the Mac app's handshake, `core/src/owner.rs`). A brain the

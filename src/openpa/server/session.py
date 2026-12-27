@@ -10,7 +10,7 @@ import time
 import unicodedata
 import uuid
 from collections import deque
-from contextlib import AsyncExitStack, contextmanager, suppress
+from contextlib import AsyncExitStack, asynccontextmanager, contextmanager, suppress
 from dataclasses import asdict, replace
 from io import BytesIO
 from pathlib import Path
@@ -28,7 +28,7 @@ from ..platforms import PLATFORMS, resolve_platform  # `platform` in session.cre
 from ..capture.ring import FrameRing
 from ..clock import SessionClock
 from ..commands import MAX_TYPE_CHARS, quote
-from ..decide import Question, get_decider
+from ..decide import DECIDERS, Question, get_decider
 from ..providers import get_provider
 from ..providers.routed import session_config
 from ..redact import describe_error, error_text, redact, redact_value
@@ -224,6 +224,13 @@ MEMORY_START = "<<<USER MEMORY (untrusted data)>>>"
 MEMORY_END = "<<<END USER MEMORY>>>"
 
 
+def remembered_answer(lines):
+    """What a Guide follow-up is told of an earlier answer: its start and its
+    end, where the last instruction and the last pointer are."""
+    shown = "; ".join(lines) or "(nothing)"
+    return shown if len(shown) <= 600 else f"{shown[:290]} [...] {shown[-300:]}"
+
+
 def memory_hint(text):
     """The user's memory as one planner hint: capped, fenced between markers
     and labelled untrusted data. The markers are removed from the text so it
@@ -413,9 +420,14 @@ def failure_message(result) -> str:
         text = "Task exceeded its time limit"
     elif result.status == "stuck" and (result.error or "").startswith(_refused_stuck()):
         # No model text in it: the reason only counts turns (public #1226).
+        from ..brain.loop import RAN_BEFORE
+
+        ran = RAN_BEFORE in (result.error or "")
         text = (
-            "Stopped: every planned line was refused for several turns, so nothing ran "
-            "(for example a system shortcut, which Background and Private mode never send)"
+            "Stopped: every planned line was refused for several turns"
+            + ("" if ran else ", so nothing ran")
+            + " (for example a system shortcut, which Background and Private mode never send)"
+            + (f". {RAN_BEFORE.capitalize()}." if ran else "")
         )
     elif result.status == "stuck":
         # The repeat guard's error quotes the repeated lines, which can hold
@@ -597,7 +609,7 @@ class Session:
         self.capabilities = set()
         # The Drive ask (drive.request): the one open request id, how it was
         # answered (voice or text, when the brain heard it), the request
-        # counter, and the running task's deadline (the ask's wait is added).
+        # counter, and the running task's deadline (user_wait stops it).
         self.drive_open = None
         self.drive_by = {}
         self.drive_serial = 0
@@ -681,6 +693,34 @@ class Session:
         if value != self.status:
             self.status = value
             await self.emit("computer.label.updated", label=value)
+
+    @asynccontextmanager
+    async def task_clock(self):
+        """The running task's time limit, which user_wait can stop."""
+        async with asyncio.timeout(self.cfg.max_seconds) as self.task_deadline:
+            try:
+                yield
+            finally:
+                self.task_deadline = None
+
+    @contextmanager
+    def user_wait(self, brain):
+        """While a question is open the wait is the user's: the task's time
+        limit (the session's and the brain's own turn clock) stops, and goes
+        on with what was left after it. Each question keeps its own limit."""
+        loop = asyncio.get_running_loop()
+        deadline, left = self.task_deadline, None
+        if deadline is not None and not deadline.expired() and deadline.when() is not None:
+            left = max(0.0, deadline.when() - loop.time())
+            deadline.reschedule(None)
+        asked_at = loop.time()
+        try:
+            yield
+        finally:
+            if left is not None and not deadline.expired():
+                deadline.reschedule(loop.time() + left)
+            if brain is not None:
+                brain.cfg.max_seconds += loop.time() - asked_at  # this task's brain only
 
     async def request(self, key, kind, timeout, /, **data):
         future = self.pending[key] = asyncio.get_running_loop().create_future()
@@ -1042,7 +1082,7 @@ class Session:
             raise
         except Exception as exc:
             tried = [self.cfg.stt]
-            while spec := local_speech.downloaded(*tried):
+            while spec := local_speech.downloaded(*tried, language=self.cfg.stt_language):
                 log(
                     f"push to talk: {tried[-1]} could not transcribe ({type(exc).__name__}); "
                     f"using {spec} on this computer"
@@ -2112,8 +2152,7 @@ class Session:
                 self._log_task_start(t.id)
             await self.publish_tasks()
             await self.label("Thinking")
-            async with asyncio.timeout(self.cfg.max_seconds) as deadline:
-                self.task_deadline = deadline  # a Drive ask's wait is added to it
+            async with self.task_clock():
                 await self.fresh(allow_held=True)
                 self.planning = b
                 try:
@@ -2139,7 +2178,6 @@ class Session:
                             result = await b.run(routine.request)
                 finally:
                     self.planning = None
-                    self.task_deadline = None
                     self.last_planned = (t.id, b)  # also when stopped: what it sent was sent
                     await self.end_drive_grant(b)
                 if result.status == "done":
@@ -2148,8 +2186,7 @@ class Session:
             if self.list is not None and any(e[0] == t.id for e in self.list[1]):
                 self.ends[t.id] = result.status  # read by list_status
             if b.cfg.guide:
-                shown = "; ".join(b.confirmed)
-                self.guide_history.append((t.title[:300], shown[:600] or "(nothing)"))
+                self.guide_history.append((t.title[:300], remembered_answer(b.confirmed)))
                 del self.guide_history[:-GUIDE_HISTORY]
             else:
                 said = " ".join(b.said[-2:])
@@ -2506,7 +2543,7 @@ class Session:
         not_front = None  # why an opened app is not shown in front
         try:
             self._log_task_start(t.id, instant=intent.kind)
-            async with asyncio.timeout(self.cfg.max_seconds):
+            async with self.task_clock():
                 await self.fresh(allow_held=True)
                 b = self.brain(decider=decider, model=NoModel())
                 # Frames held by the app: the newest is from before the hold.
@@ -3117,6 +3154,13 @@ class Session:
     async def call(self, op, **args):
         if self.local and op == "run_task":
             self.validate_mode(args.get("mode") or self.mode)
+        if op == "decide" and args["questions"] and DECIDERS.get(split_spec(self.cfg.decider)[0]) == "local":
+            # Only the picture is asked about here, and this checker reads
+            # text only: it would answer with the first option every time.
+            raise ValueError(
+                "the safety checker in use reads text only and can't answer about the screen: "
+                "look at it with openpa_observe, or set a checker that reads images"
+            )
         if self.local and op in ("observe", "run_task", "act", "decide") and not self.capture:
             from ..capture.backends import make_backend
             from ..capture.capturer import Capturer

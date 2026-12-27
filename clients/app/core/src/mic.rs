@@ -14,6 +14,10 @@ pub trait Microphone: Send {
     /// Close the device. Safe to repeat.
     fn stop(&mut self);
     fn running(&self) -> bool;
+    /// The device failed or went away while it was open.
+    fn lost(&self) -> bool {
+        false
+    }
     /// A short label for the UI ("cpal", "tone", "fake").
     fn label(&self) -> &'static str;
     /// Use this input device from the next start ("" = the system default).
@@ -48,6 +52,7 @@ struct FakeState {
     opened: usize,
     closed: usize,
     fail: Option<String>,
+    lost: bool,
 }
 
 impl FakeMic {
@@ -61,6 +66,10 @@ impl FakeMic {
         if let Some(s) = self.inner.lock().unwrap().sink.as_mut() {
             s(samples);
         }
+    }
+    /// The device is unplugged.
+    pub fn unplug(&self) {
+        self.inner.lock().unwrap().lost = true;
     }
     pub fn running_now(&self) -> bool {
         self.inner.lock().unwrap().sink.is_some()
@@ -80,6 +89,7 @@ impl Microphone for FakeMic {
             return Err(why.clone());
         }
         s.sink = Some(sink);
+        s.lost = false;
         s.opened += 1;
         Ok(())
     }
@@ -91,6 +101,9 @@ impl Microphone for FakeMic {
     }
     fn running(&self) -> bool {
         self.inner.lock().unwrap().sink.is_some()
+    }
+    fn lost(&self) -> bool {
+        self.inner.lock().unwrap().lost
     }
     fn label(&self) -> &'static str {
         "fake"
@@ -184,6 +197,8 @@ mod cpal_mic {
     use super::{Microphone, SampleSink};
     use crate::audio::Resampler;
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc::{Sender, channel};
     use std::thread::JoinHandle;
 
@@ -191,6 +206,7 @@ mod cpal_mic {
         stop: Option<Sender<()>>,
         thread: Option<JoinHandle<()>>,
         device: String,
+        lost: Arc<AtomicBool>,
     }
 
     impl CpalMic {
@@ -199,6 +215,7 @@ mod cpal_mic {
                 stop: None,
                 thread: None,
                 device: String::new(),
+                lost: Arc::default(),
             }
         }
     }
@@ -209,6 +226,8 @@ mod cpal_mic {
                 return Ok(());
             }
             let wanted = self.device.clone();
+            self.lost.store(false, Ordering::Relaxed);
+            let lost = self.lost.clone();
             let (stop_tx, stop_rx) = channel::<()>();
             let (ready_tx, ready_rx) = channel::<Result<(), String>>();
             // The stream lives on its own thread: it is not Send on every host.
@@ -228,7 +247,13 @@ mod cpal_mic {
                     let mut sink = sink;
                     let format = cfg.sample_format();
                     let config = cfg.config();
-                    let err = |e: cpal::Error| eprintln!("microphone: {e}");
+                    let err = move |e: cpal::Error| {
+                        // The rest may be missing: the words are asked about, not run.
+                        if e.kind() != cpal::ErrorKind::RealtimeDenied {
+                            lost.store(true, Ordering::Relaxed); // that one loses nothing
+                        }
+                        eprintln!("microphone: {e}");
+                    };
                     let stream = match format {
                         cpal::SampleFormat::F32 => {
                             dev.build_input_stream(config, move |d: &[f32], _: &_| sink(&rs.push_f32(d)), err, None)
@@ -278,6 +303,10 @@ mod cpal_mic {
 
         fn running(&self) -> bool {
             self.thread.is_some()
+        }
+
+        fn lost(&self) -> bool {
+            self.lost.load(Ordering::Relaxed)
         }
 
         fn label(&self) -> &'static str {

@@ -17,6 +17,7 @@ use crate::deny::{
     DEFENDER_REASON, ESCAPED_REASON, ansi_c_spells_command, deny_text, normalize_for_deny, runs_downloaded_file,
     windows_asks, windows_deny_text,
 };
+use crate::more_shell;
 
 /// The client's OS (session.create `platform`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -338,31 +339,76 @@ impl Rules {
         None
     }
 
-    /// `text_rules`: the deny and agent rules for typed text. The deny check
+    /// `text_rules`: the deny and agent rules for typed text, read as written
+    /// and with its curly quotes as straight ones; the stricter answer counts.
+    pub fn text_rules(&self, text: &str) -> Option<Verdict> {
+        // PowerShell reads each of these as a quote (Python CURLY_QUOTES).
+        let straight: String = text
+            .chars()
+            .map(|c| match c {
+                '\u{201c}'..='\u{201f}' => '"',
+                '\u{2018}'..='\u{201b}' => '\'',
+                c => c,
+            })
+            .collect();
+        let first = self.text_reading(text);
+        if straight == text {
+            return first;
+        }
+        // Python's (deny, force): these two reasons ask with confirmations off too.
+        let rank = |v: &Verdict| {
+            (
+                v.action == Action::Deny,
+                [DEFENDER_REASON, more_shell::ASK_REASON].contains(&v.reason.as_str()),
+            )
+        };
+        match (first, self.text_reading(&straight)) {
+            (Some(a), Some(b)) => Some(if rank(&b) > rank(&a) { b } else { a }),
+            (a, b) => a.or(b),
+        }
+    }
+
+    /// `_hidden_deny`: denied commands the patterns in `deny.rs` do not see
+    /// (`more_shell.rs`). An engine error is returned, and the caller denies.
+    fn hidden_deny(&self, plain: &str, joined: Option<&str>, text: &str) -> Result<bool, fancy_regex::Error> {
+        for t in std::iter::once(plain).chain(joined) {
+            let bare = more_shell::plain_unix(t)?;
+            if more_shell::unix_denies(t)?
+                || more_shell::unix_denies(&bare)?
+                || (bare != t && (deny_text(&bare) || runs_downloaded_file(&bare)))
+            {
+                return Ok(true);
+            }
+        }
+        if self.platform != Platform::Windows {
+            return Ok(false);
+        }
+        let bare = more_shell::plain_windows(text)?;
+        Ok(more_shell::windows_denies(&bare)? || (bare != text && windows_deny_text(&bare)))
+    }
+
+    /// `_text_rules`: one reading of [`Rules::text_rules`]. The deny check
     /// also reads the text joined the shell's way after a backslash before a
     /// line break (`su\` Return `do ls` is `sudo ls`). Each reading is also
     /// checked for a downloaded file run by a later command
     /// ([`runs_downloaded_file`]).
-    pub fn text_rules(&self, text: &str) -> Option<Verdict> {
+    fn text_reading(&self, text: &str) -> Option<Verdict> {
+        let denied = Some(Verdict::new(Action::Deny, "dangerous shell text"));
         // An engine error while joining denies, as every deny check does.
-        let joined_denied = match join_continuations(text) {
-            Some(joined) => {
-                joined != text && {
-                    let plain = normalize_for_deny(&joined);
-                    deny_text(&plain) || runs_downloaded_file(&plain)
-                }
-            }
-            None => true,
+        let Some(joined) = join_continuations(text) else {
+            return denied;
         };
+        let joined = (joined != text).then(|| normalize_for_deny(&joined));
         let plain = normalize_for_deny(text);
         // The Windows check reads the raw text: normalize_for_deny drops
         // backslashes, which are path separators on Windows.
-        if deny_text(&plain)
-            || runs_downloaded_file(&plain)
-            || joined_denied
+        if std::iter::once(&plain)
+            .chain(&joined)
+            .any(|t| deny_text(t) || runs_downloaded_file(t))
             || (self.platform == Platform::Windows && windows_deny_text(text))
+            || self.hidden_deny(&plain, joined.as_deref(), text).unwrap_or(true)
         {
-            return Some(Verdict::new(Action::Deny, "dangerous shell text"));
+            return denied;
         }
         let agent = starts_openpa_agent(text);
         if agent == Some(Action::Deny) {
@@ -375,6 +421,9 @@ impl Rules {
         // run --yes-live" is refused, not asked.
         if self.platform == Platform::Windows && windows_asks(text) {
             return Some(Verdict::new(Action::Confirm, DEFENDER_REASON));
+        }
+        if self.platform == Platform::Windows && more_shell::windows_asks(text) {
+            return Some(Verdict::new(Action::Confirm, more_shell::ASK_REASON));
         }
         match agent {
             Some(_) => Some(Verdict::new(Action::Confirm, "starts another Open PA agent")),

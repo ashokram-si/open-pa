@@ -39,7 +39,12 @@ pub struct Flags {
     pub verbose: bool,
     /// re.S: `.` matches a line feed too.
     pub dotall: bool,
+    /// re.A: `\w`, `\s`, `\d` and case folding are ASCII only.
+    pub ascii: bool,
 }
+
+/// Python's `\w`, `\s` and `\d` under re.A, as class bodies.
+const ASCII: [&str; 3] = ["0-9A-Za-z_", " \t\n\r\u{b}\u{c}", "0-9"];
 
 fn word() -> String {
     format!("(?-i:[{WORD}])")
@@ -58,8 +63,7 @@ fn not_in(class: &str) -> String {
     format!("(?-i:[^{class}])")
 }
 
-fn boundary() -> String {
-    let w = word();
+fn boundary(w: &str) -> String {
     format!("(?:(?<={w})(?!{w})|(?<!{w})(?={w}))")
 }
 
@@ -70,6 +74,12 @@ fn py_verbose_space(c: char) -> bool {
 
 /// The pattern for fancy-regex, with the flags as an inline group.
 pub fn translate(src: &str, flags: Flags) -> String {
+    let (word, space, digit) = if flags.ascii {
+        let own = |body: &str| format!("(?-i:[{body}])");
+        (own(ASCII[0]), own(ASCII[1]), own(ASCII[2]))
+    } else {
+        (word(), space(), digit())
+    };
     let chars: Vec<char> = src.chars().collect();
     let mut out = String::new();
     let mut inline = String::new();
@@ -102,13 +112,14 @@ pub fn translate(src: &str, flags: Flags) -> String {
             '\\' => {
                 let n = *chars.get(i + 1).expect("pattern ends in a backslash");
                 match n {
-                    'w' => out.push_str(&word()),
-                    's' => out.push_str(&space()),
-                    'b' => out.push_str(&boundary()),
-                    'd' => out.push_str(&digit()),
+                    'w' => out.push_str(&word),
+                    's' => out.push_str(&space),
+                    'b' => out.push_str(&boundary(&word)),
+                    'd' => out.push_str(&digit),
                     'A' => out.push_str("\\A"),
                     'Z' => out.push_str("\\z"),
-                    'S' => out.push_str(&not_in(SPACE)),
+                    'S' => out.push_str(&not_in(if flags.ascii { ASCII[1] } else { SPACE })),
+                    'W' | 'D' if flags.ascii => panic!("pattern.rs does not translate \\{n} under re.A yet"),
                     'W' => out.push_str(&not_in(WORD)),
                     'D' => out.push_str(&not_in(DIGIT)),
                     'B' | 'g' | 'N' => panic!("pattern.rs does not translate \\{n} yet"),
@@ -139,11 +150,24 @@ pub fn translate(src: &str, flags: Flags) -> String {
                         out.push(chars[i + 1]);
                         i += 2;
                     }
+                    // `(?-i:...)`: its letters are matched as written.
+                    (Some('-'), Some('i')) if chars.get(i + 2) == Some(&':') => {
+                        let end = i + 3 + chars[i + 3..].iter().position(|&c| c == ')').expect("group ends");
+                        let body: String = chars[i + 3..end].iter().collect();
+                        assert!(!body.contains(['\\', '(']), "only plain letters in (?-i:...)");
+                        out.push_str(&format!("-i:{body})"));
+                        i = end + 1;
+                    }
                     other => panic!("pattern.rs does not translate the group (?{other:?}"),
                 }
             }
             '$' if !flags.multiline => {
                 out.push_str("(?=\\n?\\z)");
+                i += 1;
+            }
+            // Rust folds the long s and the Kelvin sign too; re.A does not.
+            'i' | 'I' | 's' | 'S' | 'k' | 'K' if flags.ignore_case && flags.ascii => {
+                out.push_str(&format!("(?-i:[{}{}])", c.to_ascii_lowercase(), c.to_ascii_uppercase()));
                 i += 1;
             }
             'i' | 'I' if flags.ignore_case => {
@@ -179,15 +203,15 @@ fn class(chars: &[char], start: usize, flags: Flags) -> (String, usize) {
             let n = *chars.get(j + 1).expect("class ends in a backslash");
             match n {
                 'w' => {
-                    body.push_str(WORD);
+                    body.push_str(if flags.ascii { ASCII[0] } else { WORD });
                     python_classes = true;
                 }
                 's' => {
-                    body.push_str(SPACE);
+                    body.push_str(if flags.ascii { ASCII[1] } else { SPACE });
                     python_classes = true;
                 }
                 'd' => {
-                    body.push_str(DIGIT);
+                    body.push_str(if flags.ascii { ASCII[2] } else { DIGIT });
                     python_classes = true;
                 }
                 'D' | 'W' | 'S' | 'b' => panic!("pattern.rs does not translate \\{n} in a class yet"),
@@ -211,7 +235,11 @@ fn class(chars: &[char], start: usize, flags: Flags) -> (String, usize) {
     // "a-z" too), and put the extra letters first: appended after a trailing
     // `-` (as in [\w./-]) they would turn it into a range.
     let src: String = chars[start..j].iter().collect();
-    if flags.ignore_case && src.contains("a-z") {
+    assert!(
+        !(flags.ascii && flags.ignore_case && !python_classes && src.contains(['s', 'S', 'k', 'K'])),
+        "spell out s and k in a class under re.A"
+    );
+    if flags.ignore_case && !flags.ascii && src.contains("a-z") {
         body.insert_str(0, FOLD_AZ_EXTRA);
     }
     let neg = if negated { "^" } else { "" };
@@ -240,7 +268,7 @@ mod tests {
             ignore_case: true,
             multiline: true,
             verbose: false,
-            dotall: false,
+            ..Flags::default()
         };
         let t = translate(r"(?:a|(?<!\|)b)\$", f);
         assert_eq!(t, r"(?im)(?:a|(?<!\|)b)\$");
@@ -311,6 +339,19 @@ mod tests {
                 .is_match(" ")
                 .unwrap()
         );
+    }
+
+    #[test]
+    fn re_a_reads_words_blanks_and_letters_as_ascii() {
+        let f = Flags {
+            ignore_case: true,
+            ascii: true,
+            ..Flags::default()
+        };
+        let m = |p: &str, t: &str| fancy_regex::Regex::new(&translate(p, f)).unwrap().is_match(t).unwrap();
+        assert!(m(r"\Asink\b\z", "SiNK") && !m(r"\Asink\z", "\u{17f}ink") && !m(r"\Asink\z", "sin\u{212a}"));
+        assert!(m(r"\A[\w.]\s\S\z", "a\u{b}\u{a0}") && !m(r"\A\w\z", "\u{e9}") && !m(r"\A\s\z", "\u{a0}"));
+        assert!(m(r"\A-(?-i:[IrE])\z", "-r") && !m(r"\A-(?-i:[IrE])\z", "-R"));
     }
 
     #[test]

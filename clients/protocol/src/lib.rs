@@ -8,6 +8,7 @@
 //! every field of every client-to-brain payload.
 
 pub mod brain;
+pub mod providers;
 pub mod undo;
 
 use serde::{Deserialize, Serialize};
@@ -42,8 +43,8 @@ pub mod ev {
     /// TODO(draw): drawing feedback (docs/draw.md); sent only by clients with
     /// the `draw` capability, which this client does not have yet.
     pub const DRAW_EVENT: &str = "draw.event";
-    /// The AI settings screen (protocol/README.md, "AI providers"); the
-    /// Windows screen does not send them yet.
+    /// The AI settings screen (protocol/README.md, "AI providers"), on
+    /// the settings connection.
     pub const PROVIDERS_LIST: &str = "providers.list";
     pub const PROVIDERS_SET: &str = "providers.set";
     pub const PROVIDERS_CONSENT: &str = "providers.consent";
@@ -332,6 +333,29 @@ pub struct InputNack {
     pub released: Vec<String>,
 }
 
+/// In `session.create.capabilities`: this client shows what push to talk heard.
+pub const HEARD_CAPABILITY: &str = ev::SPEECH_HEARD;
+/// This client shows `providers.notice`.
+pub const PROVIDERS_CAPABILITY: &str = "providers";
+
+/// What push to talk heard.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SpeechHeard {
+    pub text: String,
+    pub status: HeardStatus,
+}
+
+/// `Run`: the request starts. `Cut` and `Unsure`: nothing runs until the user
+/// edits or confirms the words.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum HeardStatus {
+    Run,
+    Cut,
+    Unsure,
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct ConfirmReply {
     pub confirm_id: String,
@@ -360,6 +384,9 @@ pub struct ClientState {
     /// a value, never another app's. Absent: nothing focused, or unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ax_focus: Option<brain::AxFocus>,
+    /// Why no picture is sent now. The last one is not the current screen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frames_held: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
@@ -509,14 +536,24 @@ pub struct ConfirmRequest {
     pub confirm_id: String,
     #[serde(default)]
     pub cmd_id: Option<String>,
+    #[serde(deserialize_with = "undo::line")]
     pub summary: String,
     pub countdown_s: f64,
-    /// The exact action (undo sessions): show these four as they are.
+    /// The exact action (undo sessions): show these four as they are. Only
+    /// `content`, the text to type, keeps its line breaks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub action_class: Option<undo::ActionClass>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "undo::some_line"
+    )]
     pub action: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "undo::some_line",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub target: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content: Option<String>,
@@ -576,6 +613,11 @@ pub enum BrainEvent {
     UndoReport(undo::UndoReport),
     UndoRecover(undo::UndoRecover),
     Receipt(undo::ReceiptShow),
+    Heard(SpeechHeard),
+    Providers(providers::ProvidersState),
+    ProvidersChecked(providers::ProvidersChecked),
+    ProvidersNotice(providers::ProvidersNotice),
+    OllamaProgress(providers::OllamaProgress),
     Other(String),
 }
 
@@ -613,6 +655,11 @@ impl BrainEvent {
             ev::UNDO_REPORT => BrainEvent::UndoReport(data(&env)?),
             ev::UNDO_RECOVER => BrainEvent::UndoRecover(data(&env)?),
             ev::RECEIPT_SHOW => BrainEvent::Receipt(data(&env)?),
+            ev::SPEECH_HEARD => BrainEvent::Heard(data(&env)?),
+            ev::PROVIDERS_STATE => BrainEvent::Providers(data(&env)?),
+            ev::PROVIDERS_CHECKED => BrainEvent::ProvidersChecked(data(&env)?),
+            ev::PROVIDERS_NOTICE => BrainEvent::ProvidersNotice(data(&env)?),
+            ev::OLLAMA_PROGRESS => BrainEvent::OllamaProgress(data(&env)?),
             other if BRAIN_TO_CLIENT.contains(&other) => BrainEvent::Other(other.to_string()),
             other => return Err(format!("unknown event {other}")),
         })

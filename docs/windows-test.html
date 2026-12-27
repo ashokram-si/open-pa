@@ -1,0 +1,15 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Open PA test form</title>
+<!-- For docs/windows-test.md. It sends nothing: there is no address and no network code. -->
+<style>body { font: 18px system-ui; max-width: 34rem; margin: 3rem auto; line-height: 1.6 } label { display: block; margin: 1rem 0 } input[type=text], textarea, select { display: block; width: 100%; font: inherit; padding: .4rem }</style>
+<h1>Open PA test form</h1>
+<p>Nothing on this page is sent anywhere.</p>
+<label>Title <input type="text" value="Old title"></label>
+<label>Note <textarea rows="3">First line
+Second line</textarea></label>
+<label><input type="checkbox"> Remind me</label>
+<label>Colour <select><option>Red</option><option>Green</option><option>Blue</option></select></label>
+<button type="button" onclick="document.getElementById('said').textContent = 'The button was pressed ' + (++n) + ' time(s).'">Send</button>
+<p id="said" role="status">The button was not pressed.</p>
+<script>var n = 0</script>

@@ -4,6 +4,7 @@ import asyncio
 import base64
 import math
 import os
+import re
 import time
 import uuid
 from urllib.parse import urlsplit
@@ -44,6 +45,7 @@ from ..config import split_spec
 from ..open_links import SCHEME, planner_link
 from ..elements import _clean_text
 from ..platforms import resolve_platform
+from ..redact import redact
 from ..act.keys import normalize_key
 from ..safety.gate import MODIFIER_KEYS, SafetyGate, _unside
 from ..undo.journal import UNDOABLE, UNKNOWN
@@ -152,6 +154,18 @@ def _reported_name(name: str) -> str:
     return _unside(normalize_key(k) or k)
 
 
+def refused_because(cmd: Command, reason: object) -> str:
+    """Why a refused line stopped the task, for History, the log and the
+    error (freefall 928): the line and the reason, never what it types."""
+    line, why = cmd.raw, str(reason or "").removeprefix("denied: ")
+    if cmd.verb in ("type", "el_type"):
+        # Not from the line: the text can stand there with any quotes or none.
+        line = "type (text not shown)"
+        why = re.split("[\"'`\u201c\u2018]", why.replace(str(cmd.args.get("text") or "\0"), '"'))[0].strip()
+    line, why = (redact(_clean_text(part) or "") for part in (line, why))
+    return f"command failed or denied: {line[:100]}" + (f" ({why[:120]})" if why else "")
+
+
 class WireGate(SafetyGate):
     def __init__(self, session, decider):
         self.s = session
@@ -244,16 +258,17 @@ class WireGate(SafetyGate):
         # asks even with confirmations off.
         if verdict.force and verdict.reason != target:
             what += f" ({verdict.reason})"
-        approved = await s.request(
-            key,
-            "confirm.request",
-            60,
-            confirm_id=key,
-            cmd_id=s.cmd_id,
-            summary=visible_controls(what + (" (held: " + ", ".join(sorted(self.held)) + ")" if self.held else "")),
-            countdown_s=60,
-            **(self.undo.fields(cmd, s.cmd_id) if self.undo else {}),
-        )
+        with s.user_wait(s.planning):
+            approved = await s.request(
+                key,
+                "confirm.request",
+                60,
+                confirm_id=key,
+                cmd_id=s.cmd_id,
+                summary=visible_controls(what + (" (held: " + ", ".join(sorted(self.held)) + ")" if self.held else "")),
+                countdown_s=60,
+                **(self.undo.fields(cmd, s.cmd_id) if self.undo else {}),
+            )
         await s.label("Working")
         if self.undo:
             by = self.undo.confirm_by.pop(key, None)
@@ -1001,33 +1016,21 @@ class SessionBrain(Brain):
         rid = f"d_{s.drive_serial:04d}"
         task_id = str(s.current)  # a string on the wire, as the app's task.updated id is read
         self._log("drive_asked", task_id=task_id, request_id=rid, reason=reason, verb=cmd.verb)
-        loop = asyncio.get_running_loop()
-        # The wait is the user's: the task's time limit (the session's and
-        # this brain's own turn clock) stops while the ask is open and goes on
-        # with what was left after it.
-        deadline = s.task_deadline
-        left = None
-        if deadline is not None and not deadline.expired() and deadline.when() is not None:
-            left = max(0.0, deadline.when() - loop.time())
-            deadline.reschedule(None)
-        asked_at = loop.time()
         s.drive_open = rid
         try:
-            answer = await s.request(
-                rid,
-                "drive.request",
-                DRIVE_ASK_TIMEOUT_S,
-                request_id=rid,
-                task_id=task_id,
-                reason=reason,
-                summary=DRIVE_ASKS[reason],
-                countdown_s=DRIVE_ASK_TIMEOUT_S,
-            )
+            with s.user_wait(self):
+                answer = await s.request(
+                    rid,
+                    "drive.request",
+                    DRIVE_ASK_TIMEOUT_S,
+                    request_id=rid,
+                    task_id=task_id,
+                    reason=reason,
+                    summary=DRIVE_ASKS[reason],
+                    countdown_s=DRIVE_ASK_TIMEOUT_S,
+                )
         finally:
             s.drive_open = None
-            if left is not None and not deadline.expired():
-                deadline.reschedule(loop.time() + left)
-            self.cfg.max_seconds += loop.time() - asked_at  # this task's brain only
         by = s.drive_by.pop(rid, None) or ("button" if answer is not None else "timeout")
         consent = bool(s.consent) and "drive" in s.modes
         approved = answer is True and consent
@@ -1526,7 +1529,7 @@ class SessionBrain(Brain):
             # The app refused this same line last time: skipping it now and
             # taking the `done` after it would end the task as if it had run.
             self._done_summary = None
-            self.killswitch.trigger("command failed or denied")
+            self.killswitch.trigger(refused_because(cmd, "it was refused before"))
             return
         if timing.extra.get("repeat_skipped") or timing.extra.get("skipped"):
             # The repeat guard skipped it, or a stop landed while it was gated
@@ -1603,7 +1606,9 @@ class SessionBrain(Brain):
                 # copy of the last two: the turn ends as stuck with its reason.
                 pass
             else:
-                self.killswitch.trigger(timing.extra.get("stop_reason") or "command failed or denied")
+                self.killswitch.trigger(
+                    timing.extra.get("stop_reason") or refused_because(cmd, error or self._deny_reason)
+                )
         elif cmd.verb == "note":
             await s.publish_tasks()
         elif cmd.verb in MUTATING:
@@ -1682,7 +1687,7 @@ class SessionBrain(Brain):
             self._recoveries += 1
             self.feedback.append(why)
         else:
-            self.killswitch.trigger("command failed or denied")
+            self.killswitch.trigger(refused_because(cmd, "the text is too long for one line"))
         return True
 
     async def model_called(self, *, turn, timing, images):

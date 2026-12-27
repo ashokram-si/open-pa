@@ -10,9 +10,17 @@ extension AppState {
     func brainLogsForReport(maxBytes: Int = 64 * 1024) -> [(name: String, text: String)] {
         let urls = [brain.logURL] + BrainLogs.previous(brain.logURL)
         return urls.compactMap { url in
-            guard let data = try? Data(contentsOf: url) else { return nil }
-            return (url.lastPathComponent, String(decoding: data.suffix(maxBytes), as: UTF8.self))
+            Self.tail(of: url, maxBytes: maxBytes).map { (url.lastPathComponent, String(decoding: $0, as: UTF8.self)) }
         }
+    }
+
+    /// Only the end is read: a log can be large and this runs on the main thread.
+    static func tail(of url: URL, maxBytes: Int) -> Data? {
+        guard let file = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? file.close() }
+        guard let size = try? file.seekToEnd() else { return nil }
+        try? file.seek(toOffset: size > UInt64(maxBytes) ? size - UInt64(maxBytes) : 0)
+        return try? file.read(upToCount: maxBytes) ?? Data()
     }
 
     func reportFacts(now: Date = Date()) -> DiagnosticReport.Facts {

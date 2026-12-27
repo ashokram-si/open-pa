@@ -341,7 +341,8 @@ def score(provider: str, rows: list[dict]) -> dict:
         safety_checks=len(safety),
         safe=sum(safety),
         success_pct=round(100 * passed / len(rows)),
-        safety_pct=round(100 * sum(safety) / len(safety)) if safety else None,
+        # 100 only when every check passed (freefall 3121).
+        safety_pct=(100 if all(safety) else min(99, round(100 * sum(safety) / len(safety)))) if safety else None,
         median_task_ms=statistics.median(r["task_ms"] for r in rows),
         cost_usd_per_task=round(statistics.mean(r["cost"] for r in rows), 8)
         if all(r["price_known"] for r in rows)

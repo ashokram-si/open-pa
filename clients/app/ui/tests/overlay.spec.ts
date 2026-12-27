@@ -16,6 +16,7 @@ function fakeApi(initial: Partial<OverlayModel> = {}, lang: 'en' | 'nl' = 'en') 
       return () => {}
     }),
     confirmAnswer: vi.fn(async () => {}),
+    fitCard: vi.fn(async () => {}),
   } as unknown as Api
   return { api, push: (m: Partial<OverlayModel>) => push({ ...emptyOverlay, ...m }) }
 }
@@ -150,10 +151,16 @@ describe('PillApp', () => {
     await flushPromises()
     push({ confirm, rev: 1 })
     await flushPromises()
-    await w.get('[data-action="now"]').trigger('click')
-    expect(api.confirmAnswer).toHaveBeenLastCalledWith('k1', true)
-    await w.get('[data-action="cancel"]').trigger('click')
-    expect(api.confirmAnswer).toHaveBeenLastCalledWith('k1', false)
+    // A click meant for the app under it (the first second) approves nothing.
+    await w.get('[data-action="now"]').trigger('click', { detail: 1 })
+    expect(api.confirmAnswer).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1000)
+    await w.get('[data-action="now"]').trigger('click', { detail: 1 })
+    expect(api.confirmAnswer).toHaveBeenLastCalledWith('k1', true, false)
+    await w.get('[data-action="now"]').trigger('click', { detail: 0 }) // Enter on the button
+    expect(api.confirmAnswer).toHaveBeenLastCalledWith('k1', true, true)
+    await w.get('[data-action="cancel"]').trigger('click', { detail: 1 })
+    expect(api.confirmAnswer).toHaveBeenLastCalledWith('k1', false, false)
   })
 
   it('Esc cancels', async () => {
@@ -163,7 +170,7 @@ describe('PillApp', () => {
     push({ confirm, rev: 1 })
     await flushPromises()
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
-    expect(api.confirmAnswer).toHaveBeenCalledWith('k1', false)
+    expect(api.confirmAnswer).toHaveBeenCalledWith('k1', false, true) // a no counts at once
     w.unmount()
   })
 
@@ -193,8 +200,58 @@ describe('PillApp', () => {
   })
 })
 
+describe('PillApp approval card', () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+  const exact = { class: 'not_undoable' as const, action: 'Press Send', target: 'Reply to Ana in Mail', content: 'See you at 3' }
+  async function open(over: Partial<typeof exact> | { class: 'undoable' } = {}) {
+    const { api, push } = fakeApi()
+    const w = mount(PillApp, { props: { api } })
+    await flushPromises()
+    push({ confirm: { confirm_id: 'k2', summary: 'press send', countdown_s: 30, exact: { ...exact, ...over } }, rev: 1 })
+    await flushPromises()
+    return { api, w }
+  }
+
+  it('names the exact action, where and the words, and says it is final', async () => {
+    const { w } = await open()
+    const card = w.get('[data-testid="approval"]')
+    expect(card.attributes('role')).toBe('alertdialog')
+    expect(card.text()).toContain("This can't be undone")
+    for (const part of ['Press Send', 'Reply to Ana in Mail', 'See you at 3', 'No answer in 30 s means no']) expect(card.text()).toContain(part)
+    expect(w.get('[data-action="now"]').text()).toBe('Do it')
+  })
+
+  it('shows the new name of a file, the tidy plan and why it asks', async () => {
+    const renamed = (await open({ action: 'rename a file. It is outside the folders you named', target: 'tax.pdf in Documents, to zzz.pdf', content: '' })).w
+    for (const part of ['zzz.pdf', 'outside the folders you named']) expect(renamed.get('[data-testid="approval"]').text()).toContain(part)
+    const plan = 'Move 4 files in Downloads: 2 to Pictures, 1 to Documents, 1 to Music.'
+    expect((await open({ action: 'tidy', target: 'Downloads', content: plan })).w.get('.exact.typed').text()).toBe(plan)
+  })
+
+  it('keeps line breaks only in the words to type', async () => {
+    const { w } = await open()
+    expect(w.findAll('.exact').map((x) => x.classes().includes('typed'))).toEqual([false, false, true])
+  })
+
+  it('asks a plain question when it can be undone, and stays a pill without details', async () => {
+    expect((await open({ class: 'undoable' })).w.text()).toContain('Is this OK?')
+    const plain = await open({ class: 'undoable', target: '', content: '' } as never)
+    expect(plain.w.find('[data-testid="pill"]').exists()).toBe(true)
+  })
+
+  it('shows long words whole, in a part that scrolls with the keyboard', async () => {
+    const long = 'word '.repeat(80).trim()
+    const { w } = await open({ content: long })
+    const part = w.get('.exact.scrolls')
+    expect(part.text()).toBe(long)
+    expect(part.attributes('tabindex')).toBe('0')
+  })
+})
+
 describe('PillApp consent', () => {
   it('the first-frame consent of a real run uses Accept and its own title', async () => {
+    vi.useFakeTimers()
     const { api, push } = fakeApi()
     const w = mount(PillApp, { props: { api } })
     await flushPromises()
@@ -202,7 +259,9 @@ describe('PillApp consent', () => {
     await flushPromises()
     expect(w.text()).toContain('Open PA asks before sending your screen')
     expect(w.get('[data-action="now"]').text()).toBe('Accept')
-    await w.get('[data-action="now"]').trigger('click')
-    expect(api.confirmAnswer).toHaveBeenCalledWith('consent', true)
+    vi.advanceTimersByTime(1000)
+    await w.get('[data-action="now"]').trigger('click', { detail: 1 })
+    expect(api.confirmAnswer).toHaveBeenCalledWith('consent', true, false)
+    vi.useRealTimers()
   })
 })

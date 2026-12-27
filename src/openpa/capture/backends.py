@@ -133,6 +133,15 @@ class MSSBackend:
     name = "mss"
 
     def __init__(self) -> None:
+        if sys.platform == "darwin":
+            import Quartz
+
+            # Without it mss gets the wallpaper and no window, and no error (freefall 3035).
+            if not Quartz.CGPreflightScreenCaptureAccess():
+                raise CaptureError(
+                    "Screen Recording is not allowed for the app that runs this, so only the wallpaper would be "
+                    "seen. Allow it in System Settings > Privacy & Security > Screen Recording."
+                )
         import mss
 
         # mss objects are thread-affine on Windows (capture runs on the

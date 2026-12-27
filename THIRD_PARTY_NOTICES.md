@@ -13,7 +13,7 @@ Every file taken from another project is listed in [`LICENSES/lifted.txt`](LICEN
 
 Open PA started from these files, then renamed and changed them. The git history starts with the import, so it shows what changed since.
 
-Some bug fixes made after the import are adapted from pull requests to Freefall, under the same licence. Author and pull request numbers in the Freefall repository: Abu Sufian (1101); acontn (3040); Adarsh Singh (1670); akshatkalkhanda (2719, 2722, 2725); Ameen Aslam (1206, 1300, 1301, 1302, 1303, 1304, 1350, 1351, 1352, 1353, 1354, 1355, 1356, 1438, 1514, 1515, 1516, 1517, 1518, 1519, 1520, 1521, 1522, 1523, 1524); Anand Shah (2407); BreezeKitten (2355); Chowdeswar Reddy (2188); chris-lee-mc (2676); claudeYang-codex (2584); Dhanvin Vadlamudi (2336); Dhrish Kumar Suman (2244, 2256, 2266, 2272, 2292); DrinkaiLee (3388); E55BOMB (2304, 2310); Giampaolo Casolla (250); Haoran Zhang (1892, 1903, 1906, 1909); Hariom paswan (3409); huayao (2320); Isnaeni Hidayat (1794); Jason Han (1161, 1298, 1299, 1506, 1623, 1866, 1975, 2041, 2111, 2144, 2151, 2308, 2348, 2655, 2970, 3118, 3178); JaySYU (2205); Junbin Lu (2824); Lewis Spruce (1759, 1764, 1769); Lewis Wang (2877); LI JAR (3386); Li Rui (2177); ljy (2029); Lovely Yeswanth Panchumarthi (1952, 1953); m . durga sai vardhan reddy (2376); MD. Rafi Ferdos (2969); Mnimiy (2441); Mohd Altamish (2944); Monroe Stone (2750, 3427); Nikhilgvd (3421); nitishsingh10 (3125, 3126, 3139, 3140, 3141); Oakawol (1730, 2276, 2284, 2686); Oğuz Utku Aydemir (2636); Pengusto (2638, 2640); Pouria Madani Sani (3287, 3298); Prajwal Sinha (261); prashanthgit (1498, 1499); PS Narayanan (3196, 3197, 3198, 3199); Rajeev (2754); Rayhan Robin (2352); Ritik Agarwal (802, 1908, 1943, 1947, 2254, 2509); Ronald Baker (1747); Sahill channa (1814, 2866); Saim Shafique (1810, 3030, 3296); sangcodex (2829, 2833, 2837, 2839, 2844, 3075, 3076, 3179, 3180); Santhosh Balasa (1754); Shravan (1854, 1859, 1863, 1885); SYED Mohammad Rizwan (2713, 2716); THEO BARROS (1728); Totsugek1 (1651, 1675, 1755, 1833, 1841, 1842, 1895); utkarshhh2603 (3392); xiaosenhao (1779, 1798, 1800, 3051, 3052); Xyvara Labs (3415); Yantao Yu (998, 1034, 1615); Yuheng Lu (2949); Zhaoyue Liu (2951); zhpy (2378); Zonglin Feng (2068, 2690); 姜廷瑞 (1047, 2443, 2537, 2614, 2619, 2788, 3220, 3223, 3230, 3253, 3276, 3277, 3283, 3307, 3330).
+Some bug fixes made after the import are adapted from pull requests to Freefall, under the same licence. Author and pull request numbers in the Freefall repository: Abu Sufian (1101); acontn (3040); Adarsh Singh (1670); akshatkalkhanda (2719, 2721, 2722, 2725, 2852); Ameen Aslam (1206, 1300, 1301, 1302, 1303, 1304, 1350, 1351, 1352, 1353, 1354, 1355, 1356, 1438, 1514, 1515, 1516, 1517, 1518, 1519, 1520, 1521, 1522, 1523, 1524); Anand Shah (2407); BreezeKitten (2355); Chowdeswar Reddy (2188); chris-lee-mc (2676); claudeYang-codex (2584); Connor Gao (1991); Daniel Bogale (3143); Dhanvin Vadlamudi (2336); Dhrish Kumar Suman (2244, 2256, 2266, 2272, 2292); DrinkaiLee (3388); E55BOMB (2304, 2310); Giampaolo Casolla (250, 1723); Haoran Zhang (1892, 1903, 1906, 1909); Hariom paswan (3409); huayao (2320); Isnaeni Hidayat (1794); Jason Han (1161, 1298, 1299, 1506, 1623, 1866, 1975, 2041, 2111, 2144, 2151, 2308, 2348, 2655, 2970, 3118, 3178); JaySYU (2205); Jonnalagadda Sai Amarthya (962); Junbin Lu (2824); Komorebi-GZM (2008); Lewis Spruce (1759, 1764, 1769); Lewis Wang (2877); LI JAR (3386); Li Rui (2177); ljy (2029); Lovely Yeswanth Panchumarthi (1952, 1953); m . durga sai vardhan reddy (2376); MD. Rafi Ferdos (2969); Mnimiy (2441); Mohd Altamish (2944); Monroe Stone (2750, 3427); Nikhilgvd (3421); nitishsingh10 (3125, 3126, 3127, 3139, 3140, 3141); Oakawol (949, 1730, 1840, 1894, 2276, 2284, 2686, 3038); Oğuz Utku Aydemir (2636); Pengusto (2638, 2640); Pouria Madani Sani (3287, 3298); Prajwal Sinha (261); prashanthgit (1498, 1499); PS Narayanan (3196, 3197, 3198, 3199); Rajeev (2754); Rayhan Robin (2352); Ritik Agarwal (802, 814, 1908, 1938, 1943, 1947, 1972, 2254, 2509); Ronald Baker (1747); Sahill channa (1814, 2866); Saim Shafique (1810, 3030, 3296); sangcodex (2829, 2833, 2837, 2839, 2844, 3075, 3076, 3179, 3180); Santhosh Balasa (1754); Shravan (1854, 1859, 1863, 1885); SYED Mohammad Rizwan (2713, 2716); THEO BARROS (1728); Theskr142 (2030, 2855); Totsugek1 (1651, 1675, 1755, 1833, 1841, 1842, 1895); utkarshhh2603 (3392); xiaosenhao (1779, 1798, 1800, 3051, 3052); Xyvara Labs (3415); Yantao Yu (998, 1034, 1614, 1615, 1616); Yuheng Lu (2949); Zhaoyue Liu (2951); zhpy (2378); Zonglin Feng (2068, 2690, 2692); 姜廷瑞 (1047, 1049, 2360, 2443, 2529, 2537, 2559, 2565, 2570, 2614, 2619, 2788, 3220, 3223, 3230, 3243, 3246, 3253, 3276, 3277, 3283, 3295, 3307, 3311, 3328, 3330, 3331).
 
 Comments such as "public #831" refer to issues and pull requests in the Freefall repository, not in Open PA's.
 
@@ -93,6 +93,33 @@ Not in this repository and not in the app. A model is downloaded from its publis
 | `whisper:turbo` | [whisper-large-v3-turbo](https://huggingface.co/openai/whisper-large-v3-turbo) | OpenAI | [onnx-community/whisper-large-v3-turbo](https://huggingface.co/onnx-community/whisper-large-v3-turbo) (converted) | MIT | 1086 MB |
 
 The licence is the one its maker gives the model. The two `onnx-community` repositories do not name one of their own. macOS dictation is part of macOS and is not listed here.
+
+## On-device speech engine
+
+Both apps' brains use the same pinned versions (`local-stt` in `pyproject.toml`) and ship them, except numpy on Windows (below). Each package's licence file is inside its folder in the installed brain.
+
+| Package | Made by | Licence |
+|---|---|---|
+| [onnxruntime](https://github.com/microsoft/onnxruntime) 1.23.2 | Microsoft Corporation | MIT; its `ThirdPartyNotices.txt` lists what it contains |
+| [onnx-asr](https://github.com/istupakov/onnx-asr) 0.13.0 | Ilya Stupakov | MIT |
+| [numpy](https://github.com/numpy/numpy) 2.5.5 | NumPy Developers | BSD-3-Clause, with 0BSD, MIT, Zlib and CC0-1.0 parts and OpenBLAS (BSD-3-Clause) |
+| [protobuf](https://github.com/protocolbuffers/protobuf) 7.37.0 | Google | BSD-3-Clause |
+| [flatbuffers](https://github.com/google/flatbuffers) 26.12.11 | Google | Apache-2.0 |
+| [sympy](https://github.com/sympy/sympy) 1.14.0, [mpmath](https://github.com/mpmath/mpmath) 1.3.0 | SymPy Development Team; Fredrik Johansson and contributors | BSD-3-Clause |
+| [coloredlogs](https://github.com/xolox/python-coloredlogs) 15.0.1, [humanfriendly](https://github.com/xolox/python-humanfriendly) 10.1 | Peter Odding | MIT |
+| [packaging](https://github.com/pypa/packaging) 26.4 | Donald Stufft and contributors | Apache-2.0 or BSD-2-Clause |
+
+### Microsoft's Visual C++ runtime on Windows
+
+Microsoft allows [passing these files on](https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files) only to licensed Visual Studio users, under the Visual Studio licence terms. Three places need them, and each is handled apart:
+
+| Files | Needed by | What Open PA does |
+|---|---|---|
+| `vcruntime140.dll`, `vcruntime140_1.dll` | Python | Ships them inside python.org's embeddable Python, unchanged. [Python's documentation](https://docs.python.org/3.13/using/windows.html#the-embeddable-package) offers that package for use in another program's installer. Its `LICENSE.txt` ("Additional Conditions for this Windows binary build") allows passing it on if the notices stay, nothing suggests Microsoft made or endorses the program, it goes only to Windows, and the program is not harmful. The installer shows that text before you accept, and it stays in `brain\python\LICENSE.txt` |
+| A renamed copy of `msvcp140.dll` | numpy, whose Windows wheel carries it | Does not ship it: numpy's licence file does not mention this Microsoft file, so nothing says we may pass it on. The first speech model you download also gets numpy's own wheel from PyPI, checked against a fixed SHA-256 |
+| `msvcp140.dll`, `msvcp140_1.dll` | onnxruntime | Does not ship them. If the PC lacks them the app names Microsoft's own [download](https://aka.ms/vc14/vc_redist.x64.exe) |
+
+This is our reading of the published terms, not legal advice.
 
 ## Packages fetched at build time
 

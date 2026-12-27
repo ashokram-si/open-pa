@@ -7,8 +7,10 @@ import hashlib
 import os
 import re
 import subprocess
+import sys
 import tomllib
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import httpx
@@ -141,6 +143,31 @@ def test_install_reuses_a_verified_copy(files, tmp_path):
     seen = []
     local_speech.install(SPEC, copies=[other], http=web(files, seen))
     assert local_speech.installed(SPEC) and [u.rsplit("/", 1)[-1] for u in seen] == ["vocab.txt"]
+
+
+def test_repair_leaves_a_verified_file_in_place(files, monkeypatch):
+    """freefall 3266 (from Freefall PR 2721)."""
+    folder = local_speech.model_dir(SPEC)
+    folder.mkdir(parents=True)
+    existing = folder / "a.onnx"
+    existing.write_bytes(files["a.onnx"])
+    before = existing.stat().st_ino
+    seen, steps = [], []
+    with web(files, seen) as client:
+        local_speech.install(SPEC, steps.append, http=client)
+    assert existing.stat().st_ino == before
+    assert [url.rsplit("/", 1)[-1] for url in seen] == ["vocab.txt"]
+    assert steps == sorted(steps) and steps[-1] == 1.0
+
+
+def test_repair_counts_the_space_a_damaged_file_needs(files, monkeypatch):
+    folder = local_speech.model_dir(SPEC)
+    folder.mkdir(parents=True)
+    (folder / "a.onnx").write_bytes(b"half")
+    monkeypatch.setattr(local_speech.shutil, "disk_usage", lambda _: SimpleNamespace(free=100))
+    with web(files, seen := []) as client, pytest.raises(local_speech.LocalSpeechError, match="free space"):
+        local_speech.install(SPEC, http=client)
+    assert not seen
 
 
 def no_client(*_, **__):
@@ -317,6 +344,9 @@ def test_the_guard_catches_an_installer_in_code_and_skips_hints():
 def test_no_brain_code_runs_an_installer():
     # The brain ships its extras; no code path may install packages at
     # runtime, whatever it would call (subprocess, os.system, asyncio).
+    # The one exception runs no installer: on Windows the first speech model
+    # the user downloads brings numpy, one file with a fixed address and hash
+    # (OPA-win-16, test_another_numpy_than_the_pinned_one_is_never_unpacked).
     src = Path(__file__).parents[1] / "src"
     hits = [
         f"{p.relative_to(src)}: {u}"
@@ -445,3 +475,177 @@ def test_every_model_says_its_licence_and_size():
     for model in local_speech.MODELS.values():
         assert model.licence and model.size > 100e6
         assert isinstance(model.languages, tuple)
+
+
+def _windows(monkeypatch, codes):
+    """The extra is there, but Windows refuses to load part of it: `codes` is
+    the Windows error of each file (0 or absent: it loads)."""
+    monkeypatch.setattr(local_speech.sys, "platform", "win32")
+    monkeypatch.setattr(local_speech, "python_supported", lambda: True)
+    monkeypatch.setattr(local_speech, "runtime_available", lambda: True)
+    monkeypatch.setattr(local_speech, "_dll_error", lambda path: codes.get(Path(path).name.lower(), 0))
+
+    def load():
+        try:
+            raise ImportError("DLL load failed", path="C:/x/engine.pyd")
+        except ImportError as exc:  # as numpy does: its own words around the real error
+            raise ImportError("see the numpy docs") from exc
+
+    monkeypatch.setattr(local_speech, "_import_engine", load)
+    monkeypatch.setattr(local_speech, "_load", None)
+
+
+@pytest.mark.parametrize(
+    "codes, state, words",
+    [
+        ({"msvcp140_1.dll": 126, "engine.pyd": 126}, "needs-vc-runtime", "https://aka.ms/vc14/vc_redist.x64.exe"),
+        ({"msvcp140.dll": 126}, "needs-vc-runtime", "Microsoft Visual C++"),
+        ({"engine.pyd": 4551}, "blocked", "Smart App Control"),
+        ({"engine.pyd": 1260}, "blocked", "Windows blocked"),
+        ({"engine.pyd": 193}, "broken", "could not start"),
+    ],
+)
+def test_a_speech_engine_windows_cannot_load_is_named_and_typing_goes_on(
+    files, monkeypatch, capsys, codes, state, words
+):
+    _windows(monkeypatch, codes)
+    monkeypatch.setattr(local_speech, "installed", lambda spec: True)
+    why = local_speech.problem(SPEC)
+    assert words in why and "typ" in why.lower()
+    assert local_speech.downloaded() is None  # not offered as the fallback either
+    with pytest.raises(local_speech.LocalSpeechError, match=re.escape(why)):
+        local_speech._run(SPEC, b"\0\0")
+    assert main(["speech-model", "status"]) == 0
+    assert capsys.readouterr().out.startswith(state + "\n")
+    # No download of hundreds of MB for an engine that cannot use them.
+    monkeypatch.setattr(local_speech, "install", Mock(side_effect=AssertionError("downloaded")))
+    monkeypatch.setattr("signal.signal", lambda *_: None)
+    assert main(["speech-model", "install", SPEC]) == 1
+    assert words in capsys.readouterr().out
+
+
+def test_the_load_check_runs_once_and_only_on_windows(monkeypatch):
+    seen = []
+    monkeypatch.setattr(local_speech, "_load", None)
+    monkeypatch.setattr(local_speech, "_import_engine", lambda: seen.append(1))
+    monkeypatch.setattr(local_speech.sys, "platform", "darwin")
+    assert local_speech.load_problem() == ("", "") and seen == []
+    monkeypatch.setattr(local_speech.sys, "platform", "win32")
+    assert local_speech.load_problem() == ("", "") == local_speech.load_problem()
+    assert seen == [1]
+
+
+def test_a_speech_engine_that_cannot_load_never_sends_the_voice_away(monkeypatch):
+    """The local choice fails with its own reason; no hosted speech is made."""
+    _windows(monkeypatch, {"msvcp140.dll": 126})
+    monkeypatch.setattr(httpx.AsyncClient, "send", Mock(side_effect=AssertionError("sent")))
+    engine = make_stt(SPEC, Config(stt=SPEC))
+    assert isinstance(engine, local_speech.LocalTranscription)
+    with pytest.raises(local_speech.LocalSpeechError, match="Visual C"):
+        asyncio.run(engine.transcribe(b"\1\0" * 24000, 24000))
+
+
+def test_the_windows_app_shows_the_right_download_sizes():
+    source = (Path(__file__).parent.parent / "clients/app/core/src/models.rs").read_text()
+    names = re.findall(r'"([^"]+)"', re.search(r"SPEECH_MODELS: .*?= \[(.*?)\]", source, re.S).group(1))
+    sizes = re.search(r"SPEECH_MODELS_MB: .*?= \[(.*?)\]", source, re.S).group(1).split(",")
+    assert {n: int(s) for n, s in zip(names, sizes, strict=True)} == {
+        name: round(m.size / 1e6) for name, m in local_speech.MODELS.items()
+    }
+
+
+def _wheel(monkeypatch, good=True):
+    """The Windows app before its first speech download: everything but numpy."""
+    import io
+    import zipfile
+
+    body = io.BytesIO()
+    with zipfile.ZipFile(body, "w") as z:
+        z.writestr("numpy/__init__.py", "here = 1\n")
+        z.writestr("numpy.libs/msvcp140-x.dll", b"MZ")
+        z.writestr("numpy-2.5.5.dist-info/METADATA", "Metadata-Version: 2.1\nName: numpy\nVersion: 2.5.5\n")
+    data = body.getvalue()
+    sha = local_speech.hashlib.sha256(data if good else b"other").hexdigest()
+    monkeypatch.setattr(local_speech, "NUMPY", (local_speech.NUMPY[0], len(data), sha))
+    monkeypatch.setattr(local_speech.sys, "platform", "win32")
+    monkeypatch.setattr(local_speech.sys, "path", list(sys.path))
+    monkeypatch.setattr(local_speech, "_numpy_fits", lambda: True)
+    monkeypatch.setattr(local_speech, "_dll_error", lambda path: 0)
+    monkeypatch.setattr(local_speech, "_load", None)
+    monkeypatch.setattr(local_speech, "_import_engine", lambda: None)
+    real = local_speech._has
+
+    def has(name):
+        return name != "numpy" or any((Path(p) / "numpy-2.5.5.dist-info/INSTALLER").is_file() for p in sys.path[-1:])
+
+    assert real("pip-that-is-not-there") is False
+    monkeypatch.setattr(local_speech, "_has", has)
+    return data
+
+
+def _web_with_wheel(files, wheel, seen):
+    def answer(request):
+        seen.append(request.url.host)
+        if request.url.host == "files.pythonhosted.org":
+            return httpx.Response(200, content=wheel)
+        return httpx.Response(200, content=files[request.url.path.rsplit("/", 1)[1]])
+
+    return httpx.Client(transport=httpx.MockTransport(answer))
+
+
+def test_the_windows_app_gets_numpy_from_pypi_with_the_first_model(files, monkeypatch, capsys):
+    """OPA-win-16: numpy's wheel holds a Microsoft file nobody let us pass on,
+    so the installer leaves it out and the user's own download brings it."""
+    wheel = _wheel(monkeypatch)
+    assert local_speech.runtime_available() and not local_speech.installed(SPEC)
+    assert "not downloaded" in local_speech.problem(SPEC)
+    assert local_speech.downloaded() is None
+    assert main(["speech-model", "status"]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert f"{SPEC} missing" in out and all(line.endswith(" missing") for line in out)
+    seen, steps = [], []
+    local_speech.install(SPEC, steps.append, http=_web_with_wheel(files, wheel, seen))
+    assert seen[0] == "files.pythonhosted.org" and seen.count("files.pythonhosted.org") == 1
+    assert steps == sorted(steps) and steps[-1] == 1.0
+    assert local_speech.installed(SPEC) and local_speech.problem(SPEC) is None
+    folder = Path(sys.path[-1])
+    assert (folder / "numpy.libs/msvcp140-x.dll").is_file() and folder.is_relative_to(local_speech.models_root())
+    # A second model needs no second copy.
+    local_speech.remove(SPEC)
+    local_speech.install(SPEC, http=_web_with_wheel(files, wheel, seen))
+    assert seen.count("files.pythonhosted.org") == 1
+
+
+def test_another_numpy_than_the_pinned_one_is_never_unpacked(files, monkeypatch):
+    wheel = _wheel(monkeypatch, good=False)
+    with pytest.raises(local_speech.LocalSpeechError, match="numpy"):
+        local_speech.install(SPEC, http=_web_with_wheel(files, wheel, []))
+    assert not list(local_speech.models_root().rglob("*.dll")) and not local_speech.installed(SPEC)
+
+
+def test_an_engine_windows_blocks_stops_before_the_big_download(files, monkeypatch):
+    wheel = _wheel(monkeypatch)
+    monkeypatch.setattr(local_speech, "_dll_error", lambda path: 4551 if path.endswith(".pyd") else 0)
+
+    def blocked():
+        raise ImportError("DLL load failed", path="C:/x/_multiarray_umath.pyd")
+
+    monkeypatch.setattr(local_speech, "_import_engine", blocked)
+    seen = []
+    with pytest.raises(local_speech.LocalSpeechError, match="Smart App Control"):
+        local_speech.install(SPEC, http=_web_with_wheel(files, wheel, seen))
+    assert set(seen) == {"files.pythonhosted.org"}
+
+
+def test_a_missing_vc_runtime_is_said_before_anything_is_fetched(files, monkeypatch):
+    _wheel(monkeypatch)
+    monkeypatch.setattr(local_speech, "_dll_error", lambda path: 126)
+    assert "Visual C++" in local_speech.problem(SPEC)
+
+
+def test_the_numpy_the_windows_app_gets_is_the_locked_one():
+    url, size, sha = local_speech.NUMPY
+    lock = (Path(__file__).parent.parent / "scripts/brain-lock-windows.txt").read_text()
+    entry = re.search(r"^numpy==(\S+) .*?(?=^\S)", lock, re.S | re.M)
+    assert url.startswith("https://files.pythonhosted.org/packages/") and size > 1e6
+    assert url.endswith(f"/numpy-{entry[1]}-cp313-cp313-win_amd64.whl") and f"sha256:{sha}" in entry[0]

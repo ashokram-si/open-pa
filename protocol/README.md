@@ -159,8 +159,8 @@ the run. Guide never acts. Clients without this capability keep the ordinary tas
 
 ## AI providers
 
-The messages for the apps' AI settings screen. The Mac app uses them; the
-Windows screen does not yet (the flow it needs is below).
+The messages for the apps' AI settings screen. The Mac and the
+Windows app use them (the flow is below).
 
 The brain uses the user's list when it is started with `--app-provider
 routes:` (the command line: `--provider routes:`; `session.created.provider`
