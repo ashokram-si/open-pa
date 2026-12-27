@@ -304,12 +304,15 @@ mod tests {
     #[test]
     fn a_server_the_brain_places_elsewhere_is_named() {
         let mut c = created("ollama:qwen2.5vl:7b", "local", "off", false);
-        assert!(recipients(&c, &none).is_empty());
+        assert!(recipients(&c, false, &none).is_empty());
         c.screen_local = Some(false);
-        assert_eq!(recipients(&c, &none), ["the Ollama server set in the brain's config"]);
+        assert_eq!(
+            recipients(&c, false, &none),
+            ["the Ollama server set in the brain's config"]
+        );
         c.decider = Some("openai:gpt-6-luna".into());
         c.provider = Some("lmstudio:m".into());
-        assert_eq!(recipients(&c, &none).len(), 2);
+        assert_eq!(recipients(&c, false, &none).len(), 2);
     }
 
     #[test]
@@ -327,7 +330,10 @@ mod tests {
 
     #[test]
     fn the_users_own_list_is_not_one_more_company_to_ask_about() {
-        let c = created("routes:", "local", "parakeet:v3", true);
+        let mut c = created("routes:", "local", "parakeet:v3", true);
+        assert!(recipients(&c, true, &none).is_empty());
+        // Also when the brain says that something on the list is hosted.
+        c.screen_local = Some(false);
         assert!(recipients(&c, true, &none).is_empty());
         assert_eq!(
             line(&c, true, &none),

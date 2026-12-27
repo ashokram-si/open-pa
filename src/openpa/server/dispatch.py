@@ -251,9 +251,7 @@ class WireGate(SafetyGate):
                 60,
                 confirm_id=key,
                 cmd_id=s.cmd_id,
-                summary=visible_controls(
-                    what + (" (held: " + ", ".join(sorted(self.held)) + ")" if self.held else "")
-                ),
+                summary=visible_controls(what + (" (held: " + ", ".join(sorted(self.held)) + ")" if self.held else "")),
                 countdown_s=60,
                 **(self.undo.fields(cmd, s.cmd_id) if self.undo else {}),
             )
