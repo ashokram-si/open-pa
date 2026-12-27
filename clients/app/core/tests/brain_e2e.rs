@@ -114,6 +114,15 @@ fn test_server_in(python: &str, extra: &[&str], data: &std::path::Path, token: O
 /// A brain stand-in that answers session.create and then never finishes
 /// anything, so a task stays running until it is stopped.
 fn silent_brain(python: &str) -> Server {
+    stub_brain(python, "")
+}
+
+/// The same, but it says what it heard.
+fn hearing_brain(python: &str) -> Server {
+    stub_brain(python, "open male")
+}
+
+fn stub_brain(python: &str, hears: &str) -> Server {
     let script = r#"
 import asyncio, json, sys
 from websockets.asyncio.server import serve
@@ -123,6 +132,9 @@ async def h(ws):
             if isinstance(m, str) and '"session.create"' in m:
                 await ws.send(json.dumps({"type": "session.created", "id": "e1", "session": "s1", "ts": 0,
                                           "data": {"session": "s1", "brain": "stub"}}))
+            if isinstance(m, str) and '"input.audio.end"' in m and sys.argv[1]:
+                await ws.send(json.dumps({"type": "speech.heard", "id": "e2", "session": "s1", "ts": 0,
+                                          "data": {"text": sys.argv[1], "status": "run"}}))
     except Exception:
         pass
 async def main():
@@ -132,7 +144,7 @@ async def main():
 asyncio.run(main())
 "#;
     let mut child = Command::new(python)
-        .args(["-I", "-c", script])
+        .args(["-I", "-c", script, hears])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
@@ -454,7 +466,7 @@ fn push_to_talk_reaches_the_real_brain_and_starts_the_spoken_task() {
     ptt.press("dry-run", None).unwrap();
     assert!(mic.running_now(), "the microphone opens on the key");
     // The session has to be up before the brain takes audio; the bridge queues until then.
-    for piece in loud(1.0).chunks(960) {
+    for piece in said(1.0).chunks(960) {
         mic.feed(piece);
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -468,6 +480,110 @@ fn push_to_talk_reaches_the_real_brain_and_starts_the_spoken_task() {
         "the spoken request is named after it is heard: {t:?}"
     );
     assert!(t.lines.iter().any(|l| l.starts_with("say:")), "{:?}", t.lines);
+}
+
+/// What was said, then the short quiet before the key comes up.
+fn said(secs: f64) -> Vec<i16> {
+    let mut pcm = loud(secs);
+    pcm.extend(vec![0i16; 7200]);
+    pcm
+}
+
+/// One push to talk of `pcm` in a dry run against a brain that hears `words`.
+fn spoken(py: &str, words: &str, pcm: &[i16], unplug: bool) -> (Server, Bridge, u64) {
+    use openpa_app_core::mic::FakeMic;
+    use openpa_app_core::voice::Ptt;
+    let brain = test_server(py, &["--heard", words]);
+    let b = bridge(&brain.url, 30);
+    let mic = FakeMic::default();
+    let ptt = Ptt::new(b.clone(), Box::new(mic.clone()));
+    ptt.press("dry-run", None).unwrap();
+    for piece in pcm.chunks(960) {
+        mic.feed(piece);
+    }
+    if unplug {
+        mic.unplug();
+    }
+    ptt.release();
+    let id = b.tasks()[0].id;
+    (brain, b, id)
+}
+
+#[test]
+fn words_that_are_cut_short_or_unsure_wait_for_the_user() {
+    use openpa_client_core::protocol::HeardStatus::{Cut, Run, Unsure};
+    let Some(py) = python() else { return };
+    let whole = said(1.5);
+    for (words, pcm, unplug, want) in [
+        ("open the settings", &whole, false, Run),
+        ("send an email to", &whole, false, Cut),
+        ("I'll do that", &whole, false, Unsure),
+        ("open the settings", &loud(1.5), false, Cut), // the key came up in the middle of a sound
+        ("open the settings", &whole, true, Cut),      // the microphone went away
+    ] {
+        let (_brain, b, id) = spoken(&py, words, pcm, unplug);
+        let t = finished(&b, id);
+        let heard = t.heard.clone().unwrap_or_else(|| panic!("{words}: {t:?}"));
+        assert_eq!(heard.status, want, "{words}: {t:?}");
+        assert_eq!(t.text, heard.text);
+        assert_eq!(t.waits_for_words(), want != Run);
+        if want == Run {
+            assert_eq!(t.state, TaskState::Done, "{t:?}");
+            continue;
+        }
+        // Nothing ran: no line, no answer, and it is not called a failure.
+        assert_eq!((t.state, t.error.as_deref()), (TaskState::Stopped, None), "{t:?}");
+        assert!(
+            !t.lines.iter().any(|l| l.contains("ok=") || l.starts_with("say:")),
+            "{t:?}"
+        );
+        // Return runs the words the user fixed or left as they are.
+        let next = b.correct_heard("open the settings", "dry-run", None, id).unwrap();
+        let t = finished(&b, next);
+        assert_eq!(
+            (t.state, t.text.as_str()),
+            (TaskState::Done, "open the settings"),
+            "{t:?}"
+        );
+        assert_eq!(
+            b.correct_heard("again", "dry-run", None, id).unwrap_err().code,
+            "follow_up"
+        );
+    }
+}
+
+#[test]
+fn a_correction_stops_what_the_wrong_words_started() {
+    let Some(py) = python() else { return };
+    let brain = silent_brain(&py);
+    let b = bridge(&brain.url, 30);
+    // A typed request has no heard words to correct.
+    let id = b.ask("first", "guide", None).unwrap();
+    assert_eq!(
+        b.correct_heard("second", "guide", None, id).unwrap_err().code,
+        "follow_up"
+    );
+    assert_eq!(b.tasks()[0].state, TaskState::Running);
+    b.stop(id);
+    finished(&b, id);
+
+    let brain = hearing_brain(&py);
+    b.set_brain_url(&brain.url);
+    let id = b.voice_begin("guide", None).unwrap();
+    b.voice_chunk(vec![1, 0]);
+    b.voice_end(false);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while b.tasks().last().unwrap().heard.is_none() {
+        assert!(Instant::now() < deadline, "{:?}", b.tasks());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(b.tasks().last().unwrap().state, TaskState::Running);
+    assert_eq!(b.correct_heard("  ", "guide", None, id).unwrap_err().code, "empty");
+    let next = b.correct_heard("open mail", "guide", None, id).unwrap();
+    let tasks = b.tasks();
+    assert_eq!(tasks[tasks.len() - 2].state, TaskState::Stopped);
+    assert!(b.stop(next));
+    finished(&b, next);
 }
 
 #[test]

@@ -11,6 +11,7 @@
 
 use serde::Serialize;
 
+use crate::protocol::SpeechHeard;
 use crate::protocol::undo::{ActionClass, By, Receipt, UndoReport};
 
 /// A drawing in display-local points.
@@ -71,6 +72,10 @@ pub enum UiEvent {
         countdown_s: f64,
         /// The exact action, from a brain that keeps the journal.
         exact: Option<Exact>,
+    },
+    /// What push to talk heard. Unless its status is `run`, nothing runs.
+    Heard {
+        heard: SpeechHeard,
     },
     /// What a finished task changed.
     Receipt {
@@ -138,7 +143,11 @@ pub type AnswerSource = Box<dyn FnMut() -> Vec<ConfirmAnswer>>;
 #[derive(Debug, Clone, PartialEq)]
 pub enum AudioMsg {
     Chunk(Vec<u8>),
-    End,
+    End {
+        /// The recording was cut (the time limit, or the microphone went
+        /// away): the brain asks before it acts on the words.
+        clipped: bool,
+    },
 }
 
 /// Drains the audio produced since the last call.

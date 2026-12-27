@@ -71,6 +71,12 @@ impl History {
 
     /// Record a task change. Saved when the task is no longer running.
     pub fn record(&self, t: &TaskInfo) {
+        // Words that never ran are no task.
+        if t.waits_for_words() {
+            let uid = format!("{}-{}", self.run_ms, t.id);
+            self.entries.lock().unwrap().retain(|e| e.uid != uid);
+            return;
+        }
         let state = match t.state {
             TaskState::Running => "running",
             TaskState::Done => "done",
@@ -141,7 +147,23 @@ mod tests {
             state,
             lines: (0..lines).map(|i| format!("line {i}")).collect(),
             error: None,
+            heard: None,
         }
+    }
+
+    #[test]
+    fn words_that_never_ran_are_not_in_the_history() {
+        use openpa_client_core::protocol::{HeardStatus, SpeechHeard};
+        let h = History::memory();
+        let mut t = task(1, TaskState::Running, 0);
+        h.record(&t);
+        t.state = TaskState::Stopped;
+        t.heard = Some(SpeechHeard {
+            text: "send it to".into(),
+            status: HeardStatus::Cut,
+        });
+        h.record(&t);
+        assert!(h.list().is_empty());
     }
 
     #[test]

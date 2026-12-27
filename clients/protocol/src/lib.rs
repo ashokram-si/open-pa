@@ -306,6 +306,27 @@ pub struct InputNack {
     pub released: Vec<String>,
 }
 
+/// In `session.create.capabilities`: this client shows what push to talk heard.
+pub const HEARD_CAPABILITY: &str = ev::SPEECH_HEARD;
+
+/// What push to talk heard.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SpeechHeard {
+    pub text: String,
+    pub status: HeardStatus,
+}
+
+/// `Run`: the request starts. `Cut` and `Unsure`: nothing runs until the user
+/// edits or confirms the words.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum HeardStatus {
+    Run,
+    Cut,
+    Unsure,
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct ConfirmReply {
     pub confirm_id: String,
@@ -537,6 +558,7 @@ pub enum BrainEvent {
     UndoReport(undo::UndoReport),
     UndoRecover(undo::UndoRecover),
     Receipt(undo::ReceiptShow),
+    Heard(SpeechHeard),
     Other(String),
 }
 
@@ -570,6 +592,7 @@ impl BrainEvent {
             ev::UNDO_REPORT => BrainEvent::UndoReport(data(&env)?),
             ev::UNDO_RECOVER => BrainEvent::UndoRecover(data(&env)?),
             ev::RECEIPT_SHOW => BrainEvent::Receipt(data(&env)?),
+            ev::SPEECH_HEARD => BrainEvent::Heard(data(&env)?),
             other if BRAIN_TO_CLIENT.contains(&other) => BrainEvent::Other(other.to_string()),
             other => return Err(format!("unknown event {other}")),
         })

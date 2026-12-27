@@ -47,6 +47,8 @@ pub struct ClientConfig {
     /// Used only with `owner_token`: old values go to, and are put back for,
     /// no brain but the one this launch started.
     pub undo: bool,
+    /// The app shows what push to talk heard and lets the user fix it.
+    pub heard: bool,
 }
 
 impl ClientConfig {
@@ -61,6 +63,7 @@ impl ClientConfig {
             owner_token: None,
             hide_password_managers: true,
             undo: false,
+            heard: false,
         }
     }
 }
@@ -253,6 +256,8 @@ pub struct Client<T: Transport> {
     undo_on: bool,
     /// `receipt.show` came.
     pub(crate) receipt_seen: bool,
+    /// The words were cut or unsure: this session runs nothing.
+    pub(crate) unheard: bool,
     /// The running command may have reached the app.
     posted: bool,
 }
@@ -306,6 +311,7 @@ impl<T: Transport> Client<T> {
             audio_error: None,
             undo_on: false,
             receipt_seen: false,
+            unheard: false,
             posted: false,
         }
     }
@@ -374,6 +380,9 @@ impl<T: Transport> Client<T> {
         let offers_undo = self.cfg.undo && self.cfg.owner_token.is_some() && self.b.ax.with_undo(&mut |_| {});
         if offers_undo {
             capabilities.push(UNDO_CAPABILITY.to_string());
+        }
+        if self.cfg.heard {
+            capabilities.push(HEARD_CAPABILITY.to_string());
         }
         // The brain uses the first display until the frame metadata arrives.
         let mut displays = self.b.capture.displays();
@@ -730,6 +739,10 @@ impl<T: Transport> Client<T> {
                     receipt: r.receipt.clone(),
                 });
             }
+            BrainEvent::Heard(h) => {
+                self.unheard = h.status != HeardStatus::Run;
+                self.notify(UiEvent::Heard { heard: h.clone() });
+            }
             BrainEvent::Other(_) => {}
         }
         Ok(())
@@ -905,13 +918,17 @@ impl<T: Transport> Client<T> {
     }
 
     /// The key came up: the brain transcribes what it was sent.
-    pub fn end_audio(&mut self) -> Result<(), String> {
+    /// `clipped`: the recording was cut.
+    pub fn end_audio(&mut self, clipped: bool) -> Result<(), String> {
         if self.stopped {
             return Ok(());
         }
         self.driving = self.cfg.mode == Mode::Drive;
         self.audio_error = None;
-        self.send(ev::INPUT_AUDIO_END, &json!({}))
+        self.send(
+            ev::INPUT_AUDIO_END,
+            &if clipped { json!({"clipped": true}) } else { json!({}) },
+        )
     }
 
     fn poll_audio(&mut self) -> Result<(), String> {
@@ -922,7 +939,7 @@ impl<T: Transport> Client<T> {
         for m in msgs {
             match m {
                 AudioMsg::Chunk(c) => self.send_audio(&c)?,
-                AudioMsg::End => self.end_audio()?,
+                AudioMsg::End { clipped } => self.end_audio(clipped)?,
             }
         }
         Ok(())

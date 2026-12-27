@@ -9,8 +9,9 @@ import type {
 
 export const api = {
   boot: (locale: string) => invoke<Boot>('boot', { locale }),
-  ask: (text: string, mode: string, appName?: string | null, previous?: number) =>
-    invoke<number>('ask', { text, mode, appName: appName ?? null, previous }),
+  /** `corrects`: `previous` is a push to talk whose words the user fixed or confirmed. */
+  ask: (text: string, mode: string, appName?: string | null, previous?: number, corrects = false) =>
+    invoke<number>('ask', { text, mode, appName: appName ?? null, previous, corrects }),
   listApps: () => invoke<AppEntry[]>('list_apps'),
   /** `key`: answered from the keyboard (or a screen reader), not with a click. */
   confirmAnswer: (confirmId: string, approved: boolean, key: boolean) => invoke<void>('confirm_answer', { confirmId, approved, key }),

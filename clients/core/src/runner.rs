@@ -281,6 +281,8 @@ pub struct UiHooks {
     pub drive_consent: bool,
     /// Offer undo and show receipts (`ClientConfig::undo`).
     pub undo: bool,
+    /// Show what push to talk heard (`ClientConfig::heard`).
+    pub heard: bool,
 }
 
 /// What the user's undo buttons ask of the brain, in a session of its own.
@@ -431,6 +433,7 @@ pub fn run_with_ui(
         .flatten();
     cfg.drive_consent = ui.drive_consent;
     cfg.undo = ui.undo;
+    cfg.heard = ui.heard;
     if ui.answers.is_some() {
         cfg.confirm = ConfirmPolicy::Ask;
     }
@@ -553,7 +556,7 @@ pub fn run_with_ui(
 /// after a stop, when nothing the brain sends is run any more.
 fn wait_for_receipt<T: Transport>(c: &mut Client<T>) {
     let end = Instant::now() + RECEIPT_WAIT;
-    while c.undo_on() && !c.cfg.mode.posts_nothing() && !c.receipt_seen && Instant::now() < end {
+    while c.undo_on() && !c.unheard && !c.cfg.mode.posts_nothing() && !c.receipt_seen && Instant::now() < end {
         if c.pump(Duration::from_millis(50)).is_err() {
             return;
         }
@@ -693,6 +696,8 @@ fn wait_for_task<T: Transport>(
             }
         }
         match event {
+            // Cut short or unsure: nothing runs, so no task will end.
+            Some(BrainEvent::Heard(_)) if c.unheard => return Err("task stopped".into()),
             Some(BrainEvent::TaskUpdated(t)) => match t.state.as_str() {
                 "done" => return Ok(()),
                 "stopped" => return Err("task stopped".into()),

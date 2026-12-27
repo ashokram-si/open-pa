@@ -329,7 +329,7 @@ fn push_to_talk_audio_goes_out_as_audio_in_frames_then_the_end_event() {
     c.set_audio_source(Box::new(move || std::mem::take(&mut *src.borrow_mut())));
     queue.borrow_mut().push(AudioMsg::Chunk(vec![1, 0, 2, 0]));
     queue.borrow_mut().push(AudioMsg::Chunk(vec![3, 0]));
-    queue.borrow_mut().push(AudioMsg::End);
+    queue.borrow_mut().push(AudioMsg::End { clipped: false });
     c.pump(Duration::from_millis(1)).unwrap();
     for want_seq in [1, 2] {
         match brain.0.recv(T).unwrap().unwrap() {
@@ -348,14 +348,12 @@ fn push_to_talk_audio_goes_out_as_audio_in_frames_then_the_end_event() {
 
 #[test]
 fn audio_after_a_stop_is_never_sent() {
-    use openpa_client_core::ui::AudioMsg;
     let (mut c, mut brain, _events, _) = session(Mode::DryRun, false);
     c.on_user_event(esc(0.0)).unwrap();
     c.on_user_event(esc(0.1)).unwrap();
     brain.expect("computer.input.nack");
     c.send_audio(&[1, 0]).unwrap();
-    c.end_audio().unwrap();
-    let _ = AudioMsg::End;
+    c.end_audio(false).unwrap();
     assert!(brain.idle());
 }
 

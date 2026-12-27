@@ -11,7 +11,7 @@ import ScopePicker from './components/ScopePicker.vue'
 import SettingsPage from './components/SettingsView.vue'
 import ShareView from './components/ShareView.vue'
 import VoicePicker from './components/VoicePicker.vue'
-import { langFromLocale, setLang, t } from './i18n'
+import { format, langFromLocale, setLang, t } from './i18n'
 import type { BrainStatus, HistoryEntry, ModeName, SettingsView, TaskInfo } from './types'
 
 // The API is injectable so the tests run without Tauri.
@@ -36,6 +36,8 @@ const live = ref(false)
 const submitting = ref(false)
 const previous = ref<number | undefined>()
 const targetApp = computed(() => scope.value === 'app' ? appName.value.trim() : null)
+/** The task whose heard words are being fixed in the box. */
+const fixing = ref<number>()
 const beforeModelChange = ref<number>()
 const canContinue = computed(() => latest.value?.text && latest.value.id !== beforeModelChange.value &&
   latest.value.mode === mode.value &&
@@ -47,6 +49,8 @@ let recordingEpoch = 0
 const input = ref<HTMLInputElement | null>(null)
 const card = ref<HTMLElement | null>(null)
 const latest = computed(() => tasks.value[tasks.value.length - 1] ?? null)
+/** The latest words were cut or unsure: they wait for Enter. */
+const waiting = computed(() => !!latest.value?.heard && latest.value.heard.status !== 'run')
 const tail = computed(() => latest.value?.lines.slice(-6).join('\n') ?? '')
 // The waveform while the microphone is open. The level is sampled every 50 ms;
 // every frame eases towards it (fast up, slower down) and a wave travels
@@ -195,12 +199,26 @@ function watchSize() {
   observer.observe(card.value)
 }
 
+/** Puts the heard words in the box. Enter runs them, never this. */
+function editHeard(task: TaskInfo) {
+  text.value = task.heard!.text
+  fixing.value = task.id
+  focusInput()
+}
+
 function upsert(task: TaskInfo) {
+  // A newer task: there is nothing left to fix.
+  if (fixing.value !== undefined && task.id > fixing.value) fixing.value = undefined
   const i = tasks.value.findIndex((x) => x.id === task.id)
   if (i >= 0) tasks.value[i] = task
   else {
     tasks.value.push(task)
     tasks.value.sort((a, b) => a.id - b.id)
+  }
+  // Nothing ran: the words wait in the box, unless something is typed there.
+  if (task.state !== 'running' && task.heard && task.heard.status !== 'run' && !text.value.trim()) {
+    page.value = 'home'
+    editHeard(task)
   }
   // The backend let go of the microphone (60 s cap, or the task ended): so does the bar.
   if (listening.value && !live.value && latest.value?.id === task.id && task.state !== 'running') {
@@ -223,10 +241,12 @@ async function ask(request: string, modeOverride?: string) {
   if (!validScope(m)) return
   submitting.value = true
   try {
+    const heard = modeOverride ? undefined : fixing.value
     const parent = modeOverride ? undefined : correction.value
-    if (parent !== undefined) await props.api.ask(request, m, targetApp.value, parent)
+    if (heard !== undefined) await props.api.ask(request, m, targetApp.value, heard, true)
+    else if (parent !== undefined) await props.api.ask(request, m, targetApp.value, parent)
     else await props.api.ask(request, m, targetApp.value)
-    previous.value = undefined
+    previous.value = fixing.value = undefined
     if (!modeOverride && text.value.trim() === request) text.value = ''
     // Drive uses the real mouse and keyboard on the user's app: get out of its
     // way so that app is in front again. Ctrl+Space brings the bar back; the
@@ -267,6 +287,11 @@ function applyView(v: SettingsView) {
   if (!drive && mode.value === 'drive') mode.value = 'background'
   if (v.settings.language) setLang(v.settings.language)
 }
+
+// An emptied box is a new request.
+watch(text, (v) => {
+  if (!v.trim()) fixing.value = undefined
+})
 
 // The talk key uses the popover's current mode and app.
 watch([mode, scope, appName], () => {
@@ -371,14 +396,18 @@ onBeforeUnmount(() => {
           </p>
           <section v-if="latest" class="task reply" :data-state="latest.state">
             <div class="row">
-              <span class="reply-title">{{ latest.text || t('bar.voice_task') }}</span>
-              <span :class="'state-' + latest.state">{{ t('tasks.state.' + latest.state) }}</span>
-              <button v-if="canContinue && previous === undefined" type="button" class="chip" data-testid="follow-up" @click="followUp">
+              <span class="reply-title">{{ latest.heard ? format('heard.said', { text: latest.heard.text }) : latest.text || t('bar.voice_task') }}</span>
+              <button v-if="latest.heard && fixing !== latest.id" type="button" class="chip" data-testid="heard-edit"
+                :title="t('heard.edit_title')" @click="editHeard(latest)">{{ t('heard.edit') }}</button>
+              <span v-if="!waiting" :class="'state-' + latest.state">{{ t('tasks.state.' + latest.state) }}</span>
+              <button v-if="canContinue && !waiting && fixing === undefined && previous === undefined" type="button" class="chip" data-testid="follow-up" @click="followUp">
                 {{ t(latest.state === 'running' ? 'bar.redirect' : 'bar.follow_up') }}
               </button>
               <button v-if="latest.state === 'running'" type="button" class="chip" data-testid="stop-task" @click="props.api.stopTask(latest.id)">{{ t('tasks.stop') }}</button>
             </div>
-            <p v-if="correction !== undefined && previous === undefined" role="status">{{ t('bar.steer') }}</p>
+            <p v-if="waiting" class="error" role="alert" data-testid="heard-note">{{ t('heard.' + latest.heard!.status) }}</p>
+            <p v-else-if="fixing === latest.id" role="status">{{ t('heard.fixing') }}</p>
+            <p v-else-if="correction !== undefined && previous === undefined" role="status">{{ t('bar.steer') }}</p>
             <p v-if="previous !== undefined" role="status">
               {{ t('bar.context') }}
               <button type="button" class="chip" @click="previous = undefined">{{ t('bar.new_task') }}</button>

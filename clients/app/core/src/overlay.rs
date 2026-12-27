@@ -143,6 +143,7 @@ impl OverlayModel {
             UiEvent::Receipt { .. }
             | UiEvent::UndoReport { .. }
             | UiEvent::UndoRecover { .. }
+            | UiEvent::Heard { .. }
             | UiEvent::Label { .. }
             | UiEvent::Task { .. } => {}
         }

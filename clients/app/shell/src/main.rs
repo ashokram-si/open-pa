@@ -107,6 +107,11 @@ impl EventSink for Sink {
         }
         self.history.record(task);
         let _ = self.app.emit_to(POPOVER, "task-changed", task);
+        // Words nobody is sure of wait in the bar for Enter.
+        if task.waits_for_words() && task.state == openpa_app_core::bridge::TaskState::Stopped {
+            let app = self.app.clone();
+            let _ = self.app.run_on_main_thread(move || show_popover(&app));
+        }
     }
 
     fn said(&self, text: &str) {
@@ -275,6 +280,8 @@ fn ask(
     mode: String,
     app_name: Option<String>,
     previous: Option<u64>,
+    // `previous` is a push to talk whose words the user fixed or confirmed.
+    corrects: Option<bool>,
 ) -> Result<u64, AppError> {
     let s = app.settings.get();
     // Nothing is sent before the disclosure covers everyone who would receive data.
@@ -297,6 +304,7 @@ fn ask(
         hide(&handle, POPOVER);
     }
     let result = match previous {
+        Some(id) if corrects == Some(true) => app.bridge.correct_heard(&text, &mode, app_name.as_deref(), id),
         Some(id) => app.bridge.follow_up(&text, &mode, app_name.as_deref(), id),
         None => app.bridge.ask(&text, &mode, app_name.as_deref()),
     };

@@ -10,12 +10,12 @@
 //! Settings); without it the bridge refuses it, as the headless clients do.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
 use openpa_client_core::consent;
-use openpa_client_core::protocol::Mode;
 use openpa_client_core::protocol::undo::By;
+use openpa_client_core::protocol::{HeardStatus, Mode, SpeechHeard};
 use openpa_client_core::runner::{self, Args, UiHooks, UndoAsk, UndoError};
 use openpa_client_core::safety::{UserEvent, UserEventKind};
 use openpa_client_core::session::UserMonitor;
@@ -76,6 +76,15 @@ pub struct TaskInfo {
     pub state: TaskState,
     pub lines: Vec<String>,
     pub error: Option<String>,
+    /// What push to talk heard. Unless its status is `run`, nothing ran.
+    pub heard: Option<SpeechHeard>,
+}
+
+impl TaskInfo {
+    /// The words wait for the user: cut short, or not sure.
+    pub fn waits_for_words(&self) -> bool {
+        self.heard.as_ref().is_some_and(|h| h.status != HeardStatus::Run)
+    }
 }
 
 /// Where task changes go (the Tauri shell emits them to the window).
@@ -358,6 +367,49 @@ impl Bridge {
         self.start(Some(text), mode, private, Some(previous))
     }
 
+    /// The user edited or confirmed what push to talk heard as task `id`. What
+    /// those words started is stopped first. Nothing of them is passed on.
+    pub fn correct_heard(&self, text: &str, mode: &str, private: Option<&str>, id: u64) -> Result<u64, AppError> {
+        if text.trim().is_empty() {
+            return Err(AppError::new("empty"));
+        }
+        {
+            let s = self.shared.lock().unwrap();
+            let matches = |t: &TaskInfo| t.id == id && t.heard.is_some();
+            if !s.tasks.last().is_some_and(matches) {
+                return Err(AppError::new("follow_up"));
+            }
+            drop(self.hand_over(s, matches)?);
+        }
+        self.start(Some(text), mode, private, None)
+    }
+
+    /// Stop the running task and wait until its worker let go of the keys, the
+    /// pointer and any question. Only the successor of the task that `matches`
+    /// may do this, and never to an undo.
+    fn hand_over<'a>(
+        &self,
+        mut s: MutexGuard<'a, Shared>,
+        matches: impl Fn(&TaskInfo) -> bool,
+    ) -> Result<MutexGuard<'a, Shared>, AppError> {
+        if s.receipts.working.is_some() {
+            return Err(AppError::new("busy")); // a correction never cuts an undo short
+        }
+        if let Some(flag) = &s.stop {
+            flag.store(true, Ordering::SeqCst);
+            (s, _) = self
+                .idle
+                .wait_timeout_while(s, Duration::from_secs(3), |s| {
+                    s.stop.is_some() && s.tasks.last().is_some_and(&matches)
+                })
+                .unwrap();
+            if s.stop.is_some() {
+                return Err(AppError::new("busy"));
+            }
+        }
+        Ok(s)
+    }
+
     /// The talk key went down: start a voice task. The session connects now;
     /// audio follows through [`Bridge::voice_chunk`] and [`Bridge::voice_end`].
     pub fn voice_begin(&self, mode: &str, private: Option<&str>) -> Result<u64, AppError> {
@@ -373,10 +425,11 @@ impl Bridge {
     }
 
     /// The talk key came up: the brain transcribes what it was sent.
-    pub fn voice_end(&self) {
+    /// `clipped`: the recording was cut, so the brain asks first.
+    pub fn voice_end(&self, clipped: bool) {
         let mut s = self.shared.lock().unwrap();
         if s.voice {
-            s.audio.push(AudioMsg::End);
+            s.audio.push(AudioMsg::End { clipped });
             s.voice = false;
         }
     }
@@ -418,23 +471,7 @@ impl Bridge {
                 if previous < s.context_start || !s.tasks.last().is_some_and(matches) {
                     return Err(AppError::new("follow_up"));
                 }
-                if s.receipts.working.is_some() {
-                    return Err(AppError::new("busy")); // a correction never cuts an undo short
-                }
-                if let Some(flag) = &s.stop {
-                    // A correction can arrive while the old worker still owns keys,
-                    // the pointer, or a confirmation. Only its own successor can wait.
-                    flag.store(true, Ordering::SeqCst);
-                    (s, _) = self
-                        .idle
-                        .wait_timeout_while(s, Duration::from_secs(3), |s| {
-                            s.stop.is_some() && s.tasks.last().is_some_and(matches)
-                        })
-                        .unwrap();
-                    if s.stop.is_some() {
-                        return Err(AppError::new("busy"));
-                    }
-                }
+                s = self.hand_over(s, matches)?;
                 // The wait released the lock. Permission can change mid-handoff.
                 if previous < s.context_start {
                     return Err(AppError::new("follow_up"));
@@ -477,6 +514,7 @@ impl Bridge {
                 state: TaskState::Running,
                 lines: Vec::new(),
                 error: None,
+                heard: None,
             });
             if s.tasks.len() > MAX_TASKS {
                 s.tasks.remove(0);
@@ -690,6 +728,7 @@ impl Bridge {
         let ui = UiHooks {
             follow_up: context,
             undo: true,
+            heard: true,
             observer: Some(Box::new(move |e: UiEvent| {
                 match &e {
                     UiEvent::Say { text } => observer.sink.said(text),
@@ -698,6 +737,10 @@ impl Bridge {
                         observer.sink.speech_stop();
                     }
                     // A spoken request has no text until the brain has heard it.
+                    UiEvent::Heard { heard } => observer.update(id, |t| {
+                        t.text = heard.text.clone();
+                        t.heard = Some(heard.clone());
+                    }),
                     UiEvent::Task { title, .. } => observer.name_voice_task(id, title),
                     _ => {}
                 }

@@ -10,6 +10,8 @@ export interface TaskInfo {
   state: TaskState
   lines: string[]
   error: string | null
+  /** What push to talk heard. Unless it is "run", nothing ran. */
+  heard?: { text: string; status: 'run' | 'cut' | 'unsure' } | null
 }
 
 export type BrainStatus =
