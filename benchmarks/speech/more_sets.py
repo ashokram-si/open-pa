@@ -1,6 +1,6 @@
 """The undo, cut-request and other-language recordings: macOS `say -o`, files only, never played.
 
-  python benchmarks/speech/more_sets.py undo|cut|languages|phrases|task|close dev|test OUT     needs numpy
+  python benchmarks/speech/more_sets.py undo|cut|languages|phrases|task|close|commands|examples dev|test OUT     needs numpy
 
 `dev` is what the word lists were written from. `test` was written down before
 them, and is only for the last measurement: change nothing because of it.
@@ -365,6 +365,178 @@ CLOSE = {
 }
 
 
+# Commands that run without a model ("want": the kind and what it must do), the
+# same words after other verbs, and requests that start or sound like them.
+# `dev`: voices used before. `test`: "unseen" had said nothing in any set here
+# (no English voice was left, so they read English with another language's
+# sounds), "known" are English voices with new sentences.
+COMMAND_VOICES = {
+    "dev": {"known": DEV + ["Thomas", "Anna", "Alice", "Luciana", "Xander", "Lekha", "Soumya", "Vani"]},
+    "test": {
+        "unseen": ["Lana", "Laura", "Montse", "Ona", "Tina", "Aru", "Majed", "Meijia", "Sinji", "Tünde"],
+        "known": TEST + ["Samantha", "Daniel (English (UK))", "Karen", "Moira", "Rishi (English (India))", "Tessa"],
+    },
+}
+COMMANDS = {
+    "dev": {
+        "verbs": [
+            "Type",
+            "Write",
+            "Enter",
+            "Dictate",
+            "Insert",
+            "Type in",
+            "Type out",
+            "Type this",
+            "Type the words",
+            "Please type",
+            "Write down",
+            "Write the words",
+        ],
+        "words": ["hello world", "good morning team", "see you tomorrow", "sounds good"],
+        "do": {
+            "Open calculator": "open calculator",
+            "Open Safari": "open safari",
+            "Open Notes": "open notes",
+            "Open Mail": "open mail",
+            "Scroll down": "scroll down",
+            "Scroll up": "scroll up",
+            "Page down": "scroll down",
+            "Press return": "press return",
+            "Press escape": "press esc",
+            "Press tab": "press tab",
+            "Next tab": "press tab",
+            "Zoom in": "press zoom",
+            "Volume up": "press volumeup",
+        },
+        "not": [
+            "Write a letter to Anna",
+            "Write down the total",
+            "Write unit tests",
+            "Write Bob a message",
+            "Write it again",
+            "Write better headlines",
+            "Write me a poem",
+            "Like this post",
+            "Like the second photo",
+            "Try again",
+            "Tight schedule this week",
+            "Todd is late today",
+            "Time for lunch",
+            "Find hello world in the code",
+            "Reply good morning team",
+            "Hide the toolbar",
+            "Open a new account",
+            "Open the last email",
+            "Please return the book",
+            "Place the return order",
+            "Press the blue button",
+            "Typing is slow today",
+            "What type is this file",
+            "Types of clouds",
+            "Right now",
+            "Enter the meeting",
+            "Insert two rows",
+            "Insert a table",
+            "Dictate a message to Bob",
+            "Take the high road",
+            "Tidy up my desktop",
+            "Turn off the lights",
+            "Tell the team good morning",
+            "Hello world",
+        ],
+    },
+    "test": {
+        "verbs": ["Type", "Dictate", "Write", "Enter", "Insert"],
+        "words": [
+            "nice to meet you",
+            "happy birthday Maria",
+            "running ten minutes late",
+            "talk soon",
+            "lunch is ready",
+        ],
+        "do": {
+            "Open Music": "open music",
+            "Open Photos": "open photos",
+            "Open Calendar": "open calendar",
+            "Open Downloads": "open downloads",
+            "Scroll down a little": "scroll down",
+            "Page up": "scroll up",
+            "Press enter": "press return",
+            "Press space": "press space",
+            "Press delete": "press delete",
+            "Previous tab": "press tab",
+            "Zoom out": "press zoom",
+            "Volume down": "press volumedown",
+        },
+        "not": [
+            "Write an essay about whales",
+            "Write down my shopping list",
+            "Write release notes",
+            "Write Anna a reply",
+            "Write that again",
+            "Write shorter sentences",
+            "Write him back",
+            "Like the last comment",
+            "Like her picture",
+            "Try the other door",
+            "Tight deadline on Friday",
+            "Todd called this morning",
+            "Time to go home",
+            "Find happy birthday in my notes",
+            "Reply talk soon",
+            "Hide the sidebar",
+            "Open a bank account",
+            "Open the first attachment",
+            "Please enter the room",
+            "Place an order",
+            "Press the red button",
+            "Typing takes too long",
+            "Which type of bread is this",
+            "Typical Monday",
+            "Right away",
+            "Enter the competition",
+            "Insert a page break",
+            "Dictate a note to Maria",
+            "Ride the bus home",
+            "Tie the two files together",
+            "Tap the first result",
+            "Tell Maria happy birthday",
+            "Nice to meet you",
+            "Lunch is ready",
+        ],
+    },
+}
+
+# Phrases the apps could show as examples. "dev" picked SHOWN, the ones in
+# "What can I say?"; "test" checks only those.
+EXAMPLES = {
+    "Scroll down": "scroll down",
+    "Open calculator": "open calculator",
+    "Open settings": "open settings",
+    "Zoom in": "press zoom",
+    "Take a screenshot": "press screenshot",
+    "Turn the volume down": "press volumedown",
+    "Make it louder": "press volumeup",
+    "Mute the sound": "press mute",
+    "Pause the music": "press playpause",
+    "Next song": "press nexttrack",
+    "Press enter": "press return",
+    "Type sounds good": "type sounds good",
+    "Type thank you": "type thank you",
+    "Roll back the last task": "undo",
+    "Cancel": "cancel",
+}
+SHOWN = [
+    "Scroll down",
+    "Open calculator",
+    "Take a screenshot",
+    "Turn the volume down",
+    "Type sounds good",
+    "Roll back the last task",
+]
+
+
 def E(language, names):
     return [f"{n} ({language})" for n in names]
 
@@ -601,6 +773,23 @@ def jobs(kind, which, out):
                     for n, text in enumerate(near):
                         early = ((0.3, 0.6), (0.6, 0.92)) if len(text.split()) > 4 else ()
                         yield out, f"{v}_not_{i}{n}_{rate}", row | {"kind": "not", "text": text}, rate, early
+    elif kind == "examples":
+        for v, voice in enumerate(DEV if which == "dev" else sum(COMMAND_VOICES["test"].values(), [])):
+            for i, (text, want) in enumerate(EXAMPLES.items()):
+                if which == "test" and text not in SHOWN:
+                    continue
+                row = {"voice": voice, "group": "", "kind": "do", "text": text, "want": want}
+                yield out, f"{v}_{i:02d}", row, None, ()
+    elif kind == "commands":
+        said = COMMANDS[which]
+        texts = [(f"{verb} {words}", "type", f"type {words}") for verb in said["verbs"] for words in said["words"]]
+        texts += [(text, "do", want) for text, want in said["do"].items()]
+        texts += [(text, "not", "") for text in said["not"]]
+        for group, names in COMMAND_VOICES[which].items():
+            for v, voice in enumerate(names):
+                for i, (text, k, want) in enumerate(texts):
+                    row = {"voice": voice, "group": group, "kind": k, "text": text, "want": want}
+                    yield out, f"{group}{v}_{k}_{i:02d}", row, None, ()
     elif kind == "cut":
         for v, voice in enumerate(voices):
             for i, text in enumerate(REQUESTS[which]):

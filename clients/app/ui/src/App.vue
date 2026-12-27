@@ -411,7 +411,7 @@ onBeforeUnmount(() => {
           </p>
           <section v-if="latest" class="task reply" :data-state="latest.state">
             <div class="row">
-              <span class="reply-title">{{ latest.heard ? format('heard.said', { text: latest.heard.text }) : latest.text || t('bar.voice_task') }}</span>
+              <span class="reply-title">{{ latest.heard ? format('heard.said', { text: latest.heard.heard ?? latest.heard.text }) : latest.text || t('bar.voice_task') }}</span>
               <button v-if="latest.heard && fixing !== latest.id" type="button" class="chip" data-testid="heard-edit"
                 :title="t('heard.edit_title')" @click="editHeard(latest)">{{ t('heard.edit') }}</button>
               <span v-if="!waiting" :class="'state-' + latest.state">{{ t('tasks.state.' + latest.state) }}</span>

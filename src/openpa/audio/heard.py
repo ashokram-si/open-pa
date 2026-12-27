@@ -3,6 +3,8 @@
   control(text, ...)    the short commands people rely on ("undo that",
                         "cancel", "stop"), also when the recognizer wrote a
                         word that only sounds like one ("Undue that.")
+  likely_command(...)   the short command ("type hello world") that these words
+                        only sound like: always a question
   judge(...)            "run", "cut" (the sentence stops in the middle) or
                         "unsure" (the recognizer was not sure of a word)
   clipped(pcm, rate)    the recording ends in the middle of a sound
@@ -23,6 +25,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from .. import instant
 from . import spoken_words
 from .utterance import _norm, is_stop
 from .vad import rms_dbfs
@@ -34,6 +37,9 @@ UNSURE = 0.4
 # The same in a language whose sentence endings Open PA does not know. Not
 # measured: it only asks more often there.
 UNSURE_ELSEWHERE = 0.6
+# For words that would be typed as they were heard, with no model to notice a
+# wrong one ("Type pillow world").
+UNSURE_TYPED = 0.5
 
 # Whole utterances that mean nothing else in English, so they can be corrected.
 _UNDO_SOUNDS = r"(?:un ?do|an ?do|on ?do|en ?do|ando|undue|undew|done do|unto|hundo)"
@@ -139,6 +145,46 @@ def control(text: str, busy: bool = False, also: Sequence[str] = (), just_done: 
     return Control("undo the last task", False) if _MAYBE_TASK.match(said) else None
 
 
+# How "type" and the shortest commands are misheard, where the words make no
+# request of their own. "Hi", "time", "like" and "please" are too common for this.
+_SOUNDS_LIKE = (
+    (
+        re.compile(
+            r"^(?:(?:please|fleece) )?(?:tight|tite|tipe?|tipo|taipe|kype|hype|thai|tai|ty|tie|todd|tide|tired) (?!(?:is|was|has|will|can|did|said)\b)(.+)$"
+        ),
+        "type",
+    ),
+    (re.compile(r"^(?:(?:please|place|praise|present) )?return$"), "press return"),
+    (re.compile(r"^(?:press|rest) (?:time|tap|tag|term|10|ten)$"), "press tab"),
+    (re.compile(r"^(?:presse|praise) escape$"), "press escape"),
+    (re.compile(r"^next (?:time|tap|tag)$"), "next tab"),
+    (re.compile(r"^(?:face|phase|fades?|paint) down$"), "page down"),
+    (re.compile(r"^value up$"), "volume up"),
+)
+
+
+def likely_command(text: str, also: Sequence[str] = ()) -> str | None:
+    """The instant command that `text` only sounds like, or that another
+    recognizer heard; None when `text` is one itself, or like none. Only ever
+    to ask about: nobody knows that it was said."""
+    if instant.match(text):
+        return None
+    for other in also:
+        if instant.match(other):
+            return other
+    if spoken_words.language(text) not in (None, "en"):
+        return None
+    said = _norm(text)
+    for pattern, phrase in _SOUNDS_LIKE:
+        if m := pattern.match(said):
+            if phrase != "type":
+                return phrase
+            words = text.split()[-len(m[1].split()) :]  # with their own capitals
+            phrase = f"type {' '.join(words)}"
+            return phrase if instant.match(phrase) else None
+    return None
+
+
 # A request never ends in one of these: something was still to come.
 _OPEN_END = frozenset(
     "the a an and or but my your our their its his every called named titled saying because than".split()
@@ -226,6 +272,8 @@ def judge(
     if cut_off or any(unfinished(t) for t in (text, *also)):
         return "cut"
     least = UNSURE if spoken_words.covered(text, language) else UNSURE_ELSEWHERE
+    if (command := instant.match(text)) and command.kind == "type":
+        least = max(least, UNSURE_TYPED)
     if _norm(text) in _NOTHING_SAID or (confidence is not None and confidence < least):
         return "unsure"
     return "run"

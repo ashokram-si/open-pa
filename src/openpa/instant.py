@@ -377,6 +377,9 @@ def match(
             body = rest
             if _ARTICLE.match(body) or _TASKY.search(body):
                 return None
+            # "type out hello world" is no request for the word "out".
+            if re.match(r"out\b(?! of\b)", body, re.I):
+                return None
         if not body or len(body) > MAX_TYPE_CHARS or "\n" in body or not body.isprintable():
             return None
         return Intent("type", text=body)

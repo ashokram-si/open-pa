@@ -138,9 +138,10 @@ The brain treats both the same way.
 A client that advertises `speech.heard` in `session.create` gets that event
 for each push to talk. `run`: the task starts, and the text can be shown.
 `cut` (the sentence stops in the middle) and `unsure` (a word the recognizer
-was not sure of, or one that only sounds like an undo): nothing runs until the
+was not sure of, or one that only sounds like a command): nothing runs until the
 user edits or confirms the text. With `heard`, `text` is what those words
-probably meant: ask "Undo that?" beside the pointer. Mostly it was not one, so
+probably meant ("Tight hello world": "type hello world"), ready to run or edit.
+For an undo or a cancel, ask "Undo that?" beside the pointer. Mostly it was not one, so
 that question never takes the keyboard, never touches a draft and goes away by
 itself (8 s on the Mac); the undo shortcut or a button answers it. A client
 without `speech.heard` gets an `error` that asks to say it again. "Stop" is never questioned.

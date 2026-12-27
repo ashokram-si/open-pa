@@ -339,6 +339,26 @@ import Testing
         #expect(w.texts.count == 1)
     }
 
+    /// "Tight hello world": nothing ran, and Return runs what was probably meant.
+    @Test func aMisheardCommandWaitsInTheBoxWithTheWordsItWasMeantToBe() {
+        let w = world()
+        question(w, "Tight hello world", "type hello world")
+        #expect(w.texts.isEmpty && w.opened == 1 && w.state.draft == "type hello world")
+        #expect(AppState.heardNote(w.state.heard!) == "Type hello world? Heard: \u{201C}Tight hello world\u{201D}. Nothing ran.")
+        w.state.ask(w.state.draft)
+        #expect(w.texts.map { $0.data["text"]?.string } == ["type hello world"] && w.texts[0].data["corrects"]?.bool == true)
+        question(w, "Tight hello world", "type hello world")
+        w.state.editHeard()
+        #expect(w.state.draft == "Tight hello world", "Edit gives the words that were heard")
+        question(w, "Tight hello world", "type hello world")
+        w.state.answerHeard()
+        #expect(w.texts.count == 2 && w.state.draft != "type hello world")
+        // Words being typed stay.
+        w.state.draft = "my own words"
+        question(w, "Tight hello world", "type hello world")
+        #expect(w.state.draft == "my own words")
+    }
+
     @Test func anOlderQuestionsTimerDoesNotEndANewerOne() {
         let w = world()
         var end: [() -> Void] = []
