@@ -37,6 +37,7 @@ written inside it never run.
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from typing import Any, Union
 
@@ -47,6 +48,12 @@ from .typed_text import remember as remember_typed
 
 # Every drawing verb (draw.py); the `ink ` prefix takes any of them.
 INK_VERBS = draw.DRAW_VERBS
+# Characters that type as Return: line feed and carriage return, Enter
+# (U+0003), the other line breaks Python splits lines on (vertical tab, form
+# feed, file/group/record separators, next line) and the Unicode line and
+# paragraph separators. The safety gate reads the same set.
+LINE_BREAKS = frozenset("\n\r\x03\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029")
+LINE_BREAK_REASON = "line break in the command; write one command per line"
 VERBS = {
     "move",
     "click",
@@ -192,11 +199,23 @@ def element_text(cmd: "Command") -> str:
     return element_describe(el) if el else ""
 
 
+def visible_controls(text: str) -> str:
+    """`text` with every line break and invisible control or format mark
+    written out (`\\r`, `\\u2028`), so none can redraw a question the user
+    reads or add a line to a prompt."""
+    return "".join(
+        ch.encode("unicode_escape").decode("ascii")
+        if ch in LINE_BREAKS or unicodedata.category(ch) in ("Cc", "Cf")
+        else ch
+        for ch in text
+    )
+
+
 def describe_command(cmd: "Command") -> str:
     """The line plus what an element id stands for, for the confirmation pill
-    and logs: `press #12 (button "Send")`."""
+    and logs: `press #12 (button "Send")`. Control characters are visible."""
     what = element_text(cmd)
-    return f"{cmd.raw} ({what})" if what else cmd.raw
+    return visible_controls(f"{cmd.raw} ({what})" if what else cmd.raw)
 
 
 @dataclass
@@ -362,6 +381,24 @@ def _element_line(verb: str, verb_raw: str, verb_word: str, rest: str, raw: str,
     return Command(kind, args, line, index, source=raw if raw != line else None)
 
 
+def _unquoted_line_break(text: str) -> bool:
+    """A line break outside quotes: what follows is not part of this command."""
+    quote_char, escaped = "", False
+    for ch in text:
+        if quote_char:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == quote_char:
+                quote_char = ""
+        elif ch in "\"'":
+            quote_char = ch
+        elif ch in LINE_BREAKS:
+            return True
+    return False
+
+
 def parse_line(
     line: str, *, width: int | None = None, height: int | None = None, index: int = 0, elements=None
 ) -> Parsed | None:
@@ -374,6 +411,9 @@ def parse_line(
     s = _clean(line)
     if not s or s.startswith("#") or s.startswith("//"):
         return None
+    word = re.match(r"[A-Za-z_]+", s)
+    if word and VERB_ALIASES.get(word[0].lower(), word[0].lower()) in VERBS and _unquoted_line_break(s):
+        return Rejected(raw=s, reason=LINE_BREAK_REASON, index=index)
     m = re.match(r"([A-Za-z_]+)\b(.*)$", s)
     if not m:
         return None
@@ -446,6 +486,8 @@ def parse_line(
             remember_typed(text)  # written down only as its length (typed_text.py)
         return Command(verb, {"text": text}, raw, index)
 
+    if verb != "task" and any(ch in LINE_BREAKS for ch in rest):
+        return bad(LINE_BREAK_REASON)  # nor inside quotes: this command takes no text
     tokens = [t for t in re.split(r"[\s,]+", rest) if t]
 
     if verb in {"move", "double"}:

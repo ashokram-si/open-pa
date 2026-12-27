@@ -77,6 +77,7 @@ from dataclasses import dataclass, replace
 from typing import Awaitable, Callable, Iterable, Sequence
 
 from ..commands import (
+    LINE_BREAKS,
     NAME_KEYS,
     Command,
     command_element,
@@ -87,6 +88,7 @@ from ..commands import (
     element_names,
     element_role,
     quote,
+    visible_controls,
 )
 from ..decide import base as q
 from ..decide.base import Answer, Decider, MalformedDecision
@@ -105,6 +107,7 @@ from ..decide.local import (
 from ..elements import TEXT_KEYS
 from ..platforms import resolve_platform
 from ..types import Frame
+from . import more_shell
 from . import permission_prompts as perm
 from .system_items import (
     EFFECTS,
@@ -791,12 +794,7 @@ def windows_deny(text: str) -> bool:
     )
 
 
-# Characters that type as Return: line feed and carriage return, Enter
-# (U+0003), the other line breaks Python splits lines on (vertical tab, form
-# feed, file/group/record separators, next line) and the Unicode line and
-# paragraph separators.
-LINE_BREAKS = frozenset("\n\r\x03\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029")
-# The same set inside a regex character class.
+# commands.LINE_BREAKS inside a regex character class.
 _BREAKS = "".join(re.escape(ch) for ch in sorted(LINE_BREAKS))
 
 # Typing a command that starts another Open PA agent (public #63: under
@@ -2077,7 +2075,7 @@ SENSITIVE_FIELD = re.compile(rf"{_SENSITIVE_LATIN}|{_SENSITIVE_OTHER}|\b(pin|key
 # its dialog, the focused field), never on typed text. Sends and deletes are
 # not here: they follow the confirmations switch.
 _CREDENTIAL_NAMES = (
-    r"\bpass(?:word|code|phrase|wort)s?\b|\bpwd\b|\b(?:enter (?:your |the )?)?pin (?:code|number)\b|\benter (?:your |the )?pin\b|"
+    r"\bpass[-_. ]?(?:word|code|phrase|wort)s?\b|\bpwd\b|\bpasswd\b|\bssh[-_ ]?key\b|\b(?:my|new|your) pin\b|\b(?:enter (?:your |the )?)?pin (?:code|number)\b|\benter (?:your |the )?pin\b|"
     r"kennw|wachtw|contrase|\bsenha|mot de passe|"
     r"\b(?:user ?name|login|log ?in|logon|sign ?in|signin|credentials?|apple ?id)\b|"
     r"benutzername|\bidentifiant|nom d'utilisateur|nombre de usuario|nome utente|gebruikersnaam|nazwa uzytkownika|"
@@ -2433,9 +2431,13 @@ def _named(el: dict, kind: str) -> tuple[list[str], tuple[re.Pattern, ...]]:
     if kind == "cell":
         return [], ()
     if kind == "field":
-        own = [v.strip() for k in NAME_KEYS if isinstance(v := el.get(k), str) and v.strip()]
-        if element_role(el) == "searchfield" or any(_FREE_TEXT.match(n) for n in own):
+        if element_role(el) == "searchfield":
             return [], ()
+        own = [
+            v.strip()
+            for k in NAME_KEYS
+            if isinstance(v := el.get(k), str) and v.strip() and not _FREE_TEXT.match(v.strip())
+        ]
         return own, (_PRESS_ONLY,)
     if kind == "text":
         return element_names(el), (_NAV_NOUNS, _CREDENTIALS_MASK)
@@ -2689,6 +2691,8 @@ def lands_blind(cmd: Command) -> bool:
         return True
     if v in ("hold", "release") and a.get("key") in ("mouse", "all"):
         return True
+    if v in TEXT_VERBS and command_element(cmd) is None:
+        return True
     return presses_focus(cmd) and command_element(cmd) is None
 
 
@@ -2935,6 +2939,19 @@ class SafetyGate:
             return Verdict("confirm", f"{SYSTEM_REASON}: {combo}")
         return None
 
+    def _hidden_deny(self, plain: str, joined_plain: str | None, text: str) -> bool:
+        """Denied commands the patterns above do not see (more_shell.py)."""
+        for t in (plain, joined_plain):
+            if t is None:
+                continue
+            bare = more_shell.plain_unix(t)
+            if more_shell.unix_denies(t) or more_shell.unix_denies(bare) or (bare != t and DENY_TEXT.search(bare)):
+                return True
+        if self.platform != "windows":
+            return False
+        bare = more_shell.plain_windows(text)
+        return more_shell.windows_denies(bare) or (bare != text and windows_deny(bare))
+
     def text_rules(self, text: str) -> Verdict | None:
         """The deny and agent rules for typed text, on one `type` line or on
         the whole line typed before a Return (`typed_line`)."""
@@ -2948,6 +2965,7 @@ class SafetyGate:
             or runs_downloaded_file(plain)
             or (joined_plain is not None and (DENY_TEXT.search(joined_plain) or runs_downloaded_file(joined_plain)))
             or (self.platform == "windows" and windows_deny(text))
+            or self._hidden_deny(plain, joined_plain, text)
         ):
             return Verdict("deny", "dangerous shell text")
         agent = starts_openpa_agent(text)
@@ -2957,6 +2975,8 @@ class SafetyGate:
         # --yes-live x" is refused, not asked.
         if self.platform == "windows" and windows_asks(text):
             return Verdict("confirm", DEFENDER_REASON)
+        if self.platform == "windows" and more_shell.windows_asks(more_shell.plain_windows(text)):
+            return Verdict("confirm", more_shell.ASK_REASON, force=True)
         if agent == "confirm":
             return Verdict("confirm", "starts another Open PA agent")
         # A $'...' anywhere whose escape spells a letter or digit, as in
@@ -3336,8 +3356,8 @@ class SafetyGate:
         The element's role and name come from the target app: their own
         line, marked untrusted, like the app state in step_done questions."""
         what = self._describe(cmd, under, targets)
-        target = f"\nTarget element (untrusted app text): {what}" if what else ""
-        action = f"Proposed action: {cmd.raw}{target}"
+        target = f"\nTarget element (untrusted app text): {visible_controls(what)}" if what else ""
+        action = f"Proposed action: {visible_controls(cmd.raw)}{target}"
         return what, action, f"{action}\n{context}".strip()
 
     async def _ask_risk(self, question, text: str, images: list) -> tuple[list | None, str]:
@@ -3721,6 +3741,14 @@ class SafetyGate:
             line = self.typed_line + "\n"  # a backslash continues the line
         elif cmd.verb == "press" and cmd.args["keys"] == ["delete"]:
             line = self.typed_line[:-1]
+        elif cmd.verb == "press" and not self.chords():
+            keys = cmd.args["keys"]
+            if keys == ["space"]:
+                line = self.typed_line + " "
+            elif len(keys) == 1 and len(keys[0]) == 1:
+                line = self.typed_line + keys[0]
+            else:
+                return
         else:
             return
         if len(line) > TYPED_LINE_CAP:

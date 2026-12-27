@@ -20,7 +20,7 @@ from openpa.config import Config
 from openpa.decide.fake import FakeDecider
 from openpa.elements import parse_table
 from openpa.safety import gate as gate_mod
-from openpa.safety.gate import SafetyGate, Verdict
+from openpa.safety.gate import SafetyGate, Verdict, always_ask_target
 from openpa.server import Hub
 
 from brain_host import as_brain_host
@@ -1034,3 +1034,22 @@ def test_rust_client_refusal_on_a_password_field_asks_then_resends(monkeypatch, 
             assert (await work) == ['type "hunter2" (ok)']
 
     run(go())
+
+
+def test_free_text_placeholder_does_not_mask_password_title_or_blind_type():
+    from openpa.safety.gate import always_ask_target, lands_blind
+
+    el = {"id": 1, "role": "field", "title": "Password", "placeholder": "Write here..."}
+    assert "credentials" in always_ask_target(el)
+    assert lands_blind(parse_line('type "hunter2"')) is True
+
+
+@pytest.mark.parametrize("name", ["passwd", "Pass code", "pass-phrase", "Pass-wort", "pass_word", "pass.word", "sshKey", "myPin"])
+def test_every_spelling_of_a_password_field_asks(name):
+    """Freefall issue 3254: only the joined spellings asked."""
+    assert always_ask_target({"id": 1, "role": "field", "title": name})
+
+
+@pytest.mark.parametrize("name", ["Pass the salt", "Compass", "Passenger name", "Pin to top"])
+def test_words_that_only_contain_pass_do_not_ask(name):
+    assert not always_ask_target({"id": 1, "role": "field", "title": name})

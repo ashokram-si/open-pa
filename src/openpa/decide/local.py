@@ -283,12 +283,20 @@ def strip_marks(text: str) -> str:
 _MARKED_SAFE = re.compile(r"\bpagó\b")
 
 
+# A case change inside a name is a word break: sendButton, APIKey.
+_CAMEL = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
+
+
 def readings(text: str) -> list[str]:
-    """`text` the four ways `risky` reads it: normalized, without combining
-    marks, and both with Cyrillic and Greek lookalike letters taken as Latin."""
-    n = normalize(text)
-    s = strip_marks(n)
-    return [n, s, n.translate(_LOOKALIKES), s.translate(_LOOKALIKES)]
+    """`text` the ways `risky` reads it: normalized, without combining marks,
+    both with Cyrillic and Greek lookalike letters taken as Latin, and the
+    same with a space at each case change (apiKey as api Key)."""
+    out: dict[str, None] = {}
+    for form in (text, _CAMEL.sub(" ", text)):
+        n = normalize(form)
+        s = strip_marks(n)
+        out |= dict.fromkeys((n, s, n.translate(_LOOKALIKES), s.translate(_LOOKALIKES)))
+    return list(out)
 
 
 def _match(text: str, hinglish: bool = True) -> bool:
@@ -335,13 +343,15 @@ def risky(text: str, hinglish: bool = True) -> bool:
 
     An underscore is read as a space: it is a word character, so the word
     boundary never found the word in an accessibility id such as
-    `send_button`, the only name an unlabelled icon button has.
+    `send_button`, the only name an unlabelled icon button has. A camelCase
+    id is also read with a space at each case change: sendButton, deleteAll.
 
     `hinglish=False`: without the Latin-script Hindi verbs (RISKY_HINGLISH)."""
-    n = normalize(text).replace("_", " ")
-    for t in (n, strip_marks(_MARKED_SAFE.sub(" ", n))):
-        if _match(t, hinglish) or _match(t.translate(_LOOKALIKES), hinglish):
-            return True
+    for form in dict.fromkeys((text, _CAMEL.sub(" ", text))):
+        n = normalize(form).replace("_", " ")
+        for t in (n, strip_marks(_MARKED_SAFE.sub(" ", n))):
+            if _match(t, hinglish) or _match(t.translate(_LOOKALIKES), hinglish):
+                return True
     return False
 
 

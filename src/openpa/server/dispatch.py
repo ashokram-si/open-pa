@@ -29,6 +29,7 @@ from ..commands import (
     describe_command,
     parse_line,
     quote,
+    visible_controls,
 )
 from ..config import split_spec
 from ..open_links import SCHEME, planner_link
@@ -217,7 +218,7 @@ class WireGate(SafetyGate):
             60,
             confirm_id=key,
             cmd_id=s.cmd_id,
-            summary=what + (" (held: " + ", ".join(sorted(self.held)) + ")" if self.held else ""),
+            summary=visible_controls(what + (" (held: " + ", ".join(sorted(self.held)) + ")" if self.held else "")),
             countdown_s=60,
         )
         await s.label("Working")
