@@ -12,7 +12,7 @@ import socket
 import sys
 import textwrap
 import time
-from contextlib import aclosing, suppress
+from contextlib import aclosing, nullcontext, suppress
 from pathlib import Path
 from typing import TextIO
 
@@ -415,9 +415,14 @@ async def _local_servers(cfg: Config, transport=None) -> list[tuple[str, str]]:
     tag = selected_model.rsplit("/", 1)[-1].partition(":")[2].lower()
     local_ollama_model = selected_model if tag != "cloud" and not tag.endswith("-cloud") else ""
     # Loopback servers skip HTTP(S)_PROXY: a proxy cannot reach this Mac's localhost.
+    local = httpx.AsyncClient(timeout=0.5, trust_env=False, transport=transport)
+    try:
+        remote = httpx.AsyncClient(timeout=0.5, transport=transport)
+    except (ValueError, ImportError):  # a proxy httpx cannot use (freefall 3132)
+        remote = None
     async with (
-        httpx.AsyncClient(timeout=0.5, trust_env=False, transport=transport) as local_c,
-        httpx.AsyncClient(timeout=0.5, transport=transport) as remote_c,
+        local as local_c,
+        remote or nullcontext() as remote_c,
     ):
         for vendor in ("ollama", "lmstudio", "vllm"):
             try:
@@ -427,6 +432,11 @@ async def _local_servers(cfg: Config, transport=None) -> list[tuple[str, str]]:
                 continue
             loopback = _is_loopback(url)
             c = local_c if loopback else remote_c
+            if c is None:
+                from .providers._http import PROXY_UNUSABLE
+
+                out.append((vendor, f"not checked ({url}): {PROXY_UNUSABLE}"))
+                continue
             model = local_ollama_model if loopback and vendor == selected_vendor == "ollama" else ""
             # A gateway that asks for a key (public #1283): the vendor's own key,
             # to that vendor's configured address only.
@@ -1279,6 +1289,7 @@ async def _run_async(args, cfg: Config) -> int:
                 if stale:
                     out(f"earlier unfinished tasks with this title closed: {', '.join(f'#{t.id}' for t in stale)}")
 
+            brain.typed_task = not (args.voice or args.voice_file)
             result = await brain.run(text, under_lock=register)
             results.append(result)
             # The planner can activate another task or finish this one explicitly.
@@ -1409,7 +1420,8 @@ async def _voice_start(args, cfg: Config, decider, brain, out):
 
     def on_intent(text: str) -> None:
         out(f"voice intent: {text!r}")
-        brain.task_from_partial = True
+        # A later request must not replace a task that was complete when it started.
+        brain.task_from_partial = not pipe.final_only
         if not first.done():
             first.set_result(text)
 
@@ -1424,6 +1436,7 @@ async def _voice_start(args, cfg: Config, decider, brain, out):
         on_intent=on_intent,
         on_final=on_final,
         early=early_enabled(cfg),
+        stt_language=getattr(cfg, "stt_language", ""),
     )
     source = wav_chunks(args.voice_file, realtime=True) if args.voice_file else mic_chunks()
     out(f"voice: {'file ' + args.voice_file if args.voice_file else 'microphone'} -> VAD -> {stt.name}")
@@ -1515,9 +1528,9 @@ def cmd_run(args) -> int:
     if not (args.voice or args.voice_file or _task_texts(args)):
         print("nothing to do: pass --text or --voice/--voice-file")
         return 2
-    from .tasks.queue import MAX_ITEMS
+    from .tasks.queue import MAX_ITEMS, from_texts
 
-    if len(_task_texts(args)) > MAX_ITEMS:
+    if len(from_texts(_task_texts(args)).items) > MAX_ITEMS:
         print(f"a task list has at most {MAX_ITEMS} tasks; nothing was run")
         return 2
     if args.live:
@@ -1600,7 +1613,9 @@ def cmd_replay(args) -> int:
             elif kind == "timing":
                 timings.append(ActionTiming(**{k: event.get(k) for k in ActionTiming.__dataclass_fields__}).table_row())
             elif kind == "run_done":
-                events.append(f"[{event['t']:7.3f}] {event['status']}: {event.get('summary', '')}")
+                events.append(
+                    f"[{event['t']:7.3f}] {event['status']}: {event.get('summary') or event.get('error') or ''}"
+                )
     except RunRecordError as exc:
         if not exc.unterminated or not seen:
             emit(f"cannot replay {path}: {exc}", file=sys.stderr)
@@ -1670,6 +1685,16 @@ def cmd_bench(args) -> int:
 
 
 # ---------------------------------------------------------------------- models
+def _print_any(text: str) -> None:
+    """print, also where the output's code page lacks a character (Windows,
+    redirected): it is written as an escape instead of ending the list."""
+    try:
+        print(text)
+    except UnicodeEncodeError:
+        code = sys.stdout.encoding or "ascii"
+        print(text.encode(code, errors="backslashreplace").decode(code))
+
+
 def cmd_models(args) -> int:
     """Public model list of OpenRouter or Vercel AI Gateway, no key sent; or the
     models the user's ChatGPT plan offers, through their Codex CLI."""
@@ -1695,7 +1720,7 @@ def cmd_models(args) -> int:
         return 1
     models = cat.filtered(vision=args.vision, tools=args.tools)
     if args.json:
-        print(json.dumps(catalog.to_json(cat, models), indent=1))
+        _print_any(json.dumps(catalog.to_json(cat, models), indent=1))
         return 0
     wants = " and ".join(w for w, on in (("take images", args.vision), ("call tools", args.tools)) if on)
     print(
@@ -1705,7 +1730,7 @@ def cmd_models(args) -> int:
     for m in models:
         mark = "  tested with Open PA" if m.tested else ""
         caps = ",".join(c for c, on in (("images", m.vision), ("tools", m.tools)) if on) or "-"
-        print(f"  {cat.vendor}:{m.id:<48} {caps:<13}{mark}")
+        _print_any(f"  {cat.vendor}:{m.id:<48} {caps:<13}{mark}")
     if not args.vision or not args.tools:
         print(f"Open PA needs both: openpa models --provider {cat.vendor} --vision --tools")
     return 0
@@ -1888,6 +1913,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="use a hosted safety checker or speech-to-text only when you named it (config file, "
         "OPENPA_DECIDER / OPENPA_STT or --decider / --stt), never just because its key is set",
     )
+    serve.add_argument(
+        "--owner-token-stdin",
+        action="store_true",
+        help="for the app that starts this brain: its owner token is the first line on stdin",
+    )
     serve.set_defaults(func=cmd_serve)
     demo = sub.add_parser("demo-undo", help="tidy a sample folder, then undo everything (no AI, no network, no login)")
     demo.set_defaults(func=cmd_demo_undo)
@@ -2026,6 +2056,9 @@ def cmd_notes(args) -> int:
     except AppNotesError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
+    except OSError as exc:
+        print(f"error: cannot change the notes: {exc.strerror or exc}", file=sys.stderr)
+        return 2
     return 0
 
 
@@ -2049,6 +2082,8 @@ def _notes_json(args, cfg, store) -> int:
                 store.clear()
     except AppNotesError as exc:
         out.update(ok=False, error=str(exc))
+    except OSError as exc:
+        out.update(ok=False, error=f"cannot change the notes: {exc.strerror or exc}")
     try:
         out["apps"] = store.all()  # what is stored now, also after a refused change
     except AppNotesError as exc:
@@ -2231,7 +2266,7 @@ def run_until_terminated(main, *, grace=SHUTDOWN_GRACE_S, hard_stop=None) -> boo
 
 
 def cmd_serve(args):
-    from .server import bind_address, check_serve_host, serve
+    from .server import bind_address, check_serve_host, read_owner_token, serve
     from .typed_text import scrub_console
 
     allow_remote = bool(getattr(args, "allow_remote", False))
@@ -2240,6 +2275,13 @@ def cmd_serve(args):
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
+    owner = {}
+    if getattr(args, "owner_token_stdin", False):
+        try:
+            owner = {"owner_token": read_owner_token(sys.stdin.fileno())}
+        except (OSError, ValueError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
 
     # The app keeps this process's output as brain.log: a typed value in any
     # line (an error, a traceback) prints as its length and kind only.
@@ -2298,11 +2340,11 @@ def cmd_serve(args):
 
     try:
         run_until_terminated(
-            lambda: serve(args.host, args.port, cfg, on_listening=listening, allow_remote=allow_remote)
+            lambda: serve(args.host, args.port, cfg, on_listening=listening, allow_remote=allow_remote, **owner)
         )
     except OSError as exc:
         # 48 on macOS, 98 on Linux; Windows sockets report WSAEADDRINUSE (10048).
-        if exc.errno in (errno.EADDRINUSE, getattr(errno, "WSAEADDRINUSE", None)):
+        if exc.errno in (errno.EADDRINUSE, getattr(errno, "WSAEADDRINUSE", errno.EADDRINUSE)):
             check = f"netstat -ano | findstr :{args.port}" if sys.platform == "win32" else f"lsof -i :{args.port}"
             print(
                 f"error: port {args.port} is in use by another program (another brain, or an app such as "
@@ -2310,6 +2352,9 @@ def cmd_serve(args):
                 "and point the client at the same port.",
                 file=sys.stderr,
             )
+            return 2
+        if "path too long" in str(exc):
+            print("error: the path of your home folder is too long for the brain's control socket", file=sys.stderr)
             return 2
         if isinstance(exc, socket.gaierror):
             print(f"error: cannot listen on {args.host}:{args.port}: {exc.strerror or exc}", file=sys.stderr)

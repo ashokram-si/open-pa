@@ -35,12 +35,18 @@ def read_wav(path: str | Path) -> tuple[bytes, int]:
     samples = array.array("h")
     samples.frombytes(data)
     mono = array.array("h", (sum(samples[i : i + ch]) // ch for i in range(0, len(samples), ch)))
+    # Channels of opposite polarity cancel out: then take the loudest one.
+    energy = [sum(x * x for x in samples[c::ch]) for c in range(ch)]
+    if sum(x * x for x in mono) * ch * ch * 100 < max(energy, default=0):
+        mono = samples[energy.index(max(energy)) :: ch]
     return mono.tobytes(), rate
 
 
 def write_wav(path: str | Path, pcm: bytes, rate: int) -> None:
     if rate <= 0:
         raise ValueError("WAV sample rate must be positive")
+    if rate * 2 >= 2**32:  # the header's byte rate field; checked before the old file is opened
+        raise ValueError("WAV sample rate is too high")
     if len(pcm) % 2:
         raise ValueError("PCM16 audio must contain whole samples")
     with wave.open(str(path), "wb") as w:

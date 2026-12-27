@@ -139,8 +139,9 @@ and `openpa-windows` both work by name in a new terminal (public #1105).
   the brain".
 
 - **The brain proves it is ours.** A brain the client or the Start menu entry
-  starts gets a fresh 32-byte owner token in `OPENPA_OWNER_TOKEN` (the
-  entry makes it with the bundled Python). Every client run sends a fresh
+  starts gets a fresh 32-byte owner token: from the client on its stdin
+  (`serve --owner-token-stdin`), from the entry, which makes it with the
+  bundled Python, in `OPENPA_OWNER_TOKEN`. Every client run sends a fresh
   nonce and HMAC-SHA256(token, "openpa owner app\n" + nonce) in
   `session.create` and needs HMAC-SHA256(token, "openpa owner brain\n" +
   nonce) back in `session.created`: the Mac app's handshake. Until then the

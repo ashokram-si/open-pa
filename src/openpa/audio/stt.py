@@ -21,6 +21,7 @@ means the service detects it.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import io
 import ipaddress
@@ -256,7 +257,7 @@ def loopback_url(url: str) -> str:
         )
     if u.userinfo:
         raise LocalURLError("local speech-to-text URL must not carry a user name or password")
-    return str(u).rstrip("/")
+    return str(u.copy_with(query=None, fragment=None)).rstrip("/")  # the endpoint is added to its path
 
 
 def safe_url(url: str) -> str:
@@ -318,7 +319,9 @@ class LocalWhisper(OpenAITranscription):
         t0 = time.perf_counter()
         data = self.form()
         self.last_request = data
-        wav = pcm_to_wav(resample(pcm, rate, LOCAL_RATE), LOCAL_RATE)
+        # Off the event loop: a stop during a long conversion ends the request
+        # before anything is sent.
+        wav = await asyncio.to_thread(lambda: pcm_to_wav(resample(pcm, rate, LOCAL_RATE), LOCAL_RATE))
         url = f"{self.base_url}/audio/transcriptions"
         try:
             async with self._client() as c:
@@ -406,6 +409,12 @@ class DeepSeekTranscription:
         self.base_url = base_url
         self.last_ms = 0.0
 
+    def endpoint(self) -> str:
+        """The base address is the planner's, which may already end in /v1."""
+        u = httpx.URL(self.base_url)
+        path = u.path.rstrip("/").removesuffix("/v1")
+        return str(u.copy_with(path=f"{path}/v1/tools/asr"))
+
     @property
     def key_missing(self) -> bool:
         return not self._key
@@ -419,7 +428,7 @@ class DeepSeekTranscription:
             raise AudioTooLong("DeepSeek", seconds, self.MAX_SECONDS)
         t0 = time.perf_counter()
         resp = await client(self.base_url).post(
-            f"{self.base_url}/v1/tools/asr",
+            self.endpoint(),
             headers={"authorization": f"Bearer {self._key}"},
             files={"file": ("audio.wav", pcm_to_wav(pcm, rate), "audio/wav")},
             timeout=httpx.Timeout(30.0),

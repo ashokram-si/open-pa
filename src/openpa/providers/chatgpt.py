@@ -1228,9 +1228,10 @@ class ChatGPTProvider:
             raise ProviderError("Codex thread/start returned no thread id")
         queue = client.subscribe(thread_id)
         turn_id = ""
-        finished = False
+        cancelled_start = finished = False
         sent_lines = 0
         text: list[str] = []
+        message = None  # the agentMessage the last text belongs to
         # Each tool call runs once: Codex can deliver a call again (the same
         # callId), also after a retry (an `error` with willRetry), which
         # continues the reply rather than writing it again. The lines go out
@@ -1245,7 +1246,13 @@ class ChatGPTProvider:
                 turn_params["effort"] = self.effort
             if self.on_request is not None:
                 self.on_request()
-            turn = await client.request("turn/start", turn_params)
+            try:
+                turn = await client.request("turn/start", turn_params)
+            except asyncio.CancelledError:
+                # This thread has one turn. Codex takes an empty turnId to stop
+                # it before its id is known.
+                cancelled_start = True
+                raise
             turn_id = str(((turn or {}).get("turn") or {}).get("id") or "")
             self.timing.mark_headers()
             # A deadline per read, never around the yields below: those would
@@ -1305,6 +1312,10 @@ class ChatGPTProvider:
                             f"Codex started a {kind} step, which Open PA does not allow; the step was stopped"
                         )
                 elif method == "item/agentMessage/delta":
+                    item = params.get("itemId")
+                    if text and None not in (item, message) and item != message:
+                        text.append("\n")  # a new message starts on its own line, as in openai_responses.py
+                    message = item
                     text.append(str(params.get("delta") or ""))
                 elif method == "thread/tokenUsage/updated":
                     last = (params.get("tokenUsage") or {}).get("last") or {}
@@ -1322,6 +1333,7 @@ class ChatGPTProvider:
                     # deliberate second "press tab" still runs; a call
                     # delivered twice is caught by its callId above.
                     text = []
+                    message = None
                 elif method == "turn/completed":
                     finished = True
                     t = params.get("turn") or {}
@@ -1338,7 +1350,7 @@ class ChatGPTProvider:
             raise ProviderError(f"the Codex turn took longer than {self.turn_timeout_s:.0f} s") from exc
         finally:
             client.unsubscribe(thread_id)
-            if turn_id and not finished and not client.closed:
+            if (turn_id or cancelled_start) and not finished and not client.closed:
                 # Stopped (Esc twice, a new utterance, an error): stop Codex too.
                 # Fire and forget, so cancellation is never held up.
                 try:

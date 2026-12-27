@@ -143,7 +143,7 @@ _RISKY_WORDS = (
     "send (?:it |them )?to (?:the )?(?:trash|(?:recycle |recycling )?bin)|"
     "(?:placer|mettre|déplacer|deplacer|envoyer) (?:dans|à|a|vers) la corbeille|"
     "(?:in den|in|zum) papierkorb (?:legen|verschieben|werfen)|"
-    "(?:mover|enviar|tirar|mandar) a la papelera(?: de reciclaje)?|"
+    "(?:mover|enviar|tirar|mandar) a la papelera(?: de reciclaje)?|reenviar|responder|contratar|"
     "(?:sposta|spostare|metti|getta) nel cestino|cestina|"
     "(?:mover|enviar|jogar) (?:para|pro) (?:o lixo|a lixeira|a reciclagem)|"
     "(?:verplaats|verplaatsen) naar (?:de )?(?:prullenmand|prullenbak)|naar (?:de )?(?:prullenmand|prullenbak) verplaatsen|"
@@ -188,6 +188,14 @@ RISKY_I18N_PLAIN = re.compile(
     "लॉग इन|लॉगिन|साइन इन|सदस्यता रद्द|अनसब्सक्राइब|ऑर्डर करें|ऑर्डर कर|चुका दो|चुकाओ|जमा कर|"  # hi
     "发送|删除|购买|付款|支付|发布|转账|提交|登录|登入|密码|退订|取消订阅|下单|移除|清空回收站|清空废纸篓|"
     "發送|刪除|購買|轉帳|密碼|取消訂閱|"  # zh (simplified, traditional)
+    # Reply, forward, trash, erase (as macOS says them), format, wire, cancel
+    # an order, close an account. States stay out: 正在格式化, 已答复, 发表于
+    # (Freefall PRs 2877 and 2951).
+    "回复|转发|废纸篓|抹掉|擦除|回覆|轉寄|垃圾桶|送出|發佈|取消訂閲|永久清除|清除[「“]?垃圾[邮郵]件|"
+    "清除(?:此|這個|這|整個)?(?:mac|磁碟|卷宗|容器|分割區|群組)|"
+    "格(?<![未已]格)(?<!正在格)式化|答(?<!已答)复|发(?<!已发)表(?![于於])|發(?<!已發)表(?![于於])|汇款|匯款|转帐|轉賬|"
+    "取(?<!已取)消(?:我的|这个|這個|此|该|該)?(?:订单|訂單|会员|會員)|"
+    "注销(?:我的|这个|此|该)?(?:账户|账号|帐户|帐号)|註銷(?:我的|這個|此|該)?(?:帳戶|帳號|賬戶|賬號)|"
     "送信|送って|削除|購入|支払|投稿|送金|提出|ログイン|サインイン|パスワード|配信停止|購読解除|登録解除|"
     "注文する|注文を確定|注文確定|消去|"  # ja
     "보내|전송|삭제|구매|결제|게시|송금|제출|로그인|비밀번호|암호(?!화)|구독 취소|구독취소|수신 거부|수신거부|"
@@ -283,12 +291,27 @@ def strip_marks(text: str) -> str:
 _MARKED_SAFE = re.compile(r"\bpagó\b")
 
 
+# A case change inside a name is a word break: sendButton, APIKey. Not after
+# one small letter: iCloud, vCard.
+# Han, Kana and Hangul are word characters, so `\b` finds no word next to them
+# ("请Pay"). A space between the scripts does (Freefall PR 1892).
+_CJK = r"\u3005-\u3007\u3041-\u3096\u30a1-\u30fa\u30fc-\u30ff\u3130-\u318f\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uf900-\ufaff"
+_CJK_EDGE = re.compile(rf"(?<=[{_CJK}])(?=[^\W_{_CJK}])|(?<=[^\W_{_CJK}])(?=[{_CJK}])")
+_CAMEL = re.compile(r"(?<=[a-z0-9]{2})(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
+
+
 def readings(text: str) -> list[str]:
-    """`text` the four ways `risky` reads it: normalized, without combining
-    marks, and both with Cyrillic and Greek lookalike letters taken as Latin."""
-    n = normalize(text)
-    s = strip_marks(n)
-    return [n, s, n.translate(_LOOKALIKES), s.translate(_LOOKALIKES)]
+    """`text` the ways `risky` reads it: normalized, without combining marks,
+    both with Cyrillic and Greek lookalike letters taken as Latin, and the
+    same with a space at each case change (apiKey as api Key)."""
+    out: dict[str, None] = {}
+    for form in (text, _CAMEL.sub(" ", text)):
+        plain = normalize(form)
+        # Both: names written across two scripts ("このMacについて") stay one name.
+        for n in dict.fromkeys((plain, _CJK_EDGE.sub(" ", plain))):
+            s = strip_marks(n)
+            out |= dict.fromkeys((n, s, n.translate(_LOOKALIKES), s.translate(_LOOKALIKES)))
+    return list(out)
 
 
 def _match(text: str, hinglish: bool = True) -> bool:
@@ -335,13 +358,16 @@ def risky(text: str, hinglish: bool = True) -> bool:
 
     An underscore is read as a space: it is a word character, so the word
     boundary never found the word in an accessibility id such as
-    `send_button`, the only name an unlabelled icon button has.
+    `send_button`, the only name an unlabelled icon button has. A camelCase
+    id is also read with a space at each case change: sendButton, deleteAll.
 
     `hinglish=False`: without the Latin-script Hindi verbs (RISKY_HINGLISH)."""
-    n = normalize(text).replace("_", " ")
-    for t in (n, strip_marks(_MARKED_SAFE.sub(" ", n))):
-        if _match(t, hinglish) or _match(t.translate(_LOOKALIKES), hinglish):
-            return True
+    for form in dict.fromkeys((text, _CAMEL.sub(" ", text))):
+        plain = normalize(form).replace("_", " ")
+        for n in dict.fromkeys((plain, _CJK_EDGE.sub(" ", plain))):
+            for t in (n, strip_marks(_MARKED_SAFE.sub(" ", n))):
+                if _match(t, hinglish) or _match(t.translate(_LOOKALIKES), hinglish):
+                    return True
     return False
 
 
@@ -388,6 +414,7 @@ def without_negations(text: str) -> str:
 
 def imperative(text: str) -> bool:
     """A request verb of the other languages the docs cover, anywhere in `text`."""
+    text = unicodedata.normalize("NFC", text)
     return bool(IMPERATIVE_I18N.search(text) or IMPERATIVE_I18N_PLAIN.search(text))
 
 

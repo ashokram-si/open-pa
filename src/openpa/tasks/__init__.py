@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import sqlite3
+import sys
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -56,15 +58,19 @@ class TaskStore:
         if not in_memory:
             # Private like the brain's control socket, which shares this folder.
             make_private_dir(Path(path).parent)
+            if sys.platform != "win32":
+                # The folder may be older and open to others. SQLite gives its
+                # journal files the mode of the database.
+                os.close(os.open(path, os.O_RDWR | os.O_CREAT, 0o600))
+                os.chmod(path, 0o600)
         self.db = sqlite3.connect(str(path))
         self.db.executescript(SCHEMA)
         self.session = session
         self.next_id = next_id
         self.on_disk = not in_memory
         self._raw_notes: dict[int, str] = {}  # note id -> the note as written (on disk: stored scrubbed)
-        if in_memory:
-            # Sessions publish notes for every task. The rowid already orders each task's notes by id.
-            self.db.execute("CREATE INDEX notes_by_task ON notes(task_id)")
+        # Sessions publish notes for every task. The rowid already orders each task's notes by id.
+        self.db.execute("CREATE INDEX IF NOT EXISTS notes_by_task ON notes(task_id)")
 
     def close(self) -> None:
         self.db.close()
@@ -73,27 +79,34 @@ class TaskStore:
         return Task(r[0], r[1], r[2])
 
     def add(self, title: str, activate: bool = False) -> Task:
+        return self.add_many([title], activate)[0]
+
+    def add_many(self, titles: list[str], activate: bool = False) -> list[Task]:
+        """Every task of one request, or none of them. `activate`: the first
+        one becomes the active task even when another one is."""
         # The task history outlives the session: no key is stored in it.
-        title = redact_value(title)
-        now = time.time()
-        # The id first: if asking for it fails, nothing has changed yet, and the
+        titles = [redact_value(t) for t in titles]
+        # The ids first: if asking for one fails, nothing has changed yet, and the
         # active task stays active (public #1178 review: a failed id used to
         # leave the active task queued in an open transaction the next write
         # committed).
-        new_id = self.next_id() if self.next_id else None  # None: AUTOINCREMENT
-        status = "queued"
-        with self.db:  # one transaction: both changes, or neither
-            if activate or self.active() is None:
-                self._deactivate()
-                status = "active"
-            cur = self.db.execute(
-                "INSERT INTO tasks (id, title, status, created, updated) VALUES (?,?,?,?,?)",
-                (new_id, title, status, now, now),
-            )
-            # Titles are the user's requests, stored as asked: a task is re-run
-            # from its title, so it is never scrubbed.
-            self._write_history("task_add", title, cur.lastrowid)
-        return Task(cur.lastrowid, title, status)
+        ids = [self.next_id() if self.next_id else None for _ in titles]  # None: AUTOINCREMENT
+        added = []
+        with self.db:  # one transaction: every change, or none
+            for title, new_id in zip(titles, ids, strict=True):
+                now, status = time.time(), "queued"
+                if (activate and not added) or self.active() is None:
+                    self._deactivate()
+                    status = "active"
+                cur = self.db.execute(
+                    "INSERT INTO tasks (id, title, status, created, updated) VALUES (?,?,?,?,?)",
+                    (new_id, title, status, now, now),
+                )
+                # Titles are the user's requests, stored as asked: a task is re-run
+                # from its title, so it is never scrubbed.
+                self._write_history("task_add", title, cur.lastrowid)
+                added.append(Task(cur.lastrowid, title, status))
+        return added
 
     def _deactivate(self) -> None:
         self.db.execute("UPDATE tasks SET status='queued', updated=? WHERE status='active'", (time.time(),))
@@ -167,12 +180,12 @@ class TaskStore:
         memory, so this process's planner still reads it whole. A store in
         memory keeps it as written."""
         stored = scrub_typed(text) if self.on_disk else text
-        cur = self.db.execute(
-            "INSERT INTO notes (task_id, text, created) VALUES (?,?,?)", (task_id, stored, time.time())
-        )
+        with self.db:  # undone when it cannot be written, not left for the next write to save
+            cur = self.db.execute(
+                "INSERT INTO notes (task_id, text, created) VALUES (?,?,?)", (task_id, stored, time.time())
+            )
         if stored != text:
             self._raw_notes[cur.lastrowid] = text
-        self.db.commit()
 
     def notes(self, task_id: int | None = None, limit: int = 10) -> list[str]:
         if task_id is None:
@@ -194,6 +207,16 @@ class TaskStore:
             (task_id, self.session, kind, text, time.time()),
         )
 
-    def summary(self) -> str:
+    def summary(self, current: str = "") -> str:
+        """Every unfinished task on one short line. Its whole text can be a
+        pasted document, and this goes out with every prompt. Only an active
+        task other than `current` (in the prompt already) is given whole."""
+
+        def line(task_id: int, title: str, status: str) -> str:
+            if status != "active" or title == current:
+                first = " ".join(title.strip().partition("\n")[0].split())
+                title = first if first == title.strip() and len(first) <= 80 else first[:77].rstrip() + "..."
+            return f"#{task_id} [{status}] {title}"
+
         rows = self.db.execute("SELECT id, title, status FROM tasks WHERE status!='done' ORDER BY id")
-        return "\n".join(f"#{task_id} [{status}] {title}" for task_id, title, status in rows) or "none"
+        return "\n".join(line(*r) for r in rows) or "none"

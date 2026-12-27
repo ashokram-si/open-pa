@@ -58,6 +58,7 @@ class Executor:
         # button went down: release_all lets go there.
         self.pointer: tuple[float, float] | None = None
         self.pressed_at: tuple[float, float] | None = None
+        self.release_errors: list[str] = []  # what the last release_all could not let go
 
     async def execute(self, cmd: Command, frame: Frame | None) -> ExecResult:
         res = ExecResult(cmd)
@@ -168,19 +169,30 @@ class Executor:
         dragged back to where it went down and let go there, since a button
         fires where it is released. Posts even after the kill switch: it only
         lets go. A `release all` line from the planner is planned like any
-        line and lets go where the pointer is."""
+        line and lets go where the pointer is.
+
+        Returns what was let go. An event that failed stays in `held`, so the
+        next call tries it again, and is named in `release_errors`."""
+        self.release_errors = []
         back = self.pressed_at if self.held.button else None
-        self.pressed_at = None
-        evs = release_all(self.held)
+        evs = release_all(deepcopy(self.held))
         if back is not None:
             x, y = back
             evs = [OSEvent("mouse_drag", x, y, button=evs[0].button)] + [
                 OSEvent("mouse_up", x, y, button=e.button) if e.kind == "mouse_up" else e for e in evs
             ]
-            self.pointer = back
+        posted: list[OSEvent] = []
         for ev in evs:
             try:
                 self.backend.post(ev)
-            except Exception:
-                pass
-        return evs
+            except Exception as exc:
+                self.release_errors.append(f"{ev.describe()}: {exc}")
+                continue
+            posted.append(ev)
+            if ev.kind == "mouse_drag":
+                self.pointer = back
+            elif ev.kind == "mouse_up":
+                self.held.button = self.pressed_at = None
+            elif ev.kind == "key_up" and ev.key in self.held.keys:
+                self.held.keys.remove(ev.key)
+        return posted

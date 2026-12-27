@@ -215,11 +215,30 @@ def host_kind(host: str | None) -> str:
     return "lan" if any(ip in n for n in _LAN_NETS) else "remote"
 
 
-def ws_proxy(url: str) -> bool | None:
+def ws_proxy(url: str) -> str | bool | None:
     """`proxy=` for websockets' connect: None (direct) for a loopback host, so
     a local server never sends its key and frames through a proxy (as the
     httpx clients and dexter do); True (the system proxy) otherwise."""
-    return None if _is_loopback(urlsplit(url).hostname) else True
+    parts = urlsplit(url)
+    if _is_loopback(parts.hostname):
+        return None
+    # websockets reads the same settings, but refuses `socks://`, the way
+    # Windows and some shells write a SOCKS proxy, and skips ALL_PROXY.
+    from urllib.request import getproxies, proxy_bypass
+
+    if proxy_bypass(parts.hostname or ""):
+        return True  # websockets honours the same exceptions
+    proxies = getproxies()
+    for scheme in (
+        ("wss", "socks", "https", "all") if parts.scheme == "wss" else ("ws", "socks", "https", "http", "all")
+    ):
+        found = (proxies.get(scheme) or "").strip()
+        if not found:
+            continue
+        if found.lower().startswith("socks://"):
+            return "socks5h://" + found[len("socks://") :]
+        return found if scheme == "all" else True
+    return True
 
 
 def check_base_url(vendor: str, url: str) -> None:
@@ -527,6 +546,11 @@ def _apply(cfg: Config, data: dict[str, Any]) -> set[str]:
                 cfg.base_urls.update(value)
         elif key == "ollama":
             cfg.ollama.update(_checked_ollama(value))
+        elif key == "key_envs" and not (
+            isinstance(value, dict)
+            and all(isinstance(names_, list) and all(isinstance(n, str) for n in names_) for names_ in value.values())
+        ):
+            raise ConfigError("config 'key_envs' must be a table of lists of strings")
         elif key in names:
             setattr(cfg, key, _checked(key, getattr(cfg, key), value))
     return applied
@@ -534,7 +558,13 @@ def _apply(cfg: Config, data: dict[str, Any]) -> set[str]:
 
 def _coerce(current: Any, raw: str, env: str = "") -> Any:
     if isinstance(current, bool):
-        return raw.lower() in {"1", "true", "yes", "on"}
+        # Strict, like numbers: a typo must not quietly turn a safety check off.
+        word = raw.strip().lower()
+        if word in {"1", "true", "yes", "on"}:
+            return True
+        if word in {"0", "false", "no", "off"}:
+            return False
+        raise ConfigError(f"{env or 'value'} must be true or false (or 1/0, yes/no, on/off), got {raw!r}")
     if isinstance(current, int):
         try:
             return int(raw)
@@ -607,11 +637,16 @@ ROUTING_VENDORS = frozenset({"openrouter", "vercel"})
 WRAPPING_VENDORS = {"structured": "structured", "jev": "jev", "typesafe": "jev"}
 
 
+# Two names of one service (providers VENDORS).
+VENDOR_ALIASES = {"claude": "anthropic", "google": "gemini"}
+
+
 def _service(spec: str) -> tuple[str, ...]:
     """Who receives the screen for `spec`: equal for two specs only when they
     reach the same company. A self-hosted server (ollama, lmstudio, vllm,
     openai-compatible) or a direct vendor (openai, anthropic) is its vendor."""
     vendor, rest = split_spec(spec)
+    vendor = VENDOR_ALIASES.get(vendor, vendor)
     if vendor in WRAPPING_VENDORS:
         inner = _service(rest) if ":" in rest else ()
         return (WRAPPING_VENDORS[vendor], *inner)
@@ -774,6 +809,13 @@ def load_config(
         raise ConfigError(
             f"risk_timeout_s must be greater than 0, not {cfg.risk_timeout_s!r} "
             "(check OPENPA_RISK_TIMEOUT_S or the config file)"
+        )
+    # Scores run from 0 to 1 and ask at or above the threshold, so a value
+    # above 1 (60 written for 60%) never asks.
+    if not 0 <= cfg.risk_threshold <= 1:
+        raise ConfigError(
+            f"risk_threshold must be between 0 and 1, not {cfg.risk_threshold!r} "
+            "(check OPENPA_RISK_THRESHOLD or the config file)"
         )
     early = str(cfg.stt_early or "auto").strip().lower()
     if early not in ("auto", "on", "off"):

@@ -104,6 +104,6 @@ def test_type_still_posts_only_text_and_press_still_posts_keys():
     evs = plan_events(parse_line(f'type "x{FAMILY}y"'), None, held)
     assert [e.kind for e in evs] == ["unicode"]
     assert evs[0].text == f"x{FAMILY}y"
-    keys = plan_events(parse_line("press cmd a"), None, held)
+    keys = plan_events(parse_line("press cmd+a"), None, held)
     assert {e.kind for e in keys} == {"key_down", "key_up"}
     assert not any(e.text for e in keys)

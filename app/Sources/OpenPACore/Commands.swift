@@ -190,11 +190,45 @@ public enum CommandParser {
         return out
     }
 
-    static func clean(_ line: String) -> String {
-        var s = line
-        for (a, b) in [("“", "\""), ("”", "\""), ("„", "\""), ("‘", "'"), ("’", "'")] {
-            s = s.replacingOccurrences(of: a, with: b)
+    /// Lines with no text to type or say, or (open) a name or a link: every
+    /// curly quote is read as a straight one.
+    static let plainQuoteVerbs: Set<String> = [
+        "move", "click", "double", "drag", "scroll", "press", "hold", "release", "wait", "inspect", "copy", "focus", "open",
+    ]
+    static let curlyQuotes: [Character: Character] = ["“": "\"", "”": "\"", "„": "\"", "‘": "'", "’": "'"]
+    static let linePrefix = #"^\s*(?:[-*•>]+\s*|\d+[.)]\s+|`+)?"#
+
+    /// The curly quotes around a line's text become straight ones and the rest
+    /// stays as written, so `type "It’s „gut“"` types the curly quotes. The
+    /// same rule as `_straight_delimiters` in the brain (commands.py).
+    static func straightDelimiters(_ line: String) -> String {
+        let chars = Array(line)
+        let kinds = chars.map { curlyQuotes[$0] ?? $0 }
+        func withoutPrefix(_ s: String) -> String { s.replacingOccurrences(of: linePrefix, with: "", options: .regularExpression) }
+        let word = withoutPrefix(line).prefix { ($0.isASCII && $0.isLetter) || $0 == "_" }.lowercased()
+        if plainQuoteVerbs.contains(verbAliases[word] ?? word) { return String(kinds) }
+        var out = chars
+        var escaped = false
+        for (i, c) in chars.enumerated() {
+            if escaped, curlyQuotes[c] != nil { out[i] = kinds[i] }
+            escaped = c == "\\" && !escaped
         }
+        guard let first = kinds.firstIndex(where: { $0 == "\"" || $0 == "'" }) else { return String(out) }
+        let before = withoutPrefix(String(chars[..<first]))
+        if let c = before.last, !c.isWhitespace, !":(,".contains(c),
+            before.range(of: #"^[A-Za-z_]+(?:\s*#\d+)?$"#, options: .regularExpression) == nil { return String(out) }
+        let last = kinds.lastIndex(of: kinds[first]) ?? first
+        if last > first {
+            out[first] = kinds[first]
+            out[last] = kinds[first]
+        } else if "“„‘".contains(chars[first]) {
+            out[first] = kinds[first]
+        }
+        return String(out)
+    }
+
+    static func clean(_ line: String) -> String {
+        var s = straightDelimiters(line)
         s = s.trimmingCharacters(in: .whitespaces)
         // strip one prefix: bullets, "1." / "1)", or backticks
         if let r = s.range(of: #"^(?:[-*•>]+\s*|\d+[.)]\s+|`+)"#, options: .regularExpression) {
