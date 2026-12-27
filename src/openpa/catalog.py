@@ -17,6 +17,7 @@ Open PA".
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import tempfile
@@ -28,7 +29,7 @@ from typing import Any, Callable
 
 import httpx
 
-from .config import Config
+from .config import DEFAULT_BASE_URLS, Config
 
 CATALOG_VENDORS = ("openrouter", "vercel")
 TTL_S = 24 * 3600
@@ -90,13 +91,18 @@ def _context(value: Any) -> int:
     return size
 
 
+def _names(value: Any) -> list[str]:
+    """The names in a list. The keys of an object ({"tools": false}) are none."""
+    return [v for v in value if isinstance(v, str)] if isinstance(value, list) else []
+
+
 def _openrouter(entry: dict[str, Any]) -> Model | None:
     arch = _object(entry.get("architecture"))
-    inputs = arch.get("input_modalities") or []
+    inputs = _names(arch.get("input_modalities"))
     outputs = arch.get("output_modalities") or ["text"]
     if "text" not in outputs:
         return None
-    params = entry.get("supported_parameters") or []
+    params = _names(entry.get("supported_parameters"))
     return Model(
         id=str(entry["id"]),
         name=str(entry.get("name") or entry["id"]),
@@ -109,15 +115,15 @@ def _openrouter(entry: dict[str, Any]) -> Model | None:
 def _vercel(entry: dict[str, Any]) -> Model | None:
     if entry.get("type", "language") != "language":
         return None
-    tags = entry.get("tags") or []
+    tags = _names(entry.get("tags"))
     mods = _object(entry.get("modalities"))
     if "text" not in (mods.get("output") or ["text"]):
         return None
     return Model(
         id=str(entry["id"]),
         name=str(entry.get("name") or entry["id"]),
-        vision="vision" in tags or "image" in (mods.get("input") or []),
-        tools="tool-use" in tags or "tools" in (entry.get("supported_parameters") or []),
+        vision="vision" in tags or "image" in _names(mods.get("input")),
+        tools="tool-use" in tags or "tools" in _names(entry.get("supported_parameters")),
         context=_context(entry.get("context_window")),
     )
 
@@ -194,7 +200,11 @@ def fetch(url: str, transport: httpx.BaseTransport | None = None) -> Any:
 
 
 def cache_path(cfg: Config, vendor: str) -> Path:
-    return Path(cfg.data_dir).expanduser() / "catalog" / f"{vendor}.json"
+    # A custom server has a list of its own.
+    url, name = cfg.base_url(vendor), vendor
+    if url != DEFAULT_BASE_URLS.get(vendor):
+        name += "-" + hashlib.sha256(url.encode()).hexdigest()[:16]
+    return Path(cfg.data_dir).expanduser() / "catalog" / f"{name}.json"
 
 
 def _valid_cached_model(row: Any) -> bool:
@@ -213,7 +223,7 @@ def _valid_cached_model(row: Any) -> bool:
 
 def _read_cache(path: Path) -> tuple[float, list[Model]] | None:
     try:
-        data = json.loads(path.read_text())
+        data = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(data["models"], list) or not all(_valid_cached_model(row) for row in data["models"]):
             return None
         models = [Model(**{k: m[k] for k in ("id", "name", "vision", "tools", "context")}) for m in data["models"]]

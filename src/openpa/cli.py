@@ -1242,6 +1242,7 @@ async def _run_async(args, cfg: Config) -> int:
                 if stale:
                     out(f"earlier unfinished tasks with this title closed: {', '.join(f'#{t.id}' for t in stale)}")
 
+            brain.typed_task = not (args.voice or args.voice_file)
             result = await brain.run(text, under_lock=register)
             results.append(result)
             # The planner can activate another task or finish this one explicitly.
@@ -1478,9 +1479,9 @@ def cmd_run(args) -> int:
     if not (args.voice or args.voice_file or _task_texts(args)):
         print("nothing to do: pass --text or --voice/--voice-file")
         return 2
-    from .tasks.queue import MAX_ITEMS
+    from .tasks.queue import MAX_ITEMS, from_texts
 
-    if len(_task_texts(args)) > MAX_ITEMS:
+    if len(from_texts(_task_texts(args)).items) > MAX_ITEMS:
         print(f"a task list has at most {MAX_ITEMS} tasks; nothing was run")
         return 2
     if args.live:
@@ -1563,7 +1564,9 @@ def cmd_replay(args) -> int:
             elif kind == "timing":
                 timings.append(ActionTiming(**{k: event.get(k) for k in ActionTiming.__dataclass_fields__}).table_row())
             elif kind == "run_done":
-                events.append(f"[{event['t']:7.3f}] {event['status']}: {event.get('summary', '')}")
+                events.append(
+                    f"[{event['t']:7.3f}] {event['status']}: {event.get('summary') or event.get('error') or ''}"
+                )
     except RunRecordError as exc:
         if not exc.unterminated or not seen:
             emit(f"cannot replay {path}: {exc}", file=sys.stderr)
@@ -1633,6 +1636,16 @@ def cmd_bench(args) -> int:
 
 
 # ---------------------------------------------------------------------- models
+def _print_any(text: str) -> None:
+    """print, also where the output's code page lacks a character (Windows,
+    redirected): it is written as an escape instead of ending the list."""
+    try:
+        print(text)
+    except UnicodeEncodeError:
+        code = sys.stdout.encoding or "ascii"
+        print(text.encode(code, errors="backslashreplace").decode(code))
+
+
 def cmd_models(args) -> int:
     """Public model list of OpenRouter or Vercel AI Gateway, no key sent."""
     from . import catalog
@@ -1645,7 +1658,7 @@ def cmd_models(args) -> int:
         return 1
     models = cat.filtered(vision=args.vision, tools=args.tools)
     if args.json:
-        print(json.dumps(catalog.to_json(cat, models), indent=1))
+        _print_any(json.dumps(catalog.to_json(cat, models), indent=1))
         return 0
     wants = " and ".join(w for w, on in (("take images", args.vision), ("call tools", args.tools)) if on)
     print(
@@ -1655,7 +1668,7 @@ def cmd_models(args) -> int:
     for m in models:
         mark = "  tested with Open PA" if m.tested else ""
         caps = ",".join(c for c, on in (("images", m.vision), ("tools", m.tools)) if on) or "-"
-        print(f"  {cat.vendor}:{m.id:<48} {caps:<13}{mark}")
+        _print_any(f"  {cat.vendor}:{m.id:<48} {caps:<13}{mark}")
     if not args.vision or not args.tools:
         print(f"Open PA needs both: openpa models --provider {cat.vendor} --vision --tools")
     return 0
@@ -1910,6 +1923,9 @@ def cmd_notes(args) -> int:
     except AppNotesError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
+    except OSError as exc:
+        print(f"error: cannot change the notes: {exc.strerror or exc}", file=sys.stderr)
+        return 2
     return 0
 
 
@@ -1933,6 +1949,8 @@ def _notes_json(args, cfg, store) -> int:
                 store.clear()
     except AppNotesError as exc:
         out.update(ok=False, error=str(exc))
+    except OSError as exc:
+        out.update(ok=False, error=f"cannot change the notes: {exc.strerror or exc}")
     try:
         out["apps"] = store.all()  # what is stored now, also after a refused change
     except AppNotesError as exc:

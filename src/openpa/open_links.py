@@ -55,6 +55,7 @@ def instant_link(name: str) -> str | None:
     # Preserve bundle identifiers and common local names such as Notes.app.
     local = domain.lower().startswith(("com.", "org.", "net.", "io.")) and domain.count(".") >= 2
     local |= domain.lower().endswith((".app", ".exe", ".txt", ".md", ".pdf", ".docx", ".xlsx", ".zip", ".mov"))
+    local &= not port.isdecimal()  # only an address has a port
     # Apps whose own name is a host: zoom.us.app is the Zoom app.
     local |= domain.lower() in APP_NAMES_LIKE_HOSTS
     real = domain.rpartition(".")[2].lower() in TLDS

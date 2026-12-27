@@ -25,6 +25,11 @@ from .typed_text import scrub, scrub_obj
 from .private_dir import make_private_dir
 
 
+# Brain.run's own result codes. "done" typed into an app earlier does not
+# turn the code into a placeholder.
+RUN_STATUSES = frozenset("done asked unverified max_turns timeout stopped stuck error no_change unchecked".split())
+
+
 class Telemetry:
     def __init__(self, runs_dir: str | Path, clock: SessionClock, session_id: str | None = None, enabled: bool = True):
         self.clock = clock
@@ -44,7 +49,9 @@ class Telemetry:
     def event(self, type_: str, **fields: Any) -> None:
         if not self._fh:
             return
-        rec = {"t": round(self.clock.now(), 4), "type": type_, **scrub_obj(fields)}
+        code = type_ == "run_done" and fields.get("status") in RUN_STATUSES
+        fields = scrub_obj(fields, keep=frozenset({"status"}) if code else frozenset())
+        rec = {"t": round(self.clock.now(), 4), "type": type_, **fields}
         # default: an object (a parsed line) is written as its scrubbed str().
         # Backstop: no key reaches runs/, whatever a caller put in any field.
         # Each string is scrubbed (round-tripped through JSON first, so objects

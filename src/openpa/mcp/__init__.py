@@ -81,6 +81,10 @@ class Bridge:
         return reader, writer, token
 
     async def call(self, op, **args):
+        # A dry run of this process is listed by it, also while the app runs.
+        # Handing over to the app would end that run.
+        if op in ("tasks", "task_status") and self.local is not None and self.local.turn_busy():
+            return await self.local.call(op, **args)
         path = socket_path(int(os.getenv("OPENPA_PORT", "8765")))
         conn = None
         if sys.platform == "win32":

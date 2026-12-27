@@ -33,6 +33,8 @@ KEYEVENTF_KEYUP = 0x0002
 KEYEVENTF_UNICODE = 0x0004
 
 WHEEL_DELTA = 120
+WHEEL_UNITS_PER_LINE = WHEEL_DELTA // 3  # one notch is three lines, as in keys.rs
+SM_SWAPBUTTON = 23
 
 SM_XVIRTUALSCREEN = 76
 SM_YVIRTUALSCREEN = 77
@@ -214,6 +216,17 @@ class WindowsBackend:
                 f"SendInput failed ({sent}/{len(inputs)} events); the target window may be elevated (UIPI)",
             )
 
+    _swapped: bool | None = None
+
+    def _physical(self, e: OSEvent) -> str:
+        """SendInput takes physical buttons: on a mouse with left and right
+        swapped, a left click is the right one. Asked at each new press, so a
+        change of the setting during a drag still lets go of the same button."""
+        if self._swapped is None or (e.kind == "mouse_down" and e.click_state <= 1):
+            self._swapped = bool(self._user32.GetSystemMetrics(SM_SWAPBUTTON))
+        other = {"left": "right", "right": "left"}
+        return other.get(e.button, e.button) if self._swapped else e.button
+
     def _virtual_screen(self) -> tuple[int, int, int, int]:
         metrics = self._user32.GetSystemMetrics
         return (
@@ -248,19 +261,19 @@ class WindowsBackend:
             if e.kind == "mouse_down":
                 if e.button not in BUTTON_DOWN:
                     raise ValueError(f"unknown mouse button {e.button!r}")
-                inputs.append(_mouse_input(BUTTON_DOWN[e.button]))
+                inputs.append(_mouse_input(BUTTON_DOWN[self._physical(e)]))
             elif e.kind == "mouse_up":
                 if e.button not in BUTTON_UP:
                     raise ValueError(f"unknown mouse button {e.button!r}")
-                inputs.append(_mouse_input(BUTTON_UP[e.button]))
+                inputs.append(_mouse_input(BUTTON_UP[self._physical(e)]))
             elif e.kind == "scroll":
                 # OSEvent scroll deltas are CGEvent line units: vertical negative
                 # = down (Windows wheel negative = down), horizontal positive =
                 # left (Windows HWHEEL positive = right).
                 if e.dy:
-                    inputs.append(_mouse_input(MOUSEEVENTF_WHEEL, data=e.dy * WHEEL_DELTA))
+                    inputs.append(_mouse_input(MOUSEEVENTF_WHEEL, data=e.dy * WHEEL_UNITS_PER_LINE))
                 if e.dx:
-                    inputs.append(_mouse_input(MOUSEEVENTF_HWHEEL, data=-e.dx * WHEEL_DELTA))
+                    inputs.append(_mouse_input(MOUSEEVENTF_HWHEEL, data=-e.dx * WHEEL_UNITS_PER_LINE))
             self._dispatch(inputs)
             return
         if e.kind in {"key_down", "key_up"}:
