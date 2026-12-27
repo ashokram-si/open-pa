@@ -40,9 +40,9 @@ sys.path.insert(1, str(ROOT / "src"))
 
 from planner_prompt_ab import NO_PICTURE, acts, frame_for, gate_verdicts, matches, parse_reply, table_for  # noqa: E402
 
-from freefall.providers.base import ProviderError  # noqa: E402
-from freefall.providers.openai_compatible import OpenAICompatibleProvider  # noqa: E402
-from freefall.providers.openrouter import OpenRouterProvider  # noqa: E402
+from openpa.providers.base import ProviderError  # noqa: E402
+from openpa.providers.openai_compatible import OpenAICompatibleProvider  # noqa: E402
+from openpa.providers.openrouter import OpenRouterProvider  # noqa: E402
 
 HARD_CAP = 40  # of the free tier's 50 requests a day
 SPACING_S = 4.0  # the free tier allows 20 requests a minute
@@ -250,7 +250,7 @@ def read_key(path: Path) -> str:
         name, _, value = line.strip().removeprefix("export ").partition("=")
         if name.strip() == "OPENROUTER_API_KEY":
             key = value.strip().strip("'\"")
-            os.environ["OPENROUTER_API_KEY"] = key  # so freefall.redact masks it in any error text
+            os.environ["OPENROUTER_API_KEY"] = key  # so openpa.redact masks it in any error text
             return key
     raise SystemExit(f"no OPENROUTER_API_KEY in {path}")
 
@@ -281,8 +281,8 @@ def picture(case: dict, size: list[int]):
 
 
 def turn_messages(case: dict, table, frame, space: str) -> list:
-    from freefall.brain.prompt import build_context, system_prompt
-    from freefall.types import Message
+    from openpa.brain.prompt import build_context, system_prompt
+    from openpa.types import Message
 
     confirmed = case.get("confirmed", [])
     system = system_prompt(space, elements=True, platform="macos", app_client=True, draw=True)
@@ -428,7 +428,7 @@ class Offline(Measured):
         self.begin()
 
     async def stream(self, messages, *, images=(), tools=(), max_tokens=800):
-        from freefall.providers.base import StreamTiming
+        from openpa.providers.base import StreamTiming
 
         self.timing = StreamTiming()
         turns = self.replies.get(self.purpose, ['say "Which one do you mean?"'])
