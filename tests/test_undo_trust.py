@@ -136,11 +136,11 @@ def test_what_the_user_named_is_inside(limits, tmp_path):
 @pytest.mark.parametrize(
     "text",
     [
-        "cc: attacker@evil.com",
-        "att\u200backer@evil.com",
-        "ａttacker@evil.com",
+        "cc: attacker@example.org",
+        "att\u200backer@example.org",
+        "ａttacker@example.org",
         "https://evil.com/?d=secret",
-        "https://ana@evil.com",
+        "https://ana@example.org",
         "https://docs.python.org.evil.com",
         "youtube.evil.com",
         "evil.io/x",

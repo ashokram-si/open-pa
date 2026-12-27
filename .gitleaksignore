@@ -1,0 +1,6 @@
+# Made-up values in tests, checked by hand on 27 December 2026.
+e1e4d59184e6ee85a1d22da19c2fd004b0375562:tests/fake_ai.py:generic-api-key:18
+be4703ed792946672589651ec8835054fdbcd73e:app/Tests/OpenPACoreTests/BrainLaunchTests.swift:generic-api-key:80
+82c8d5f2316bb2de1114cb94241c8b0f94fcefe2:tests/test_redact_more_shapes.py:generic-api-key:32
+82c8d5f2316bb2de1114cb94241c8b0f94fcefe2:tests/test_redact_more_shapes.py:generic-api-key:33
+7deb7ade17a131a28125b5e66b100f9d37dfa5cc:tests/test_key_paste_mistakes.py:generic-api-key:35
