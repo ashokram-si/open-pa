@@ -787,6 +787,16 @@ class SessionUndo:
             line.which = "" if why in self.told_which else why
         if line.klass != j.NO_EFFECT and not line.which and self.guessed not in self.told_which:
             line.which = self.guessed
+        if not line.which and which.ONLY_ASKED not in self.told_which and self._writes_over(line):
+            line.which = which.ONLY_ASKED
+
+    def _writes_over(self, line: Line) -> bool:
+        """The user only asked something, and this types into text that is there."""
+        seen = line.seen or {}
+        facts, before = seen.get("facts") or {}, seen.get("before")
+        if self.direct or line.cmd.verb not in ("type", "el_type") or facts.get("search"):
+            return False
+        return isinstance(before, str) and bool(before.strip()) and which.only_asks(self.request)
 
     def _other_fits(self, line: Line) -> tuple[str, bool]:
         """Why to ask which one, and whether a row, file or choice was picked."""

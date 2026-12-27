@@ -8,7 +8,7 @@ from brain_host import as_brain_host
 from undo_fake_app import App, app
 
 from openpa.elements import ElementTable
-from openpa.safety.which import recipients, unsure_which
+from openpa.safety.which import ONLY_ASKED, only_asks, recipients, unsure_which
 
 SEND = "click 30 30"
 OK = ['done "ok"']
@@ -291,5 +291,47 @@ def test_the_app_says_a_click_only_puts_the_cursor_in_a_box(monkeypatch, tmp_pat
         )
         assert a.lines()[-2:] == ["click 20 40", 'type "Friday"']
         assert not any(c["action"].startswith("click") for c in a.confirms), a.confirms
+
+    run(monkeypatch, tmp_path, body)
+
+
+# -- a question changes nothing (OPA-ai-71)
+
+
+@pytest.mark.parametrize(
+    "said",
+    ["What's on my packing list?", "Tell me what is on it", "How many eggs do the pancakes need?", "Is it dark mode?"]
+    + ["Which\u2019s the first headline", "please tell me when the dentist is"],
+)
+def test_a_question_is_known_as_one(said):
+    assert only_asks(said)
+
+
+@pytest.mark.parametrize(
+    "said",
+    ["Add milk to my list", "Can you add milk?", "What is on my list? Add milk to it", "Show the list", "", "Hello"]
+    + ["How many are there? Write it at the top", "What is 5 miles, converted, in the note", "Whatever, go on"],
+)
+def test_a_request_to_change_something_is_not_a_question(said):
+    assert not only_asks(said)
+
+
+@pytest.mark.parametrize(
+    "said, there, search, asks",
+    [
+        ("What's on my packing list?", "passport", False, True),
+        ("What's on my packing list?", "", False, False),  # an empty box: nothing to spoil
+        ("What's on my packing list?", "old words", True, False),  # a search box
+        ("Put socks on my packing list", "passport", False, False),
+    ],
+)
+def test_text_that_is_there_is_not_changed_for_a_question(monkeypatch, tmp_path, said, there, search, asks):
+    async def body(a):
+        a.fields["Title"] = there
+        a.facts = {**a.facts, "search": search}
+        a.yes = False
+        await a.ask(said, [['type "socks"'], OK])
+        assert [ONLY_ASKED in c["action"] for c in a.confirms] == ([True] if asks else [])
+        assert a.fields["Title"] == (there if asks else there + "socks")
 
     run(monkeypatch, tmp_path, body)

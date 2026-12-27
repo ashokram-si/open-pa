@@ -30,6 +30,25 @@ RECIPIENTS = {
 }  # fmt: skip
 
 
+# A request that only wants to know something (OPA-ai-71). "Can you ..." is a
+# request to do it, and any of these verbs may ask for a change.
+_ASKS = re.compile(
+    r"(?:please |hey |tell me |show me |read me |do you know |can you tell me )*"
+    r"(?:what|which|who|whose|whom|when|where|why|how|is|are|was|were|do|does|did|has|have)(?:'s|'re|s)?\b"
+)
+_CHANGES = re.compile(
+    r"\b(?:add|write|type|enter|fill|put|insert|paste|make|create|change|edit|update|replace|rename|correct|fix|set|save|"
+    r"note|append|remove|delete|clear|reply|answer|send|draft|translate|rewrite|sort|format|move|copy|convert|calculate|"
+    r"ask|search|look up|find)\w*\b"
+)
+ONLY_ASKED = "You asked a question, and this would change the text here"
+
+
+def only_asks(request: str) -> bool:
+    said = _plain(request).replace("\u2019", "'")
+    return bool(_ASKS.match(said)) and not _CHANGES.search(said)
+
+
 def _plain(text: str) -> str:
     return " ".join(unicodedata.normalize("NFKC", text).casefold().split())
 
