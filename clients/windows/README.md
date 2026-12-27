@@ -31,7 +31,7 @@ Command results and replies go to stdout. The exit status is 0 when the task
 is done, when you stopped it with Esc twice, or when there was no `--text`
 (a connection check); 1 when the brain stopped the task, `--seconds` ran out
 first or the run failed (no brain, for one), with the reason on stderr; 2 for bad arguments, including a blank
-`--text`. The Linux client (`freefall-linux`) shares this runner.
+`--text`.
 
 If every build script fails on Windows with `LNK1104: cannot open file
 ...build_script_build-*.exe`, the checkout path is too long: files under

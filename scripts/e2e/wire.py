@@ -45,7 +45,7 @@ PROFILES = {
     "macos": {"platform": "macos", "opens_closed_apps": True, "background": "all", "names_front_app": True},
     # The Windows and Linux clients open or bind only an app that is running.
     "windows": {"platform": "macos", "opens_closed_apps": False, "background": "all", "names_front_app": False},
-    # Linux Background acts on elements only (clients/linux/src/input.rs BACKGROUND_REFUSAL).
+    # Linux Background acts on elements only.
     "linux": {"platform": "macos", "opens_closed_apps": False, "background": "elements", "names_front_app": False},
 }
 LINUX_BACKGROUND_REFUSAL = (

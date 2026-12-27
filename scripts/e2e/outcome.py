@@ -46,8 +46,7 @@ CAUSES: dict[str, tuple[str, str]] = {
     ),
     "element_only_refused": (
         "Linux Background takes element commands only (press/type/focus #N); the model sent pointer or key commands",
-        "clients/linux/src/input.rs (BACKGROUND_REFUSAL); src/freefall/brain/prompt.py (what Background "
-        "on Linux accepts)",
+        "src/freefall/brain/prompt.py (what Background on Linux accepts)",
     ),
     "instant_open_no_planner": (
         "instant open found no app by that name and never asked the planner",
@@ -125,8 +124,7 @@ CAUSES: dict[str, tuple[str, str]] = {
     ),
     "capture_failed": (
         "screen capture failed, so the task never started",
-        "clients/windows/src/win/capture.rs (one window that cannot be captured fails the frame); "
-        "clients/linux/src/frames.rs",
+        "clients/windows/src/win/capture.rs (one window that cannot be captured fails the frame)",
     ),
     "never_started": (
         "the request never reached the brain (no run started or ended)",

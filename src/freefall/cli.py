@@ -2034,8 +2034,6 @@ def interpreter_line(executable: str | None = None, prefix: str | None = None, b
         origin = "bundled in Freefall.app" if (p.parent / "manifest.json").exists() else "bundled"
     elif prefix != base_prefix:
         origin = f"venv {prefix}"
-    elif p.name == "python" and (p.parent / "AppRun").is_file() and (p.parent / "usr/bin/freefall-linux").is_file():
-        origin = "bundled in Freefall AppImage"
     else:
         origin = "not bundled"
     return f"brain python: {exe} (Python {platform.python_version()}, {origin})"
