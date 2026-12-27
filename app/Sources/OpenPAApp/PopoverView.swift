@@ -79,6 +79,7 @@ struct PopoverView: View {
                 Divider().overlay(P.hairline)
                 now(t).padding(14)
             }
+            ReceiptSection(model: state.receipts)
             Divider().overlay(P.hairline)
             recent.padding(14)
         }
@@ -391,5 +392,21 @@ struct PopoverView: View {
         let f = DateFormatter()
         f.dateFormat = "EEE"
         return f.string(from: d)
+    }
+}
+
+/// The receipt in the command box, or the button that shows what undo does.
+struct ReceiptSection: View {
+    @ObservedObject var model: ReceiptModel
+    var body: some View {
+        if ReceiptStack.hasCard(model) {
+            Divider().overlay(P.hairline)
+            ReceiptStack(model: model).padding(14)
+        } else if model.available {
+            Divider().overlay(P.hairline)
+            Button("Try undo with sample files") { model.startDemo() }.buttonStyle(LinkButton())
+                .frame(maxWidth: .infinity, alignment: .leading).padding(14)
+                .help("Open PA moves a few sample files it made itself, then puts them back. Your files are not touched and no AI is used.")
+        }
     }
 }

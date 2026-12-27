@@ -530,6 +530,8 @@ final class AppState: ObservableObject {
     var pendingText: [PendingText] = []
     var forcedMode: InputMode?
     var session: ClientSession?
+    /// The receipt card and the undo buttons.
+    let receipts = ReceiptModel()
     let mic: any MicrophoneStreaming
     var audioSeq: UInt32 = 0
     /// Monotonic clock for the microphone arrival watchdog; replaced in tests.
@@ -1189,6 +1191,7 @@ final class AppState: ObservableObject {
         s.events.connected = { [weak self, weak s] created in
             guard let self, let s, self.session === s else { return }
             self.status = .connected
+            self.receipts.connected(undo: created.undo == true)
             self.brainSession = created.session
             self.brainReportsVoiceLocal = created.voice_local
             self.brainReportsDecider = created.decider
@@ -1244,6 +1247,7 @@ final class AppState: ObservableObject {
             self.retireUnfinishedTasks()  // they cannot resume on a new connection
             let why = BrainLaunch.scrub(reason, url: url)  // shown in the UI: never a token from the URL
             self.status = .unreachable(why)
+            self.receipts.disconnected()
             self.failPending(why)
             if self.live { self.endLive(notify: false) }
             if lost { self.recover(after: why) }
@@ -1269,6 +1273,20 @@ final class AppState: ObservableObject {
                 }
             }
         }
+        receipts.sendUndo = { [weak self] in self?.session?.requestUndo(task: $0) }
+        receipts.sendKeep = { [weak self] in self?.session?.keepTask($0) }
+        receipts.sendDemo = { [weak self] in self?.session?.startDemo() }
+        receipts.sendStop = { [weak self] in self?.stop() }
+        receipts.announce = { Announcer.shared.announce($0) }
+        s.events.receipt = { [weak self, weak s] r in
+            if let self, let s, self.session === s { self.receipts.received(r) }
+        }
+        s.events.undoReport = { [weak self, weak s] r in
+            if let self, let s, self.session === s { self.receipts.received(r) }
+        }
+        s.events.undoRecover = { [weak self, weak s] tasks in
+            if let self, let s, self.session === s { self.receipts.received(interrupted: tasks) }
+        }
         s.events.say = { [weak self] text in
             self?.demoSaid = text
             self?.showAnswer(text)
@@ -1289,6 +1307,7 @@ final class AppState: ObservableObject {
             self?.commandDone(c, out)
         }
         s.events.error = { [weak self] e in
+            if ["undo", "demo"].contains(e.code) { self?.receipts.failed(e.message) }
             if e.code == "insert" || e.code == "bad_event" { self?.insertFinished(ok: false, dryRun: false) }
             // The overlay shows the short line (ClientSession); when that
             // line could not say it all, the card has the whole reason.
@@ -1894,6 +1913,7 @@ final class AppState: ObservableObject {
     // MARK: - Task bookkeeping
 
     func taskUpdated(_ t: TaskUpdated) {
+        if t.state == "active" { receipts.taskStarted() }
         TaskBook.update(t, session: brainSession, mode: effectiveMode.rawValue, in: &tasks)
         // Task ids restart with each brain session; this set is cleared on connect.
         if MemoryPolicy.remembers(t, memoryOn: companion.memoryEnabled, firstRun: forcedMode != nil),
