@@ -136,6 +136,8 @@ recording) and `pointer` (where it was as the keys came up). A recording goes as
 audio frames, then `input.audio.end` with the same `pointer` and `clipped`.
 The brain treats both the same way. When a recording might be an undo and the
 brain is not sure, it also asks a second speech model already on the computer.
+That model only decides which question is shown. The undo waits for a click or a
+key either way.
 
 A client that advertises `speech.heard` in `session.create` gets that event
 for each push to talk. `run`: the task starts, and the text can be shown.
