@@ -158,6 +158,14 @@ def test_a_copy_on_a_drive_without_a_bin_goes_only_while_the_original_is_there(w
     assert b.read_text() == "x"
 
 
+def test_a_copy_is_the_systems_own(windows, tmp_path):
+    """It keeps the mark that a file came from the internet (OPA-sec-59)."""
+    (tmp_path / "a.docm").write_text("x")
+    files = FileActions(Journal(tmp_path / "j.sqlite"), [tmp_path])
+    files.copy("t", tmp_path / "a.docm", tmp_path / "b.docm")
+    assert len(windows.copied) == 1 and (tmp_path / "b.docm").read_text() == "x"
+
+
 def test_the_task_limits_and_undo_never_look_there(tmp_path, touched):
     home = tmp_path / "home"
     (home / "Documents").mkdir(parents=True)

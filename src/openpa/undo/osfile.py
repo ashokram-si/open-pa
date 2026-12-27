@@ -10,7 +10,7 @@ import stat
 import struct
 import sys
 import threading
-from ctypes import c_bool, c_char_p, c_int, c_uint32, c_void_p
+from ctypes import c_bool, c_char_p, c_int, c_uint32, c_void_p, c_wchar_p
 from pathlib import Path
 
 MAC, WIN = sys.platform == "darwin", sys.platform == "win32"
@@ -111,6 +111,14 @@ def rename_new(src: Path, dst: Path) -> None:
 
 def copy_new(src: Path, dst: Path) -> None:
     """Copy content, dates and attributes. Never writes over `dst`."""
+    if WIN:
+        # The system's own copy keeps the other streams, such as the mark that
+        # a file came from the internet. True: fail when `dst` exists.
+        fn = _windll().kernel32.CopyFileW
+        fn.argtypes, fn.restype = [c_wchar_p, c_wchar_p, c_int], c_int
+        if not fn(str(src), str(dst), True):
+            raise ctypes.WinError()
+        return
     if MAC:
         lib = ctypes.CDLL(None, use_errno=True)
         fn = lib.copyfile
