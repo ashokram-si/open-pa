@@ -60,3 +60,11 @@ On a quiet computer:
 It times an untouched Freefall checkout and this one with the baseline's arguments, then instant commands, undo and stop, and compares them with the limits in [`benchmarks/limits/speed.json`](../benchmarks/limits/speed.json). It refuses to run on a busy computer. The stop time is the brain's part: the Mac app also stops its own input as soon as it sees the keys, which this command does not time.
 
 No result is published here until it has been measured. Open PA's own numbers are not in yet.
+
+## Everyday tasks
+
+```
+.venv/bin/python scripts/bench_everyday.py --runs 3 --out benchmarks/everyday
+```
+
+It runs 20 everyday tasks with files, notes, a browser, settings and a mail draft. For each it records whether it was done, how many questions were asked, whether undo brought everything back, and the time. The current table is **simulated**: stand-in apps and a scripted AI that always writes the right steps. See [`benchmarks/everyday`](../benchmarks/everyday). Runs with a real AI use `--ai`; the run on a real Mac is not built yet.
