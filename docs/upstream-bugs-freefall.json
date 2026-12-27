@@ -724,11 +724,12 @@
    "area": "input",
    "summary": "Background type reports ok though no text arrived",
    "verdict": "present",
-   "evidence": "When the Accessibility insert cannot be confirmed, keys are posted to the process and the step returns ok with via pid-events; nothing reads the field back. Path followed by reading; not run on a real app.",
+   "evidence": "When the Accessibility insert cannot be confirmed, keys are posted to the process and the step returns ok with via pid-events; nothing reads the field back. Path followed by reading; not run on a real app. Still to be tried on a real Mac app.",
    "where": "app/Sources/OpenPAClient/Executor.swift:681",
-   "test": "",
+   "test": "tests/test_refusal_recovery_hints.py::test_input_the_app_dropped_gets_a_new_look_and_counts_as_sent",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed, not confirmed on a device",
+   "commit": "ff2a381"
   },
   {
    "issue": "freefall 264",
@@ -1494,9 +1495,10 @@
    "verdict": "present",
    "evidence": "The end-of-speech silence is a fixed 500 ms for every language. Probe with a 540 ms quiet gap produced two utterances, so a late do-not can arrive after the first part is acted on.",
    "where": "src/openpa/audio/vad.py:46",
-   "test": "",
+   "test": "tests/test_voice_pause_before_negation.py",
    "checked_by": "running a probe or a test",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "9c3690f"
   },
   {
    "issue": "freefall 1028",
@@ -2120,11 +2122,12 @@
    "area": "mac-app",
    "summary": "System Settings sidebar click in Background does nothing, reports ok",
    "verdict": "present",
-   "evidence": "Sidebar rows have no press action and no code selects a row, so the click falls through to posted events and returns ok unchecked; web apps are refused but native ones are not. A refused step also stores no reason in History (Step has no error field). Not run on a real app.",
+   "evidence": "Sidebar rows have no press action and no code selects a row, so the click falls through to posted events and returns ok unchecked; web apps are refused but native ones are not. A refused step also stores no reason in History (Step has no error field). Not run on a real app. Still to be tried on System Settings on a real Mac.",
    "where": "app/Sources/OpenPAClient/Executor.swift:681",
-   "test": "",
+   "test": "tests/test_refusal_recovery_hints.py::test_input_the_app_dropped_gets_a_new_look_and_counts_as_sent",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed, not confirmed on a device",
+   "commit": "ff2a381"
   },
   {
    "issue": "freefall 1307",
@@ -2740,11 +2743,12 @@
    "area": "windows",
    "summary": "Windows frame gets a capture time later than its picture",
    "verdict": "present",
-   "evidence": "captured = now() is taken before grabbing a WGC frame that may have been buffered long before, so an old picture can pass as newer than an action.",
+   "evidence": "captured = now() is taken before grabbing a WGC frame that may have been buffered long before, so an old picture can pass as newer than an action. Still to be tried on a real Windows PC.",
    "where": "clients/core/src/session.rs:442",
-   "test": "",
+   "test": "clients/core/tests/session_fake.rs::a_frame_drawn_before_the_click_and_grabbed_after_it_does_not_show_the_click",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed, not confirmed on a device",
+   "commit": "d5650e7"
   },
   {
    "issue": "freefall 1734",
@@ -2815,11 +2819,12 @@
    "area": "gate",
    "summary": "Curly quotes inside typed text become straight quotes",
    "verdict": "present",
-   "evidence": "A fix was tried and taken back: PowerShell reads curly quotes as quotes, so keeping them hid shell text from the safety gate.",
+   "evidence": "Every curly quote on a command line became a straight one. The gate now reads both forms.",
    "where": "src/openpa/commands.py:224",
-   "test": "tests/test_lines_parity_fixture.py (shows why)",
+   "test": "tests/test_curly_quotes_are_typed_as_written.py",
    "checked_by": "running a probe or a test",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "6d2afb9"
   },
   {
    "issue": "freefall 1774",
@@ -2886,7 +2891,7 @@
    "verdict": "present",
    "evidence": "The unreadable-reply retry and the connection retry are counted apart; a probe made 3 planner calls for one turn.",
    "where": "src/openpa/brain/loop.py:5041",
-   "test": "one retry per turn; no own test",
+   "test": "tests/test_unreadable_reply_retry.py::test_a_turn_gets_one_retry_in_all_whatever_failed_first",
    "checked_by": "running a probe or a test",
    "fix": "fixed",
    "commit": "56aad03"
@@ -3385,9 +3390,10 @@
    "verdict": "present",
    "evidence": "When step_done says done, the held next turn is cancelled whole, so an answer or a question already parsed in it is lost and the task says completed.",
    "where": "src/openpa/brain/loop.py:4989",
-   "test": "",
+   "test": "tests/test_early_done_keeps_the_answer.py",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "5b772c3"
   },
   {
    "issue": "freefall 2034",
@@ -3913,11 +3919,12 @@
    "area": "mac-app",
    "summary": "Owner token can be read from the brain environment",
    "verdict": "present",
-   "evidence": "The token is given in the environment block, which stays readable by other programs of the same user after the brain removed it from os.environ.",
+   "evidence": "The token is given in the environment block, which stays readable by other programs of the same user after the brain removed it from os.environ. The start script openpa.cmd still uses the environment.",
    "where": "app/Sources/OpenPACore/BrainLaunch.swift:105",
-   "test": "",
+   "test": "app/Tests/OpenPAClientTests/BrainProcessTests.swift::ownerTokenGoesOnlyToTheBrainWeStarted; tests/test_owner_token.py::test_without_an_owner_token_no_client_is_the_owner",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "6f6444d"
   },
   {
    "issue": "freefall 2279",
@@ -6503,7 +6510,7 @@
    "verdict": "present",
    "evidence": "shutil.copy to the same file raises SameFileError after the results are written.",
    "where": "src/openpa/bench_live.py:707",
-   "test": "no own test",
+   "test": "tests/test_bench_live.py::test_the_results_may_be_asked_for_where_they_already_are",
    "checked_by": "reading the code",
    "fix": "fixed",
    "commit": "4fe3baf"
@@ -7470,7 +7477,7 @@
    "verdict": "present",
    "evidence": "A repeated inspect of the same area sends the crop twice (images 1,4,2).",
    "where": "src/openpa/brain/loop.py:3152",
-   "test": "no own test",
+   "test": "tests/test_inspect_context.py::test_an_area_looked_at_twice_is_sent_once",
    "checked_by": "running a probe or a test",
    "fix": "fixed",
    "commit": "fbb0447"
@@ -8150,9 +8157,10 @@
    "verdict": "present",
    "evidence": "The second prompt still says \"did not take effect\" though the element table changed after the click; the planner may repeat a good action.",
    "where": "src/openpa/brain/loop.py:5164",
-   "test": "",
+   "test": "tests/test_background_change_behind_a_window.py",
    "checked_by": "running a probe or a test",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "6d1325b"
   },
   {
    "issue": "freefall 3395",
@@ -8602,7 +8610,7 @@
    "verdict": "present",
    "evidence": "startListening connects and starts the microphone without a ready session, and stopListening sends the end to whatever session is there, so audio can reach a session that did not see its start.",
    "where": "app/Sources/OpenPAApp/AppState.swift:1755",
-   "test": "app/Tests/OpenPAAppTests/TalkSessionTests.swift::talkWhileConnectingWaitsInsteadOfRecording",
+   "test": "app/Tests/OpenPAAppTests/TalkSessionTests.swift::talkWhileConnectingRecordsAndConnectsOnce",
    "checked_by": "reading the code",
    "fix": "fixed",
    "commit": "22cf0fd"
@@ -8665,9 +8673,10 @@
    "verdict": "present",
    "evidence": "needs_input is only in the MCP answer, so the Mac app shows a green check for a question.",
    "where": "src/openpa/server/session.py:1289",
-   "test": "",
+   "test": "tests/test_question_is_not_called_completed.py",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "83c6509"
   },
   {
    "issue": "freefall 3443",
