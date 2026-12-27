@@ -792,6 +792,11 @@ impl<T: Transport> Client<T> {
         Ok(())
     }
 
+    /// A confirmation is open: the session waits for the user.
+    pub fn waits_for_user(&self) -> bool {
+        !self.pending.is_empty()
+    }
+
     fn deny_pending(&mut self) -> Result<(), String> {
         let ids: Vec<String> = self.pending.iter().map(|(id, _)| id.clone()).collect();
         for id in ids {

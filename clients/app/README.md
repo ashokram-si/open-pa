@@ -22,7 +22,8 @@ Based on Freefall PR #1706 by sathvik3115 and PR #1979 by sricharan1710 (MIT).
   Consent is written only by the disclosure's own button or the confirm pill.
 - Provider keys live in Windows Credential Manager. The pages can set, remove
   or check a key, never read it back.
-- Turn, time and token limits are the brain's own. The app changes none.
+- Turn, time and token limits are the brain's own. The app changes none. It also
+  gives up after 150 seconds, not counting the time a confirmation waits for you.
 - Drive mode (the real pointer and keyboard) is locked: `DRIVE_VERIFIED` in
   `shell/src/main.rs` becomes true only after it was checked on a real Windows
   desktop. Even then the user must allow it in Settings.

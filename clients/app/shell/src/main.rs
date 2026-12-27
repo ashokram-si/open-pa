@@ -53,7 +53,8 @@ static BLUR_HIDDEN: Mutex<Option<std::time::Instant>> = Mutex::new(None);
 const LINGER: std::time::Duration = std::time::Duration::from_secs(6);
 /// A task may run this long (seconds) before the client gives up. The brain's
 /// own limits (120 s, its turns and tokens) end a run first and say why; this
-/// only bounds a brain that stopped answering.
+/// only bounds a brain that stopped answering. Time spent waiting for the
+/// user's answer to a confirmation does not count.
 const TASK_SECONDS: u64 = 150;
 /// Drive mode moves the real pointer and keyboard and has never run on a real
 /// Windows desktop. It stays locked, whatever the settings file says, until

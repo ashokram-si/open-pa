@@ -513,8 +513,9 @@ pub fn log_lines(prefix: &str, log: impl IntoIterator<Item = String>) -> Vec<Str
 
 /// Answer the brain until the task ends. `Ok` when it is done or the user
 /// pressed Esc twice (their own stop, reported as a line); an error when the
-/// brain stopped it or `budget` ran out. Polls take the remaining budget, so a
-/// huge `--seconds` never overflows an `Instant`.
+/// brain stopped it or `budget` ran out. The time a confirmation is open does
+/// not use up the budget: its own countdown bounds that wait. Polls take the
+/// remaining budget, so a huge `--seconds` never overflows an `Instant`.
 fn wait_for_task<T: Transport>(
     c: &mut Client<T>,
     budget: Duration,
@@ -526,8 +527,16 @@ fn wait_for_task<T: Transport>(
     let mut response: Option<Duration> = None;
     let mut regular = PERIOD;
     let mut last_frame = Duration::ZERO;
+    // The budget grows by every stretch that began with an open confirmation.
+    let mut budget = budget;
+    let mut seen = Duration::ZERO;
+    let mut asking = c.waits_for_user();
     loop {
         let now = elapsed();
+        if asking {
+            budget = budget.saturating_add(now.saturating_sub(seen));
+        }
+        seen = now;
         let remaining = budget.saturating_sub(now);
         if remaining.is_zero() {
             break;
@@ -536,6 +545,7 @@ fn wait_for_task<T: Transport>(
         if c.stopped() {
             return Ok(());
         }
+        asking = c.waits_for_user();
         if let Some(why) = c.audio_error.take() {
             // Nothing was heard, or the brain was busy: the voice session ends here.
             return Err(why);
@@ -571,6 +581,11 @@ fn wait_for_task<T: Transport>(
         }
         // A read can cross both the refresh interval and the task timeout.
         let now = elapsed();
+        if asking {
+            budget = budget.saturating_add(now.saturating_sub(seen));
+        }
+        seen = now;
+        asking = c.waits_for_user();
         if now >= budget {
             break;
         }
@@ -1345,6 +1360,57 @@ mod tests {
         check(&["stopped"], 2, Err("task stopped".into()), 1);
         check(&["active"], 1, Err(TASK_TIMEOUT.into()), 1);
         check(&["active", "done"], 2, Ok(()), 2);
+    }
+
+    #[test]
+    fn an_open_confirmation_does_not_use_up_the_task_time() {
+        use crate::protocol::{encode, ev};
+        use crate::transport::mem_pair;
+        use crate::ui::ConfirmAnswer;
+        use serde_json::json;
+
+        // The question opens at 1 s. The user answers after 300 s, or never.
+        let run = |asked: bool| {
+            let (transport, mut brain) = mem_pair();
+            let mut cfg = ClientConfig::new("test");
+            cfg.confirm = ConfirmPolicy::Ask;
+            let mut c = Client::new(cfg, transport, fakes::backends(None).0);
+            let created = json!({"session": "s_1", "brain": "test"});
+            brain
+                .send_text(encode(ev::SESSION_CREATED, Some("s_1"), 0.0, 1, &created))
+                .unwrap();
+            c.start(Duration::from_secs(1)).unwrap();
+            let now = std::rc::Rc::new(std::cell::Cell::new(0u64));
+            let clock = now.clone();
+            c.set_answer_source(Box::new(move || {
+                if clock.get() < 300 {
+                    return Vec::new();
+                }
+                vec![ConfirmAnswer {
+                    confirm_id: "cf_1".into(),
+                    approved: false,
+                }]
+            }));
+            if asked {
+                let ask = json!({"confirm_id": "cf_1", "summary": "click 1 1", "countdown_s": 600.0});
+                brain
+                    .send_text(encode(ev::CONFIRM_REQUEST, Some("s_1"), 1.0, 2, &ask))
+                    .unwrap();
+            }
+            let tick = now.clone();
+            let outcome = wait_for_task(&mut c, Duration::from_secs(150), move || {
+                tick.set(tick.get() + 1);
+                Duration::from_secs(tick.get())
+            });
+            assert_eq!(outcome, Err(TASK_TIMEOUT.into()));
+            now.get()
+        };
+        // The fake clock moves a second per read, so the end is off by one or two.
+        let ended = run(false);
+        assert!((150..=152).contains(&ended), "{ended}");
+        // 150 s of its own, plus the wait for the answer.
+        let ended = run(true);
+        assert!((445..=455).contains(&ended), "{ended}");
     }
 
     // A transport on the runner's clock. A read advances to the next event
