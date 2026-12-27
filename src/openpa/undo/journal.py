@@ -281,7 +281,8 @@ class Journal:
 
     def expire(self, days: float = KEEP_DAYS, now: float | None = None) -> int:
         """Drop old tasks from the start of the journal. A task is dropped only
-        whole, and never while one of its actions is unfinished."""
+        whole, and never while one of its actions is unfinished. An unknown
+        outcome does not count: nobody may ever answer it."""
         cutoff = (time.time() if now is None else now) - days * 86400
         with self._lock:
             self._db.execute("BEGIN IMMEDIATE")
@@ -289,7 +290,7 @@ class Journal:
                 rows = self._db.execute("SELECT seq, at, action, task, state, hash FROM events ORDER BY seq").fetchall()
                 last = {task: seq for seq, _, _, task, _, _ in rows}
                 state = {aid: st for _, _, aid, _, st, _ in rows}
-                busy = {task for _, _, aid, task, _, _ in rows if state[aid] in OPEN}
+                busy = {task for _, _, aid, task, _, _ in rows if state[aid] in OPEN - {UNKNOWN}}
                 reach, cut, anchor = 0, 0, ""
                 for seq, at, _aid, task, _st, digest in rows:
                     if at >= cutoff or task in busy:

@@ -468,3 +468,44 @@ def test_keys_pressed_into_a_password_field_are_not_kept(monkeypatch, tmp_path):
         assert "Pressed h" not in str(got) and "Pressed u" not in str(got)
 
     run(monkeypatch, tmp_path, body)
+
+
+def test_an_action_never_settled_does_not_keep_everything_for_ever(tmp_path):
+    log = Journal(tmp_path / "undo.sqlite")
+    a = log.prepare("old", "ui.type", j.UNDOABLE, {"before": "private words"})
+    log.mark(a.id, j.RUNNING)
+    log.mark(a.id, j.UNKNOWN)
+    for n in range(3):
+        b = log.prepare(f"t{n}", "ui.type", j.UNDOABLE, {"before": "more private words"})
+        log.mark(b.id, j.RUNNING)
+        log.mark(b.id, j.DONE)
+    log.expire(now=time.time() + 40 * 86400)
+    assert not [r for t in ("old", "t0", "t1", "t2") for r in log.task(t)]
+    log.verify()
+
+
+def test_a_history_set_aside_goes_after_thirty_days(monkeypatch, tmp_path):
+    aside = [tmp_path / f"undo-damaged-20260101-000000-001.sqlite{end}" for end in ("", "-wal")]
+    fresh = tmp_path / "undo-damaged-20261227-000000-001.sqlite"
+    for p in (*aside, fresh):
+        p.write_text("private words")
+    for p in aside:
+        os.utime(p, (time.time() - 40 * 86400,) * 2)
+
+    async def body(a):
+        assert not any(p.exists() for p in aside) and fresh.exists()
+
+    run(monkeypatch, tmp_path, body)
+
+
+def test_rows_expire_while_the_brain_keeps_running(monkeypatch, tmp_path):
+    async def body():
+        hub = make_hub(monkeypatch, tmp_path)
+        async with app(monkeypatch, tmp_path, hub) as a:
+            await a.ask("write it", [['type "one"'], WROTE])
+            later = time.time() + 40 * 86400
+            monkeypatch.setattr("openpa.undo.journal.time.time", lambda: later)
+        async with app(monkeypatch, tmp_path, hub) as b:
+            assert not ui(b)
+
+    asyncio.run(body())

@@ -19,7 +19,7 @@ from ..datadir import UNDO_FILE as FILE_NAME
 from ..private_dir import ensure_private_dir
 from ..redact import MAX_SCAN, redact_value
 from ..typed_text import holds_secret
-from .journal import Journal, JournalTampered
+from .journal import KEEP_DAYS, Journal, JournalTampered
 
 LOCK_NAME = "undo.lock"
 log = logging.getLogger("openpa.undo")
@@ -54,6 +54,7 @@ class UndoService:
         self._opened = False
         self._lock = threading.Lock()
         self._held: int | None = None
+        self._expired = 0.0
 
     def open(self) -> Journal | None:
         """The journal, opened on the first call. None: it can't be kept, and
@@ -70,7 +71,23 @@ class UndoService:
                         f"The undo history can't be saved ({type(exc).__name__}), so nothing can be undone. "
                         "Every change asks you first."
                     )
+            self._expire()
             return self.journal
+
+    def _expire(self) -> None:
+        """Once a day, also in a brain that runs for months: drop what is
+        older than 30 days, and histories that were set aside that long ago."""
+        now = time.time()
+        if self.journal is None or now - self._expired < 86400:
+            return
+        self._expired = now
+        try:
+            self.journal.expire()
+            for path in self.folder.glob("undo-damaged-*.sqlite*"):
+                if now - path.lstat().st_mtime > KEEP_DAYS * 86400:
+                    path.unlink()
+        except Exception as exc:  # noqa: BLE001 - tried again tomorrow
+            log.error("undo journal: %s", type(exc).__name__)
 
     def _open(self) -> None:
         ensure_private_dir(self.folder, str(self.folder))
@@ -80,7 +97,6 @@ class UndoService:
         try:
             journal = Journal(path, is_secret)
             journal.verify()
-            journal.expire()
         except (JournalTampered, sqlite3.DatabaseError, ValueError, KeyError) as exc:
             if isinstance(exc, sqlite3.OperationalError) and not isinstance(exc, JournalTampered):
                 raise  # locked, full or read-only: the history itself is fine

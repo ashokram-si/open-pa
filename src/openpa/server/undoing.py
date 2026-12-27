@@ -246,6 +246,7 @@ class SessionUndo:
         `live`: the Live provider that heard the user and wrote the lines."""
         if not self.wanted:
             return await run()
+        await asyncio.to_thread(self.service.open)  # opened long ago; drops what is too old
         s = self.s
         self.key = self._name(key)
         self.direct, self.sent, self.used, self.remote = direct, {"requests": 0, "screenshots": 0}, None, False
