@@ -425,6 +425,25 @@ final class FakeMac {
         #expect(mac.reader.restore(r, launched: after.launched, known: nil, gate: UndoGate()).outcome == "gone")
     }
 
+    /// After a restart of Open PA only the target can say which copy it was.
+    @Test func afterARestartOnlyTheExactProcessIsAskedToQuit() throws {
+        let mac = FakeMac([])
+        mac.paths["/N.app"] = 50
+        mac.who[50] = ProcessIdentity(pid: 50, startSec: 2000, startUsec: 500_000)
+        mac.bundles[50] = "com.example.notes"
+        mac.onQuit = { mac.who[$0] = nil; mac.paths = [:] }
+        func ask(pid: Int?, started: Double?, path: String = "/N.app") -> String {
+            let t = UndoTarget(app: "App", bundle: "com.example.notes", pid: pid, started: started, role: "AXApplication", identifier: path)
+            return mac.reader.restore(UndoRestore(id: "r", target: t, kind: "app", expect: true, value: false), launched: nil, known: nil, gate: UndoGate()).outcome
+        }
+        #expect(ask(pid: nil, started: nil) == "conflict")
+        #expect(ask(pid: 50, started: nil) == "conflict" && ask(pid: nil, started: 2000.5) == "conflict")
+        #expect(ask(pid: 51, started: 2000.5) == "gone" && ask(pid: 50, started: 1999) == "gone")
+        #expect(ask(pid: 50, started: 2000.5, path: "/Other.app") == "gone")
+        #expect(mac.quits.isEmpty)
+        #expect(ask(pid: 50, started: 2000.5) == "undone" && mac.quits == [50])
+    }
+
     @Test func anAppTheUserOpenedIsNeverClosed() throws {
         let mac = FakeMac([])
         mac.paths["/N.app"] = 41
