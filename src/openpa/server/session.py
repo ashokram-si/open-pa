@@ -89,19 +89,19 @@ class NoUndo:
     def counted(self, decider, _spec):
         return decider
 
-    def count_routed(self, *_):
+    def count_turn(self, *_):
         pass
 
-    def count(self, *_):
-        pass
+    def helping(self, decider, _grounder):
+        return decider
+
+    def speech(self, stt):
+        return stt
 
     def late_result(self, _reply):
         pass
 
     observed = 0
-
-    def heard(self):
-        pass
 
     def pointed(self, pointer):
         return pointer
@@ -1012,7 +1012,7 @@ class Session:
             raise self.speech_error
         self.speech_error = None
         try:
-            return voice_routes.speech(make_stt(self.cfg.stt, self.cfg), self.cfg)
+            return self.undo.speech(voice_routes.speech(make_stt(self.cfg.stt, self.cfg), self.cfg))
         except LocalURLError as exc:  # a local Whisper URL that is not loopback
             self.speech_error = SpeechSetting(LOCAL_URL_SHORT, setting_detail(str(exc), raw_url), key)
         except ValueError as exc:  # an unknown vendor, or an unusable base URL
@@ -1037,7 +1037,6 @@ class Session:
         on-device speech. Nothing is sent anywhere on the fallback path."""
         try:
             speech = self.speech()
-            self.undo.heard()
             return await speech.transcribe(pcm, 24000)
         except AudioTooLong:
             raise
@@ -1087,7 +1086,6 @@ class Session:
             if text is None and early is not None:
                 # Started in the pause before release; None when they spoke
                 # again after it, or it failed: then transcribe it all.
-                self.undo.heard()
                 text = await early.take()
                 if text is not None and self.telemetry:
                     self.telemetry.event("stt_early", wait_ms=round(early.stats.wait_ms, 1))
@@ -2740,7 +2738,7 @@ class Session:
                     except Exception:
                         grounder = None
                 ax = self.ax_query if "ax.query" in self.capabilities else None
-                decider = get_decider(cfg.decider, cfg)
+                decider = self.undo.helping(get_decider(cfg.decider, cfg), grounder)
                 elements = self.elements if self.target_app and not self.local else None
                 resolver = Resolver(ax, grounder, self.ring.newest, chooser=decider, elements=elements, ring=self.ring)
                 agent = LiveAgent(self, backend, resolver, decider, speak=speak)
