@@ -606,7 +606,11 @@ class SessionUndo:
         if reply.get("ok") is True and said.get("outcome") == "failed":
             return j.UNKNOWN, {}  # it says two things
         state = {"done": j.DONE, "failed": j.FAILED}.get(said.get("outcome"), j.UNKNOWN)
-        action = self.journal.get(row)
+        try:
+            action = self.journal.get(row)
+        except Exception as exc:  # noqa: BLE001 - it was sent: how it ended must still be said
+            log.error("undo journal: %s", type(exc).__name__)
+            return state, {}
         if action.klass != j.UNDOABLE:
             return state, {}
         found, after = {}, said.get("after")

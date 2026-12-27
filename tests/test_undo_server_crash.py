@@ -205,6 +205,33 @@ def test_a_full_disk_stops_before_the_app_is_told(monkeypatch, tmp_path):
     asyncio.run(go())
 
 
+def test_a_journal_that_fails_after_the_action_does_not_send_it_again(monkeypatch, tmp_path):
+    async def go():
+        async with app(monkeypatch, tmp_path) as a:
+            real = Journal._append
+
+            def full(self, aid, task, state, info):
+                if state in (j.DONE, j.FAILED, j.UNKNOWN) and "after" in info:
+                    raise sqlite3.OperationalError("database or disk is full")
+                real(self, aid, task, state, info)
+
+            def unreadable(self, aid):
+                raise sqlite3.OperationalError("disk I/O error")
+
+            await a.ask("look", [WROTE])
+
+            async def then(c):
+                if c.get("journal_id"):
+                    monkeypatch.setattr(Journal, "_append", full)
+                    monkeypatch.setattr(Journal, "get", unreadable)
+
+            a.on_command = then
+            await a.ask("write it", [['type "one"'], WROTE])
+            assert a.lines() == ['type "one"'] and a.fields["Title"] == "one"
+
+    asyncio.run(go())
+
+
 STAGES = ["prepare", "confirm", "look again", "command", "restore"]
 
 
