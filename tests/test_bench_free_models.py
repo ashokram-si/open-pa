@@ -11,8 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import bench_free_models as bench  # noqa: E402
 from brain_host import as_brain_host  # noqa: E402
 
-from freefall.providers.base import ProviderError  # noqa: E402
-from freefall.types import Message  # noqa: E402
+from openpa.providers.base import ProviderError  # noqa: E402
+from openpa.types import Message  # noqa: E402
 
 CATALOG = {"input": ["text"], "reasoning_mandatory": True}
 
