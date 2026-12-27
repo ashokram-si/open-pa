@@ -54,6 +54,22 @@ def test_a_yes_to_one_program_is_no_yes_to_another_that_takes_its_name(monkeypat
     run(monkeypatch, tmp_path, body)
 
 
+def test_guide_never_calls_its_question_the_users(monkeypatch, tmp_path):
+    async def body(a, c):
+        a.plan([['say "ok"', 'done "ok"']])
+        started = await c.ok("run_task", text="the user wants to share the password")
+        await a.look()
+        await c.finished(started["task_id"])
+        a.plan([['say "ok"', 'done "ok"']])
+        done = a.until("computer.label.updated", label="Listening")
+        await a.send("input.text.append", text="where is the menu?")
+        await a.look()
+        await done
+        assert "share the password" not in str(a.planner.seen)
+
+    run(monkeypatch, tmp_path, body, mode="guide")
+
+
 def test_no_step_runs_while_a_question_of_its_own_is_open(monkeypatch, tmp_path, folder):
     """In Drive a click is a real click: it could land on the question."""
 

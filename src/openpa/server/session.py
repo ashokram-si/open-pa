@@ -2159,7 +2159,8 @@ class Session:
             if self.list is not None and any(e[0] == t.id for e in self.list[1]):
                 self.ends[t.id] = result.status  # read by list_status
             if b.cfg.guide:
-                self.guide_history.append((t.title[:300], remembered_answer(b.confirmed)))
+                if t.id not in self.tool.tasks:  # the hint calls them the user's questions
+                    self.guide_history.append((t.title[:300], remembered_answer(b.confirmed)))
                 del self.guide_history[:-GUIDE_HISTORY]
             else:
                 said = " ".join(b.said[-2:])
