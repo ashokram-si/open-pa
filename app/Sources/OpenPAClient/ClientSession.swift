@@ -2082,11 +2082,14 @@ public final class ClientSession {
     public func userStop() {
         halt(nack: .escape)
         speechRun += 1
+        let first = !stopped
         stopped = true
         overlay?.model.set(state: .paused, text: Self.stoppedLabel)
+        if first { overlay?.model.say(Self.stoppedHint) }
     }
 
     static let stoppedLabel = "Stopped"
+    static let stoppedHint = "Stopped. Talk or type a request to go on."
 
     /// Cancel pending work, release held input, tell the brain.
     func halt(nack scope: NackScope?) {
