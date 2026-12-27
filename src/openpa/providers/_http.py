@@ -236,6 +236,8 @@ async def sse_json(
         pending: list[str] = []
         async for data in _sse_data(resp, lines):
             if data is DONE:
+                if timing:
+                    timing.ended = True
                 handed_off = True
                 finish_later(resp, lines)
                 return
@@ -256,7 +258,12 @@ async def sse_json(
                 # Only an incomplete first line can continue after a newline.
                 if data is not None and exc.pos == len(raw):
                     pending.append(data)
-                continue
+                    continue
+                if timing is None or timing.first_token_at is None:
+                    continue  # noise before the reply starts
+                # Text is missing here. Skipping it would join the words
+                # around it into a command the model never wrote.
+                raise ProviderError(f"{httpx.URL(url).host} sent a piece of the reply that can't be read") from None
             if isinstance(event, dict):
                 if last is not None and last(event):
                     handed_off = True

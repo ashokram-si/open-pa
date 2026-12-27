@@ -187,6 +187,12 @@ class StreamTiming:
     # The reply stopped at the output token limit (max_tokens): its last
     # line may be cut in the middle, so the loop does not run it.
     truncated: bool = False
+    # The server said the reply is over (a finish reason or an end mark). A
+    # connection that just closes says nothing, so the reply may be cut.
+    ended: bool = False
+
+    def cut_if_not_ended(self) -> None:
+        self.truncated = self.truncated or not self.ended
 
     def mark_headers(self) -> None:
         if self.headers_at is None:
