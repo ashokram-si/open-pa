@@ -590,6 +590,11 @@ class SessionUndo:
             # The user took a while. Look again: a yes is for what was there.
             if line.seen is not None:
                 line.seen = await self.look(line.id, line.item)
+            elif line.item is not None and line.klass != j.FINAL and (late := await self.look(line.id, line.item)):
+                # Nobody knew what it was when it was asked. If it is final,
+                # that yes was for less, and may have been spoken.
+                if classify(line.cmd.verb, line.cmd.args, Facts(**(late["facts"] or {}))) == j.FINAL:
+                    return "changed"
             if not self.approvals.use(line.id, self._print(line)):
                 return "changed"
         elif self.reasons(line):

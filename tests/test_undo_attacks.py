@@ -531,3 +531,82 @@ def test_last_with_a_task_undoes_one_change(monkeypatch, tmp_path):
         assert a.fields["Title"] == "a"
 
     run(monkeypatch, tmp_path, body)
+
+
+def test_a_spoken_yes_to_an_unread_button_does_not_press_send(monkeypatch, tmp_path):
+    """The app was slow the first time, so nobody knew the button's name."""
+
+    async def body(a):
+        button(a, "Send")
+        a.by = "voice"
+
+        async def slow_once(_d):
+            return True if len(a.prepared) == 1 else None
+
+        async def only_once(d):
+            await a.answer(d, len(a.confirms) == 1, "voice")
+            return True
+
+        a.on_prepare, a.on_confirm = slow_once, only_once
+        a.plan([[CLICK], WROTE])
+        over = a.until("computer.safety.finished", timeout=8, withdrawn=True)
+        await a.send("input.text.append", text="press the button")
+        await over
+        assert not a.lines() and ui(a)[0].state == j.FAILED
+
+    run(monkeypatch, tmp_path, body)
+
+
+def test_a_value_that_is_too_long_is_not_called_saved(monkeypatch, tmp_path):
+    async def body(a):
+        a.fields["Title"] = "x" * 100_001
+        await a.ask("write it", [['type "one"'], WROTE])
+        assert a.confirms and ui(a)[0].klass == j.UNSURE
+
+    run(monkeypatch, tmp_path, body)
+
+
+@pytest.mark.parametrize("how", ["read only", "full"])
+def test_a_file_that_cannot_move_stays_and_is_not_called_moved(monkeypatch, tmp_path, home, how):  # noqa: F811
+    async def body(a):
+        folder = home / "Downloads"
+        real = Journal._append
+
+        def full(self, aid, task, state, info):
+            if info.get("kind", "").startswith("file."):
+                raise sqlite3.OperationalError("database or disk is full")
+            real(self, aid, task, state, info)
+
+        if how == "full":
+            monkeypatch.setattr(Journal, "_append", full)
+        else:
+            folder.chmod(0o500)
+        try:
+            await a.ask("rename a.pdf in Downloads", [['rename "~/Downloads/a.pdf" "x.pdf"'], WROTE], timeout=8)
+        finally:
+            folder.chmod(0o700)
+        assert (folder / "a.pdf").exists() and not [r for r in ui(a, "file.") if r.state != j.FAILED]
+
+    go(monkeypatch, tmp_path, body)
+
+
+def test_a_file_swapped_for_a_link_is_not_followed(monkeypatch, tmp_path, home):  # noqa: F811
+    async def body(a):
+        await a.ask("rename a.pdf in Downloads", [['rename "~/Downloads/a.pdf" "x.pdf"'], WROTE])
+        secret = home / "Documents" / "private.pdf"
+        secret.write_text("private")
+        (home / "Downloads" / "x.pdf").unlink()
+        (home / "Downloads" / "x.pdf").symlink_to(secret)
+        assert (await undo(a))["undone"] == 0
+        assert secret.read_text() == "private" and not (home / "Downloads" / "a.pdf").exists()
+
+    go(monkeypatch, tmp_path, body)
+
+
+def test_a_tab_in_typed_text_reaches_another_field(monkeypatch, tmp_path):
+    async def body(a):
+        a.yes = False
+        await a.ask("fill it in", [[r'type "Sam\tSmith"'], WROTE])
+        assert a.confirms and not a.lines()
+
+    run(monkeypatch, tmp_path, body)
