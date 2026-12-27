@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 600" role="img" aria-labelledby="t d">
+<title id="t">Open PA: the assistant that can take it back</title>
+<desc id="d">A paper receipt lists what the assistant did: 47 files tidied, nothing deleted for good. Each line is crossed out and the receipt is stamped UNDONE.</desc>
+<style>
+.h{font-family:"Arial Black","Helvetica Neue",Helvetica,Arial,sans-serif;font-weight:900}
+.s{font-family:"Helvetica Neue",Helvetica,Arial,sans-serif}
+.m{font-family:Menlo,Consolas,"DejaVu Sans Mono",monospace;font-size:19px;fill:#17150f}
+.b{font-weight:700}.e{text-anchor:end}
+.x{stroke:#d3122a;stroke-width:3;stroke-dasharray:420;animation:x 9s infinite}
+.x2{animation-delay:.18s}.x3{animation-delay:.36s}
+.st{transform-origin:905px 452px;animation:s 9s infinite}
+@keyframes x{0%,38%{stroke-dashoffset:420}46%,94%{stroke-dashoffset:0}100%{stroke-dashoffset:420}}
+@keyframes s{0%,52%{opacity:0;transform:scale(1.5)}56%,94%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(1)}}
+@media (prefers-reduced-motion:reduce){.x,.st{animation:none}}
+</style>
+<rect width="1200" height="600" rx="20" fill="#ffd02e"/>
+<text class="h" x="64" y="176" font-size="116" letter-spacing="-5" fill="#17150f">Open PA</text>
+<text class="s" x="70" y="238" font-size="30" font-weight="500" fill="#17150f">The voice assistant that can take it back.</text>
+<g class="h" font-size="50" letter-spacing="-1.5" fill="#17150f">
+<text x="68" y="372">Say it.</text><text x="68" y="434">See it.</text><text x="68" y="496" fill="#d3122a">Undo it.</text></g>
+<text class="s" x="70" y="548" font-size="21" fill="#17150f">For Mac and Windows. Free and open source.</text>
+<path d="M724 40H1120V548l-22 16-22-16-22 16-22-16-22 16-22-16-22 16-22-16-22 16-22-16-22 16-22-16-22 16-22-16-22 16-22-16-22 16-22-16z" fill="#17150f" opacity=".16" transform="translate(9 9)"/>
+<path d="M724 40H1120V548l-22 16-22-16-22 16-22-16-22 16-22-16-22 16-22-16-22 16-22-16-22 16-22-16-22 16-22-16-22 16-22-16-22 16-22-16z" fill="#fffef9"/>
+<text class="m b" x="922" y="86" text-anchor="middle" letter-spacing="5">RECEIPT</text>
+<path d="M752 108H1092" stroke="#17150f" stroke-width="2" stroke-dasharray="7 6"/>
+<text class="m" x="752" y="144">You said</text>
+<text class="m b" x="752" y="172">"Tidy my Downloads"</text>
+<path d="M752 196H1092" stroke="#17150f" stroke-width="2" stroke-dasharray="7 6"/>
+<text class="m" x="752" y="236">PDFs to Documents</text><text class="m e" x="1092" y="236">12</text>
+<text class="m" x="752" y="272">Photos to Pictures</text><text class="m e" x="1092" y="272">31</text>
+<text class="m" x="752" y="308">Installers to Trash</text><text class="m e" x="1092" y="308">4</text>
+<path class="x" d="M748 230H1096"/><path class="x x2" d="M748 266H1096"/><path class="x x3" d="M748 302H1096"/>
+<path d="M752 334H1092" stroke="#17150f" stroke-width="2" stroke-dasharray="7 6"/>
+<text class="m" x="752" y="370">Gone for good</text><text class="m e b" x="1092" y="370">0</text>
+<text class="m b" x="752" y="402">Can be undone</text><text class="m e b" x="1092" y="402">47 of 47</text>
+<g class="st"><g transform="rotate(-8 922 474)"><rect x="794" y="436" width="256" height="76" rx="8" fill="none" stroke="#d3122a" stroke-width="6"/><text class="h" x="922" y="491" font-size="46" letter-spacing="2" text-anchor="middle" fill="#d3122a">UNDONE</text></g></g>
+</svg>
