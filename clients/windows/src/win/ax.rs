@@ -19,16 +19,17 @@ use openpa_client_core::privacy::{AxNode, TargetBinding};
 use openpa_client_core::protocol::AxElement;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::UI::Accessibility::{
-    CUIAutomation, IUIAutomation, IUIAutomationCacheRequest, IUIAutomationElement, IUIAutomationExpandCollapsePattern,
-    IUIAutomationInvokePattern, IUIAutomationLegacyIAccessiblePattern, IUIAutomationSelectionItemPattern,
-    IUIAutomationTogglePattern, IUIAutomationValuePattern, TreeScope_Subtree, UIA_AutomationIdPropertyId,
-    UIA_BoundingRectanglePropertyId, UIA_ClassNamePropertyId, UIA_ControlTypePropertyId, UIA_ExpandCollapsePatternId,
-    UIA_HasKeyboardFocusPropertyId, UIA_HelpTextPropertyId, UIA_InvokePatternId, UIA_IsDialogPropertyId,
-    UIA_IsEnabledPropertyId, UIA_IsOffscreenPropertyId, UIA_IsPasswordPropertyId, UIA_LegacyIAccessiblePatternId,
-    UIA_NamePropertyId, UIA_NativeWindowHandlePropertyId, UIA_PROPERTY_ID, UIA_ProcessIdPropertyId,
-    UIA_SelectionItemPatternId, UIA_TogglePatternId, UIA_ValuePatternId, UIA_WindowIsModalPropertyId,
+    CUIAutomation8, IUIAutomation, IUIAutomation2, IUIAutomationCacheRequest, IUIAutomationElement,
+    IUIAutomationExpandCollapsePattern, IUIAutomationInvokePattern, IUIAutomationLegacyIAccessiblePattern,
+    IUIAutomationSelectionItemPattern, IUIAutomationTogglePattern, IUIAutomationValuePattern, TreeScope_Subtree,
+    UIA_AutomationIdPropertyId, UIA_BoundingRectanglePropertyId, UIA_ClassNamePropertyId, UIA_ControlTypePropertyId,
+    UIA_ExpandCollapsePatternId, UIA_HasKeyboardFocusPropertyId, UIA_HelpTextPropertyId, UIA_InvokePatternId,
+    UIA_IsDialogPropertyId, UIA_IsEnabledPropertyId, UIA_IsOffscreenPropertyId, UIA_IsPasswordPropertyId,
+    UIA_LegacyIAccessiblePatternId, UIA_NamePropertyId, UIA_NativeWindowHandlePropertyId, UIA_PROPERTY_ID,
+    UIA_ProcessIdPropertyId, UIA_SelectionItemPatternId, UIA_TogglePatternId, UIA_ValuePatternId,
+    UIA_WindowIsModalPropertyId,
 };
-use windows::core::BSTR;
+use windows::core::{BSTR, Interface};
 
 use super::probe;
 use crate::uia::{self, Patterns, UiaAct, UiaElement, property};
@@ -133,7 +134,13 @@ impl WinAx {
         // SAFETY: COM is initialized (MTA) by win::init.
         unsafe {
             let uia: IUIAutomation =
-                CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).map_err(err("CUIAutomation"))?;
+                CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER).map_err(err("CUIAutomation"))?;
+            // A frozen app, or a press that opened a dialog, must not hold
+            // the session for the system's 20 s.
+            if let Ok(uia2) = uia.cast::<IUIAutomation2>() {
+                let _ = uia2.SetConnectionTimeout(uia::READ_TIMEOUT_MS);
+                let _ = uia2.SetTransactionTimeout(uia::READ_TIMEOUT_MS);
+            }
             let cache = uia.CreateCacheRequest().map_err(err("cache request"))?;
             for id in property::CACHED {
                 cache.AddProperty(UIA_PROPERTY_ID(id)).map_err(err("cache property"))?;
@@ -325,7 +332,7 @@ impl Accessibility for WinAx {
                     .and_then(|p| p.SetValue(&BSTR::from(v.as_str()))),
             }
         }
-        .map_err(err("act"))?;
+        .map_err(|e| uia::act_error(&act, e.code().0, &e.to_string()))?;
         Ok(act.via())
     }
 }

@@ -254,9 +254,17 @@ DEFAULT_MAX_TURNS = 6
 DRIVE_MAX_TURNS = 10
 
 
+def clean_key(value: str | None) -> str:
+    """A pasted key without the spaces, line end or quotes around it."""
+    value = (value or "").strip()
+    if len(value) > 1 and value[0] == value[-1] and value[0] in "\"'":
+        value = value[1:-1].strip()
+    return value
+
+
 @dataclass
 class Config:
-    provider: str = "openrouter:anthropic/claude-haiku-5.5"  # model_picks.json best overall
+    provider: str = "openrouter:free"  # the user's own free key (free_models.json); the app starts with `routes:`
     decider: str = "openai:gpt-6-luna"
     dry_run: bool = True
 
@@ -384,15 +392,14 @@ class Config:
     # ---- secrets (never stored, read from env at call time) ----
     def api_key(self, vendor: str) -> str | None:
         for name in self.key_envs.get(vendor, []):
-            value = os.environ.get(name)
-            if value:
+            if value := clean_key(os.environ.get(name)):
                 return value
         return None
 
     def api_key_source(self, vendor: str) -> str | None:
         """Name of the env var that supplies the key (never the value)."""
         for name in self.key_envs.get(vendor, []):
-            if os.environ.get(name):
+            if clean_key(os.environ.get(name)):
                 return name
         return None
 
@@ -400,6 +407,12 @@ class Config:
         url = self.base_url_unchecked(vendor)
         if url:
             check_base_url(vendor, url)
+            if vendor == "ollama" and not _is_loopback(urlsplit(url).hostname):
+                # "Ollama" means this computer everywhere in the app.
+                raise ValueError(
+                    "Ollama's address must be on this computer. For an Ollama somewhere else, add it as its own "
+                    "provider: Settings > Models > Ollama on another computer (or openai-compatible with its base URL)"
+                )
         return url
 
     def base_url_unchecked(self, vendor: str) -> str:

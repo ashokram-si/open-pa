@@ -8,6 +8,9 @@ from typing import AsyncIterator, Sequence
 from ._http import sse_json
 from .base import Frame, Message, ProviderError, StreamTiming, ToolSpec
 
+# What an error event after HTTP 200 would have been as a status
+# (platform.claude.com/docs/en/api/errors).
+STREAM_ERRORS = {"rate_limit_error": 429, "api_error": 500, "timeout_error": 504, "overloaded_error": 529}
 API_VERSION = "2023-06-01"
 
 # Claude counts thinking against max_tokens, and Claude 5 models think unless
@@ -59,6 +62,7 @@ def build_payload(model: str, messages: list[Message], images: Sequence[Frame], 
 class AnthropicProvider:
     supports_images = True
     supports_audio_in = False
+    on_request = None
 
     def __init__(self, model: str, api_key: str | None, base_url: str):
         self.model = model
@@ -87,6 +91,7 @@ class AnthropicProvider:
             timing=self.timing,
             base_url=self.base_url,
             model_spec=self.name,
+            before=self.on_request,
             last=lambda ev: ev.get("type") == "message_stop",
         ):
             kind = ev.get("type")
@@ -110,7 +115,8 @@ class AnthropicProvider:
                 if (ev.get("delta") or {}).get("stop_reason") == "max_tokens":
                     self.timing.truncated = True
             elif kind == "error":
-                raise ProviderError(f"Anthropic error: {ev.get('error', {}).get('type', 'unknown')}")
+                name = str(ev.get("error", {}).get("type", "unknown"))
+                raise ProviderError(f"Anthropic error: {name}", status=STREAM_ERRORS.get(name))
             elif kind == "message_stop":
                 self.timing.mark_done()
                 return

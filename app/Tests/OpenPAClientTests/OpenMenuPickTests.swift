@@ -71,6 +71,33 @@ import Testing
         #expect(poster.log.count > before)
     }
 
+    /// NOCA 190: a press that opens a dialog is not answered until the dialog
+    /// closes. The click sent after it landed on the dialog.
+    @Test func aPressTheAppDidNotAnswerIsNeverSentTwice() {
+        let (e, poster, _) = executor(.drive)
+        var presses = 0
+        e.axPerform = { _, _ in presses += 1; return .cannotComplete }
+        e.pressMenuItem = { [unowned e] in e.attempt($0, kAXPressAction) }
+        let out = e.execute(.click(x: 300, y: 300, button: .left, count: 1), mapping: m)
+        #expect(!out.ok && out.error == "sent_without_acknowledgement")
+        #expect(presses == 1 && poster.log.isEmpty)
+        // The next line starts fresh: a plain refusal still falls back.
+        e.pressMenuItem = { _ in false }
+        _ = e.execute(.click(x: 300, y: 300, button: .left, count: 1), mapping: m)
+        #expect(!poster.log.isEmpty)
+    }
+
+    @Test func aPressIsDoneRefusedOrUnanswered() {
+        let e = Executor(mode: .background, poster: RecordingPoster())
+        let node = AXNode.application(pid: 501)
+        e.axPerform = { _, _ in .success }
+        #expect(e.press(node, cursor: nil)?.ok == true)
+        e.axPerform = { _, _ in .actionUnsupported }
+        #expect(e.press(node, cursor: nil) == nil, "surely not pressed: a click may be tried")
+        e.axPerform = { _, _ in .cannotComplete }
+        #expect(e.press(node, cursor: nil)?.error == "sent_without_acknowledgement")
+    }
+
     @Test func withAKeyHeldOrAnotherAppsMenuNothingIsPressed() {
         let (e, _, presses) = executor(.drive)
         #expect(e.execute(.hold(key: "shift"), mapping: m).ok)

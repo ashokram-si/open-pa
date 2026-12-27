@@ -124,6 +124,7 @@ def _key_vendor(spec: str) -> str | None:
         "heuristic",
         "none",
         "fake",
+        "routes",  # the user's list: each provider says itself when its key is missing
         "off",  # push to talk turned off (audio/stt.py OffSTT)
         "nemotron",
         "ollama",
@@ -1025,6 +1026,7 @@ async def _run_async(args, cfg: Config) -> int:
     from .decide import get_decider
     from .providers import get_provider
     from .providers._http import aclose_all
+    from .providers.routed import session_config
     from .safety import KillSwitch, SafetyGate, terminal_confirm
     from .safety.acting import held
     from .tasks import Task, TaskStore, queue
@@ -1037,6 +1039,7 @@ async def _run_async(args, cfg: Config) -> int:
     mode = "LIVE" if live else "dry-run (nothing is injected)"
     out(f"openpa {__version__} | mode={mode} | session {tele.session_id}")
 
+    cfg = session_config(cfg)
     provider = get_provider(cfg.provider, cfg)
     for note in cfg.kept_local:
         out(f"note: {note}")
@@ -1641,10 +1644,23 @@ def cmd_bench(args) -> int:
 
 # ---------------------------------------------------------------------- models
 def cmd_models(args) -> int:
-    """Public model list of OpenRouter or Vercel AI Gateway, no key sent."""
+    """Public model list of OpenRouter or Vercel AI Gateway, no key sent; or the
+    models the user's ChatGPT plan offers, through their Codex CLI."""
     from . import catalog
 
     cfg = _config_from_args(args)
+    if getattr(args, "login_status", False):
+        if args.catalog_vendor != "chatgpt":
+            print("--login-status requires --provider chatgpt", file=sys.stderr)
+            return 2
+        from .providers import chatgpt
+
+        codex = chatgpt.find_codex(cfg)
+        status = chatgpt.login_status(codex) if codex else "missing"
+        print(json.dumps(status) if args.json else status)
+        return 0
+    if args.catalog_vendor == "chatgpt":
+        return _chatgpt_models(cfg, args)
     try:
         cat = catalog.load(args.catalog_vendor, cfg, refresh=args.refresh)
     except (catalog.CatalogError, ValueError) as exc:
@@ -1665,6 +1681,26 @@ def cmd_models(args) -> int:
         print(f"  {cat.vendor}:{m.id:<48} {caps:<13}{mark}")
     if not args.vision or not args.tools:
         print(f"Open PA needs both: openpa models --provider {cat.vendor} --vision --tools")
+    return 0
+
+
+def _chatgpt_models(cfg, args) -> int:
+    from .providers import chatgpt
+
+    try:
+        models = asyncio.run(chatgpt.list_models(cfg))
+    except Exception as exc:  # not installed, not signed in, or the app-server failed
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    if args.vision:
+        models = [m for m in models if m["vision"]]
+    if args.json:
+        print(json.dumps({"vendor": "chatgpt", "models": models}, indent=1))
+        return 0
+    print(f"ChatGPT plan models: {len(models)}")
+    for m in models:
+        caps = "images" if m["vision"] else "-"
+        print(f"  chatgpt:{m['id']:<28} {m['name']:<24} {caps:<7}{'  default' if m['default'] else ''}")
     return 0
 
 
@@ -1710,7 +1746,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     r = sub.add_parser("run", help="run the agent loop")
     common(r)
-    r.add_argument("--provider", help="vendor:model, e.g. openrouter:anthropic/claude-haiku-5.5")
+    r.add_argument("--provider", help="vendor:model, e.g. openrouter:free, or routes: for your own list")
     r.add_argument(
         "--decider",
         help="local | openai:gpt-6-luna | gemini-decision[:gemini-decision-2] | structured:<provider> | jev | nemotron",
@@ -1750,9 +1786,13 @@ def build_parser() -> argparse.ArgumentParser:
     d.add_argument("--stt-language", metavar="CODE", help=STT_LANGUAGE_HELP)
     d.set_defaults(func=cmd_doctor)
 
-    m = sub.add_parser("models", help="list a provider's public models (OpenRouter, Vercel AI Gateway); no key is sent")
+    m = sub.add_parser(
+        "models",
+        help="list a provider's models: OpenRouter or Vercel AI Gateway (public, no key is sent), or your ChatGPT plan's",
+    )
     m.add_argument("--config", help="TOML config path")
-    m.add_argument("--provider", dest="catalog_vendor", required=True, choices=["openrouter", "vercel"])
+    m.add_argument("--provider", dest="catalog_vendor", required=True, choices=["openrouter", "vercel", "chatgpt"])
+    m.add_argument("--login-status", action="store_true", help="check ChatGPT plan sign-in without listing models")
     m.add_argument("--vision", action="store_true", help="only models that take images")
     m.add_argument("--tools", action="store_true", help="only models that call tools")
     m.add_argument("--json", action="store_true", help="machine-readable output (for the app's model picker)")

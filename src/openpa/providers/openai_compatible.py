@@ -51,6 +51,7 @@ class OpenAICompatibleProvider:
     supports_images = True
     supports_audio_in = False
     vendor = "openai-compatible"
+    on_request = None
 
     def __init__(
         self,
@@ -108,16 +109,21 @@ class OpenAICompatibleProvider:
             timing=self.timing,
             base_url=self.base_url,
             model_spec=self.name,
+            before=self.on_request,
         ):
-            if "error" in ev:
+            if ev.get("error"):  # some servers add an empty one to good events
                 err = ev["error"]
-                msg = err.get("message", "") if isinstance(err, dict) else str(err)
-                raise ProviderError(f"{self.vendor} error: {redact_provider_text(msg)[:200]}")
+                msg = str(err.get("message") or "") if isinstance(err, dict) else str(err)
+                # An error after HTTP 200 carries its status in the event (OpenRouter).
+                code = err.get("code") if isinstance(err, dict) else None
+                status = code if type(code) is int and 400 <= code <= 599 else None
+                raise ProviderError(f"{self.vendor} error: {redact_provider_text(msg)[:200]}", status=status)
             for choice in ev.get("choices") or []:
                 text = (choice.get("delta") or {}).get("content")
                 if text:
                     self.timing.mark_token()
                     yield text
+                self.timing.ended = self.timing.ended or bool(choice.get("finish_reason"))
                 if choice.get("finish_reason") == "length":
                     self.timing.truncated = True
             usage = ev.get("usage")
@@ -127,6 +133,7 @@ class OpenAICompatibleProvider:
                 cost = usage.get("cost")
                 if isinstance(cost, (int, float)) and not isinstance(cost, bool) and cost >= 0:
                     self.timing.cost_usd = float(cost)
+        self.timing.cut_if_not_ended()
         self.timing.mark_done()
 
 

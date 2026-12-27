@@ -1,0 +1,117 @@
+## 10:43:02 load { 16.95 15.94 11.23 } procs        0
+## bench_speed.py --label local-zero --runs 20 --stt-ms 0 --ttft-ms 0 --decide-ms 0 --jitter 0 --endpoint release:0
+brain from ./freefall/src/freefall
+search 1: ok state=done endpoint=-39 feedback=-34 action=10 answer=None done=167 turns=1 frames=3
+search 2: ok state=done endpoint=-39 feedback=-36 action=8 answer=None done=164 turns=1 frames=3
+search 3: ok state=done endpoint=-39 feedback=-37 action=6 answer=None done=161 turns=1 frames=3
+search 4: ok state=done endpoint=-39 feedback=-37 action=7 answer=None done=162 turns=1 frames=3
+search 5: ok state=done endpoint=-39 feedback=-36 action=8 answer=None done=165 turns=1 frames=3
+search 6: ok state=done endpoint=-37 feedback=-16 action=29 answer=None done=186 turns=1 frames=3
+search 7: ok state=done endpoint=-39 feedback=-36 action=7 answer=None done=162 turns=1 frames=3
+search 8: ok state=done endpoint=-39 feedback=-37 action=7 answer=None done=162 turns=1 frames=3
+search 9: ok state=done endpoint=-39 feedback=-37 action=7 answer=None done=162 turns=1 frames=3
+search 10: ok state=done endpoint=-39 feedback=-37 action=7 answer=None done=162 turns=1 frames=3
+search 11: ok state=done endpoint=-39 feedback=-37 action=7 answer=None done=161 turns=1 frames=3
+search 12: ok state=done endpoint=-39 feedback=-37 action=6 answer=None done=162 turns=1 frames=3
+search 13: ok state=done endpoint=-39 feedback=-37 action=7 answer=None done=162 turns=1 frames=3
+search 14: ok state=done endpoint=-39 feedback=-37 action=7 answer=None done=162 turns=1 frames=3
+search 15: ok state=done endpoint=-39 feedback=-37 action=6 answer=None done=161 turns=1 frames=3
+search 16: ok state=done endpoint=-39 feedback=-37 action=7 answer=None done=161 turns=1 frames=3
+search 17: ok state=done endpoint=-39 feedback=-37 action=7 answer=None done=162 turns=1 frames=3
+search 18: ok state=done endpoint=-39 feedback=-37 action=7 answer=None done=162 turns=1 frames=3
+search 19: ok state=done endpoint=-39 feedback=-37 action=7 answer=None done=162 turns=1 frames=3
+search 20: ok state=done endpoint=-39 feedback=-37 action=6 answer=None done=161 turns=1 frames=4
+answer 1: ok state=done endpoint=-39 feedback=-36 action=None answer=-25 done=66 turns=1 frames=2
+answer 2: ok state=done endpoint=-39 feedback=-37 action=None answer=-25 done=64 turns=1 frames=2
+answer 3: ok state=done endpoint=-39 feedback=-37 action=None answer=-25 done=64 turns=1 frames=2
+answer 4: ok state=done endpoint=-39 feedback=-37 action=None answer=-26 done=63 turns=1 frames=2
+answer 5: ok state=done endpoint=-39 feedback=-36 action=None answer=-25 done=65 turns=1 frames=2
+answer 6: ok state=done endpoint=-39 feedback=-36 action=None answer=-25 done=65 turns=1 frames=2
+answer 7: ok state=done endpoint=-39 feedback=-34 action=None answer=-24 done=66 turns=1 frames=2
+answer 8: ok state=done endpoint=-39 feedback=-37 action=None answer=-26 done=64 turns=1 frames=2
+answer 9: ok state=done endpoint=-39 feedback=-37 action=None answer=-26 done=64 turns=1 frames=2
+answer 10: ok state=done endpoint=-39 feedback=-37 action=None answer=-26 done=63 turns=1 frames=2
+answer 11: ok state=done endpoint=-39 feedback=-37 action=None answer=-26 done=63 turns=1 frames=2
+answer 12: ok state=done endpoint=-39 feedback=-37 action=None answer=-26 done=64 turns=1 frames=2
+answer 13: ok state=done endpoint=-39 feedback=-36 action=None answer=-25 done=65 turns=1 frames=2
+answer 14: ok state=done endpoint=-39 feedback=-36 action=None answer=-25 done=65 turns=1 frames=2
+answer 15: ok state=done endpoint=-39 feedback=-35 action=None answer=-22 done=71 turns=1 frames=2
+answer 16: ok state=done endpoint=-40 feedback=-37 action=None answer=-26 done=67 turns=1 frames=2
+answer 17: ok state=done endpoint=-39 feedback=-37 action=None answer=-27 done=61 turns=1 frames=2
+answer 18: ok state=done endpoint=-39 feedback=-37 action=None answer=-25 done=64 turns=1 frames=2
+answer 19: ok state=done endpoint=-39 feedback=-37 action=None answer=-26 done=64 turns=1 frames=2
+answer 20: ok state=done endpoint=-40 feedback=-37 action=None answer=-27 done=61 turns=1 frames=2
+scroll 1: ok state=done endpoint=-19 feedback=22 action=44 answer=None done=197 turns=0 frames=0
+scroll 2: ok state=done endpoint=-20 feedback=22 action=43 answer=None done=197 turns=0 frames=0
+scroll 3: ok state=done endpoint=-19 feedback=22 action=43 answer=None done=197 turns=0 frames=0
+scroll 4: ok state=done endpoint=-19 feedback=22 action=43 answer=None done=197 turns=0 frames=0
+scroll 5: ok state=done endpoint=-19 feedback=22 action=43 answer=None done=197 turns=0 frames=0
+scroll 6: ok state=done endpoint=-19 feedback=22 action=43 answer=None done=196 turns=0 frames=0
+scroll 7: ok state=done endpoint=-19 feedback=22 action=43 answer=None done=197 turns=0 frames=0
+scroll 8: ok state=done endpoint=-19 feedback=22 action=43 answer=None done=197 turns=0 frames=0
+scroll 9: ok state=done endpoint=-19 feedback=22 action=43 answer=None done=197 turns=0 frames=0
+scroll 10: ok state=done endpoint=-19 feedback=23 action=44 answer=None done=198 turns=0 frames=0
+scroll 11: ok state=done endpoint=-19 feedback=22 action=43 answer=None done=197 turns=0 frames=0
+scroll 12: ok state=done endpoint=-20 feedback=22 action=43 answer=None done=197 turns=0 frames=0
+scroll 13: ok state=done endpoint=-19 feedback=22 action=43 answer=None done=197 turns=0 frames=0
+scroll 14: ok state=done endpoint=-19 feedback=22 action=43 answer=None done=197 turns=0 frames=0
+scroll 15: ok state=done endpoint=-20 feedback=22 action=43 answer=None done=197 turns=0 frames=0
+scroll 16: ok state=done endpoint=-19 feedback=22 action=43 answer=None done=197 turns=0 frames=0
+scroll 17: ok state=done endpoint=-19 feedback=22 action=43 answer=None done=196 turns=0 frames=0
+scroll 18: ok state=done endpoint=-19 feedback=24 action=45 answer=None done=204 turns=0 frames=0
+scroll 19: ok state=done endpoint=-19 feedback=22 action=44 answer=None done=197 turns=0 frames=0
+scroll 20: ok state=done endpoint=-19 feedback=22 action=43 answer=None done=197 turns=0 frames=0
+find 1: ok state=done endpoint=-19 feedback=-17 action=27 answer=None done=1530 turns=1 frames=3
+find 2: ok state=done endpoint=-19 feedback=-18 action=26 answer=None done=1530 turns=1 frames=3
+find 3: ok state=done endpoint=-19 feedback=-14 action=29 answer=None done=1537 turns=1 frames=3
+find 4: ok state=done endpoint=-19 feedback=-17 action=25 answer=None done=1529 turns=1 frames=3
+find 5: ok state=done endpoint=-19 feedback=-17 action=27 answer=None done=1533 turns=1 frames=3
+find 6: ok state=done endpoint=-19 feedback=-17 action=27 answer=None done=1531 turns=1 frames=3
+find 7: ok state=done endpoint=-20 feedback=-17 action=27 answer=None done=1536 turns=1 frames=3
+find 8: ok state=done endpoint=-19 feedback=-14 action=29 answer=None done=1539 turns=1 frames=3
+find 9: ok state=done endpoint=-19 feedback=-13 action=31 answer=None done=1535 turns=1 frames=3
+find 10: ok state=done endpoint=-19 feedback=-17 action=26 answer=None done=1530 turns=1 frames=3
+find 11: ok state=done endpoint=-19 feedback=-17 action=27 answer=None done=1538 turns=1 frames=3
+find 12: ok state=done endpoint=-19 feedback=-17 action=27 answer=None done=1530 turns=1 frames=3
+find 13: ok state=done endpoint=-19 feedback=-17 action=27 answer=None done=1531 turns=1 frames=3
+find 14: ok state=done endpoint=-19 feedback=-17 action=27 answer=None done=1530 turns=1 frames=3
+find 15: ok state=done endpoint=-19 feedback=-17 action=27 answer=None done=1530 turns=1 frames=3
+find 16: ok state=done endpoint=-19 feedback=-17 action=26 answer=None done=1530 turns=1 frames=3
+find 17: ok state=done endpoint=-19 feedback=-17 action=27 answer=None done=1531 turns=1 frames=3
+find 18: ok state=done endpoint=-19 feedback=-17 action=27 answer=None done=1531 turns=1 frames=3
+find 19: ok state=done endpoint=-19 feedback=-17 action=27 answer=None done=1530 turns=1 frames=3
+find 20: ok state=done endpoint=-19 feedback=-17 action=27 answer=None done=1535 turns=1 frames=3
+click 1: ok state=done endpoint=-19 feedback=-17 action=27 answer=None done=183 turns=1 frames=4
+click 2: ok state=done endpoint=-19 feedback=-17 action=28 answer=None done=182 turns=1 frames=4
+click 3: ok state=done endpoint=-19 feedback=-17 action=27 answer=None done=182 turns=1 frames=4
+click 4: ok state=done endpoint=-19 feedback=-17 action=27 answer=None done=182 turns=1 frames=4
+click 5: ok state=done endpoint=-19 feedback=-17 action=27 answer=None done=182 turns=1 frames=4
+click 6: ok state=done endpoint=-19 feedback=-17 action=27 answer=None done=182 turns=1 frames=4
+click 7: ok state=done endpoint=-19 feedback=-17 action=27 answer=None done=182 turns=1 frames=4
+click 8: ok state=done endpoint=-19 feedback=-17 action=27 answer=None done=182 turns=1 frames=4
+click 9: ok state=done endpoint=-19 feedback=-17 action=28 answer=None done=183 turns=1 frames=4
+click 10: ok state=done endpoint=-19 feedback=-17 action=27 answer=None done=182 turns=1 frames=4
+click 11: ok state=done endpoint=-19 feedback=-17 action=27 answer=None done=182 turns=1 frames=4
+click 12: ok state=done endpoint=-19 feedback=-17 action=27 answer=None done=182 turns=1 frames=4
+click 13: ok state=done endpoint=-19 feedback=-10 action=33 answer=None done=187 turns=1 frames=4
+click 14: ok state=done endpoint=-19 feedback=-17 action=27 answer=None done=184 turns=1 frames=4
+click 15: ok state=done endpoint=-19 feedback=-11 action=35 answer=None done=209 turns=1 frames=4
+click 16: ok state=done endpoint=-19 feedback=-15 action=29 answer=None done=188 turns=1 frames=4
+click 17: ok state=done endpoint=-19 feedback=-16 action=28 answer=None done=183 turns=1 frames=4
+click 18: ok state=done endpoint=-19 feedback=-17 action=27 answer=None done=182 turns=1 frames=4
+click 19: ok state=done endpoint=-19 feedback=-17 action=26 answer=None done=181 turns=1 frames=4
+click 20: ok state=done endpoint=-19 feedback=0 action=44 answer=None done=221 turns=1 frames=4
+
+Simulator run with a stub model: Freefall's own overhead, not model speed.
+local-zero: 20 runs per scenario, seed 1, endpoint release:0, ttft 0 ms, stt 0 ms, decision 0 ms, jitter 0.00
+machine: Apple M5 Pro, Darwin 27.3.0, Python 3.12.13
+date: 2026-12-27
+ms from the end of speech
+| scenario | endpoint p50 / p95 | feedback p50 / p95 | pointer p50 / p95 | action p50 / p95 | answer p50 / p95 | done p50 / p95 | planner calls | frames to model | success |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| search | -39 / -39 | -37 / -33 | -14 / -10 | 7 / 11 | - | 162 / 168 | 1.0 | 3.0 | 20/20 |
+| answer | -39 / -39 | -37 / -35 | - | - | -26 / -24 | 64 / 67 | 1.0 | 2.0 | 20/20 |
+| scroll | -19 / -19 | 22 / 23 | 22 / 23 | 43 / 44 | - | 197 / 198 | 0.0 | 0.0 | 20/20 |
+| find | -19 / -19 | -17 / -14 | - | 27 / 29 | - | 1531 / 1538 | 1.0 | 3.0 | 20/20 |
+| click | -19 / -19 | -17 / -9 | 6 / 14 | 27 / 35 | - | 182 / 210 | 1.0 | 4.0 | 20/20 |
+exit 0 load { 6.43 10.93 10.05 }

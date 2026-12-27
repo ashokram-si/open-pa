@@ -15,12 +15,39 @@ Open PA started from these files, then renamed and changed them. The git history
 
 Comments such as "public #831" refer to issues and pull requests in the Freefall repository, not in Open PA's.
 
+## Freefall pull requests #1706 and #1979
+
+- Source: https://github.com/walidboulanouar/freefall/pull/1706 by sathvik3115 and https://github.com/walidboulanouar/freefall/pull/1979 by sricharan1710, not merged there
+- Copyright: Copyright (c) 2026 their authors and the Freefall contributors
+- Licence: MIT, the same text as [LICENSES/Freefall-MIT.txt](LICENSES/Freefall-MIT.txt)
+- Used in: `clients/app/` (the Windows desktop app), `clients/core/src/ui.rs` and `clients/core/tests/ui_fake.rs`
+
+Smaller parts of them are in `clients/core/src/runner.rs`, `clients/core/src/session.rs`, `src/openpa/cli.py` and `src/openpa/providers/chatgpt.py`.
+
 ## Voice-control-agent (a fork of Freefall)
 
 - Source: https://github.com/aievolutionpl/Voice-control-agent, file `src/freefall/act/windows.py`
 - Copyright: Copyright (c) 2026 Freefall contributors
 - Licence: MIT, the same text as [LICENSES/Freefall-MIT.txt](LICENSES/Freefall-MIT.txt)
 - Used in: `clients/windows/src/keys.rs` (virtual-key table, extended keys, pointer mapping, Unicode typing, wheel range check)
+
+## OpenJarvis
+
+- Source: https://github.com/open-jarvis/OpenJarvis, commit `d5ec4b29e72056fb3f965e0697651de50f9911b4`, file `src/openjarvis/core/config.py`
+- Copyright: Copyright 2025 The OpenJarvis Authors
+- Licence: Apache-2.0, full text in [LICENSES/OpenJarvis-Apache-2.0.txt](LICENSES/OpenJarvis-Apache-2.0.txt)
+- Used in: `src/openpa/ollama.py` (reading this computer's memory, and how much of it a model may take)
+
+Changed: other systems and graphics cards left out, no PowerShell on Windows, our own list of models.
+
+## Open Ultron
+
+- Source: https://github.com/codeWithNitish01/OpenUltron, commit `f412cac82da8606dc847585bc82100722e0edec4`, file `src/ultron/first_run.py`
+- Copyright: Ultron (Open Ultron) Copyright 2026 Nitish (https://github.com/codeWithNitish01); it is a derivative of OpenJarvis, Copyright 2025 The OpenJarvis Authors
+- Licence: Apache-2.0, the same text as [LICENSES/OpenJarvis-Apache-2.0.txt](LICENSES/OpenJarvis-Apache-2.0.txt)
+- Used in: `src/openpa/ollama.py` (listing Ollama's models and downloading one with progress)
+
+Changed: async with cancel, this computer only, cloud models left out, and a download needs the user's yes to its size.
 
 ## Unicode Character Database
 
@@ -60,4 +87,6 @@ The licence is the one its maker gives the model. The two `onnx-community` repos
 
 ## Packages fetched at build time
 
-Python packages are pinned in `scripts/brain-lock.txt` and `scripts/brain-lock-windows.txt`, and Rust crates in `clients/Cargo.lock`. They are not copied into this repository. Each keeps its own licence.
+Python packages are pinned in `scripts/brain-lock.txt` and `scripts/brain-lock-windows.txt`, Rust crates in `clients/Cargo.lock` and `clients/app/shell/Cargo.lock`, and npm packages in `clients/app/ui/package-lock.json`. They are not copied into this repository. Each keeps its own licence.
+
+The Windows app ships their licence texts in `APP_LICENCES.txt`, which `scripts/app_licences.py` collects when the app is built. A few packages include no licence file; `LICENSES/no-text.txt` lists them, and the build adds the text of the licence each one names.

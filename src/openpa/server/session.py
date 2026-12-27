@@ -29,6 +29,7 @@ from ..clock import SessionClock
 from ..commands import MAX_TYPE_CHARS, quote
 from ..decide import Question, get_decider
 from ..providers import get_provider
+from ..providers.routed import session_config
 from ..redact import describe_error, error_text, redact, redact_value
 from ..safety.acting import AgentActing, LockUnavailable
 from ..safety import egress
@@ -37,6 +38,7 @@ from ..typed_text import remember as remember_typed
 from ..typed_text import scrub as scrub_typed
 from ..elements import ElementStore
 from ..types import Frame
+from . import providers_api
 
 # The task path: the safety gate's rules, the planner loop, the speech and
 # model HTTP clients, image decoding. A session answers session.created
@@ -122,7 +124,7 @@ DRIVE_TURNED_OFF = "Drive was turned off before this task was done. Left undone:
 GUIDE_HISTORY = 6  # earlier question/answer pairs a Guide follow-up sees
 # Planners with a local process to start before the first request (Codex's
 # app-server). HTTP providers already reuse one pooled connection.
-WARM_VENDORS = {"chatgpt", "codex"}
+WARM_VENDORS = {"chatgpt", "codex", "routes"}
 TASK_HISTORY = 6  # earlier requests and how they ended, for follow-ups ("that game", "under that")
 HISTORY_TTL_S = 30 * 60  # an earlier task is context for half an hour
 MAX_MEMORY_CHARS = 2000
@@ -354,6 +356,8 @@ def failure_message(result) -> str:
         # text the model typed: never echoed to the overlay, History or log.
         # Its stuck_reason is plain words with no typed text.
         text = "Stopped: " + (getattr(result, "stuck_reason", "") or "the same actions kept repeating without progress")
+    elif result.status == "paused":
+        text = reason
     elif result.status == "stopped":
         text = "Task stopped" + (f": {result.summary}" if result.summary and result.summary != "stopped" else "")
     else:
@@ -398,7 +402,8 @@ class Session:
             load_task_modules()
         self.ws = ws
         self.local = ws is None
-        self.cfg = cfg
+        self.cfg = cfg = session_config(cfg)
+        self.providers = providers_api.ProvidersApi(self)
         self.id = "s_" + uuid.uuid4().hex
         self.clock = SessionClock()
         self.ring = FrameRing(cfg.ring_size)
@@ -1297,6 +1302,8 @@ class Session:
                     else:
                         self.stopped.discard(key)
                     await self.publish_tasks()
+            case kind if kind in providers_api.EVENTS:
+                await self.providers.handle(kind, d)
             case _:
                 raise ValueError("unknown event")
 
@@ -1592,6 +1599,8 @@ class Session:
             raise
         if carry is not None:
             b.carry_sends(carry)
+        if routine is None:
+            self.providers.resume(b, self.tasks.get(key).title if key else text)
         t = self.tasks.activate(key) if key else self.tasks.add(text, activate=True)
         if user:
             self.user_tasks.add(t.id)
@@ -1886,6 +1895,7 @@ class Session:
                 await self.fresh(allow_held=True)
                 self.planning = b
                 try:
+                    await self.providers.warn(b)
                     if routine is None:
                         result = await b.run(t.title)
                     else:
@@ -1937,6 +1947,8 @@ class Session:
                     candidate = b.recording.candidate(result.status)
             else:
                 message = failure_message(result)
+                if result.status == "paused":
+                    self.providers.keep(b, t.title, result.progress)
                 if result.status == "timeout" or timed_out(result.error or ""):
                     message = with_hint(message, slow_local_hint(self.cfg, self.platform))
                 self.tasks.note(failure_note(result, message), t.id)
@@ -2737,6 +2749,7 @@ class Session:
         # A task list must not start its next task while the session closes
         # (the provider warm-up below can take a moment): it reads this.
         self.closing = True
+        self.providers.close()
         for future in list(self.pending.values()):
             if not future.done():
                 future.set_result(None)
