@@ -17,6 +17,7 @@ import os
 import re
 import stat
 import sys
+import unicodedata
 import uuid
 from collections.abc import Iterable
 from pathlib import Path
@@ -250,6 +251,15 @@ class FileActions:
         _relocate(dst, src, now, part)
         if action.kind == "file.trash":
             osfile.forget_trash_record(dst)
+
+    def touches(self, action: Action) -> list[tuple]:
+        """Paths, in one case and one Unicode form, as the disk compares them."""
+        paths = [action.data.get(k) for k in ("src", "dst")]
+        return [
+            ("file", *(unicodedata.normalize("NFC", part).casefold() for part in Path(str(p)).parts))
+            for p in paths
+            if p
+        ]
 
     # -- what really happened
 
