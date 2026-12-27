@@ -94,7 +94,7 @@ enum OverlayDemo {
             at(3.0) { m.setLabel("Working", detail: "Typing in Search"); m.fly(to: field) }
             at(4.4) { card.query = "Jev"; m.fly(to: button) }
             at(5.6) { m.requestConfirm(id: "demo", summary: "Press Search", countdown: 3) }
-            m.onConfirm = { _, ok in
+            m.onConfirm = { _, ok, _ in
                 if ok {
                     card.result = "Results for Jev"
                     m.set(state: .done)

@@ -69,6 +69,12 @@ public final class BuddyModel: ObservableObject {
         /// or move Open PA did not post, cleared when the pointer leaves or
         /// Open PA moves it. A click on Now needs `pointerRest` of it.
         public var restStart: Double?
+        /// What the card names: set when the brain says what it is about.
+        public var ask: ConfirmAsk?
+        /// Shown on the card after an answer that did not count.
+        public var note: String?
+        /// Shown as a card with every detail instead of the one-line pill.
+        public var isCard: Bool { ask?.showsCard ?? false }
         public func remaining(at time: Double) -> Double {
             let paused = pausedFor + (hoverStart.map { time - $0 } ?? 0)
             return max(0, total - (time - start - paused))
@@ -79,6 +85,31 @@ public final class BuddyModel: ObservableObject {
         /// rested on it `pointerRest`. The pill dims Now until then.
         public func armed(at time: Double) -> Bool {
             time - start >= BuddyModel.approveSettle && restStart.map { time - $0 >= BuddyModel.pointerRest } ?? false
+        }
+    }
+
+    /// The exact action a question is about, and how it may be answered.
+    public struct ConfirmAsk: Equatable {
+        public var action: String
+        public var target: String
+        public var content: String
+        public var cantBeUndone: Bool
+        public var acceptsVoice: Bool
+        public var showsCard: Bool { cantBeUndone || !acceptsVoice || !target.isEmpty || !content.isEmpty }
+
+        public init(action: String, target: String = "", content: String = "", cantBeUndone: Bool, acceptsVoice: Bool) {
+            self.action = action
+            self.target = target
+            self.content = content
+            self.cantBeUndone = cantBeUndone
+            self.acceptsVoice = acceptsVoice && !cantBeUndone
+        }
+
+        /// nil for an older brain, which names nothing: the pill shows its summary.
+        public init?(_ r: ConfirmRequest) {
+            guard r.action_class != nil else { return nil }
+            self.init(action: r.action.flatMap { $0.isEmpty ? nil : $0 } ?? r.summary, target: r.target ?? "", content: r.content ?? "",
+                      cantBeUndone: r.cantBeUndone, acceptsVoice: r.acceptsVoice)
         }
     }
 
@@ -179,7 +210,8 @@ public final class BuddyModel: ObservableObject {
         return micLevel > Self.quietLevel || bubble != nil || confirm != nil || burstStart != nil || !ink.isEmpty
     }
     public var onStop: (() -> Void)?
-    public var onConfirm: ((String, Bool) -> Void)?
+    /// The question's id, the answer, and who gave it.
+    public var onConfirm: ((String, Bool, ConfirmSource) -> Void)?
 
     var flight: Flight?
     var landing: [(Double, () -> Void)] = []
@@ -228,7 +260,7 @@ public final class BuddyModel: ObservableObject {
             // on the reply. Leaving the waiting state answers no.
             confirm = nil
             cancelPreview()  // the previewed line will not run
-            onConfirm?(c.id, false)
+            onConfirm?(c.id, false, .program)
         }
     }
 
@@ -261,9 +293,20 @@ public final class BuddyModel: ObservableObject {
 
     /// Who answered the confirmation pill; logged with every approval.
     public enum ConfirmSource: String, Sendable {
-        case click, key
+        case click, key, voice
         case accessibility = "accessibility action"
         case program  // Open PA itself: a time-out, a state change, a demo
+
+        /// `by` in confirm.reply. A VoiceOver action is a key press; nil
+        /// when nobody answered.
+        public var wire: String? {
+            switch self {
+            case .click: return "click"
+            case .key, .accessibility: return "key"
+            case .voice: return "voice"
+            case .program: return nil
+            }
+        }
     }
 
     /// No approval counts in the first `approveSettle` seconds of a pill: an
@@ -305,9 +348,13 @@ public final class BuddyModel: ObservableObject {
         return nil
     }
 
-    public func requestConfirm(id: String, summary: String, countdown: Double) {
-        confirm = Confirm(id: id, summary: summary, total: max(1, countdown), start: clock())
+    public func requestConfirm(id: String, summary: String, countdown: Double, ask: ConfirmAsk? = nil) {
+        confirm = Confirm(id: id, summary: summary, total: max(1, countdown), start: clock(), ask: ask)
         set(state: .waiting, text: "Waiting for you")
+        if let a = ask, a.showsCard {
+            Announcer.shared.announce(ConfirmCard.spoken(a, seconds: Int(countdown)), high: true)
+            return
+        }
         Announcer.shared.announce("Open PA wants to \(summary.lowercased()) in \(Int(countdown)) seconds", high: true)
     }
 
@@ -319,6 +366,12 @@ public final class BuddyModel: ObservableObject {
         guard let c = confirm else { return }
         if approved {
             let t = clock()
+            // A voice can come from a video or someone else in the room.
+            if source == .voice, c.ask?.acceptsVoice != true {
+                onLog?("confirmation \(id: c.id): spoken yes ignored")
+                confirm?.note = Self.voiceNote
+                return
+            }
             if let why = Self.approvalRefusal(sinceShown: t - c.start, injected: injectedReason(), source: source,
                                               rested: c.restStart.map { t - $0 })
             {
@@ -329,8 +382,28 @@ public final class BuddyModel: ObservableObject {
         }
         confirm = nil
         if !approved { cancelPreview() }  // declined or timed out: the previewed line will not run
-        onConfirm?(c.id, approved)
+        onConfirm?(c.id, approved, source)
         set(state: approved ? .working : .idle)
+    }
+
+    static let voiceNote = "A spoken yes doesn't count here. Use the buttons."
+
+    /// Words the microphone heard while a question is open. Only a plain yes
+    /// or no is an answer; anything longer is left alone. True: it was one.
+    @discardableResult
+    public func hearConfirm(_ text: String) -> Bool {
+        guard confirm != nil, let yes = Self.spokenAnswer(text) else { return false }
+        answerConfirm(yes, source: .voice)
+        return true
+    }
+
+    static func spokenAnswer(_ text: String) -> Bool? {
+        let words = text.lowercased().replacingOccurrences(of: "’", with: "'")
+            .components(separatedBy: CharacterSet.letters.union(CharacterSet(charactersIn: "'")).inverted)
+            .filter { !$0.isEmpty }.joined(separator: " ")
+        if ["no", "nope", "no thanks", "no thank you", "stop", "cancel", "don't", "do not", "no don't", "don't do it"].contains(words) { return false }
+        if ["yes", "yes please", "yeah", "yep", "do it", "yes do it", "go ahead", "yes go ahead", "ok", "okay", "sure"].contains(words) { return true }
+        return nil
     }
 
     /// The pointer is over the pill (`inside`, called on every move) or has
