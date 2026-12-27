@@ -174,7 +174,7 @@ pub fn register_shortcuts(handle: &AppHandle, app: &Arc<App>) {
     let s = app.settings.get();
     // The shortcut opens or closes the bar; there the user types, or clicks the
     // mic to talk (press and release no longer drive the microphone).
-    *app.hotkey.lock().unwrap() = register(handle, &s.talk_shortcut, |h| crate::toggle_popover(h));
+    *app.hotkey.lock().unwrap() = register(handle, &s.talk_shortcut, crate::toggle_popover);
     // Shows the last task's receipt. It never undoes by itself.
     let undo = register(handle, &s.undo_shortcut, |h| {
         if let Some(app) = h.try_state::<Arc<App>>() {
