@@ -5,7 +5,7 @@ import { format, t } from '../i18n'
 
 // Settings > Privacy: the apps Open PA never touches. Password managers and
 // Open PA itself are always on the list; the user adds and removes the rest.
-const props = defineProps<{ api: Pick<Api, 'listApps'>; apps: string[] }>()
+const props = defineProps<{ api: Pick<Api, 'listApps'>; apps: string[]; unread: boolean }>()
 const emit = defineEmits<{ change: [string[]] }>()
 const running = ref<string[]>([])
 const chosen = ref('')
@@ -29,13 +29,17 @@ onMounted(refresh)
   <h3>{{ t('never.title') }}</h3>
   <p class="muted">{{ t('never.hint') }}</p>
   <p class="muted" data-testid="never-always">{{ t('never.always') }}</p>
-  <ul v-if="apps.length" class="notes" data-testid="never-list">
+  <div v-if="unread" data-testid="never-unread">
+    <p role="alert">{{ t('never.unread') }}</p>
+    <button type="button" data-testid="never-new" @click="emit('change', [])">{{ t('never.new') }}</button>
+  </div>
+  <ul v-else-if="apps.length" class="notes" data-testid="never-list">
     <li v-for="app in apps" :key="app">
       <strong>{{ app }}</strong>
       <button type="button" :aria-label="format('never.remove_app', { name: app })" @click="emit('change', apps.filter((a) => a !== app))">{{ t('never.remove') }}</button>
     </li>
   </ul>
-  <div class="row2">
+  <div v-if="!unread" class="row2">
     <select v-model="chosen" :aria-label="t('never.pick')" data-testid="never-pick" @focus="refresh">
       <option value="">{{ t('never.pick') }}</option>
       <option v-for="a in running.filter((a) => !apps.includes(a))" :key="a" :value="a">{{ a }}</option>

@@ -206,6 +206,15 @@ describe('SettingsView', () => {
     expect(api.settingsSet).toHaveBeenLastCalledWith({ never_touch: [] })
   })
 
+  it('a list that cannot be read: says so, and only a new list goes on', async () => {
+    const { api, w } = mountIt({}, view({ never_touch_unread: true }))
+    await flushPromises()
+    expect(w.get('[data-testid="never-unread"]').text()).toContain("can't be read")
+    expect(w.find('[data-testid="never-add"]').exists()).toBe(false)
+    await w.get('[data-testid="never-new"]').trigger('click')
+    expect(api.settingsSet).toHaveBeenCalledWith({ never_touch: [] })
+  })
+
   it('a new version: off by default, then one line with the address and Later', async () => {
     const { api, w } = mountIt()
     expect(w.get<HTMLInputElement>('[data-testid="tell-version"]').element.checked).toBe(false)

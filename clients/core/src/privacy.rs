@@ -12,6 +12,7 @@
 //! (UI Automation control types, AT-SPI roles) before calling in here.
 
 use std::sync::RwLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::protocol::{AxElement, DisplayInfo};
 
@@ -145,6 +146,13 @@ pub fn is_password_manager(exe: &str, title: &str) -> bool {
 
 /// The apps the user added to the ones Open PA never touches, squashed.
 static ADDED: RwLock<Vec<String>> = RwLock::new(Vec::new());
+/// The saved list can't be read. Nobody knows which apps are on it, so every
+/// app counts as listed until the user starts a new one.
+static UNREAD: AtomicBool = AtomicBool::new(false);
+
+pub fn set_never_touch_unread(unread: bool) {
+    UNREAD.store(unread, Ordering::SeqCst);
+}
 
 fn app_name(exe: &str) -> String {
     let file = exe.rsplit(['/', '\\']).next().unwrap_or(exe).to_lowercase();
@@ -164,12 +172,19 @@ pub fn set_never_touch(names: &[String]) {
 /// the session refuses every action on it.
 pub fn is_never_touch(exe: &str, title: &str) -> bool {
     let app = app_name(exe);
-    is_password_manager(exe, title)
+    UNREAD.load(Ordering::SeqCst)
+        || is_password_manager(exe, title)
         || (!app.is_empty() && ADDED.read().unwrap_or_else(|e| e.into_inner()).contains(&app))
 }
 
 /// The error of a line for an app on that list; nothing was done.
-pub const NEVER_TOUCH: &str = "never_touch";
+pub fn never_touch_error() -> &'static str {
+    if UNREAD.load(Ordering::SeqCst) {
+        "never_touch_unread"
+    } else {
+        "never_touch"
+    }
+}
 
 /// The parts of `hide` inside `display`, for the plan.
 pub fn hidden_rects(hide: &[[f64; 4]], display: [f64; 4]) -> Vec<[f64; 4]> {

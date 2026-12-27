@@ -18,23 +18,49 @@ public enum PasswordManagers {
         }
     }
 
+    /// The apps the user added, as saved.
+    public struct List: Equatable, Sendable {
+        public var apps: [App] = []
+        /// Something is saved, but not a list. Nobody knows which apps are on
+        /// it, so every app counts as listed until the user starts a new one.
+        public var unreadable = false
+        public init(apps: [App] = [], unreadable: Bool = false) {
+            self.apps = apps
+            self.unreadable = unreadable
+        }
+    }
+
     private static let lock = NSLock()
-    nonisolated(unsafe) private static var added: [App] = []
+    nonisolated(unsafe) private static var current = List()
     /// The user's own list, the same for every session of this program: a
     /// change counts at once, also for a task that runs.
+    public static var list: List {
+        get { lock.withLock { current } }
+        set { lock.withLock { current = newValue } }
+    }
     public static var others: [App] {
-        get { lock.withLock { added } }
-        set { lock.withLock { added = newValue } }
+        get { list.apps }
+        set { lock.withLock { current.apps = newValue } }
     }
     /// The key of the list in the app's settings.
     public static let othersKey = "neverTouch"
+    /// Where a list that could not be read is kept once the user starts a new one.
+    public static let unreadKey = "neverTouchUnread"
 
-    public static func load(_ d: UserDefaults) -> [App] {
-        d.data(forKey: othersKey).flatMap { try? JSONDecoder().decode([App].self, from: $0) } ?? []
+    public static func load(_ d: UserDefaults) -> List {
+        guard let saved = d.object(forKey: othersKey) else { return List() }
+        guard let data = saved as? Data, let apps = try? JSONDecoder().decode([App].self, from: data) else { return List(unreadable: true) }
+        return List(apps: apps)
     }
 
     public static func save(_ apps: [App], _ d: UserDefaults) {
         d.set(try? JSONEncoder().encode(apps), forKey: othersKey)
+    }
+
+    /// The user starts a new list. What could not be read is kept beside it.
+    public static func reset(_ d: UserDefaults) {
+        d.set(d.object(forKey: othersKey), forKey: unreadKey)
+        d.removeObject(forKey: othersKey)
     }
 
     public static let bundleIDs: Set<String> = [
@@ -55,13 +81,14 @@ public enum PasswordManagers {
     }
 
     /// Whether a window belongs to a password manager or an app the user added.
-    public static func matches(bundleID: String?, appName: String?, title: String?) -> Bool {
-        isBuiltIn(bundleID: bundleID, appName: appName, title: title) || isAdded(bundleID: bundleID, appName: appName)
+    public static func matches(bundleID: String?, appName: String?, title: String?, list: List = list) -> Bool {
+        if list.unreadable { return true }
+        return isBuiltIn(bundleID: bundleID, appName: appName, title: title) || isAdded(bundleID: bundleID, appName: appName, list: list)
     }
 
-    static func isAdded(bundleID: String?, appName: String?) -> Bool {
+    static func isAdded(bundleID: String?, appName: String?, list: List = list) -> Bool {
         let name = squash(appName ?? "")
-        return others.contains { app in
+        return list.apps.contains { app in
             if let a = app.bundleID, let b = bundleID, a.lowercased() == b.lowercased() { return true }
             return !name.isEmpty && squash(app.name) == name
         }

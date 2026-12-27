@@ -2343,6 +2343,7 @@ class Session:
         "open_unsupported": "Open PA can't open apps, folders or links on Windows yet. Open the app yourself, choose "
         "it in Open PA, then ask again",
         "never_touch": "that app is on your list of apps Open PA never touches",
+        "never_touch_unread": "your list of apps Open PA never touches can't be read; start a new one in Settings, Privacy",
         "stale_target": "the screen changed; try again",
         "mode_unavailable": "that mode is not available",
         "guide_mode": "Guide mode never acts; switch to Background or Drive to run it",

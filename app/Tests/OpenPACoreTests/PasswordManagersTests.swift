@@ -176,9 +176,23 @@ import Testing
         let name = "openpa.test.\(UUID().uuidString)"
         let d = try #require(UserDefaults(suiteName: name))
         defer { d.removePersistentDomain(forName: name) }
-        #expect(PasswordManagers.load(d).isEmpty)
+        #expect(PasswordManagers.load(d) == .init())
         let apps = [PasswordManagers.App(name: "Fixture Bank", bundleID: nil)]
         PasswordManagers.save(apps, d)
-        #expect(PasswordManagers.load(d) == apps)
+        #expect(PasswordManagers.load(d) == .init(apps: apps))
+    }
+
+    @Test func aListThatCannotBeReadIsNotAnEmptyOne() throws {
+        let name = "openpa.test.\(UUID().uuidString)"
+        let d = try #require(UserDefaults(suiteName: name))
+        defer { d.removePersistentDomain(forName: name) }
+        for broken in [Data("[{".utf8), "text", 5] as [Any] {
+            d.set(broken, forKey: PasswordManagers.othersKey)
+            let list = PasswordManagers.load(d)
+            #expect(list.unreadable && list.apps.isEmpty)
+            #expect(PasswordManagers.matches(bundleID: "com.example.any", appName: "Any", title: nil, list: list))
+        }
+        PasswordManagers.reset(d)
+        #expect(PasswordManagers.load(d) == .init() && d.object(forKey: PasswordManagers.unreadKey) as? Int == 5)
     }
 }

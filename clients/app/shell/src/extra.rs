@@ -21,6 +21,8 @@ use crate::{App, POPOVER};
 #[derive(Serialize)]
 pub struct SettingsView {
     settings: Settings,
+    /// The list of apps never touched can't be read (`SettingsStore::open`).
+    never_touch_unread: bool,
     hotkey: HotkeySupport,
     /// The accelerator as the OS names it, for display.
     talk_display: String,
@@ -50,6 +52,7 @@ pub fn view(app: &App) -> SettingsView {
         stt_languages: models::STT_LANGUAGES,
         mic: app.mic_label,
         recording: app.ptt.recording(),
+        never_touch_unread: app.settings.list_unread(),
         settings: s,
     }
 }
@@ -65,6 +68,9 @@ pub fn settings_get(app: State<'_, Arc<App>>) -> SettingsView {
 pub fn settings_set(handle: AppHandle, app: State<'_, Arc<App>>, patch: Value) -> Result<SettingsView, String> {
     if app.ptt.live() {
         return Err("End live voice before changing settings.".into());
+    }
+    if patch.get("never_touch").is_some() {
+        app.settings.start_new_list()?; // only when the old one can't be read
     }
     let before = app.settings.get();
     let merged = before.patched(patch, crate::DRIVE_VERIFIED)?;

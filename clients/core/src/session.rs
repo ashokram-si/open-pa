@@ -1338,7 +1338,7 @@ impl<T: Transport> Client<T> {
         safety::check_mode(self.cfg.mode, c.mode, self.cfg.drive_consent, target.is_some())?;
         // An app on the list of apps never touched. Letting go still works.
         if self.cfg.mode != Mode::DryRun && !matches!(line, Line::Release { .. }) && self.never_touch(target) {
-            return Err(privacy::NEVER_TOUCH.into());
+            return Err(privacy::never_touch_error().into());
         }
         for (x, y, action) in self.pointer_targets(c, &line) {
             self.notify(UiEvent::Pointer {
@@ -1599,7 +1599,7 @@ impl<T: Transport> Client<T> {
     /// every mode, a dry run too: a plan it can't carry out would mislead.
     fn open(&self, name: &str) -> Result<Value, String> {
         if privacy::is_never_touch(name, "") {
-            return Err(privacy::NEVER_TOUCH.into());
+            return Err(privacy::never_touch_error().into());
         }
         Err("open_unsupported".into())
     }

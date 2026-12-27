@@ -3,6 +3,7 @@
 //! keys are in the OS credential store.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
@@ -190,6 +191,9 @@ impl Settings {
 pub struct SettingsStore {
     path: Option<PathBuf>,
     value: Arc<Mutex<Settings>>,
+    /// The saved list of apps never touched can't be read: every app counts
+    /// as listed, and the file is left as it is, until `start_new_list`.
+    unread: Arc<AtomicBool>,
 }
 
 impl SettingsStore {
@@ -198,45 +202,82 @@ impl SettingsStore {
         SettingsStore {
             path: None,
             value: Arc::default(),
+            unread: Arc::default(),
         }
     }
 
-    /// `dir/settings.json`; a missing or unreadable file gives the defaults.
+    /// `dir/settings.json`; a missing file gives the defaults. So does a
+    /// damaged one, but no app leaves the list for that: when it can't be
+    /// told which apps are on it, it is `unread`.
     pub fn open(dir: &Path) -> Self {
         let path = dir.join("settings.json");
-        let mut s: Settings = std::fs::read_to_string(&path)
-            .ok()
-            .and_then(|t| serde_json::from_str(&t).ok())
-            .unwrap_or_default();
-        if s.validate().is_err() {
-            // The rest falls back to the defaults, but no app leaves the list.
+        let saved = match std::fs::read(&path) {
+            Ok(bytes) => serde_json::from_slice::<serde_json::Value>(&bytes)
+                .ok()
+                .filter(serde_json::Value::is_object),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(serde_json::json!({})),
+            Err(_) => None,
+        };
+        let whole = saved.clone().and_then(|v| serde_json::from_value::<Settings>(v).ok());
+        let s = whole.and_then(|mut s| s.validate().is_ok().then_some(s)).or_else(|| {
+            let list = match saved.as_ref()?.as_object()?.get("never_touch") {
+                Some(list) => serde_json::from_value(list.clone()).ok()?,
+                None => Vec::new(),
+            };
             let mut kept = Settings {
-                never_touch: std::mem::take(&mut s.never_touch),
+                never_touch: list,
                 ..Settings::default()
             };
-            if kept.validate().is_err() {
-                kept.never_touch.clear();
-            }
-            s = kept;
-        }
+            kept.validate().is_ok().then_some(kept)
+        });
+        let unread = s.is_none();
+        let s = s.unwrap_or_default();
         openpa_client_core::privacy::set_never_touch(&s.never_touch);
+        openpa_client_core::privacy::set_never_touch_unread(unread);
         SettingsStore {
             path: Some(path),
             value: Arc::new(Mutex::new(s)),
+            unread: Arc::new(AtomicBool::new(unread)),
         }
+    }
+
+    /// The list of apps never touched can't be read.
+    pub fn list_unread(&self) -> bool {
+        self.unread.load(Ordering::SeqCst)
+    }
+
+    /// The user starts a new list. The file that can't be read is kept under
+    /// another name; the settings in use are saved again.
+    pub fn start_new_list(&self) -> Result<(), String> {
+        if !self.list_unread() {
+            return Ok(());
+        }
+        if let Some(path) = &self.path {
+            let aside = (1..)
+                .map(|n| path.with_file_name(format!("settings-unread-{n}.json")))
+                .find(|p| !p.exists())
+                .expect("a free name");
+            std::fs::rename(path, aside).map_err(|e| format!("cannot put the old settings aside: {e}"))?;
+        }
+        self.unread.store(false, Ordering::SeqCst);
+        openpa_client_core::privacy::set_never_touch_unread(false);
+        self.update(|s| s.never_touch.clear()).map(|_| ())
     }
 
     pub fn get(&self) -> Settings {
         self.value.lock().unwrap().clone()
     }
 
-    /// Change and save. A change that does not validate is refused and nothing is written.
+    /// Change and save. A change that does not validate is refused and nothing
+    /// is written. While the list is unread a change counts, but isn't saved.
     pub fn update(&self, f: impl FnOnce(&mut Settings)) -> Result<Settings, String> {
         let mut guard = self.value.lock().unwrap();
         let mut next = guard.clone();
         f(&mut next);
         next.validate()?;
-        if let Some(path) = &self.path {
+        if let Some(path) = &self.path
+            && !self.list_unread()
+        {
             write_private(path, &serde_json::to_vec_pretty(&next).map_err(|e| e.to_string())?)?;
         }
         openpa_client_core::privacy::set_never_touch(&next.never_touch);

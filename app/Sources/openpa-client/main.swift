@@ -81,7 +81,7 @@ guard let sub = argv.first else {
 argv.removeFirst()
 let args = Args(argv)
 // The apps the user put on the never-touch list in the app count here too.
-PasswordManagers.others = PasswordManagers.load(UserDefaults(suiteName: SessionLog.subsystem) ?? .standard)
+PasswordManagers.list = PasswordManagers.load(UserDefaults(suiteName: SessionLog.subsystem) ?? .standard)
 
 switch sub {
 case "ax":
