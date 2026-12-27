@@ -1179,6 +1179,8 @@ public final class Executor {
         var summary: () -> [String: String]
         var readRange: () -> NSRange? = { nil }
         var setRange: (NSRange) -> Bool = { _ in false }
+        /// Holds formatting that a whole new value would throw away.
+        var isFormatted: () -> Bool = { false }
 
         init(_ node: AXNode) {
             isSecure = node.isSecure
@@ -1186,6 +1188,7 @@ public final class Executor {
             isSettable = { node.isSettable($0) }
             set = { node.set($0, $1 as CFString) }
             summary = { node.summary }
+            isFormatted = { node.undoStyle() == .rich }
             readRange = {
                 guard let raw = node.attr(kAXSelectedTextRangeAttribute), CFGetTypeID(raw) == AXValueGetTypeID() else { return nil }
                 var r = CFRange()
@@ -1315,6 +1318,7 @@ public final class Executor {
         guard !text.isEmpty else { return nil }
         let before = field.isSecure ? "" : (field.readValue() ?? "")
         let t = clock.now()
+        let formatted = !field.isSecure && field.isFormatted()
         // 1) Replace the selection (inserts at the caret, like typing).
         if field.isSettable(kAXSelectedTextAttribute), field.set(kAXSelectedTextAttribute, text) {
             if field.isSecure {
@@ -1325,7 +1329,11 @@ public final class Executor {
                 obs["value"] = after
                 return ExecOutcome(ok: true, via: "ax-insert", postedAt: t, observed: obs, planned: planned)
             }
+            // It may still arrive: typing it again could double it.
+            if formatted { return ExecOutcome(ok: false, error: "type_not_seen", via: "ax-insert", postedAt: t, planned: planned) }
         }
+        // Never a whole new value over a formatted text: keys, or nothing.
+        if formatted { return nil }
         // 2) Set the whole value. Empty Chromium/Electron `contenteditable`
         // fields report `"\n"` as their empty-block sentinel; drop it so we do
         // not prepend a stray leading newline/space before the dictated text.

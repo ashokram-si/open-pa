@@ -228,6 +228,19 @@ import Testing
         #expect(d.now.isEqual(to: left))
     }
 
+    /// OPA-ai-56: no whole new text into a formatted one, whatever failed.
+    @Test func typingNeverReplacesAFormattedText() async throws {
+        let d = try await Desk(Self.letter(), caret: 6)
+        defer { d.window.close() }
+        let old = d.now, node = d.node!, executor = d.executor
+        var field = Executor.AXTextField(node)
+        let set = field.set
+        field.set = { name, text in name == kAXSelectedTextAttribute ? false : set(name, text) }
+        let refused = field
+        _ = await d.off { executor.axType("new", field: refused, planned: []) }
+        #expect(d.now.isEqual(to: old))
+    }
+
     @Test func aLongFormattedTextIsReadInTime() async throws {
         let long = NSMutableAttributedString()
         while long.length < 20_000 { long.append(Self.letter()) }
