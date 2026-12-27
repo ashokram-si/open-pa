@@ -319,7 +319,7 @@ struct SettingsView: View {
                 Toggle(isOn: Binding(get: { state.voiceLocal }, set: { on in state.setVoiceLocal(on) })) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Voice stays on this Mac")
-                        Text("Your speech is turned into text by a Whisper server on this Mac (\(BrainLaunch.Voice.localURL)), never sent to a cloud service. The text of your request still goes to the AI in use. Live mode stays off while this is on, because it streams your voice to its model. Set up the server once: the README section Voice that stays on your Mac.")
+                        Text("Your speech is turned into text by a Whisper server on this Mac (\(BrainLaunch.Voice.localURL)), never sent to a cloud service. The text of your request still goes to the AI in use. Live mode stays off while this is on, because it streams your voice to its model. You start that server yourself.")
                             .font(T.callout).foregroundStyle(P.ink2)
                         if SpeechChoice.staysHere(state.speechModel) {
                             // Off here does not mean Live can start, nor that the voice leaves.
