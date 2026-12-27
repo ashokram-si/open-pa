@@ -113,6 +113,8 @@ struct UndoReader<Node: UndoNode> {
         var told: JSONValue?
         /// Undo has put it back.
         var undone = false
+        /// The window it is in: another one can have the same title.
+        var window: Node?
     }
 
     static var maxText: Int { 100_000 }
@@ -245,7 +247,7 @@ struct UndoReader<Node: UndoNode> {
         }
         if expired() { return refuse(id, "timeout", facts: facts, target: target, node: n) }
         return Capture(id: id, kind: kind, node: holder, acted: n, before: before, picks: picks, appPath: nil,
-                       prepared: UndoPrepared(id: id, restorable: true, before: before, target: target, facts: facts), insertion: insertion)
+                       prepared: UndoPrepared(id: id, restorable: true, before: before, target: target, facts: facts), insertion: insertion, window: place.top)
     }
 
     /// Where typing into a formatted text would go, and how the text around
@@ -440,16 +442,16 @@ struct UndoReader<Node: UndoNode> {
     /// Finds the control by every part of the target, checks that nobody
     /// changed it, puts the value back and reads it again. `launched`: the
     /// process this action started, for `app`. `known`: the control as it was
-    /// captured, to tell twins apart.
+    /// captured, and `window`: the one it was in, to tell twins apart.
     /// `insertion`: what was typed into a formatted text.
-    func restore(_ r: UndoRestore, launched: ProcessIdentity?, known: Node?, insertion: UndoInsertion? = nil, gate: UndoGate) -> UndoRestored {
+    func restore(_ r: UndoRestore, launched: ProcessIdentity?, known: Node?, window: Node? = nil, insertion: UndoInsertion? = nil, gate: UndoGate) -> UndoRestored {
         func say(_ word: String, _ v: JSONValue? = nil) -> UndoRestored {
             let long = (v?.string?.unicodeScalars.count ?? 0) > Self.maxText
             return UndoRestored(id: r.id, outcome: word, now: long ? nil : v)
         }
         guard let expect = r.expect, let value = r.value, let kind = Kind(rawValue: r.kind) else { return say("failed") }
         if kind == .app { return restoreApp(r, launched: launched, gate: gate) }
-        guard let node = find(r.target, known: known) else { return say("gone") }
+        guard let node = find(r.target, known: known, window: window) else { return say("gone") }
         guard let info = node.undoInfo() else { return say("gone") }
         guard Self.fits(kind, info) else { return say("failed") }
         guard let current = read(node, kind) else { return say(info.isSecure ? "failed" : "gone") }
@@ -534,7 +536,9 @@ struct UndoReader<Node: UndoNode> {
     }
 
     /// The one control that matches every part of the target, or nil.
-    func find(_ t: UndoTarget, known: Node?) -> Node? {
+    /// `window`: the one it was in, so that a new window with the same title
+    /// is never taken for a closed one.
+    func find(_ t: UndoTarget, known: Node?, window: Node? = nil) -> Node? {
         guard let pid = t.pid.flatMap({ pid_t(exactly: $0) }), let started = t.started, let who = apps.identity(pid), abs(Self.started(who) - started) <= 0.001,
               apps.bundle(pid) == t.bundle, let root = apps.root(pid) else { return nil }
         var path = t.path[...]
@@ -543,7 +547,7 @@ struct UndoReader<Node: UndoNode> {
             path = path.dropFirst()
             tops = [root]
         } else {
-            tops = root.undoWindows().filter { $0.undoInfo()?.title == t.window }
+            tops = root.undoWindows().filter { w in w.undoInfo()?.title == t.window && (window.map { w.undoSame($0) } ?? true) }
         }
         let steps = path.split(separator: ".").map { Int($0) }
         guard steps.count <= Self.maxDepth, !steps.contains(nil) else { return nil }
@@ -654,7 +658,7 @@ struct UndoReader<Node: UndoNode> {
 
     /// Where a control sits: its window's title and the child numbers from
     /// the window down. "/" starts at the application, for a control in no window.
-    func place(_ n: Node, expired: () -> Bool = { false }) -> (window: String, path: String, inPage: Bool)? {
+    func place(_ n: Node, expired: () -> Bool = { false }) -> (window: String, path: String, inPage: Bool, top: Node?)? {
         var steps: [Int] = []
         var inPage = false
         var at = n
@@ -662,8 +666,8 @@ struct UndoReader<Node: UndoNode> {
             guard !expired(), let info = at.undoInfo() else { return nil }
             if info.role == "AXWebArea" { inPage = true }
             let path = steps.reversed().map(String.init).joined(separator: ".")
-            if info.role == "AXWindow" { return (info.title, path, inPage) }
-            if info.role == "AXApplication" { return ("", "/" + path, inPage) }
+            if info.role == "AXWindow" { return (info.title, path, inPage, at) }
+            if info.role == "AXApplication" { return ("", "/" + path, inPage, nil) }
             guard let up = at.undoParent(), let i = up.undoChildren().firstIndex(where: { $0.undoSame(at) }) else { return nil }
             steps.append(i)
             at = up

@@ -80,6 +80,41 @@ import Testing
         #expect(f[1].value == "Lunch")
     }
 
+    /// Another window opened in place of the first one, with the same title
+    /// and the same text in it (OPA-sec-95).
+    @Test func aNewWindowWithTheSameNameIsNotTheOldOne() async throws {
+        let (mac, f, desk, aim) = twins()
+        let second = mac.app.windows.remove(at: 1)
+        let one = await type(desk, "1", f[0], "Lunch")
+        let first = mac.app.windows[0]
+        // The user closes it and opens the other one.
+        (f[0].gone, first.gone) = (true, true)
+        mac.app.windows = [second]
+        f[1].value = "Lunch"
+        #expect(await undo(desk, one.0, one.1).outcome == "gone")
+        #expect(f[1].value == "Lunch" && f[1].changes == 0)
+        // Open PA worked in both, and only the second is left: whose step is it?
+        aim(1)
+        f[1].value = ""
+        let two = await type(desk, "2", f[1], "Lunch")
+        #expect(await undo(desk, two.0, two.1).outcome == "failed")
+        #expect(f[1].value == "Lunch")
+    }
+
+    /// Apps make their controls anew while the window stays: still undone.
+    @Test func aRebuiltFieldInTheSameWindowIsUndone() async throws {
+        let (mac, f, desk, _) = twins()
+        mac.app.windows.remove(at: 1)
+        let one = await type(desk, "1", f[0], "Lunch")
+        let new = FakeControl("AXTextField", "Subject", value: "Lunch")
+        let w = mac.app.windows[0]
+        f[0].gone = true
+        w.children = [new]
+        new.parent = w
+        #expect(await undo(desk, one.0, one.1).outcome == "undone")
+        #expect(new.value == "")
+    }
+
     @Test func twinWindowsWithDifferentTextsAreEachUndone() async throws {
         let (_, f, desk, aim) = twins()
         let one = await type(desk, "1", f[0], "Lunch")

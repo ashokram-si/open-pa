@@ -138,10 +138,11 @@ final class UndoDesk<Node: UndoNode>: UndoDesking {
             // Two windows can look the same and hold the same text. Nothing
             // says which one is meant, so neither is touched.
             let live = likely.compactMap(\.node).filter { $0.undoInfo() != nil }
-            let twins = live.dropFirst().contains { !$0.undoSame(live[0]) }
+            let windows = likely.compactMap(\.window)
+            let twins = live.dropFirst().contains { !$0.undoSame(live[0]) } || windows.dropFirst().contains { !$0.undoSame(windows[0]) }
             let out = gate.stopped ? UndoRestored(id: r.id, outcome: "failed")
-                : twins ? UndoRestored(id: r.id, outcome: "failed", now: reader.read(live[0], likely[0].kind))
-                : reader.restore(r, launched: who, known: live.first, insertion: steps.lazy.compactMap(\.insertion).first { $0.ours != nil }, gate: gate)
+                : twins ? UndoRestored(id: r.id, outcome: live.isEmpty ? "gone" : "failed", now: live.first.flatMap { reader.read($0, likely[0].kind) })
+                : reader.restore(r, launched: who, known: live.first, window: windows.first, insertion: steps.lazy.compactMap(\.insertion).first { $0.ours != nil }, gate: gate)
             if out.outcome == "undone", r.expect != r.value {
                 lock.withLock { for s in steps { captures[s.id]?.undone = true } }
             }
