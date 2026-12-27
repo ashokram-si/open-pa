@@ -72,6 +72,36 @@ import Testing
         #expect(m.working == nil)
     }
 
+    func state() throws -> AppState {
+        let suite = "io.github.ashokram-si.openpa.speech-choice.\(UUID().uuidString)"
+        let store = try #require(UserDefaults(suiteName: suite))
+        defer { store.removePersistentDomain(forName: suite) }
+        let s = AppState(store: store)
+        s.autoStartBrain = false
+        s.keyIsSaved = { _ in false }
+        return s
+    }
+
+    /// freefall 3433 (adapted from Freefall PR 1938).
+    @Test(arguments: [["", "whisper:small"], [""]])
+    func aFinishedDownloadKeepsALaterVoiceChoice(later: [String]) async throws {
+        let s = try state(), m = try models("sleep 0.2; echo ready")
+        s.speechModel = "whisper:small"
+        s.downloadSpeechModel("parakeet:v3", using: m)
+        for choice in later { s.speechModel = choice }
+        await wait(m) { m.working == nil }
+        #expect(m.state("parakeet:v3") == .ready)
+        #expect(s.speechModel == later.last)
+    }
+
+    @Test func aFinishedDownloadIsUsedWhenNothingElseWasChosen() async throws {
+        let s = try state(), m = try models("sleep 0.2; echo ready")
+        s.downloadSpeechModel("parakeet:v3", using: m)
+        s.downloadSpeechModel("whisper:turbo", using: m)  // busy: not accepted
+        await wait(m) { m.working == nil }
+        #expect(s.speechModel == "parakeet:v3")
+    }
+
     @Test func cancelStopsTheToolAndTheModelIsMissing() async throws {
         let m = try models(#"echo "progress 0.1"; exec sleep 30"#)
         var picked = false

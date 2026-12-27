@@ -445,9 +445,23 @@ final class AppState: ObservableObject {
     /// The brain said Live is on (live.state on=true) since the last start:
     /// a later on=false with an error is a dropped session, not a failed start.
     var liveRan = false
+    /// The download whose model is still the user's latest speech choice.
+    private var pendingSpeechChoice: UUID?
+
+    /// Uses the model once it is here, unless the user chose something else
+    /// or started Live meanwhile (freefall 3433).
+    func downloadSpeechModel(_ id: String, using models: SpeechModels) {
+        let choice = UUID()
+        let started = models.install(id) { [weak self] in
+            if let self, self.pendingSpeechChoice == choice { self.speechModel = id }
+        }
+        if started { pendingSpeechChoice = choice }
+    }
+
     /// Who turns push to talk into text (`SpeechChoice`); "" = macOS on this Mac.
     @Published var speechModel: String {
         didSet {
+            pendingSpeechChoice = nil
             guard speechModel != oldValue else { return }
             defaults.set(speechModel, forKey: "speechModel")
             if SpeechChoice.staysHere(speechModel) && live { endLive(notify: true) }
@@ -1815,6 +1829,7 @@ final class AppState: ObservableObject {
             overlay.model.showError(Self.micProblem(error))
             return
         }
+        pendingSpeechChoice = nil
         live = true
         liveDetail = "Starting"
         liveRan = false
