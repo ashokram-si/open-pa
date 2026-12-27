@@ -21,6 +21,10 @@ _lock = threading.Lock()
 AUTOMOUNTED = {"net", "network", "home"}
 
 
+def _windll():
+    return ctypes.windll
+
+
 def _names_other(path: str) -> bool:
     """The words alone: no call to the system."""
     if re.match(r"[\\/]{2}|[A-Za-z][\w+.-]+:[\\/]{2}", path):
@@ -35,7 +39,7 @@ def _names_other(path: str) -> bool:
 
 def _remote_drive(path: Path) -> bool:
     """A drive letter for a folder of another computer. Windows knows without asking it."""
-    return WIN and bool(path.drive) and ctypes.windll.kernel32.GetDriveTypeW(path.drive + "\\") == 4
+    return WIN and bool(path.drive) and _windll().kernel32.GetDriveTypeW(path.drive + "\\") == 4
 
 
 def _link_target(path: str) -> str | None:
@@ -157,8 +161,25 @@ def trash(path: Path) -> str:
         with _lock:
             return _mac_trash(path)
     if WIN:
+        if not has_bin(path):
+            raise PermissionError(errno.EACCES, "this drive has no Recycle Bin", str(path))
         return _win_trash(path)
     raise OSError(errno.ENOTSUP, "no trash on this system")
+
+
+def own_name(path: Path) -> bool:
+    """Is this the item's real name? Windows also finds a file by a short name
+    (REPORT~1.PDF), with a dot or space at the end, or by one of its streams
+    (a.txt::$DATA). The Recycle Bin and our checks know only the real one."""
+    if not WIN:
+        return True
+    return path.name.casefold() in (n.casefold() for n in os.listdir(path.parent))
+
+
+def has_bin(path: Path) -> bool:
+    """Windows has a Recycle Bin on fixed drives only. Elsewhere it offers to
+    delete for good, which has no way back."""
+    return not WIN or _windll().kernel32.GetDriveTypeW(path.drive + "\\") == 3
 
 
 def find_trashed(src: Path, before: dict) -> str | None:

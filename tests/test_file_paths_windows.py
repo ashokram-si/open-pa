@@ -1,13 +1,16 @@
 """File commands and the kinds of path only Windows has."""
 
 import os
+import shutil
 from pathlib import PureWindowsPath
+from types import SimpleNamespace
 
 import pytest
 
 from openpa.commands import Rejected, parse_file_line
 from openpa.undo import osfile
 from openpa.undo.boundary import Boundary
+from openpa.undo.engine import Conflict
 from openpa.undo.files import UNKNOWN, FileActions, Refused
 from openpa.undo.journal import Journal
 
@@ -83,16 +86,76 @@ def test_addresses_are_not_paths(path):
     assert osfile.elsewhere(path)
 
 
-def test_a_drive_letter_of_another_computer(monkeypatch):
-    kinds = {"Z:\\": 4, "C:\\": 3}
+@pytest.fixture
+def windows(monkeypatch):
+    """The Windows branches on any computer: which kind of drive each path has,
+    and a copy that writes down that the system's own call was used."""
+    copied = []
 
     class Kernel:
-        GetDriveTypeW = staticmethod(kinds.__getitem__)
+        kind = 3
 
+        def GetDriveTypeW(self, drive):  # noqa: N802
+            return {"Z:\\": 4, "C:\\": 3}.get(drive, self.kind)
+
+        def __init__(self):
+            def copy(src, dst, new_only):
+                assert new_only and not os.path.exists(dst)
+                copied.append((src, dst))
+                shutil.copy2(src, dst)
+                return 1
+
+            self.CopyFileW = copy
+
+    kernel = Kernel()
     monkeypatch.setattr(osfile, "WIN", True)
-    monkeypatch.setattr(osfile.ctypes, "windll", type("W", (), {"kernel32": Kernel}), raising=False)
+    monkeypatch.setattr(osfile, "MAC", False)
+    monkeypatch.setattr(osfile, "_windll", lambda: SimpleNamespace(kernel32=kernel))
+    monkeypatch.setattr(osfile, "online_only", lambda _p: False)
+    return SimpleNamespace(kernel=kernel, copied=copied)
+
+
+def test_a_drive_letter_of_another_computer(windows):
     assert osfile._remote_drive(PureWindowsPath("Z:/a"))
     assert not osfile._remote_drive(PureWindowsPath("C:/a"))
+
+
+def test_a_file_goes_by_the_name_its_folder_shows(windows, tmp_path, monkeypatch):
+    """REPORT~1.PDF, .env::$DATA and "a.txt." reach the file on Windows, but
+    the Recycle Bin and the check for passwords know another name (OPA-sec-58)."""
+    folder = tmp_path / "Documents"
+    folder.mkdir()
+    (folder / "Report.pdf").write_text("x")
+    real = os.lstat
+    monkeypatch.setattr(os, "lstat", lambda p, **kw: real(folder / "Report.pdf" if "~1" in str(p) else p, **kw))
+    files = FileActions(Journal(tmp_path / "j.sqlite"), [folder])
+    trashed = []
+    monkeypatch.setattr(
+        osfile, "trash", lambda p: trashed.append(p) or os.rename(p, tmp_path / "b") or str(tmp_path / "b")
+    )
+    with pytest.raises(Refused, match="shown in its folder"):
+        files.trash("t", folder / "REPORT~1.PDF")
+    windows.kernel.kind = 2  # a USB stick
+    with pytest.raises(Refused, match="no Recycle Bin"):
+        files.trash("t", folder / "Report.pdf")
+    assert not trashed
+    windows.kernel.kind = 3
+    files.trash("t", folder / "Report.pdf")
+    assert trashed
+
+
+def test_a_copy_on_a_drive_without_a_bin_goes_only_while_the_original_is_there(windows, tmp_path):
+    a, b = tmp_path / "a.txt", tmp_path / "b.txt"
+    a.write_text("x")
+    files = FileActions(Journal(tmp_path / "j.sqlite"), [tmp_path])
+    windows.kernel.kind = 2
+    files.undo(files.copy("t", a, b))
+    assert a.exists() and not b.exists()
+    copy = files.copy("t", a, b)
+    a.write_text("other")
+    with pytest.raises(Conflict):
+        files.undo(copy)
+    assert b.read_text() == "x"
 
 
 def test_the_task_limits_and_undo_never_look_there(tmp_path, touched):
