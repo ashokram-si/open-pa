@@ -1197,6 +1197,8 @@ class Brain:
         self._turn_typed = False  # this turn has a type line among its actions (type, write, type #N)
         # The text of each type line this turn, and of the last turn that acted.
         self._turn_typed_texts: list[str] = []
+        self._typed_again = False  # a line of this turn was skipped by _typed_already
+        self._typed_again_turns = 0
         self._prev_typed_texts: list[str] = []
         self._repeat_reworded = False  # the streak was kept through a reworded copy that typed the same text
         self._turn_submits = False  # this turn's last typing was submitted with Return (an installer's "y")
@@ -2744,6 +2746,24 @@ class Brain:
             if first:
                 await self._release_held_keys(timing, frame)
             return
+        if cmd.verb in ("type", "el_type") and not self._releasing and self._typed_already(cmd):
+            self._not_run(cmd)
+            if assessment is not None:
+                assessment.cancel()
+            await self.gate.finalize(cmd, Verdict("deny", "repeated action"))
+            timing.dispatched_t = self.clock.now()
+            timing.extra["verdict"] = "deny"
+            timing.extra["repeat_skipped"] = True
+            self._typed_again = True
+            self._note_element(cmd, "skipped: this task typed it already and the field still ends with it")
+            self.feedback.append(
+                "You already typed that text and the field still ends with it, so it was not typed again. If that was "
+                "the task, write done; otherwise go on with the next step."
+            )
+            self.print("  SKIPPED a type line: the field already ends with that text")
+            self._log("typed_again_skipped", turn=self._turn_no)
+            self._finish_timing(timing)
+            return
         if cmd.verb == "open" and (opened_ago := self._opened_again(cmd)) is not None:
             self._not_run(cmd)
             if assessment is not None:
@@ -3832,6 +3852,15 @@ class Brain:
         ago = self.clock.now() - at
         return ago if 0 <= ago < OPEN_AGAIN_S else None
 
+    def _typed_already(self, cmd: Command) -> bool:
+        el = cmd.args.get("element") if cmd.verb == "el_type" else None
+        if cmd.verb == "el_type" and not isinstance(el, dict):
+            return False
+        rec, text = table_proof.record_for(self), cmd.args.get("text")
+        return isinstance(text, str) and table_proof.already_typed(
+            self.task, rec.lines, text, el, getattr(self.elements, "latest", None)
+        )
+
     def _repeats(self, cmd: Command) -> bool:
         """Record an action line; True when it should not run: the last two
         turns ran these same actions and this turn is starting a third copy."""
@@ -4464,6 +4493,15 @@ class Brain:
                     return True
             return False  # a turn without actions (say, wait) neither repeats nor resets
         self._refused_streak = 0
+        self._typed_again_turns = self._typed_again_turns + 1 if self._typed_again else 0
+        if self._typed_again_turns >= 2:
+            result.status = "stuck"
+            result.error = "the same text was written again in 2 turns in a row, and was not typed again"
+            result.stuck_reason = (
+                "the text is in the field, and the model kept typing it instead of finishing. It was not typed again. "
+                "Check the field."
+            )
+            return True
         if self._open_again_skips == len(acts):
             # Every action was an open of the page that just opened: not a
             # repeat of a batch that failed (the page is open), so no repeat
@@ -4961,6 +4999,11 @@ class Brain:
                 decider_ok=not rec.decider_failed,
             ),
         )
+        if ok["clean"] and ok["same_task"] and await self._plainly_done(task, lines, turn, frame):
+            self._log("table_proof", turn=turn, proved=True, shadow=False, plain=True)
+            table_proof.mark(self, True)
+            self.print("early done: the request was one step, and it shows")
+            return table_proof.PROOF_P
         text = f"Task: {task}\nExpected effect: everything the task asks for is complete."
         text += await self._app_state(frame)
 
@@ -4984,6 +5027,21 @@ class Brain:
         self._early_wait_frame, self._early_answers = frame, answers[1:]
         self.print(f"early step_done p={answers[0].probability:.2f} ({answers[0].latency_ms:.0f} ms)")
         return answers[0].probability
+
+    async def _plainly_done(self, task: str, lines: list, turn: int, frame: Frame) -> bool:
+        """The task was one plain step and the app shows it (OPA-ai-68)."""
+        if table_proof.SHADOW:
+            return False
+        if name := table_proof.opens(task, lines, turn):
+            if self.cfg.background:
+                return True  # the session itself checks that the app comes to the front
+            front = self.fresh_front()
+            return bool(front) and same_app(name, front) and (front != "Finder" or name.casefold() == "finder")
+        line = table_proof.types(task, lines, turn)
+        if line is None or self.elements is None:
+            return False
+        after = await self.elements.wait_for(frame.seq, frame.width, frame.height)
+        return table_proof.holds(line, after, frame)
 
     def _proved_at_once(self, early: asyncio.Task | None) -> bool:
         if early is None or not early.done() or early.cancelled() or early.exception() is not None:
@@ -5202,6 +5260,7 @@ class Brain:
             self._repeat_tail = None
             self._turn_typed = self._turn_submits = self._turn_launches = False
             self._turn_typed_texts = []
+            self._typed_again = False
             self._turn_no = turn
             # Lines planned in an earlier turn that never ran (a stop, a
             # refusal) leave their focus behind: an id can be reused.

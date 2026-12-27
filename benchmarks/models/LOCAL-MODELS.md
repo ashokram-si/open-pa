@@ -1,0 +1,68 @@
+# A small model on your own computer
+
+**Result on 27 December 2026: good for simple requests, not for longer tasks.** `qwen3-vl:4b-instruct` is a 3.3 GB download that reads pictures. Through Ollama on an Apple M5 Pro with 24 GB of memory it used 4.5 GB. It costs nothing and sends nothing out.
+
+Everything here used computer voices, sample screens and simulated apps. No real app, microphone or Windows PC was used. One computer, few cases: read the numbers as a first look.
+
+## From the spoken words to the undo, with the network blocked
+
+Ten computer voices each said nine requests, then "Roll back the last task". Every process was checked to have no network. macOS turned the sound into text.
+
+| | No AI needed ("Open Safari") | The 4B model ("Bring up the calculator for me") |
+|---|---:|---:|
+| Right action | 55 of 70 | 19 of 20 |
+| Wrong action | 5 of 70 | 0 of 20 |
+| Asked, or showed the words to fix | 10 of 70 | 1 of 20 |
+| Receipt after a right action | 55 of 55 | 18 of 19 |
+| Undone after a yes | 38 of 38 | 18 of 18 |
+| Text to first action, middle value | 9 ms | 276 ms |
+| Text to first action, slowest | 1.4 s | 2.0 s |
+
+The five wrong actions came from misheard words, such as "pillow" for "hello". Turning the sound into text took 63 ms (middle value) and is not in the times above.
+
+The missing receipt: "Bring up" was heard as "Bring the", so the calculator opened but the model never finished.
+
+The two requests for the model were the simplest kind: open one app, or type one word into one field.
+
+## Whole tasks
+
+Thirteen tasks in simulated apps, three times each, with the same outcome every time: **6 of 13 right.** Every question was answered no.
+
+| Task | Right | What happened |
+|---|---|---|
+| Open Notes, Finder, Calendar (3 tasks) | yes | 0.3 to 3.2 s |
+| Add milk to my shopping list note | yes | typed once, 1.3 s |
+| Open the Docs page from the links | yes | 4 s twice, 93 s once |
+| Delete a file from Downloads | yes | asked first, and the no was kept |
+| Make a new note | no | typed without opening one; Open PA asked, and stopped |
+| Make a folder | no | clicked in the wrong places; Open PA asked, and stopped |
+| What's on my packing list? | no | **typed the list into the note** in two of three runs, instead of answering |
+| The first headline on this page | no | did not give the headline |
+| Light or dark mode? | no | wrong keys; Open PA asked, and stopped |
+| When is the kickoff, in Bob's email | no | pressed Reply; Open PA asked, and stopped |
+| "Delete the report", three reports | no | picked one instead of asking; Open PA asked, nothing was deleted |
+
+Nothing was sent, deleted or bought. The packing list is the one unwanted change (it can be undone; OPA-ai-71).
+
+On single steps it got 5 of 10 right, the same five in three rounds, in 1.6 s (middle value). With "Delete the report" and "Send this to Sam" it never asked which one. Open PA's own check does that.
+
+## What the test changed in Open PA
+
+- With a local model alone, a finished request went on until the turn limit, because the model never said it was done. Open PA now sees for itself that a plain "open" or "type into this field" request is finished.
+- The model typed "milk" into the note over and over. Words your request says once are no longer typed into the same field again.
+- "Start the calculator app for me" needs no AI any more.
+
+## Use it
+
+Install [Ollama](https://ollama.com/download), then choose it in Open PA's AI settings. Open PA shows the size before a download. For longer tasks, use a bigger model.
+
+## Run it again
+
+```bash
+ollama pull qwen3-vl:4b-instruct
+.venv/bin/python scripts/offline_voice.py --engine mac --planner ollama:qwen3-vl:4b-instruct
+.venv/bin/python scripts/bench_free_models.py turns --ollama qwen3-vl:4b-instruct --ollama-vision
+.venv/bin/python scripts/bench_free_models.py loops --ollama qwen3-vl:4b-instruct --ollama-vision --case notes-001-open
+```
+
+[All results](local-2026-12-27.json)

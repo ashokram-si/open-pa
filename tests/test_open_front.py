@@ -85,7 +85,7 @@ def test_background_switch_to_brings_the_app_forward(monkeypatch):
     assert c["line"] == 'open "Calendar"' and c["activate"] is True and c["mode"] == "background"
 
 
-def run_open_only(monkeypatch, turns, answer):
+def run_open_only(monkeypatch, turns, answer, text="bring up my notes"):
     """A Background planner task; `answer(ws, w, c)` answers each line and
     returns False once the task's last line was answered."""
     as_brain_host(monkeypatch, "macos")
@@ -97,7 +97,7 @@ def run_open_only(monkeypatch, turns, answer):
             w = started(s, ws)
             await consent(ws)
             await send(ws, "client.state", held=[], frontmost_app="Code")
-            await send(ws, "input.text.append", text="bring up my notes")
+            await send(ws, "input.text.append", text=text)
             while True:
                 c = await w.command()
                 if not await answer(ws, w, c):
@@ -152,7 +152,10 @@ def test_a_task_with_other_actions_never_activates(monkeypatch):
         return not c["line"].startswith("done")
 
     (w, end, s), _ = run_open_only(
-        monkeypatch, [['open "Notes"'], ["click 40 40"], ['done "clicked in Notes"']], answer
+        monkeypatch,
+        [['open "Notes"'], ["click 40 40"], ['done "clicked in Notes"']],
+        answer,
+        text="bring up my notes and click the first one",  # opening alone would end it (OPA-ai-68)
     )
     assert not any(c.get("activate") for c in sent)
     assert [c["line"] for c in sent if c["line"].startswith("open")] == ['open "Notes"']

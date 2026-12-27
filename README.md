@@ -55,7 +55,9 @@ Open PA needs an AI to plan a task. You choose which one, and nothing is sent to
 | [Claude Code](docs/claude-code.md), with Open PA as its tool | Part of your plan | Anthropic |
 | Ollama | $0 | Nobody. It runs on your computer |
 
-**The free models are a compromise.** The one that worked best in our test on 27 December 2026 belongs to a company that may keep what you send, including pictures of your screen, and train AI on it. Open PA asks for your yes first, and you can turn such models off ([privacy policy](PRIVACY.md)). It got 4 of 6 sample tasks right and guessed when it should have asked. The free models that don't train on it were too busy to answer or too weak: [what we saw](benchmarks/models/FREE-MODELS.md). It was a small test. A small local model failed too.
+**The free models are a compromise.** The one that worked best in our test on 27 December 2026 belongs to a company that may keep what you send, including pictures of your screen, and train AI on it. Open PA asks for your yes first, and you can turn such models off ([privacy policy](PRIVACY.md)). It got 4 of 6 sample tasks right and guessed when it should have asked. The free models that don't train on it were too busy to answer or too weak: [what we saw](benchmarks/models/FREE-MODELS.md). It was a small test.
+
+**A small model on your own computer works for simple requests.** With a 3.3 GB Ollama model and the network blocked, 19 of 20 spoken requests such as "Bring up the calculator" did the right thing in our simulated apps. It got only 6 of 13 longer tasks right: [all results](benchmarks/models/LOCAL-MODELS.md).
 
 ## What it can't do yet
 
