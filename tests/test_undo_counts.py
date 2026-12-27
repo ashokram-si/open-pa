@@ -54,7 +54,7 @@ class Same:
 
 
 def test_an_unlucky_temporary_name_does_not_stop_a_copy(monkeypatch, tmp_path, home):  # noqa: F811
-    assert is_secret(f"/Users/sam/Downloads/.openpa-{UNLUCKY}.part")
+    assert is_secret(f"/Volumes/Work/.openpa-{UNLUCKY}.part")
     monkeypatch.setattr(files, "uuid", Same)
 
     async def body(a):
@@ -90,7 +90,7 @@ def test_no_temporary_name_ever_looks_like_a_secret():
     assert len(names) == 5000
     for name in names:
         # `check` finds a leftover by its start; no digits, so no card, phone or code in it.
-        assert re.fullmatch(r"\.openpa-[a-z]{32}\.part", name) and not is_secret("/Users/sam/Downloads/" + name)
+        assert re.fullmatch(r"\.openpa-[a-z]{32}\.part", name) and not is_secret("/Volumes/Work/" + name)
 
 
 @pytest.fixture
