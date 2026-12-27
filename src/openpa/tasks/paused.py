@@ -13,7 +13,7 @@ from pathlib import Path
 
 from ..redact import redact_value
 from ..routes import file_lock, write_json
-from ..typed_text import scrub
+from ..typed_text import hide_secrets, scrub
 
 KEEP_S = 48 * 3600
 KEEP = 20
@@ -50,7 +50,7 @@ class Paused:
 
     def keep(self, title: str, progress: list[str]) -> None:
         row = {
-            "title": redact_value(title),
+            "title": hide_secrets(redact_value(title)),
             "progress": [redact_value(scrub(p))[:300] for p in progress[-LINES:]],
             "at": self.clock(),
         }
@@ -60,7 +60,7 @@ class Paused:
 
     def take(self, title: str) -> list[str] | None:
         """What was done for this request before it was paused, once; None when it was not."""
-        title = redact_value(title)
+        title = hide_secrets(redact_value(title))
         if not any(r["title"] == title for r in self._rows()):
             return None
         with file_lock(self.path.with_suffix(".lock")):
