@@ -268,6 +268,8 @@ So the rule does not make more commands run by themselves: it turns requests wit
 
 The 884 other requests: a command nobody said, 13 before and 12 after on macOS, 2 and 2 on Parakeet, nearly all "Open the bank account", which finds no app and goes on to the model. Questions: 347 and 359, 239 and 253. The unseen voices speak another language and read English with its sounds (no English voice was left), so read them as a very hard accent.
 
+The same ten voices and six commands as in the table of "From sound to action", run again with the rule: right 48 and 46 of 60 (were 48 and 47), wrong 1 and 2 (the same), a question 5 and 11 (3 and 5), to the model as other words 6 and 1 (8 and 6).
+
 **What the app shows.** "What can I say?" lists six phrases, chosen on dev. Test, right or one click, of 16 voices used before and 10 unseen; no other command ran but twice "Open calculator" from an unseen voice on Parakeet ("Open salator").
 
 | | macOS, 16 | Parakeet, 16 | macOS, unseen 10 | Parakeet, unseen 10 |
