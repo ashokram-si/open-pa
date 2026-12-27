@@ -228,7 +228,7 @@ import Testing
         for mode in [InputMode.background, .drive] {
             let poster = RecordingPoster()
             let e = Executor(mode: mode, targetApp: "FixtureApp", poster: poster)
-            for key in Keys.systemKeys.keys {
+            for key in Keys.systemKeys.keys where !key.hasSuffix("mute") {
                 poster.clear()
                 let out = e.execute(line("press \(key)"), mapping: nil)
                 #expect(out.ok && out.via == "system-key", "\(mode) \(key)")
@@ -240,6 +240,22 @@ import Testing
         let next = try #require(CGEventPoster.systemKeyEvent("nexttrack", down: false).flatMap(NSEvent.init(cgEvent:)))
         #expect(next.data1 == (17 << 16) | 0x0B00)
         #expect(CGEventPoster.systemKeyEvent("a", down: true) == nil)
+    }
+
+    /// Said twice it stays muted: the state is set, no key is pressed (OPA-ai-53).
+    @Test func muteSetsTheStateAndNeverTurnsItAround() {
+        for mode in [InputMode.background, .drive] {
+            let poster = RecordingPoster()
+            let e = Executor(mode: mode, targetApp: "FixtureApp", poster: poster)
+            var states: [Bool] = []
+            e.setMuted = { states.append($0); return true }
+            for text in ["press mute", "press mute", "press unmute", "press unmute"] {
+                #expect(e.execute(line(text), mapping: nil).via == "system-sound")
+            }
+            #expect(states == [true, true, false, false] && poster.log.isEmpty)
+            e.setMuted = { _ in false }
+            #expect(e.execute(line("press mute"), mapping: nil).error == "no_mute")
+        }
     }
 
     /// The real poster, with nothing sent: ordinary keys are ordinary key

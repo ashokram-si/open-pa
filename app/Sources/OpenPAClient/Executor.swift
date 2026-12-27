@@ -314,6 +314,9 @@ public final class Executor {
         return appOnly && appOnlyChords.contains(set) ? appOnlyChordRefused : nil
     }
     /// One volume or music key alone, or Cmd+Shift+3 where the whole screen is shared.
+    /// Tests put their own here: they never touch the real sound.
+    var setMuted: (Bool) -> Bool = Sound.setMuted
+
     static func isSystemKeyPress(_ keys: [String], wholeScreen: Bool) -> Bool {
         let set = chordKeys(keys)
         return (set.count == 1 && Keys.systemKeys[set.first!] != nil) || (wholeScreen && set == ["cmd", "shift", "3"])
@@ -470,6 +473,13 @@ public final class Executor {
         if mode == .drive || mode == .background, case .press(let keys) = cmd,
            Self.isSystemKeyPress(held.keys + keys, wholeScreen: targetApp == nil) {
             held = planHeld
+            if let key = Self.chordKeys(keys).first, ["mute", "unmute"].contains(key) {
+                let t = clock.now()
+                guard setMuted(key == "mute") else {
+                    return ExecOutcome(ok: false, error: "no_mute", via: "none", observed: ["detail": "this sound output can't be muted; nothing changed"])
+                }
+                return ExecOutcome(ok: true, via: "system-sound", postedAt: t, cursor: cursor)
+            }
             do {
                 for e in planned { try poster.post(e, to: .system); postedCount += 1 }
             } catch {

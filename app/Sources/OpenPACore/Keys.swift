@@ -21,7 +21,7 @@ public enum Keys {
         "f9": 101, "f10": 109, "f11": 103, "f12": 111,
         "volumeup": 72, "volumedown": 73, "mute": 74,
         // Not keyboard codes: 256 + the number in `systemKeys`.
-        "playpause": 272, "nexttrack": 273, "previoustrack": 274,
+        "playpause": 272, "nexttrack": 273, "previoustrack": 274, "unmute": 275,
         "printscreen": 105,
         // modifiers
         "cmd": 55, "shift": 56, "option": 58, "control": 59, "fn": 63,
@@ -32,6 +32,7 @@ public enum Keys {
     /// these numbers (NX_KEYTYPE_* in IOKit's ev_keymap.h), whatever app is in front.
     public static let systemKeys: [String: Int] = [
         "volumeup": 0, "volumedown": 1, "mute": 7, "playpause": 16, "nexttrack": 17, "previoustrack": 18,
+        "unmute": 7,  // the same key; Open PA sets the state itself (Sound.swift)
     ]
 
     public static let aliases: [String: String] = [

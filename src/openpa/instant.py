@@ -12,7 +12,7 @@
                                   (ctrl+f, alt+left, alt+right, ctrl+r, ctrl+t, ctrl+z off macOS)
                                   all but undo only in a known browser (is_browser)
     volume up | turn the volume down | mute the sound
-                               -> press volumeup (2 steps; a bit: 1, a lot: 5) | volumedown | mute
+                               -> press volumeup (2 steps; a bit: 1, a lot: 5) | volumedown | mute | unmute
     pause the music | resume the music | next song | previous song
                                -> press playpause | nexttrack | previoustrack
     take a screenshot          -> press cmd+shift+3 (win+printscreen off macOS)
@@ -199,7 +199,7 @@ _VOLUME = re.compile(
     r"(?:\s+(a\s+(?:little\s+)?bit|a\s+little|a\s+lot))?$",
     _ASCII_I,
 )
-_MUTE = re.compile(r"^mute\s+(?:the\s+|my\s+)?(?:sound|volume|computer|speakers?)$", _ASCII_I)
+_MUTE = re.compile(r"^(un)?mute\s+(?:the\s+|my\s+)?(?:sound|volume|computer|speakers?)$", _ASCII_I)
 _TUNE = r"(?:the\s+|this\s+)?(?:music|song|track|video|podcast)"
 _MEDIA = re.compile(
     rf"^(?:(?P<playpause>(?:pause|resume|unpause)\s+{_TUNE}|play\s*/\s*pause)"
@@ -408,8 +408,8 @@ def match(
         way = next(g for g in m.groups()[:-1] if g)
         steps = _STEPS.get(re.sub(r"\s+", " ", m[len(m.groups())] or ""), 1)
         return Intent("press", keys=("volumeup" if way in _LOUDER else "volumedown",), count=steps)
-    if _MUTE.match(low):
-        return Intent("press", keys=("mute",))
+    if m := _MUTE.match(low):
+        return Intent("press", keys=("unmute" if m[1] else "mute",))
     if (m := _MEDIA.match(low)) and m.lastgroup:
         return Intent("press", keys=(m.lastgroup,))
     if _SCREENSHOT.match(low):

@@ -164,6 +164,7 @@ VK_NAMES.update(
         "volumeup": 0xAF,
         "volumedown": 0xAE,
         "mute": 0xAD,
+        "unmute": 0xAD,
         "nexttrack": 0xB0,
         "previoustrack": 0xB1,
         "playpause": 0xB3,

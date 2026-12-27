@@ -101,6 +101,20 @@ pub fn only_system_keys(events: &[PlannedEvent]) -> bool {
         })
 }
 
+/// `press mute` and `press unmute` set the sound off or on. The key itself
+/// only turns it around, so the same words twice would bring the sound back.
+pub fn wants_muted(events: &[PlannedEvent]) -> Option<bool> {
+    let [PlannedEvent::KeyDown { key }, PlannedEvent::KeyUp { key: up }] = events else {
+        return None;
+    };
+    match key.as_str() {
+        _ if key != up => None,
+        "mute" => Some(true),
+        "unmute" => Some(false),
+        _ => None,
+    }
+}
+
 /// The messages for planned events. Mouse events need a point first (every
 /// planned click starts with a move); modifier keys are refused.
 pub fn messages(events: &[PlannedEvent]) -> Result<Vec<Msg>, String> {
@@ -344,6 +358,10 @@ mod tests {
     fn volume_and_music_keys_go_to_the_system_and_nothing_else_does() {
         let down = |key: &str| PlannedEvent::KeyDown { key: key.into() };
         let up = |key: &str| PlannedEvent::KeyUp { key: key.into() };
+        assert_eq!(wants_muted(&[down("mute"), up("mute")]), Some(true));
+        assert_eq!(wants_muted(&[down("unmute"), up("unmute")]), Some(false));
+        assert_eq!(wants_muted(&[down("volumeup"), up("volumeup")]), None);
+        assert_eq!(wants_muted(&[down("mute")]), None);
         assert!(only_system_keys(&[down("volumeup"), up("volumeup")]));
         assert!(only_system_keys(&[down("playpause"), up("playpause")]));
         assert!(!only_system_keys(&[]));

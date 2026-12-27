@@ -788,6 +788,9 @@ impl Input for WinInput {
         mode: Mode,
         target: Option<TargetBinding>,
     ) -> Result<&'static str, String> {
+        if let (Mode::Background | Mode::Drive, Some(muted)) = (mode, background::wants_muted(events)) {
+            return super::sound::set_muted(muted);
+        }
         match mode {
             Mode::Background => {
                 self.start_key_at = None;

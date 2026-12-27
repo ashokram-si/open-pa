@@ -5,6 +5,7 @@
     "raise the volume": "volumeup", "volume down": "volumedown", "turn down the volume": "volumedown", "lower the volume a bit": "volumedown",
     "volume down a lot": "volumedown", "make it louder": "volumeup", "make it quieter": "volumedown", "Open PA, volume up": "volumeup",
     "mute the sound": "mute", "mute the computer": "mute", "mute the volume": "mute",
+    "unmute the sound": "unmute", "unmute the computer": "unmute", "Unmute my speakers": "unmute",
     "pause the music": "playpause", "pause the video": "playpause", "resume the music": "playpause", "play/pause": "playpause", "unpause the song": "playpause",
     "next song": "nexttrack", "next track please": "nexttrack", "skip this song": "nexttrack", "play the next song": "nexttrack",
     "previous song": "previoustrack", "go back to the previous track": "previoustrack",
@@ -15,7 +16,7 @@
     "stop": "stop", "Stop!": "stop", "please stop": "stop", "cancel": "stop"
   },
   "ai": [
-    "mute", "unmute", "mute my microphone", "mute this tab", "mute Anna", "mute the group chat", "mute the call", "unmute the sound",
+    "mute", "unmute", "mute my microphone", "mute this tab", "mute Anna", "mute the group chat", "mute the call", "unmute me", "unmute the call",
     "set the volume to 50", "set volume to 50 percent", "turn the volume up to 80", "turn it up", "turn it down", "turn up the brightness",
     "turn up the heat", "volume", "what is the volume", "volume up and open Notes", "turn the volume up in Spotify", "turn down the invitation",
     "lower the price", "raise the priority", "turn up", "increase the font size", "louder music please", "write volume up in my note",

@@ -96,6 +96,7 @@ KEY_CODES: dict[str, int] = {
     "playpause": 272,
     "nexttrack": 273,
     "previoustrack": 274,
+    "unmute": 275,
     "printscreen": 105,  # F13, what a PC keyboard's Print Screen is on a Mac
     # modifiers
     "cmd": 55,

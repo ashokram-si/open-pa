@@ -20,7 +20,7 @@ from openpa.undo import phrases
 
 ROOT = Path(__file__).parent
 PHRASES = json.loads((ROOT / "fixtures" / "instant_phrases.json").read_text(encoding="utf-8"))
-KEYS = {"volumeup", "volumedown", "mute", "playpause", "nexttrack", "previoustrack"}
+KEYS = {"volumeup", "volumedown", "mute", "unmute", "playpause", "nexttrack", "previoustrack"}
 SHOT = {"macos": "press cmd+shift+3", "windows": "press cmd+printscreen"}
 
 

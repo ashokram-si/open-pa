@@ -118,7 +118,7 @@ FINAL_CHORDS = {
                                       "cmd+option+shift+delete")
 }  # fmt: skip
 # Volume and music: nothing that was there changes.
-SYSTEM_KEYS = {"volumeup", "volumedown", "mute", "playpause", "nexttrack", "previoustrack"}
+SYSTEM_KEYS = {"volumeup", "volumedown", "mute", "unmute", "playpause", "nexttrack", "previoustrack"}
 # A picture of the whole screen on the Desktop: asks, unless the user said just that.
 SCREENSHOTS = {frozenset({"cmd", "shift", "3"}), frozenset({"cmd", "printscreen"}), frozenset({"printscreen"})}
 RETURNS = {frozenset({"control", "m"}), frozenset({"control", "j"})}  # the same key as Return
