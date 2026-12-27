@@ -344,6 +344,10 @@ pub const PROVIDERS_CAPABILITY: &str = "providers";
 pub struct SpeechHeard {
     pub text: String,
     pub status: HeardStatus,
+    /// With `Unsure`: the recognizer's own words, when `text` is what they
+    /// probably meant. The app asks, without taking the keyboard.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heard: Option<String>,
 }
 
 /// `Run`: the request starts. `Cut` and `Unsure`: nothing runs until the user

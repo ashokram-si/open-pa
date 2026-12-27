@@ -697,6 +697,9 @@ fn words_that_are_cut_short_or_unsure_wait_for_the_user() {
         assert_eq!(heard.status, want, "{words}: {t:?}");
         assert_eq!(t.text, heard.text);
         assert_eq!(t.waits_for_words(), want != Run);
+        // Words that only sound like an undo come with what it was taken for.
+        let own = (want == Unsure).then_some(words);
+        assert_eq!((heard.heard.as_deref(), heard.text != words), (own, own.is_some()), "{t:?}");
         if want == Run {
             assert_eq!(t.state, TaskState::Done, "{t:?}");
             continue;

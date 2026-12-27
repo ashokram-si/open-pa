@@ -273,6 +273,7 @@ mod tests {
         t.heard = Some(SpeechHeard {
             text: "send it to".into(),
             status: HeardStatus::Cut,
+            heard: None,
         });
         h.record(&t);
         assert!(h.list().is_empty());
