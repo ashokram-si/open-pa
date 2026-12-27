@@ -65,6 +65,8 @@ A second round, with `more_sets.py`. Every table names its recordings:
 | cut test | the 10 voices, 24 requests not used before: 240 and 480 cut | one measurement at the end |
 | phrases dev | the 18 voices: 16 phrases (288), 34 sentences like them (612), 180 cut | choosing the phrase |
 | phrases test | the 10 test voices at 3 speeds: 480, 30 new sentences (900), 300 cut | one measurement at the end |
+| task dev | the 18 voices and 17 of other languages, 3 speeds: 8 phrases, 12 sentences | finding the false undos, choosing one phrase |
+| close dev / test | 35 voices / 19 never used: 560 and 304 phrases, 2590 and 1406 close sentences, 2520 and 1368 cuts | the rule / one measurement at the end |
 | languages dev / test | 6 languages, no voice in both | the same split |
 
 The 10 test voices are robotic ones, because every natural-sounding English voice on this Mac was already used. Seven of them have a relative in the dev set (Flo UK and Flo US). Read the test as a hard case.
@@ -82,7 +84,7 @@ The 10 test voices are robotic ones, because every natural-sounding English voic
 | Parakeet v3 | 46 |
 | Dictation, `SpeechTranscriber` or 12% faster: any of them | 84 |
 
-A custom language model with phrase counts could not be built (`SFSpeechError` 1). So the app runs `SpeechTranscriber` beside dictation when its file is on the Mac, and tries a short recording that could be an undo once more, 12% faster. An undo runs only when one of them heard it, the others heard something like it, and none heard "and do that".
+A custom language model with phrase counts could not be built (`SFSpeechError` 1). So the app runs `SpeechTranscriber` beside dictation when its file is on the Mac, and tries a short recording that could be an undo once more, 12% faster. In this round an undo ran when one of them heard it, the others heard something like it, and none heard "and do that". **That was not safe, see "Close sentences": now a spoken undo always asks.** "Right" in these tables means that the undo was understood.
 
 | Mac, just after a task | n | Right | "Undo that?" | Text shown to fix | Runs as something else | Nothing |
 |---|---|---|---|---|---|---|
@@ -93,7 +95,7 @@ A custom language model with phrase counts could not be built (`SFSpeechError` 1
 | Stop and cancel, test | 80 | 93.8% | 0 | 0 | 6.2% | 0 |
 
 - **The goals were right at least 85% and right or asked at least 95%. The test gave 30.8% and 93.3%, so both were missed.** The change made after reading it (see cut requests) would give 95.0% on the same recordings, which proves nothing about new ones.
-- **False undos on the 500 sound-alikes: 0** (before: 6; Parakeet: 0, before: 15). The price is a question: 203 of the 500 got "Undo that?" just after a task, 113 otherwise. The set holds only phrases chosen to sound like it.
+- **False undos on this set of 500 sound-alikes of "undo": 0** (before: 6; Parakeet: 0, before: 15). The price is a question: 203 of the 500 got "Undo that?" just after a task, 113 otherwise. The set holds only phrases chosen to sound like it.
 - A second pass takes time: median 243 ms for an undo and 110 ms for a stop, with the file given at once.
 
 **A phrase that is heard.** The single word "undo" stays hard, so 16 longer ways to say it were measured: on the 18 dev voices, then once on new recordings by the 10 test voices at three speeds (normal, 150 and 220 words a minute). The rules and the choice were fixed before that. The test sentences are new, the test voices had been used once before, for other phrases.
@@ -119,10 +121,42 @@ A custom language model with phrase counts could not be built (`SFSpeechError` 1
 
 - The app teaches **"roll back the last task"**. "Reverse the last task" and "undo the last task" do the same. Dictation is told to expect these three; telling it "take that back" made it hear that in "take that bag".
 - **All of these are synthetic voices.**
-- **False undos: 0 of 900 sentences that hold or sound like one of the 16 phrases, and 0 of 300 cut in the middle.** 1 and 7 of them got the question.
+- False undos on the phrases test set: 0 of its 900 sentences and 0 of its 300 cut ones. **That set was too easy: it had no sentence that starts like a phrase and ends otherwise. "Close sentences" below has them, and there it went wrong.**
 - "Put everything back", "take it back" and the like are not undo phrases, however well they are heard: "Take it back | to the store" cut short is the same words. On the dev set 41 of 47 such mix-ups were cut sentences.
-- Parakeet v3 (Windows), exactly heard and undone: "roll back the last task" 15 of 18 dev, **19 of 30 test**; "reverse the last task" 16 and **25**; "undo that" 8 and 0. False undos 0 of 900 and 0 of 300. It is not told what to expect. So on Windows "reverse the last task" did better, but one test must not pick the phrase: that needs new recordings.
+- Parakeet v3 (Windows), exactly heard and undone: "roll back the last task" 15 of 18 dev, **19 of 30 test**; "reverse the last task" 16 and **25**; "undo that" 8 and 0. On that same easy set 0 false undos. It is not told what to expect. "Close sentences" compares the two on new recordings.
 - The question after a sound-alike of "undo" (203 of 500 above) stays as frequent. It is now quiet: a few words beside the pointer for some seconds, no window, no keyboard taken, the draft untouched.
+
+**Close sentences.** `more_sets.py close`: for each accepted phrase, sentences with the same start and another ending ("Roll back the last update"), sentences that sound like it ("Rehearse the last task", "Reverse the last ask"), and the phrase inside a longer request, which is also cut early and late. Dev: the 18 English voices and 17 of other languages reading English. Test: 19 synthetic voices of other languages that had never been used here, new sentences, two speeds, scored once. The rule and the phrase were fixed before that.
+
+| Undone without a question, just after a task | Old rule, dev | Old rule, **test** | Now, **test** |
+|---|---|---|---|
+| Roll back the last task | 265 of 1120 | 89 of 608 | **0** |
+| Reverse the last task | 88 of 700 | 27 of 380 | **0** |
+| Undo the last task | 54 of 630 | 29 of 418 | **0** |
+| Undo everything | 21 of 490 | 10 of 190 | **0** |
+| Undo the last one | 8 of 490 | 8 of 266 | **0** |
+| Undo that | 16 of 770 | 13 of 418 | **0** |
+| Undo it | 7 of 420 | 6 of 228 | **0** |
+| Undo | 37 of 490 | 24 of 266 | **0** |
+| All, Mac | 496 of 5110 | **206 of 2774** | **0** |
+| All, Parakeet v3 (Windows) | 101 of 5110 | 7 of 2774 | **0** |
+
+"Now" is measured with every different transcript through the real server, each question answered with no.
+
+- **The hints were the main cause.** Dictation that expects "roll back the last task" wrote it for 55 of 105 "Roll back the last update of the app"; without the hint 0. "Rehearse the last task": 27, without 4.
+- **Agreement does not make it safe.** Without hints, dictation and `SpeechTranscriber` agreed on "Reverse the last task" in 22 of 210 cuts of "Reverse the last task list". Parakeet v3 and Whisper large-v3 Turbo, two models Open PA offers on Windows, agreed on a wrong undo in 126 of 5110 on dev and 20 of 2774 on test ("Undo everything | in the third column"). The sound is the phrase itself. Whisper was run from another build of the same model; Whisper Small and the other pairs are not measured.
+- **So a spoken undo always asks**, on every system, and names the change. The hinted words only lead to a question. When no other recognizer heard an undo it is the quiet one.
+- The other expected phrases can only stop, show the receipt or be the name alone (`tests/test_spoken_undo_asks.py` reads the list from the app).
+
+**One phrase for both systems: "roll back the last task".** Understood, so that a question appears:
+
+| | Mac, dev (175) | Parakeet, dev (175) | Mac, **test** (38) | Parakeet, **test** (38) |
+|---|---|---|---|---|
+| **Roll back the last task** | 148 | 105 | **26** | **18** |
+| Reverse the last task | 121 | 115 | 18 | 17 |
+| Undo the last task | 134 | 49 | 31 | 8 |
+
+On dev it was clearly better on the Mac (p < 0.001) and the small lead of "reverse" on Parakeet may be chance (p = 0.14). On the test "undo the last task" did better on the Mac and much worse on Parakeet. These voices read English with another accent; most miss often.
 
 **Cut requests.** A command without its object, place or content now asks ("Move the file", "Remind me at 4:30").
 
