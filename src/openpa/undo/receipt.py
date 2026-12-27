@@ -1,0 +1,140 @@
+"""A plain receipt for one task, built from the journal, never from what the
+AI says it did."""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from .journal import DONE, FAILED, KEPT, NO_EFFECT, PREPARED, RUNNING, UNDOABLE, UNDONE, Action, Journal
+
+TASK = "task.info"
+
+
+class TaskRecord:
+    """The journal's own entry for a task: what was asked, and how it ended."""
+
+    def __init__(self, journal: Journal, task: str, request: str, provider: str, local: bool):
+        self.journal = journal
+        data = {"request": request, "provider": provider, "local": local}
+        self.id = journal.prepare(task, TASK, NO_EFFECT, data).id
+        journal.mark(self.id, RUNNING)
+
+    def end(self, outcome: str, sent: dict[str, int] | None = None) -> None:
+        """`outcome`: finished, stopped or failed. `sent`: what left the
+        computer, such as {"screenshots": 2, "requests": 5}."""
+        self.journal.mark(self.id, DONE, outcome=outcome, sent=sent or {})
+
+
+class TaskHandler:
+    """For the undo engine: closes a task record left open by a crash."""
+
+    def check(self, _action: Action) -> tuple[str, dict]:
+        return DONE, {"outcome": "interrupted", "sent": None}
+
+    def undo(self, _action: Action) -> None:
+        raise AssertionError("a task record has nothing to undo")
+
+
+@dataclass
+class Line:
+    text: str
+    state: str  # done | undone | not done | unclear
+    can_undo: bool
+    approved: bool
+
+
+@dataclass
+class Receipt:
+    task: str
+    request: str
+    outcome: str
+    provider: str
+    local: bool
+    sent: dict[str, int] | None
+    started: float
+    lines: list[Line] = field(default_factory=list)
+
+    @property
+    def can_undo(self) -> int:
+        return sum(x.can_undo for x in self.lines)
+
+    def as_dict(self) -> dict[str, Any]:
+        return {**self.__dict__, "lines": [x.__dict__ for x in self.lines], "can_undo": self.can_undo}
+
+    def as_text(self) -> str:
+        out = [f"Open PA receipt, {time.strftime('%d %b %Y %H:%M', time.localtime(self.started))}"]
+        out += [f"You asked: {self.request}", f"Result: {self.outcome}", ""]
+        for x in self.lines:
+            notes = [x.state] if x.state != "done" else []
+            notes += ["you approved this"] if x.approved else []
+            notes += ["can't be undone"] if x.state == "done" and not x.can_undo else []
+            out.append(f"- {x.text}" + (f" ({', '.join(notes)})" if notes else ""))
+        if not self.lines:
+            out.append("Nothing was changed.")
+        out += ["", self.privacy()]
+        if self.can_undo:
+            out.append(f"You can still undo {self.can_undo} of these.")
+        return "\n".join(out)
+
+    def privacy(self) -> str:
+        if self.local:
+            return f"AI: {self.provider}, on this computer. Nothing left it."
+        if self.sent is None:
+            return f"AI: {self.provider}. The task was cut off, so what was sent wasn't counted."
+        what = ", ".join(f"{n} {k if n != 1 else k.rstrip('s')}" for k, n in self.sent.items() if n)
+        return f"AI: {self.provider}. Sent to it: {what or 'nothing'}."
+
+
+def _name(path: Any) -> str:
+    return Path(str(path)).name
+
+
+def describe(a: Action) -> str:
+    d = a.data
+    if a.kind == "file.mkdir":
+        return f"Created the folder {_name(d['dst'])}"
+    if a.kind == "file.move":
+        src, dst = Path(d["src"]), Path(d["dst"])
+        if src.parent == dst.parent:
+            return f"Renamed {src.name} to {dst.name}"
+        return f"Moved {src.name} to {dst.parent.name}"
+    if a.kind == "file.copy":
+        return f"Copied {_name(d['src'])} to {_name(Path(d['dst']).parent)}"
+    if a.kind == "file.trash":
+        return f"Moved {_name(d['src'])} to the Trash"
+    where = d.get("label") or d.get("role") or "the screen"
+    app = f" in {d['app']}" if d.get("app") else ""
+    if a.kind == "ui.type":
+        # The length, never the words: they may be private.
+        n = d.get("typed", 0)
+        return f"Typed {n} character{'' if n == 1 else 's'} into {where}{app}"
+    if a.kind == "ui.open":
+        return f"Opened {d.get('app') or where}"
+    return f"{'Set' if a.klass == UNDOABLE else 'Pressed'} {where}{app}"
+
+
+def build(journal: Journal, task: str) -> Receipt:
+    actions = journal.task(task)
+    info = next((a for a in actions if a.kind == TASK), None)
+    d = info.data if info else {}
+    receipt = Receipt(
+        task,
+        d.get("request", "(hidden, it held a secret)" if d.get("withheld") else "(not recorded)"),
+        d.get("outcome", "still running"),
+        d.get("provider", "no AI"),
+        bool(d.get("local", not d.get("provider"))),
+        d.get("sent", {}),
+        actions[0].created if actions else time.time(),
+    )
+    words = {DONE: "done", KEPT: "unclear", UNDONE: "undone", FAILED: "not done", PREPARED: "not done"}
+    for a in actions:
+        if a.klass == NO_EFFECT:
+            continue
+        state = words.get(a.state, "unclear")
+        receipt.lines.append(
+            Line(describe(a), state, a.state == DONE and a.klass == UNDOABLE, bool(a.data.get("approved")))
+        )
+    return receipt
