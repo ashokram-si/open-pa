@@ -33,7 +33,7 @@ import time
 import zipfile
 from dataclasses import dataclass
 from itertools import chain
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import TYPE_CHECKING, Callable, Iterable
 
 from .languages import normalize_language
@@ -403,18 +403,24 @@ def _needs_vc_runtime() -> bool:
 def _load_state(exc: BaseException | None) -> str:
     if _needs_vc_runtime():
         return "needs-vc-runtime"
+    return "blocked" if refused_file(exc) else "broken"
+
+
+def refused_file(exc: BaseException | None) -> str:
+    """The file Windows itself refused to load in a failed import, or ""."""
     # The import's text is in the user's language: ask Windows for the number,
     # with the file that failed (numpy wraps the first error in its own).
     seen = set()
     while exc is not None and id(exc) not in seen:
         seen.add(id(exc))
         codes = {getattr(exc, "winerror", None)}
-        if path := getattr(exc, "path", None):
+        path = getattr(exc, "path", None) or ""
+        if path:
             codes.add(_dll_error(path))
         if codes & BLOCKED_CODES:
-            return "blocked"
+            return PureWindowsPath(path).name or "a file"
         exc = exc.__cause__ or exc.__context__
-    return "broken"
+    return ""
 
 
 def problem(spec: str) -> str | None:

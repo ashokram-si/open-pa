@@ -30,6 +30,19 @@ steps for that first run are in [docs/windows-test.md](../../docs/windows-test.m
   desktop. Even then the user must allow it in Settings.
 - There is no updater.
 
+## Smart App Control
+
+Windows 11 can refuse programs it does not know. With Smart App Control on, a file [runs only if Microsoft's service trusts it or it is signed](https://learn.microsoft.com/windows/apps/develop/smart-app-control/overview). Open PA is not signed yet, so each unsigned file depends on what that service knows, and we can't tell in advance. Python and onnxruntime are signed.
+
+| Windows refuses | What happens | Who says why |
+| --- | --- | --- |
+| The installer or `openpa-app.exe` | Open PA does not start: no speech and no typing | Only Windows. We can show nothing |
+| Pillow, which reads screenshots | The app opens but its brain can't start: no speech and no typing | The status line: "Windows blocked a part of Open PA", with the file |
+| numpy | Speech is off, before the big download. **Typing works.** The voice goes nowhere | Settings, Voice |
+| Any other compiled package | Typed tasks work. Programs connected over MCP may not | Nobody yet |
+
+Open PA never asks you to turn this protection off. The cure is a signed release. `tests/test_smart_app_control.py` refuses the same files on any computer; the real thing needs a real PC.
+
 ## Develop
 
 ```sh

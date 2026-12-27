@@ -409,7 +409,8 @@ fn fit_card(window: tauri::WebviewWindow, height: f64) {
         RECEIPT => (RECEIPT_WIDTH, false),
         _ => return,
     };
-    let (Ok(at), Ok(old), Ok(Some(mon))) = (window.outer_position(), window.outer_size(), window.current_monitor()) else {
+    let (Ok(at), Ok(old), Ok(Some(mon))) = (window.outer_position(), window.outer_size(), window.current_monitor())
+    else {
         return;
     };
     let work = mon.work_area();

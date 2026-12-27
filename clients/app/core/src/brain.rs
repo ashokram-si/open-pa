@@ -91,6 +91,31 @@ pub fn command(python: &Path, addr: SocketAddr, env: &[(String, Secret)], extra:
     cmd
 }
 
+/// How the brain ends when Windows refuses to load one of its files
+/// (`BLOCKED_EXIT` in src/openpa/cli.py). Its error line is the whole reason.
+const BLOCKED_EXIT: i32 = 5;
+/// Windows refused a program or file: ERROR_VIRUS_INFECTED,
+/// ERROR_INVALID_IMAGE_HASH, ERROR_ACCESS_DISABLED_BY_POLICY and
+/// ERROR_SYSTEM_INTEGRITY_POLICY_VIOLATION (`BLOCKED_CODES` in
+/// src/openpa/audio/local_speech.py).
+const BLOCKED_CODES: [i32; 4] = [225, 577, 1260, 4551];
+
+fn cannot_start(program: &std::ffi::OsStr, e: &std::io::Error) -> String {
+    if e.raw_os_error()
+        .is_some_and(|c| cfg!(windows) && BLOCKED_CODES.contains(&c))
+    {
+        return blocked_program();
+    }
+    // The program path only: never the environment.
+    format!("cannot start the brain ({}): {e}", program.to_string_lossy())
+}
+
+fn blocked_program() -> String {
+    "Windows blocked a part of Open PA (python.exe): Smart App Control, or a rule of your organisation. \
+     Open PA can't start without it and does not get around that. Nothing was sent."
+        .into()
+}
+
 pub fn listening(addr: SocketAddr) -> bool {
     TcpStream::connect_timeout(&addr, Duration::from_millis(300)).is_ok()
 }
@@ -118,8 +143,7 @@ impl StartedBrain {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            // The program path only: never the environment.
-            .map_err(|e| format!("cannot start the brain ({}): {e}", cmd.get_program().to_string_lossy()))?;
+            .map_err(|e| cannot_start(cmd.get_program(), &e))?;
         if let (Some(t), Some(stdin)) = (token, child.stdin.as_mut()) {
             // A brain that is gone already is reported below, with its reason.
             let _ = stdin.write_all(format!("{}\n", t.expose()).as_bytes());
@@ -149,6 +173,9 @@ impl StartedBrain {
         loop {
             if let Ok(Some(status)) = brain.child.try_wait() {
                 brain.stop();
+                if let (Some(BLOCKED_EXIT), Some(why)) = (status.code(), brain.error_line()) {
+                    return Err(why);
+                }
                 return Err(format!(
                     "the brain exited ({}) before it listened on {addr}.{}",
                     describe(status),
@@ -220,6 +247,15 @@ impl StartedBrain {
         rx.recv_timeout(deadline.saturating_duration_since(Instant::now()))
             .err()
             .map(|_| "its output stayed open after it stopped".into())
+    }
+
+    /// The brain's own last `error: ` line.
+    fn error_line(&self) -> Option<String> {
+        let lines = self.output.lock().unwrap_or_else(|e| e.into_inner());
+        lines
+            .iter()
+            .rev()
+            .find_map(|l| l.strip_prefix("error: ").map(str::to_string))
     }
 
     fn printed(&self) -> String {
@@ -640,6 +676,36 @@ mod tests {
             "{err}"
         );
         assert!(err.contains("\nbrain: oops"), "{err}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_brain_windows_blocked_says_only_why() {
+        let start = |script: &str| {
+            StartedBrain::start(sh(script), free_addr(), START_WAIT, None)
+                .err()
+                .unwrap()
+        };
+        let line = "Windows blocked a part of Open PA (_imaging.pyd)";
+        assert_eq!(start(&format!("echo noise; echo 'error: {line}' >&2; exit 5")), line);
+        assert!(start("exit 5").contains("exit code 5"), "no reason was printed");
+    }
+
+    #[test]
+    fn the_numbers_are_the_brains() {
+        let read = |p: &str| std::fs::read_to_string(format!("{}/../../../{p}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        assert!(read("src/openpa/cli.py").contains(&format!("\nBLOCKED_EXIT = {BLOCKED_EXIT}\n")));
+        let speech = read("src/openpa/audio/local_speech.py");
+        let codes = speech
+            .split("\nBLOCKED_CODES = {")
+            .nth(1)
+            .unwrap()
+            .split('}')
+            .next()
+            .unwrap();
+        let mut codes: Vec<i32> = codes.split(", ").map(|c| c.parse().unwrap()).collect();
+        codes.sort();
+        assert_eq!(codes, BLOCKED_CODES);
     }
 
     #[cfg(unix)]
