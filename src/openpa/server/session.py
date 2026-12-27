@@ -568,6 +568,7 @@ class Session:
         # here; it reaches only the planner prompt.
         self.memory = ""
         self.typed_tasks = set()  # task ids whose text came from the text box
+        self.task_modes: dict[int, str] = {}  # the mode each task last started in
         self.user_tasks = set()  # task ids the user started in the app (origin "user")
         self.routines = {}  # supplied by this client only, never read from another session
         self.displays = {}  # display id -> session.create display info (origin, size in points)
@@ -1336,7 +1337,12 @@ class Session:
             d["outcome"] = "needs_input" if t.id in self.asked else "completed"
         else:
             d["outcome"] = None
+        # A finished dry run did nothing; the session's own mode may have changed since.
+        d["mode"] = self.task_modes.get(t.id)
         return d
+
+    def started_in(self, t):
+        self.task_modes[t.id] = self.mode
 
     async def publish_tasks(self, completed=None, candidate=None):
         if self.ws is None:
@@ -1600,6 +1606,7 @@ class Session:
         self.stopped.discard(t.id)
         self.asked.discard(t.id)
         self.current = t.id
+        self.started_in(t)
         if not routine and user and self.private_capture and "routines" in self.capabilities and not b.cfg.guide:
             b.recording = Recording(t.title, self.target_app)
         self._start_job(self.plan(b, t, routine), previous)
@@ -2267,6 +2274,7 @@ class Session:
         self.stopped.discard(t.id)
         self.asked.discard(t.id)
         self.current = t.id
+        self.started_in(t)
         self._start_job(self.run_instant(t, intent, decider), previous)
         return self.describe(t)
 
