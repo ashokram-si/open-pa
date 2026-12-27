@@ -1699,9 +1699,9 @@ class Brain:
         (client.state `ax_focus`), as an element dict; None here."""
         return None
 
-    def _note_focus_moved(self) -> None:
-        """A line that may have moved keyboard focus just ran: older focus
-        reports from the client no longer count."""
+    def _note_focus_moved(self, stale: bool = False) -> None:
+        """A line that may have moved keyboard focus just ran, or was
+        refused as `stale`: older focus reports from the client no longer count."""
         self._focus_moved_t = time.monotonic()
 
     def focus_due(self) -> bool:
@@ -2921,7 +2921,7 @@ class Brain:
                     return
         timing.dispatched_t = res.posted_t if res.posted_t is not None else self.clock.now()
         if moves_focus(cmd):
-            self._note_focus_moved()
+            self._note_focus_moved(stale=res.error == "stale_target")
             if res.error is None and not (cmd.verb in ("type", "el_type") and leaves_field_at(cmd.args["text"]) < 0):
                 # Focus may have left the password field (or Return sent it).
                 self._secure_focus = False
@@ -5060,7 +5060,13 @@ class Brain:
                 n, stopped = await turn_task
             except Exception as exc:
                 unreadable = self._model_failed and unreadable_reply(exc)
-                if unreadable and not reread and self._turn_commands == 0 and not self.killswitch.stopped:
+                if (
+                    unreadable
+                    and not reread
+                    and not blip_retried
+                    and self._turn_commands == 0
+                    and not self.killswitch.stopped
+                ):
                     # Public #1060: the model server could not read the
                     # reply (Ollama's Qwen tool-call parser) and nothing of
                     # this turn ran, so planning it once more is safe. Once
@@ -5077,7 +5083,13 @@ class Brain:
                     turn -= 1  # the same turn again
                     continue
                 wait = blip_delay(exc) if self._model_failed else None
-                if wait is not None and not blip_retried and self._turn_commands == 0 and not self.killswitch.stopped:
+                if (
+                    wait is not None
+                    and not blip_retried
+                    and not reread
+                    and self._turn_commands == 0
+                    and not self.killswitch.stopped
+                ):
                     # A model blip (busy, a 5xx, a timeout, a dropped stream)
                     # before any line of this turn went to the dispatcher:
                     # nothing ran, so planning the turn once more is safe.
