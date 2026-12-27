@@ -390,9 +390,21 @@ fn result_line(r: &crate::protocol::CommandResult) -> String {
     let planned_only =
         r.ok && r.observed.as_ref().and_then(|o| o.get("via")).and_then(|v| v.as_str()) == Some("dry-run");
     let note = if planned_only {
-        DRY_RUN_NOTE
+        // Typed text is in the plan as a length only (PlannedEvent).
+        let steps: Vec<&str> = r
+            .observed
+            .as_ref()
+            .and_then(|o| o.get("planned"))
+            .and_then(|p| p.as_array())
+            .map(|p| p.iter().filter_map(|step| step.as_str()).collect())
+            .unwrap_or_default();
+        if steps.is_empty() {
+            DRY_RUN_NOTE.to_string()
+        } else {
+            format!("planned: {}; {DRY_RUN_NOTE}", steps.join(", "))
+        }
     } else {
-        r.error.as_deref().unwrap_or_default()
+        r.error.clone().unwrap_or_default()
     };
     format!("{} ok={} {}", r.cmd_id, r.ok, note)
 }
@@ -485,6 +497,12 @@ fn wait_for_task<T: Transport>(
                     }
                     // Any other end is a later note of a task that ended before.
                     "done" | "stopped" if open.is_empty() || open.remove(&id) => {
+                        // `done "Two invoices need review"`: often the only answer.
+                        if let Some(note) = t.notes.last().map(|n| n.trim()).filter(|n| !n.is_empty())
+                            && !c.said.iter().any(|s| s.trim() == note)
+                        {
+                            c.said.push(note.to_string());
+                        }
                         stopped |= t.state == "stopped";
                         if open.is_empty() {
                             return if stopped { Err("task stopped".into()) } else { Ok(()) };
@@ -1097,7 +1115,7 @@ mod tests {
         };
         assert_eq!(
             result_line(&result(true, Some("dry-run"), None)),
-            format!("c_1 ok=true {DRY_RUN_NOTE}")
+            format!("c_1 ok=true planned: unicode 11 chars; {DRY_RUN_NOTE}")
         );
         assert!(DRY_RUN_NOTE.starts_with("dry run: nothing was typed"));
         // Posted input, a no-op line and a refusal keep their lines.
@@ -1447,6 +1465,41 @@ mod tests {
         assert_eq!(run(&list("stopped", "done")), Err("task stopped".into()));
         assert_eq!(run(&list("done", "stopped")), Err("task stopped".into()));
         assert_eq!(run(&[("a", "done", "user")]), Ok(()));
+    }
+
+    /// freefall 3250: `done "Two invoices need review"` was the whole answer.
+    #[test]
+    fn the_last_note_of_a_task_is_shown_once() {
+        use crate::protocol::{encode, ev};
+        use crate::transport::mem_pair;
+        use serde_json::json;
+
+        let said = |say: Option<&str>, notes: &[&str], origin: &str| {
+            let (transport, mut brain) = mem_pair();
+            let mut c = Client::new(ClientConfig::new("test"), transport, fakes::backends(None).0);
+            let mut send = |kind, id, data| brain.send_text(encode(kind, Some("s_1"), 1.0, id, &data)).unwrap();
+            if let Some(text) = say {
+                send(ev::SAY, 1, json!({"text": text}));
+            }
+            send(
+                ev::TASK_UPDATED,
+                2,
+                json!({"task_id": 9, "state": "active", "title": "t", "origin": "user"}),
+            );
+            let end = json!({"task_id": 9, "state": "done", "title": "t", "origin": origin, "notes": notes});
+            send(ev::TASK_UPDATED, 3, end);
+            drop(brain);
+            let mut clock = (0..).map(Duration::from_millis);
+            let _ = wait_for_task(&mut c, Duration::from_millis(100), || clock.next().unwrap());
+            c.said.clone()
+        };
+        assert_eq!(
+            said(None, &["first", "Two invoices need review"], "user"),
+            ["Two invoices need review"]
+        );
+        assert_eq!(said(Some("Done."), &["Done."], "user"), ["Done."]);
+        assert!(said(None, &["  "], "user").is_empty() && said(None, &[], "user").is_empty());
+        assert!(said(None, &["by the model"], "model").is_empty());
     }
 
     #[test]

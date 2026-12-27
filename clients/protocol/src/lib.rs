@@ -470,6 +470,8 @@ pub struct TaskUpdated {
     pub task_id: Value,
     pub state: String,
     pub title: String,
+    #[serde(default)]
+    pub notes: Vec<String>,
     /// "user", or "model" for a task the planner added.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<String>,
