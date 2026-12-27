@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..redact import redact_value
+from ..typed_text import hide_secrets
 from ..typed_text import scrub as scrub_typed
 from ..private_dir import make_private_dir
 
@@ -72,9 +73,14 @@ class TaskStore:
     def _row(self, r) -> Task:
         return Task(r[0], r[1], r[2])
 
+    def _kept(self, title: str) -> str:
+        """A request as this store keeps it: on disk without its secrets."""
+        title = redact_value(title)
+        return hide_secrets(title) if self.on_disk else title
+
     def add(self, title: str, activate: bool = False) -> Task:
         # The task history outlives the session: no key is stored in it.
-        title = redact_value(title)
+        title = self._kept(title)
         now = time.time()
         # The id first: if asking for it fails, nothing has changed yet, and the
         # active task stays active (public #1178 review: a failed id used to
@@ -139,7 +145,7 @@ class TaskStore:
         """The active and queued tasks with this title, oldest first.
         Sequence, not list: in this class body `list` is the method above."""
         rows = self.db.execute(
-            "SELECT id, title, status FROM tasks WHERE title=? AND status!='done' ORDER BY id", (title,)
+            "SELECT id, title, status FROM tasks WHERE title=? AND status!='done' ORDER BY id", (self._kept(title),)
         )
         return [self._row(r) for r in rows]
 

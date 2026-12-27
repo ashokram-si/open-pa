@@ -9,7 +9,6 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-import re
 import sqlite3
 import threading
 import time
@@ -18,17 +17,11 @@ from pathlib import Path
 from ..datadir import UNDO_FILE as FILE_NAME
 from ..private_dir import ensure_private_dir
 from ..redact import MAX_SCAN, redact_value
-from ..typed_text import holds_secret
+from ..typed_text import SAID_SECRET, holds_secret
 from .journal import KEEP_DAYS, Journal, JournalTampered
 
 LOCK_NAME = "undo.lock"
 log = logging.getLogger("openpa.undo")
-
-# "password: hunter2", "my PIN is 1234": a value the key shapes do not know.
-SAID_SECRET = re.compile(
-    r"\b(?:passwords?|passcode|passphrase|pin|cvv|cvc|secret|recovery code|one.time code|otp)\b\s*(?:is\b|=|:)\s*\S",
-    re.I,
-)
 
 
 def is_secret(text: str) -> bool:
