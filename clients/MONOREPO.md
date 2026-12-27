@@ -38,6 +38,7 @@ The brain and the macOS client will later move to `brain/` and
 | macOS client | `make app` | `make test-macos` |
 | Windows client | `make build-clients` | `make test-windows`; `make check-windows` type-checks the real backends from any OS |
 | All Rust clients | | `make test-clients` (adds end-to-end runs against the real brain with the fake model) |
+| Windows app pages | | `make test-app-ui` (npm without install scripts, type-check, tests, the shell's lock file) |
 | Protocol | | `make test-protocol` (the spec against the brain, the Swift client and the Rust clients) |
 | Everything | | `make test-all` |
 
