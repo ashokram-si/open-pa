@@ -1,0 +1,190 @@
+"""File commands from the planner, run by the brain (commands.FILE_VERBS).
+
+Fixed set: mkdir, move, rename, copy, trash, tidy. Only inside folders the
+user named, or said yes to; nothing is read, overwritten or deleted for good
+(undo/files.py). Every change is in the journal, so the task's undo covers it.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import threading
+import uuid
+from pathlib import Path
+
+from ..commands import quote
+from ..undo import journal as j
+from ..undo import tidy
+from ..undo.approval import fingerprint
+from ..undo.files import FileActions, Refused, identity
+from ..undo.receipt import one_line
+
+ACTION = {
+    "mkdir": "Create a folder",
+    "move": "Move",
+    "rename": "Rename",
+    "copy": "Copy",
+    "trash": "Move to the Trash",
+    "tidy": "Tidy a folder",
+}
+
+
+def _short(path: str) -> str:
+    full, home = str(Path(path).expanduser()), str(Path.home())
+    return "~" + full[len(home) :] if full.startswith(home + os.sep) else full
+
+
+def _paths(verb: str, args: dict) -> list[str]:
+    return [args["path"]] + ([args["to"]] if verb in ("move", "copy") else [])
+
+
+def _root(boundary, path: str, folder: bool) -> Path:
+    """The named folder that holds `path`; its own folder when none does."""
+    p = Path(path).expanduser()
+    real = Path(os.path.realpath(p))
+    for f in boundary.folders:
+        top = Path(os.path.realpath(f))
+        if real == top or real.is_relative_to(top):
+            return top
+    return real if folder else real.parent
+
+
+def _state(paths: list[str]) -> list:
+    return [identity(Path(p).expanduser()) for p in paths]
+
+
+def _plan_print(todo: tidy.Plan) -> list:
+    return [[str(a), str(b), identity(a)] for a, b in todo.moves] + [str(p) for p in todo.new_folders]
+
+
+async def run(brain, cmd) -> tuple[bool, str]:
+    """Run one file command. Returns (did it run, a sentence for the planner)."""
+    s = brain.executor.s
+    undo, verb, args = s.undo, cmd.verb.removeprefix("file."), cmd.args
+    if not undo.on or not brain.cfg.files or brain.cfg.dry_run or brain.cfg.guide:
+        return False, "file commands are not available here"
+    if undo.journal is None or undo.key is None:
+        return False, "the undo history can't be saved now, so files are left alone. Tell the user with say"
+    paths = _paths(verb, args)
+    outside = [(p, undo.boundary.folder(p)) for p in paths]
+    ask = [why for _, why in outside if why]
+    todo = None
+    try:
+        roots = {_root(undo.boundary, p, verb == "tidy") for p in paths}
+        actions = await asyncio.to_thread(FileActions, undo.journal, roots)
+        if verb == "tidy":
+            folder = Path(os.path.realpath(Path(args["path"]).expanduser()))
+            todo = await asyncio.to_thread(tidy.plan, folder, args["by"])
+            if not todo.moves:
+                return True, todo.as_text()
+    except Refused as e:
+        return False, str(e)
+    except OSError as e:
+        return False, f"the system could not do that ({type(e).__name__})"
+
+    def now() -> str:
+        there = _state(paths) if todo is None else _plan_print(tidy.plan(todo.folder, args["by"]))
+        return fingerprint([verb, args], paths, args.get("to", ""), there)
+
+    by = None
+    if ask or todo is not None:
+        shown = await asyncio.to_thread(now)
+        summary = todo.as_text() if todo else f"{ACTION[verb]}: {' to '.join(_short(p) for p in paths)}"
+        if verb == "rename":
+            summary += f" to {args['to']}"
+        by = await _ask(brain, undo, verb, args, summary, ask, shown, paths, now)
+        if by is None:
+            brain.killswitch.trigger("not done: the user did not say yes")
+            return False, "the user said no"
+        for p, why in outside:
+            if why:
+                if verb in ("mkdir", "tidy"):  # a yes to one file or folder covers no other, nor what is in it
+                    undo.widen("folder", p)
+    if brain._stopping():
+        return False, "stopped"
+    return await _work(brain, undo, actions, verb, args, todo)
+
+
+async def _ask(brain, undo, verb, args, summary, why, shown, paths, now) -> str | None:
+    """The user's yes to exactly this, still true when it returns."""
+    s, key = brain.executor.s, uuid.uuid4().hex
+    names = [args["to"]] if verb == "rename" else []
+    plan = [summary] if verb == "tidy" else []
+    await s.label("Waiting for you")
+    yes = await s.request(
+        key,
+        "confirm.request",
+        60,
+        confirm_id=key,
+        cmd_id=s.cmd_id,
+        summary=one_line(" ".join([summary, *why]), 4000),
+        countdown_s=60,
+        action_class=j.UNDOABLE,
+        action=ACTION[verb],
+        # A card may show only these: with the new name, the plan and the reasons.
+        target=one_line(" to ".join([*(_short(p) for p in paths), *names]), 4000),
+        content=one_line(" ".join([*plan, *why]), 4000),
+    )
+    await s.label("Working")
+    by = undo.confirm_by.pop(key, None) or "voice"
+    if yes is not True or not undo.approvals.grant(key, shown, j.UNDOABLE, by):
+        return None
+    if not undo.approvals.use(key, await asyncio.to_thread(now)):
+        await s.emit("error", code="changed", message="The files changed while I was asking, so nothing was done.")
+        return None
+    return by
+
+
+async def _work(brain, undo, actions, verb, args, todo) -> tuple[bool, str]:
+    halt, task = threading.Event(), undo.key
+    path = args["path"]
+
+    def work() -> tuple[bool, str]:
+        try:
+            match verb:
+                case "mkdir":
+                    actions.create_folder(task, path)
+                case "move":
+                    actions.move(task, path, args["to"])
+                case "rename":
+                    actions.rename(task, path, args["to"])
+                case "copy":
+                    actions.copy(task, path, args["to"])
+                case "trash":
+                    actions.trash(task, path)
+                case "tidy":
+                    moved, problems = tidy.run(actions, task, todo, stopped=halt.is_set)
+                    text = f"moved {moved} of {len(todo.moves)} files"
+                    if problems:
+                        text += f". Not moved: {'; '.join(problems[:5])}"
+                    return True, text
+        except Refused as e:
+            return False, str(e)
+        except Exception as e:  # noqa: BLE001 - the journal says what is known; the planner must not repeat it
+            return False, f"it may have run ({type(e).__name__}). Do not repeat it; look first"
+        return True, "ok"
+
+    job = asyncio.ensure_future(asyncio.to_thread(work))
+    watch = asyncio.ensure_future(_halt_on_stop(brain, halt))
+    try:
+        return await asyncio.shield(job)
+    except asyncio.CancelledError:
+        # A stop: the file being moved is finished, no other is started.
+        halt.set()
+        await asyncio.wait([job])
+        raise
+    finally:
+        watch.cancel()
+
+
+async def _halt_on_stop(brain, halt: threading.Event) -> None:
+    while not brain._stopping():
+        await asyncio.sleep(0.05)
+    halt.set()
+
+
+def feedback(cmd, ran: bool, text: str) -> str:
+    verb, args = cmd.verb.removeprefix("file."), cmd.args
+    line = f"{verb} {quote(args['path'])}" + (f" {quote(args['to'])}" if "to" in args else "")
+    return f"{line}: {text}" if ran else f"{line} did not run: {text}"

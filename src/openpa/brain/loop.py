@@ -421,6 +421,9 @@ class BrainConfig:
     draw_visible: bool = False
     # The Open PA app client runs the lines: it can `open "Name"` (prompt.py).
     app_client: bool = False
+    # The planner may write file commands (commands.FILE_VERBS); only the
+    # server's brain runs them (server/file_commands.py).
+    files: bool = False
     # Background mode: input goes to one app's pid, so global shortcuts
     # (Spotlight, Start, the app switcher) never reach the system. They are
     # refused here with feedback, and the rest of that turn is skipped: its
@@ -1451,6 +1454,13 @@ class Brain:
         if cmd.verb != "type" or limit is None:
             return None
         return type_refusal(len(cmd.args.get("text", "")), limit)
+
+    async def before_gate(self, cmd: Command, frame: Frame) -> None:
+        """This line is next: look at what it would change before the gate
+        decides (server/undoing.py). Nothing to do in the base brain."""
+
+    def sending(self, images: int) -> None:
+        """A request with this many pictures is about to go to the planner."""
 
     def _posted_nothing(self, cmd: Command, error: str) -> bool:
         """The executor refused `cmd` with `error` before posting any input,
@@ -2742,6 +2752,7 @@ class Brain:
             plan = self._plan(cmd)
             self._focus_at.pop(id(cmd), None)  # read above, before this line was planned
             assessment = asyncio.ensure_future(self.gate.assess(cmd, frame, context, **plan))
+        await self.before_gate(cmd, frame)
         mouse = cmd.verb in ("hold", "release") and cmd.args.get("key") == "mouse"
         hold_at = self._hold_points.pop(id(cmd), None) if mouse and cmd.verb == "hold" else None
         held = set(self.gate.held)  # restored if a stop skips this line after finalize
@@ -3351,6 +3362,7 @@ class Brain:
             app_client=self.cfg.app_client,
             draw=self.cfg.draw,
             draw_visible=self.cfg.draw_visible,
+            files=self.cfg.files,
         )
         messages = [Message("system", prompt), Message("user", context)]
         self.print(
@@ -3371,7 +3383,13 @@ class Brain:
             encode_ms=(frame.meta or {}).get("encode_ms"),
         )
 
-        parser = LineParser(width=frame.width, height=frame.height, space=self.space, elements=table if table else None)
+        parser = LineParser(
+            width=frame.width,
+            height=frame.height,
+            space=self.space,
+            elements=table if table else None,
+            files=self.cfg.files,
+        )
         queue: asyncio.Queue = asyncio.Queue()
         n_cmds = 0
         unfinished = 0  # lines queued or dispatching: a streamed say waits for none
@@ -3417,6 +3435,7 @@ class Brain:
         replan = self.cfg.replan_check if self.cfg.replan_check is not None else not self.cfg.dry_run
         if replan and not self.cfg.guide:
             replan_task = asyncio.create_task(self._replan_watch(request_t))
+        self.sending(len(images))
         stream = self.provider.stream(messages, images=images, max_tokens=self.cfg.max_tokens)
         stop_task = asyncio.create_task(self._stop_watch())
         line_start: float | None = None

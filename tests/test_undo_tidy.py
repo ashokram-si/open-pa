@@ -119,7 +119,7 @@ def test_the_demo_runs_offline_and_leaves_nothing(box, tmp_path, monkeypatch):
     steps = dict(asyncio.run(go()))
     assert list(steps) == ["made", "plan", "moved", "receipt", "undone"]
     assert steps["moved"] == len(SAMPLES) and steps["undone"]["exact"]
-    assert "Nothing left it" in steps["receipt"].as_text()
+    assert "Nothing was sent to an AI service" in steps["receipt"].as_text()
     assert not steps["made"].exists() and not list(tmp_path.glob("Open PA demo*"))
 
 

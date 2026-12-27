@@ -1,0 +1,57 @@
+"""Ordinary words must not ask, and a busy journal is not a damaged one."""
+
+import threading
+
+import pytest
+
+from openpa.undo import journal as j
+from openpa.undo.boundary import Boundary
+from openpa.undo.classify import classify
+from openpa.undo.journal import Journal
+
+limits = Boundary.from_request
+
+
+@pytest.mark.parametrize(
+    "text", ["12/03/2026 at 10:30", "2026-12-03", "$1,250.00", "1 000 000", "10 20 30 40 50 60 70", "1200\n3400\n5600"]
+)
+def test_dates_prices_and_columns_are_not_phone_numbers(text):
+    assert limits("tidy the title").content(text) == ""
+
+
+def test_a_phone_number_still_asks():
+    assert limits("tidy the title").content("call +44 20 7946 0958")
+
+
+def test_a_quoted_folder_keeps_its_space():
+    b = limits('sort "~/My Files"')
+    assert not b.folder("~/My Files/a") and b.folder("~/My")
+
+
+def test_an_app_by_its_short_name():
+    b = limits("open Chrome")
+    assert not b.app("Google Chrome") and b.app("Mail")
+
+
+@pytest.mark.parametrize("key", ["shift", "cmd", "option", "control"])
+def test_a_held_modifier_alone_changes_nothing(key):
+    assert classify("hold", {"key": key}) == j.NO_EFFECT
+
+
+def test_the_check_is_steady_while_another_action_is_saved(tmp_path):
+    book = Journal(tmp_path / "undo.sqlite")
+    writer = Journal(tmp_path / "undo.sqlite")
+    end = threading.Event()
+
+    def write():
+        while not end.is_set():
+            writer.prepare("t", "ui.type", j.UNSURE, {"label": "x"})
+
+    thread = threading.Thread(target=write)
+    thread.start()
+    try:
+        for _ in range(150):
+            book.verify()  # raises when it finds damage
+    finally:
+        end.set()
+        thread.join()

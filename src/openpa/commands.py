@@ -362,6 +362,64 @@ def _element_line(verb: str, verb_raw: str, verb_word: str, rest: str, raw: str,
     return Command(kind, args, line, index, source=raw if raw != line else None)
 
 
+# File commands, run by the brain itself (server/file_commands.py), never by
+# the client. Only for a planner that was told about them (`files=True`).
+FILE_VERBS = {"file.mkdir", "file.move", "file.rename", "file.copy", "file.trash", "file.tidy"}
+_FILE_LINE = re.compile(r"(?:file\s+)?(mkdir|move|rename|copy|trash|tidy)\s+([\"'].*)$", re.I)
+_FILE_PATH = re.compile(r"(?:~?/|[A-Za-z]:[\\/])[^\x00-\x1f]*$")
+_FILE_USE = {
+    "mkdir": 'mkdir "~/Folder/New name"',
+    "move": 'move "~/Folder/a.pdf" "~/Folder/Sub/a.pdf"',
+    "rename": 'rename "~/Folder/a.pdf" "b.pdf"',
+    "copy": 'copy "~/Folder/a.pdf" "~/Folder/b.pdf"',
+    "trash": 'trash "~/Folder/a.pdf"',
+    "tidy": 'tidy "~/Folder" by type (or by month)',
+}
+
+
+def parse_file_line(line: str, index: int = 0) -> Parsed | None:
+    """A file command, or None when the line is something else. Its paths are
+    always quoted, so `move 10 20` and `copy 0 0 50 50` stay screen commands.
+    Only `\\"` is an escape: a Windows path is full of backslashes."""
+    s = _clean(line)
+    m = _FILE_LINE.match(s)
+    if m is None:
+        return None
+    verb, rest = m.group(1).lower(), m.group(2).strip()
+
+    def bad(reason: str) -> Rejected:
+        return Rejected(s, f"{reason}. Write {_FILE_USE[verb]}", index)
+
+    parts = []
+    while rest[:1] in ('"', "'"):
+        quote_, i, out = rest[0], 1, []
+        while i < len(rest) and rest[i] != quote_:
+            if rest[i] == "\\" and rest[i + 1 : i + 2] == quote_:
+                i += 1
+            out.append(rest[i])
+            i += 1
+        if i >= len(rest):
+            return bad("unterminated quoted path")
+        parts.append("".join(out))
+        rest = rest[i + 1 :].strip()
+    if verb == "tidy":
+        by = re.fullmatch(r"(?:by\s+(type|month))?", rest, re.I)
+        if len(parts) != 1 or by is None:
+            return bad("tidy takes one folder")
+        rest, extra = "", {"by": (by.group(1) or "type").lower()}
+    else:
+        extra = {}
+    if rest or len(parts) != (2 if verb in ("move", "rename", "copy") else 1):
+        return bad(f"{verb} has the wrong number of quoted paths")
+    paths = parts[:1] if verb == "rename" else parts
+    if not all(_FILE_PATH.match(p) and len(p) <= 1024 for p in paths):
+        return bad("a path starts with ~/ or is a full path")
+    if any(".." in re.split(r"[\\/]", p) for p in paths):
+        return bad("a path can't use ..")
+    args = {"path": parts[0], **({"to": parts[1]} if len(parts) == 2 else {}), **extra}
+    return Command(f"file.{verb}", args, s, index)
+
+
 def parse_line(
     line: str, *, width: int | None = None, height: int | None = None, index: int = 0, elements=None
 ) -> Parsed | None:
@@ -672,6 +730,7 @@ class LineParser:
     prose: list[str] = field(default_factory=list)
     space: str = PIXELS
     elements: Any = None  # the element table shown to the model this turn
+    files: bool = False  # the planner was told about the file commands
 
     def __post_init__(self) -> None:
         if self.space not in COORDINATE_SPACES:
@@ -718,6 +777,9 @@ class LineParser:
             if not rest or re.fullmatch(r"[A-Za-z0-9_-]+", rest) and rest.lower() not in VERBS:
                 return []
             line = rest
+        if self.files and (p := parse_file_line(line, self.count)) is not None:
+            self.count += 1
+            return [p]
         if self.space == NORM1000:
             # Validate on the grid (0..1000 inclusive), then convert.
             p = parse_line(line, width=GRID + 1, height=GRID + 1, index=self.count, elements=self.elements)

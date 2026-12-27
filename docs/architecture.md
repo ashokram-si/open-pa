@@ -30,7 +30,7 @@ An action with an unknown outcome is never retried automatically.
 
 ## New messages
 
-A client that supports undo lists `undo` in its capabilities. Without it, the brain treats every change on screen as not undoable. Existing messages keep their meaning.
+A client that supports undo lists `undo` in its capabilities. Without it, nothing is written to the journal and the brain asks as it did before. Existing messages keep their meaning.
 
 Before a changing action:
 
@@ -38,14 +38,15 @@ Before a changing action:
 brain -> app  undo.prepare   {id, cmd}                       cmd: the same object as in the action message
 app -> brain  undo.prepared  {id, restorable, reason, before, target, facts}
 brain -> app  the action, with journal_id: id
-app -> brain  the usual result, plus undo: {id, after, outcome}
+app -> brain  the usual result, plus undo: {id, after, outcome, target}
 ```
 
 - `before` and `after`: the field's text, true or false for a checkbox, or the chosen item's name.
 - `restorable`: true only if the app read the old value and knows how to put it back exactly. False for password fields, rich text, and any value over 100,000 characters.
-- `target`: `{app, bundle, pid, started, window, role, label, identifier, path}`. `started` is the process start time. `path` is the position in the control tree.
+- `target`: `{app, bundle, pid, started, window, role, label, identifier, path}`. `started` is the process start time in seconds since 1970. `path` is the position in the control tree. For an app, `role` is `AXApplication` and `identifier` is its path on disk.
 - `facts`: `{role, label, password, rich, search, editor, was_running}`, as the app read them. They feed the fixed classes.
 - `outcome`: `done`, `failed` (nothing changed) or `unknown`.
+- `target` in the result: only for an app the action opened, because before that it has no process. It is the first `target` again, now with `pid` and `started`. The brain ignores it if anything else in it differs.
 - A password field sends no value, no length and no label.
 - `undo.prepare` changes nothing. The app answers within 300 ms, or the brain treats the action as not restorable.
 
@@ -56,7 +57,17 @@ brain -> app  undo.restore   {id, target, kind, expect, value}      kind: text, 
 app -> brain  undo.restored  {id, outcome, now}                     outcome: undone, conflict, gone, failed
 ```
 
-The app finds the control by all of `target`, and changes it only if the current value equals `expect`. For `app`, `value` false means quit normally, never force quit.
+The app finds the control by all of `target`, and changes it only if the current value equals `expect`. For `app`, `value` false means quit normally, never force quit. It closes only the exact copy that was opened: same path, process and start time. `expect` and `value` are never null, and with both equal the app only checks.
+
+When the user is asked, the existing messages carry more:
+
+```
+brain -> app  confirm.request  + {action_class, action, target, content}
+app -> brain  confirm.reply    + {by}                          by: click, key, voice
+```
+
+- `action_class`: `no_effect`, `undoable`, `not_undoable` or `unknown`. `action` is the exact action, `target` where it happens, `content` what is typed. A secret or a password field shows `(hidden)`.
+- A missing `by` counts as voice.
 
 From the user:
 
@@ -67,7 +78,14 @@ brain -> app  receipt.show   {receipt}                       when a task ends, a
 app -> brain  receipt.get    {task}                          answered with receipt.show
 brain -> app  undo.recover   {tasks}                         at start, if a task was cut off
 app -> brain  undo.keep      {task}
+app -> brain  demo.start     {}                              the demo, without AI or network
 ```
+
+- `task` in `undo.request` is optional: without it, the last task with something to undo.
+- `rows` in `undo.report`: `{action, kind, outcome, reason, ours, now}`. `outcome` is `undone`, `conflict`, `not_possible` or `unknown`. `ours` is what Open PA left there and `now` is what is there. `stopped` is true when something was left as it is.
+- `receipt`: `{task, request, outcome, provider, local, sent, started, lines, can_undo}`. `outcome` is `finished`, `stopped`, `failed`, `paused`, `interrupted`, `still running` or `not recorded`. `provider` names every service that got something. `sent` counts requests, screenshots, voice recordings, Live and pointer sessions, and is null if the task was cut off. `local` is only about AI services: the task itself may have sent a mail. `started` is in seconds since 1970.
+- `lines` in a receipt: `{text, state, can_undo, approved}`. `state` is `done`, `undone`, `not done` or `unclear`.
+- `tasks` in `undo.recover`: a list of receipts.
 
 ## Classes
 
@@ -89,7 +107,7 @@ The AI can make a class stricter. It can never relax one.
 
 One SQLite file, readable only by the user. Each row holds the task, action, class, target, old and new value, approval, outcome, time and a hash of the row before it. The hash shows accidental or casual edits. It does not stop someone who controls the computer.
 
-Rows expire after 30 days by default. Detected secrets are not stored, so those actions are not undoable and ask first.
+Rows expire after 30 days, also those with an unknown outcome and those in a damaged history that was set aside. Detected secrets are not stored, so those actions are not undoable and ask first.
 
 ## Undo
 
@@ -101,7 +119,7 @@ File actions run in the brain, so Mac and Windows share one implementation. Only
 
 ## Approval
 
-An approval covers one journal row: action, target, content and screen state. It works once and expires after 120 seconds. Not undoable actions need a click or a key press, because a voice can come from a video.
+An approval covers one journal row: action, target, content and screen state. A yes to one file or folder does not cover its folder or what is in it. It works once and expires after 120 seconds. Not undoable actions need a click or a key press, because a voice can come from a video. So does every button the rules do not know, in any language.
 
 ## What we defend against
 

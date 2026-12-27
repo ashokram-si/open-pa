@@ -158,23 +158,28 @@ private func signInState(after: ChatGPTPlan.SignIn) -> (AppState, () -> [CodexLa
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: dir) }
     let stub = dir.appendingPathComponent("codex")
+    let child = dir.appendingPathComponent("child")
     let script = """
     #!/bin/sh
-    sleep 10 &
+    sleep 60 &
+    echo $! > "\(child.path)"
     echo 'navigate to: https://auth.openai.com/oauth/authorize?state=kept'
     exit 0
     """
     try script.write(to: stub, atomically: true, encoding: .utf8)
     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: stub.path)
     let l = CodexLaunch(codex: stub.path, env: ["PATH": "/usr/bin:/bin"], home: dir.path)
-    let started = Date()
     let result: (URL?, Int32?) = await withCheckedContinuation { cont in
         var seen: URL?
         _ = AppState.codexLogin(l, page: { seen = $0 }, done: { code, _ in
             DispatchQueue.main.async { cont.resume(returning: (seen, code)) }
         })
     }
-    #expect(Date().timeIntervalSince(started) < 5)
+    // Not a time limit: a busy Mac may be slow to start codex. The sign-in
+    // must end while the child still has the pipe; waiting for it is the bug.
+    let pid = try #require(pid_t(String(contentsOf: child, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)))
+    #expect(kill(pid, 0) == 0)
+    kill(pid, SIGKILL)
     #expect(result.0?.absoluteString == "https://auth.openai.com/oauth/authorize?state=kept")
     #expect(result.1 == 0)
 }

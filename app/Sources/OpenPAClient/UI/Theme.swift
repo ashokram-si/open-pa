@@ -33,6 +33,17 @@ public enum Theme {
         public static let stratos = Color(nsColor: NSColor(hex: 0x0E1222))
     }
 
+    /// The receipt: ink on warm paper, in light and dark alike. In dark mode
+    /// the paper is a little dimmer.
+    public enum Paper {
+        public static let sheet = dynamic(0xFFFCF3, 0xF3ECDB)
+        public static let ink = Color(nsColor: NSColor(hex: 0x17150F))
+        public static let ink2 = Color(nsColor: NSColor(hex: 0x17150F, alpha: 0.72))
+        public static let rule = Color(nsColor: NSColor(hex: 0x17150F, alpha: 0.35))
+        public static let mark = Color(nsColor: NSColor(hex: 0xFFD02E))
+        public static let stamp = Color(nsColor: NSColor(hex: 0xD3122A))
+    }
+
     public enum Gradient {
         public static func colors(for s: BuddyState) -> [Color] {
             switch s {
