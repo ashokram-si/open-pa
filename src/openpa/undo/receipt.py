@@ -11,6 +11,7 @@ from typing import Any
 from .journal import DONE, FAILED, KEPT, NO_EFFECT, PREPARED, RUNNING, UNDOABLE, UNDONE, Action, Journal
 
 TASK = "task.info"
+NOT_KNOWN = "not known"
 
 
 class TaskRecord:
@@ -84,7 +85,7 @@ class Receipt:
         if self.local:
             return f"AI: {self.provider}, on this computer. Nothing left it."
         if self.sent is None:
-            return f"AI: {self.provider}. The task was cut off, so what was sent wasn't counted."
+            return f"AI: {self.provider}. The task was cut off or not saved, so what was sent wasn't counted."
         what = ", ".join(f"{n} {k if n != 1 else k.rstrip('s')}" for k, n in self.sent.items() if n)
         return f"AI: {self.provider}. Sent to it: {what or 'nothing'}."
 
@@ -129,13 +130,14 @@ def build(journal: Journal, task: str) -> Receipt:
     actions = journal.task(task)
     info = next((a for a in actions if a.kind == TASK), None)
     d = info.data if info else {}
+    # What nobody wrote down is not known. It is never "no AI" or "nothing left".
     receipt = Receipt(
         task,
         d.get("request", "(hidden, it held a secret)" if d.get("withheld") else "(not recorded)"),
-        d.get("outcome", "still running"),
-        d.get("provider", "no AI"),
-        bool(d.get("local", not d.get("provider"))),
-        d.get("sent", {}),
+        d.get("outcome", "still running" if info else "not recorded"),
+        d.get("provider", NOT_KNOWN),
+        bool(d.get("local")),
+        d.get("sent"),
         actions[0].created if actions else time.time(),
     )
     words = {DONE: "done", KEPT: "unclear", UNDONE: "undone", FAILED: "not done", PREPARED: "not done"}

@@ -135,3 +135,56 @@ def test_a_result_for_another_row_counts_for_nothing(monkeypatch, tmp_path):
         assert one.state == j.DONE and two.state == j.UNKNOWN
 
     run(monkeypatch, tmp_path, body)
+
+
+@pytest.mark.parametrize("when", ["after running", "after prepared"])
+def test_a_crash_does_not_say_nothing_left_the_computer(monkeypatch, tmp_path, when):
+    kills, data = [], tmp_path / "data"
+
+    async def work():
+        async with app(monkeypatch, data) as a:
+            with monkeypatch.context() as m:
+                record_kills(m, a, data, kills)
+                got = await a.ask("write it", [['type "one"'], WROTE])
+                assert not got["local"]
+
+    asyncio.run(work())
+    _, folder, fields, *_ = [k for k in kills if k[0] == when][-1]
+
+    async def after():
+        async with app(monkeypatch, folder, make_hub(monkeypatch, folder), setup=lambda b: b.fields.update(fields)) as b:
+            await asyncio.sleep(0.05)
+            for task in b.kinds("undo.recover")[0]["tasks"]:
+                assert task["outcome"] == "interrupted" and task["local"] is False and task["sent"] is None
+
+    asyncio.run(after())
+
+
+def test_a_receipt_that_does_not_exist_claims_nothing(monkeypatch, tmp_path):
+    async def body(a):
+        got = await receipt_of(a, "no-such-task")
+        assert got["local"] is False
+
+    run(monkeypatch, tmp_path, body)
+
+
+def test_a_task_record_that_was_not_saved_does_not_claim_no_ai(monkeypatch, tmp_path):
+    async def body(a):
+        real = Journal._append
+
+        def full(self, aid, task, state, info):
+            if info.get("kind") == "task.info":
+                raise sqlite3.OperationalError("database or disk is full")
+            real(self, aid, task, state, info)
+
+        monkeypatch.setattr(Journal, "_append", full)
+        a.plan([['type "one"'], WROTE])
+        done = a.until("task.updated", state="done")
+        await a.send("input.text.append", text="write it")
+        await a.look()
+        await done
+        await asyncio.sleep(0.05)
+        got = await receipt_of(a, ui(a)[0].task)
+        assert got["lines"] and got["local"] is False and "Nothing" not in got["provider"]
+
+    run(monkeypatch, tmp_path, body)

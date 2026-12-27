@@ -241,7 +241,8 @@ class SessionUndo:
         try:
             if self.journal is not None:
                 with suppress(Exception):  # a full disk: every change asks (prepare)
-                    record = TaskRecord(self.journal, self.key, request, "none", local=True)
+                    # Nothing is known yet: a crash must not leave "nothing was sent" behind.
+                    record = TaskRecord(self.journal, self.key, request, receipt.NOT_KNOWN, local=False)
             result = await run()
             outcome = self._outcome(key)
             return result
