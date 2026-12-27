@@ -188,19 +188,19 @@ def test_checking_a_key_syncs_the_free_count(ai, tmp_path):
 def test_ollama_is_checked_and_a_download_runs_and_is_cancelled(ai, tmp_path, monkeypatch):
     monkeypatch.setattr("openpa.ollama.total_ram_gb", lambda: 16.0)
     ai.gets["/api/tags"] = (200, {"models": [{"name": "llama3:8b", "size": 4_700_000_000}]})
-    name = "qwen3-vl:8b-instruct"
+    name = "qwen3-vl:4b-instruct"
 
     async def body(s, ws, say):
         await say("providers.check", id="ollama")
         c = await ws.wait("providers.checked")
-        assert c["suggested"] == {"name": name, "size_gb": 6.2, "installed": False} and "6.2 GB" in c["message"]
+        assert c["suggested"] == {"name": name, "size_gb": 3.3, "installed": False} and "3.3 GB" in c["message"]
         await say("ollama.pull", model=name, agreed_gb=1)
         assert "only after you agree" in (await ws.wait("ollama.progress"))["doing"]
         assert ai.posts == []
         ai.script = [[{"status": "pulling manifest"}, None, {"status": "x"}, {"status": "y"}, {"status": "success"}]]
-        await say("ollama.pull", model=name, agreed_gb=6.2)
+        await say("ollama.pull", model=name, agreed_gb=3.3)
         await ws.wait("ollama.progress", 2)
-        await say("ollama.pull", model=name, agreed_gb=6.2)
+        await say("ollama.pull", model=name, agreed_gb=3.3)
         assert "already running" in (await ws.wait("error"))["message"]
         await say("ollama.cancel")
         assert (await ws.wait("ollama.progress", 3))["state"] == "cancelled"
