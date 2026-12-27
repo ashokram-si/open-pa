@@ -13,7 +13,6 @@ from __future__ import annotations
 import json
 import math
 import os
-import statistics
 import tempfile
 import threading
 import time
@@ -247,6 +246,8 @@ class Ledger:
     def usual_task(self) -> int:
         with self._lock:
             past = self._data["tasks"]
+        import statistics  # start-up never needs it
+
         return max(1, round(statistics.median(past))) if past else FIRST_GUESS
 
 

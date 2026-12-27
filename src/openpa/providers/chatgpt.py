@@ -39,7 +39,6 @@ import asyncio
 import atexit
 import json
 import os
-import platform
 import re
 import subprocess
 import sys
@@ -382,6 +381,8 @@ def trusted_executable(path: str | Path) -> str | None:
 
 def _win_arch() -> str:
     """The @openai/codex-win32-<arch> package this Windows machine needs."""
+    import platform  # start-up never needs it
+
     return "arm64" if platform.machine().upper() in ("ARM64", "AARCH64") else "x64"
 
 
