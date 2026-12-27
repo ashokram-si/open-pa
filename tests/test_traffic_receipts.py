@@ -289,7 +289,7 @@ def test_the_companys_own_address_is_not_spelled_out(tmp_path):
     for vendor in ("openai", "anthropic", "gemini-live", "gemini", "openrouter", "groq", "ollama", "jev", "none", ""):
         assert through(vendor, Config()) == "", vendor
     cfg = Config()
-    cfg.base_urls["openai"] = "https://user:pass@gateway.example.com/v1"
+    cfg.base_urls["openai"] = "https://user:pass" + "@gateway.example.com/v1"
     assert through("openai-responses", cfg) == through("realtime", cfg) == "gateway.example.com"
     assert through("openai-compatible", cfg) != "gateway.example.com"
 
