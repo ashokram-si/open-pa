@@ -26,6 +26,10 @@ About 5 minutes. In Settings, Privacy, add Notes to the list and open a note.
 5. Do steps 1 and 3 with Keychain Access, which was never added. The same happens.
 6. Take Notes off the list. Step 1 works again.
 
+### Saving a receipt
+
+On a receipt press **Save as file...**. The panel says what the file will hold. Save it, and open it: it says what the card says. Press Cancel once: no file is made.
+
 ### A new version
 
 Only after the first release. Turn on **Tell me when there is a new version** in Settings, Startup, in an older version.

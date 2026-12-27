@@ -17,6 +17,8 @@ export const api = {
   confirmAnswer: (confirmId: string, approved: boolean, key: boolean) => invoke<void>('confirm_answer', { confirmId, approved, key }),
   receiptsModel: () => invoke<ReceiptsModel>('receipts_model'),
   receiptAction: (action: ReceiptAction) => invoke<void>('receipt_action', { action }),
+  /** Saves the shown receipt in Downloads; the file's name. */
+  receiptSave: () => invoke<string>('receipt_save'),
   onReceipts: (f: (m: ReceiptsModel) => void): Promise<UnlistenFn> => listen<ReceiptsModel>('receipts-model', (e) => f(e.payload)),
   undoOpen: (demo: boolean) => invoke<void>('undo_open', { demo }),
   fitCard: (height: number) => invoke<void>('fit_card', { height }),

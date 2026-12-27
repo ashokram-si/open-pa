@@ -23,6 +23,8 @@ final class ReceiptModel: ObservableObject {
     var sendKeep: (String) -> Void = { _ in }
     var sendDemo: () -> Void = {}
     var sendStop: () -> Void = {}
+    /// Asks where to save the file, with this warning in the panel.
+    var save: (ReceiptFile, String) -> Void = { _, _ in }
     /// The card has something new to show; or a task starts and it makes way.
     var show: () -> Void = {}
     var hide: () -> Void = {}
@@ -122,6 +124,30 @@ final class ReceiptModel: ObservableObject {
     /// The command box offers the demo unless its receipt would take the place
     /// of one that is still needed: a task to undo, or one that was cut off.
     var offersDemo: Bool { canStartDemo && interrupted.isEmpty && (receipt?.can_undo ?? 0) == 0 }
+
+    var canSave: Bool { working == nil && receipt?.file != nil }
+
+    func saveAsFile() {
+        guard canSave, let file = receipt?.file else { return }
+        save(file, Self.holds(file))
+    }
+
+    /// What the file tells about the user, said before it is saved.
+    static func holds(_ f: ReceiptFile) -> String {
+        let what: String
+        switch (f.holds.contains("text"), f.holds.contains("files")) {
+        case (true, true): what = "your own words and names of your files"
+        case (true, false): what = "your own words and names from your screen"
+        case (false, true): what = "names of your files"
+        default: return "The file holds nothing you wrote and no file names."
+        }
+        return "The file will hold \(what). Anyone who gets it can read them."
+    }
+
+    /// Only a plain name, never a folder: the brain's when it is one.
+    static func fileName(_ f: ReceiptFile) -> String {
+        f.name.wholeMatch(of: #/Open PA receipt [0-9 .\-]{1,20}\.txt/#) == nil ? "Open PA receipt.txt" : f.name
+    }
 
     func startDemo() {
         guard canStartDemo else { return }

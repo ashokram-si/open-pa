@@ -21,6 +21,7 @@ fn main() {
         "overlay_model",
         "receipts_model",
         "receipt_action",
+        "receipt_save",
         "fit_card",
         "undo_open",
         "settings_get",

@@ -4,6 +4,7 @@ import Combine
 import OpenPAClient
 import OpenPACore
 import SwiftUI
+import UniformTypeIdentifiers
 
 // Open PA: menu-bar app. The pointer lives on screen; this shell is the quiet
 // utility around it (popover, onboarding, settings, history).
@@ -120,6 +121,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         state.receipts.show = { [weak self] in
             if self?.state.firstLook != true { self?.receiptPanel.show() }  // the first page shows its own receipt
         }
+        state.receipts.save = { [weak self] file, warning in self?.saveReceipt(file, warning) }
         state.receipts.hide = { [weak self] in self?.receiptPanel.hide() }
         state.runOnboarding = { [weak self] in self?.rerunOnboarding() }
         // Drive: an ask closes the box and gives the keyboard back (AppState.returnFocus)
@@ -429,6 +431,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         m.addItem(settings)
         m.addItem(withTitle: "Quit Open PA", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         return m
+    }
+
+    /// The user picks the place; macOS asks before it replaces a file.
+    func saveReceipt(_ file: ReceiptFile, _ warning: String) {
+        NSApp.activate()
+        let p = NSSavePanel()
+        p.title = "Save the receipt"
+        p.message = warning
+        p.nameFieldStringValue = ReceiptModel.fileName(file)
+        p.allowedContentTypes = [.plainText]
+        guard p.runModal() == .OK, let url = p.url else { return }
+        do { try Data(file.text.utf8).write(to: url, options: .atomic) } catch {
+            updates?.alert("The receipt could not be saved", error.localizedDescription, buttons: ["OK"])
+        }
     }
 
     lazy var receiptPanel = ReceiptPanel(state.receipts)

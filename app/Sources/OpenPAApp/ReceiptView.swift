@@ -82,6 +82,10 @@ struct ReceiptCard: View {
         } else if let r = model.receipt, ReceiptModel.isStamped(r) {
             Stamp().frame(maxWidth: .infinity, alignment: .trailing).padding(.vertical, 6).padding(.trailing, 18)  // its own row: it never covers words
         }
+        if model.canSave {
+            Button("Save as file…") { model.saveAsFile() }
+                .buttonStyle(.plain).font(T.callout.weight(.semibold)).underline()
+        }
     }
 }
 

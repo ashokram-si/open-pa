@@ -4,6 +4,7 @@ import { api as realApi, asAppError, type Api } from '../api'
 import { format, lang, langFromLocale, setLang, t } from '../i18n'
 import { emptyReceipts, type ReceiptAction, type ReceiptsModel } from '../types'
 import ReceiptLines from './ReceiptLines.vue'
+import SaveReceipt from './SaveReceipt.vue'
 import UndoResult from './UndoResult.vue'
 import { useFit } from './useFit'
 import { ai, announce, ending, isStamped, sent } from './words'
@@ -127,6 +128,7 @@ onBeforeUnmount(() => {
         </template>
         <!-- Its own row: it never covers words. Every line says it already. -->
         <p v-else-if="receipt && isStamped(receipt)" class="stamp" aria-hidden="true"><span>{{ t('receipt.stamp') }}</span></p>
+        <SaveReceipt v-if="receipt?.file && !model.working" :key="receipt.task" :api="props.api" :file="receipt.file" />
       </div>
     </section>
   </div>

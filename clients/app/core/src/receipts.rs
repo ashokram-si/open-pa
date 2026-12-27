@@ -3,6 +3,9 @@
 //! ReceiptModel.swift; the words are in the locale files. Pure data, tested
 //! without a window.
 
+use std::io::Write;
+use std::path::Path;
+
 use openpa_client_core::protocol::undo::{LineState, Receipt, UndoReport};
 use openpa_client_core::runner::{UndoAsk, UndoError};
 use openpa_client_core::ui::UiEvent;
@@ -51,6 +54,37 @@ pub struct ReceiptsModel {
     pub rev: u64,
     #[serde(skip)]
     undoing: Option<String>,
+}
+
+/// Write the shown receipt as a new file in `dir`; its name. A file that is
+/// already there is never replaced.
+pub fn save(r: &Receipt, dir: &Path) -> Result<String, String> {
+    let file = r.file.as_ref().ok_or("this receipt can't be saved")?;
+    let plain = |c: char| c.is_ascii_alphanumeric() || " .-".contains(c);
+    let stem = match file.name.strip_suffix(".txt") {
+        Some(s) if (1..=80).contains(&s.len()) && s.starts_with("Open PA receipt") && s.chars().all(plain) => s,
+        _ => "Open PA receipt",
+    };
+    for n in 1..100 {
+        let name = if n == 1 {
+            format!("{stem}.txt")
+        } else {
+            format!("{stem} ({n}).txt")
+        };
+        let mut open = std::fs::OpenOptions::new();
+        match open.write(true).create_new(true).open(dir.join(&name)) {
+            Ok(mut f) => {
+                return f
+                    .write_all(file.text.as_bytes())
+                    .and_then(|()| f.sync_all())
+                    .map(|()| name)
+                    .map_err(|e| e.to_string());
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    Err("too many receipts with this name".into())
 }
 
 pub fn blocked(r: &Receipt) -> Option<Blocked> {
@@ -213,6 +247,7 @@ mod tests {
             sent: None,
             started: 1.0,
             can_undo: lines.iter().filter(|l| l.can_undo).count() as u32,
+            file: None,
             lines,
         }
     }
@@ -332,5 +367,32 @@ mod tests {
         // The next task's receipt replaces both.
         m.apply(&show(receipt("t", vec![line(LineState::Done, true)])));
         assert!(m.report.is_none());
+    }
+
+    #[test]
+    fn a_saved_receipt_is_a_new_file_with_a_plain_name() {
+        use openpa_client_core::protocol::undo::ReceiptFile;
+        let dir = std::env::temp_dir().join(format!("openpa-receipt-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut r = receipt("t", vec![]);
+        assert!(save(&r, &dir).is_err(), "an older brain sends no text");
+        let mut with = |name: &str| {
+            r.file = Some(ReceiptFile {
+                name: name.into(),
+                text: "Moved a.pdf\n".into(),
+                holds: vec!["files".into()],
+            });
+            save(&r, &dir)
+        };
+        let name = "Open PA receipt 2026-12-27 18.30.txt";
+        assert_eq!(with(name).unwrap(), name);
+        assert_eq!(with(name).unwrap(), "Open PA receipt 2026-12-27 18.30 (2).txt");
+        for bad in ["../../evil.txt", "Open PA receipt/../x.txt", "C:evil.txt", "a.exe", ""] {
+            assert!(with(bad).unwrap().starts_with("Open PA receipt"), "{bad}");
+        }
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 7);
+        assert_eq!(std::fs::read_to_string(dir.join(name)).unwrap(), "Moved a.pdf\n");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -75,6 +75,8 @@ export interface Receipt {
   started: number
   lines: ReceiptLine[]
   can_undo: number
+  /** The receipt as a text to save; `holds` is what to warn about. */
+  file?: { name: string; text: string; holds: ('text' | 'files')[] }
 }
 
 export interface UndoReport {

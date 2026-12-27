@@ -383,6 +383,26 @@ fn receipt_action(app: State<'_, Arc<App>>, action: String) -> Result<(), AppErr
     Ok(())
 }
 
+/// "Save as file": the shown receipt goes to the Downloads folder; its name.
+/// Not Documents, which Windows may copy to OneDrive. The page can't choose
+/// the text, the name or the folder.
+#[tauri::command]
+fn receipt_save(handle: AppHandle, app: State<'_, Arc<App>>) -> Result<String, AppError> {
+    let failed = |detail: String| AppError {
+        code: "not_saved",
+        detail: Some(detail),
+    };
+    if app.fake {
+        return Err(failed("a test run saves nothing".into()));
+    }
+    let receipt = app.bridge.receipts().receipt.ok_or(AppError {
+        code: "no_receipt",
+        detail: None,
+    })?;
+    let dir = handle.path().download_dir().map_err(|e| failed(e.to_string()))?;
+    openpa_app_core::receipts::save(&receipt, &dir).map_err(failed)
+}
+
 /// From the popover: show the receipt, or start the demo. Undoing stays with
 /// the receipt's own buttons.
 #[tauri::command]
@@ -680,6 +700,7 @@ fn main() {
             overlay_model,
             receipts_model,
             receipt_action,
+            receipt_save,
             fit_card,
             undo_open,
             extra::settings_get,

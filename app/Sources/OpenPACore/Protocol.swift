@@ -1338,9 +1338,11 @@ public struct Receipt: Codable, Equatable, Sendable {
     public var started: Double
     public var lines: [ReceiptLine]
     public var can_undo: Int
+    /// The receipt as a text to save. Nil: an older brain.
+    public var file: ReceiptFile?
 
     public init(task: String, request: String, outcome: String, provider: String, local: Bool, sent: [String: Int]?, started: Double,
-                lines: [ReceiptLine]) {
+                lines: [ReceiptLine], file: ReceiptFile? = nil) {
         self.task = task
         self.request = request
         self.outcome = outcome
@@ -1350,6 +1352,21 @@ public struct Receipt: Codable, Equatable, Sendable {
         self.started = started
         self.lines = lines
         can_undo = lines.filter(\.can_undo).count
+        self.file = file
+    }
+}
+
+/// A receipt as plain text, keys hidden once more. `holds`: "text" (the user's
+/// words, names on the screen), "files" (names of files).
+public struct ReceiptFile: Codable, Equatable, Sendable {
+    public var name: String
+    public var text: String
+    public var holds: [String]
+
+    public init(name: String, text: String, holds: [String]) {
+        self.name = name
+        self.text = text
+        self.holds = holds
     }
 }
 

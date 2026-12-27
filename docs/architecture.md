@@ -83,7 +83,8 @@ app -> brain  demo.start     {}                              the demo, without A
 
 - `task` in `undo.request` is optional: without it, the last task with something to undo.
 - `rows` in `undo.report`: `{action, kind, outcome, reason, ours, now}`. `outcome` is `undone`, `conflict`, `not_possible` or `unknown`. `ours` is what Open PA left there and `now` is what is there. `stopped` is true when something was left as it is.
-- `receipt`: `{task, request, outcome, provider, local, sent, started, lines, can_undo}`. `outcome` is `finished`, `stopped`, `failed`, `paused`, `interrupted`, `still running` or `not recorded`. `provider` names every service that got something. `sent` counts requests, screenshots, voice recordings, Live and pointer sessions, and is null if the task was cut off. `local` is only about AI services: the task itself may have sent a mail. `started` is in seconds since 1970.
+- `receipt`: `{task, request, outcome, provider, local, sent, started, lines, can_undo, file}`. `outcome` is `finished`, `stopped`, `failed`, `paused`, `interrupted`, `still running` or `not recorded`. `provider` names every service that got something. `sent` counts requests, screenshots, voice recordings, Live and pointer sessions, and is null if the task was cut off. `local` is only about AI services: the task itself may have sent a mail. `started` is in seconds since 1970.
+- `file` in a receipt: `{name, text, holds}`, the receipt as plain text for **Save as file**. Keys are hidden in it once more. `holds` says if it has the user's words (`text`) or names of files (`files`); the app says so before it saves.
 - `lines` in a receipt: `{text, state, can_undo, approved}`. `state` is `done`, `undone`, `not done` or `unclear`.
 - `tasks` in `undo.recover`: a list of receipts.
 
