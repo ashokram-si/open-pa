@@ -151,6 +151,7 @@ impl EventSink for Sink {
 
     fn receipts_changed(&self, m: &ReceiptsModel) {
         let _ = self.app.emit_to(RECEIPT, "receipts-model", m);
+        let _ = self.app.emit_to(POPOVER, "receipts-model", m); // the first-run demo page
         if m.working.is_none() {
             self.settle();
         }

@@ -4,31 +4,64 @@ import { voiceStays } from '../ai'
 import type { Api } from '../api'
 import { asAppError } from '../api'
 import { format, t } from '../i18n'
-import type { AiView, BrainStatus, OnboardingStepName, OnboardingView, PermissionRow, SettingsView, TaskInfo } from '../types'
+import type { AiView, BrainStatus, OnboardingStepName, OnboardingView, PermissionRow, ReceiptsModel, SettingsView, TaskInfo } from '../types'
+import { emptyReceipts } from '../types'
+import { problem } from '../undo/words'
 import type { AiApi } from './AiDetail.vue'
 import AiModels from './AiModels.vue'
 import ShareView from './ShareView.vue'
 
-// First run: Agent, What is sent, Permissions, Voice, Practice, Done. The
+// First run: our own demo (sample files, no AI, key or permission), then Agent, What is sent, Permissions, Voice, Practice, Done. The
 // backend holds the order and the gates (the disclosure and the permissions
 // page cannot be skipped); this view only shows them.
 type OnbApi = AiApi & Pick<
   Api,
   | 'onboarding' | 'settingsSet' | 'acceptConsent' | 'aiView'
-  | 'permissionsCheck' | 'ask' | 'onTask'
+  | 'permissionsCheck' | 'ask' | 'onTask' | 'receiptsModel' | 'onReceipts' | 'undoOpen'
 >
 const props = defineProps<{ api: OnbApi; view: SettingsView; ai: AiView; brain: BrainStatus }>()
 const emit = defineEmits<{ settings: [SettingsView]; finished: [] }>()
 
-const STEPS: OnboardingStepName[] = ['agent', 'share', 'permissions', 'voice', 'practice', 'done']
+const STEPS: OnboardingStepName[] = ['demo', 'agent', 'share', 'permissions', 'voice', 'practice', 'done']
 const flow = ref<OnboardingView | null>(null)
 const perms = ref<PermissionRow[]>([])
 const practice = ref<TaskInfo | null>(null)
 const practiceError = ref('')
 let stopTasks: (() => void) | undefined
+let stopReceipts: (() => void) | undefined
 
-const step = computed(() => flow.value?.flow.step ?? 'agent')
-const number = computed(() => Math.min(STEPS.indexOf(step.value) + 1, STEPS.length))
+const step = computed(() => flow.value?.flow.step ?? 'demo')
+// The demo comes before the numbered steps.
+const number = computed(() => STEPS.indexOf(step.value))
+
+// The demo runs only with the brain this app started, which has no key yet.
+const demo = ref<ReceiptsModel>(emptyReceipts)
+const demoRefused = ref('')
+const demoWhy = computed(() => problem(demo.value) ?? demoRefused.value)
+const demoState = computed(() => {
+  if (demo.value.working === 'demo') return 'running'
+  if (demoWhy.value) return 'failed'
+  return demo.value.said.length && demo.value.report ? 'done' : 'idle'
+})
+const demoRuns = computed(() => step.value === 'demo' && demo.value.available && ['idle', 'failed'].includes(demoState.value))
+const nextLabel = computed(() => {
+  if (step.value === 'done') return t('onb.finish')
+  if (step.value === 'demo' && demoState.value === 'running') return t('onb.demo.working')
+  if (demoRuns.value) return t(demoState.value === 'failed' ? 'onb.demo.again' : 'onb.demo.run')
+  return t('onb.next')
+})
+async function forward() {
+  if (!demoRuns.value) return act('next')
+  demoRefused.value = ''
+  try {
+    await props.api.undoOpen(true)
+  } catch (e) {
+    demoRefused.value = t(asAppError(e).code === 'busy' ? 'undo.problem.busy' : 'undo.problem.unavailable')
+  }
+}
+function showDemo(m: ReceiptsModel) {
+  if (m.rev >= demo.value.rev) demo.value = m
+}
 
 async function act(a: 'state' | 'next' | 'back' | 'skip') {
   flow.value = await props.api.onboarding(a)
@@ -59,19 +92,38 @@ onMounted(async () => {
     if (step.value === 'practice') practice.value = task
   })
   await act('state')
+  stopReceipts = await props.api.onReceipts(showDemo)
+  showDemo(await props.api.receiptsModel())
 })
-onBeforeUnmount(() => stopTasks?.())
+onBeforeUnmount(() => {
+  stopTasks?.()
+  stopReceipts?.()
+})
 </script>
 
 <template>
   <section v-if="flow" class="onboarding" data-testid="onboarding">
     <h1>{{ t('onb.title') }}</h1>
-    <p class="muted" data-testid="onb-step">{{ format('onb.step', { n: number, total: STEPS.length }) }}: {{ t('onb.' + step) }}</p>
+    <p class="muted" data-testid="onb-step">{{ step === 'demo' ? t('onb.demo.first') : format('onb.step', { n: number, total: STEPS.length - 1 }) }}: {{ t('onb.' + step) }}</p>
     <ol class="pills">
-      <li v-for="(s, i) in STEPS" :key="s" :class="{ on: s === step, seen: flow.flow.seen.includes(s) }">{{ i + 1 }} {{ t('onb.' + s) }}</li>
+      <li v-for="(s, i) in STEPS" :key="s" :class="{ on: s === step, seen: flow.flow.seen.includes(s) }">{{ i || '' }} {{ t('onb.' + s) }}</li>
     </ol>
 
-    <div v-if="step === 'agent'" data-testid="page-agent">
+    <div v-if="step === 'demo'" data-testid="page-demo">
+      <h2>{{ t('onb.demo.title') }}</h2>
+      <p class="muted">{{ t('onb.demo.sub') }}</p>
+      <ol v-if="!demo.said.length" class="demo-lines">
+        <li v-for="k in ['make', 'sort', 'undo']" :key="k">{{ t('onb.demo.' + k) }}</li>
+      </ol>
+      <ul v-else class="demo-lines" aria-live="polite">
+        <li v-for="(line, i) in demo.said" :key="i">{{ line }}</li>
+      </ul>
+      <p v-if="demoState === 'failed'" class="error" role="alert">{{ demoWhy }}</p>
+      <p v-else-if="demoState === 'done'">{{ t('onb.demo.done') }}</p>
+      <p v-else-if="demoState === 'idle'" class="muted">{{ demo.available ? t('onb.demo.safe') : t('onb.demo.none') }}</p>
+    </div>
+
+    <div v-else-if="step === 'agent'" data-testid="page-agent">
       <h2>{{ t('onb.agent.title') }}</h2>
       <p class="muted">{{ t('onb.agent.sub') }}</p>
       <AiModels :api="api" :ai="ai" :brain="brain" />
@@ -120,8 +172,8 @@ onBeforeUnmount(() => stopTasks?.())
     <div class="nav">
       <button v-if="flow.can_back" type="button" data-action="back" @click="act('back')">{{ t('onb.back') }}</button>
       <button v-if="flow.can_skip" type="button" data-action="skip" @click="act('skip')">{{ t('onb.skip') }}</button>
-      <button type="button" data-action="next" :disabled="!flow.can_continue" @click="act('next')">
-        {{ step === 'done' ? t('onb.finish') : t('onb.next') }}
+      <button type="button" data-action="next" :disabled="!flow.can_continue || (step === 'demo' && demoState === 'running')" @click="forward">
+        {{ nextLabel }}
       </button>
     </div>
   </section>

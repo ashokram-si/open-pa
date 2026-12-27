@@ -52,7 +52,7 @@ impl Default for Settings {
         Settings {
             language: String::new(),
             onboarded: false,
-            onboarding_step: "agent".into(),
+            onboarding_step: "demo".into(),
             provider: String::new(),
             model: String::new(),
             default_mode: "dry-run".into(),
@@ -132,8 +132,10 @@ impl Settings {
         if self.private_app.chars().count() > 100 || self.private_app.chars().any(char::is_control) {
             return Err("bad app name".into());
         }
-        if !["agent", "share", "permissions", "voice", "practice", "done"].contains(&self.onboarding_step.as_str()) {
-            self.onboarding_step = "agent".into();
+        if !["demo", "agent", "share", "permissions", "voice", "practice", "done"]
+            .contains(&self.onboarding_step.as_str())
+        {
+            self.onboarding_step = "demo".into();
         }
         Ok(())
     }

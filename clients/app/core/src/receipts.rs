@@ -42,6 +42,8 @@ pub struct ReceiptsModel {
     pub working: Option<Working>,
     pub report: Option<UndoReport>,
     pub problem: Option<Problem>,
+    /// What the demo said while it ran, for the first-run page.
+    pub said: Vec<String>,
     /// The brain is ours, so it keeps a journal for us.
     pub available: bool,
     /// The window is open.
@@ -99,6 +101,7 @@ impl ReceiptsModel {
                 self.interrupted = tasks.clone();
                 self.visible |= !tasks.is_empty();
             }
+            UiEvent::Say { text } if self.working == Some(Working::Demo) => self.said.push(text.clone()),
             _ => return false,
         }
         self.rev += 1;
@@ -149,6 +152,7 @@ impl ReceiptsModel {
         if self.working.is_some() {
             self.report = None;
             self.problem = None;
+            self.said.clear();
             self.visible = true;
         }
         if let UndoAsk::Keep(task) = ask {
@@ -302,6 +306,19 @@ mod tests {
         m.begin(&UndoAsk::Recover, false);
         m.end(&UndoAsk::Recover, Err(UndoError::NoAnswer));
         assert!(m.problem.is_none());
+    }
+
+    #[test]
+    fn what_the_demo_says_is_kept_for_the_first_page() {
+        let say = |text: &str| UiEvent::Say { text: text.into() };
+        let mut m = ReceiptsModel::default();
+        assert!(!m.apply(&say("a task's words")));
+        m.begin(&UndoAsk::Demo, false);
+        assert!(m.apply(&say("Made 7 folders.")) && m.apply(&say("Undid it.")));
+        m.end(&UndoAsk::Demo, Ok(()));
+        assert_eq!(m.said, ["Made 7 folders.", "Undid it."]);
+        m.begin(&UndoAsk::Demo, false);
+        assert!(m.said.is_empty());
     }
 
     #[test]

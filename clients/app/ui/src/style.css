@@ -241,3 +241,6 @@ body:has(.paper-room), body:has(.pill-room) { background: transparent; }
 .ai-field input.money { width: 80px; text-align: right; }
 .selectable { user-select: text; }
 .bar-ui .ai :focus-visible, .bar-ui .ai-consent :focus-visible { outline: 2px solid #9cc8ff; outline-offset: 2px; }
+
+/* The first-run demo: its plan, then what it said. */
+.demo-lines { display: grid; gap: 8px; margin: 12px 0; padding-left: 22px; line-height: 1.45; }

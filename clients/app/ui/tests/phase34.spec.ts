@@ -10,7 +10,7 @@ import TalkButton from '../src/components/TalkButton.vue'
 import { dayGroup, filterEntries, groupEntries } from '../src/history'
 import { setLang } from '../src/i18n'
 import { comboFromEvent, displayCombo } from '../src/shortcut'
-import { emptyAi, type AiRoute, type BrainStatus, type HistoryEntry } from '../src/types'
+import { emptyAi, emptyReceipts, type AiRoute, type BrainStatus, type HistoryEntry } from '../src/types'
 import { aiView, mockApi, route, view } from './fixtures'
 
 const brain: BrainStatus = { state: 'started' }
@@ -252,13 +252,56 @@ describe('OnboardingView', () => {
     skip_target: 'share', may_send: step === 'practice', can_finish: false, consent_covered: true, permissions_ok: true, ...over,
   })
 
+  it('starts with the demo: what it will do, what it said, and the way on', async () => {
+    const m = mockApi({ onboarding: vi.fn(async (a: string) => state(a === 'next' ? 'agent' : 'demo', { can_back: false, can_skip: true })),
+      receiptsModel: vi.fn(async () => ({ ...emptyReceipts, available: true })) })
+    const w = mount(OnboardingView, { props: { api: m.api, view: view(), ai: aiView(), brain } })
+    await flushPromises()
+    expect(w.text()).toContain('See it work first')
+    expect(w.text()).toContain('No AI, no key and no permission needed')
+    expect(w.text()).toContain('Your files are not touched. Nothing is sent to an AI service.')
+    expect(w.findAll('.demo-lines li')).toHaveLength(3)
+    const go = w.get('[data-action="next"]')
+    expect(go.text()).toBe('Tidy and undo')
+    await go.trigger('click')
+    expect(m.api.undoOpen).toHaveBeenCalledWith(true)
+    const push = m.handlers.receipts as (x: unknown) => void
+    push({ ...emptyReceipts, available: true, working: 'demo', said: ['Here is a sample folder with 12 mixed files.'], rev: 2 })
+    await flushPromises()
+    expect(w.get('.demo-lines').text()).toContain('12 mixed files')
+    expect(w.get('[data-action="next"]').attributes('disabled')).toBeDefined()
+    push({ ...emptyReceipts, available: true, said: ['a', 'b'], report: { task: 't', undone: 19, stopped: false, rows: [] }, rev: 3 })
+    await flushPromises()
+    expect(w.text()).toContain('a receipt that says what changed')
+    expect(w.get('[data-action="next"]').text()).toBe('Continue')
+    await w.get('[data-action="next"]').trigger('click')
+    await flushPromises()
+    expect(w.find('[data-testid="page-agent"]').exists()).toBe(true)
+  })
+
+  it('a demo that fails says why and can be tried again or passed', async () => {
+    const m = mockApi({ onboarding: vi.fn(async () => state('demo', { can_back: false, can_skip: true })),
+      receiptsModel: vi.fn(async () => ({ ...emptyReceipts, available: true, problem: { code: 'unavailable', detail: 'x' } })) })
+    const w = mount(OnboardingView, { props: { api: m.api, view: view(), ai: aiView(), brain } })
+    await flushPromises()
+    expect(w.get('[role="alert"]').text()).toContain('Nothing was changed')
+    expect(w.get('[data-action="next"]').text()).toBe('Try again')
+    expect(w.find('[data-action="skip"]').exists()).toBe(true)
+    // A brain the app did not start: no demo, and nothing in the way.
+    const other = mockApi({ onboarding: vi.fn(async () => state('demo')), receiptsModel: vi.fn(async () => emptyReceipts) })
+    const w2 = mount(OnboardingView, { props: { api: other.api, view: view(), ai: aiView(), brain } })
+    await flushPromises()
+    expect(w2.text()).toContain('You can go on without it')
+    expect(w2.get('[data-action="next"]').text()).toBe('Continue')
+  })
+
   it('shows step n of 6 and the pages in order, calling the backend for every move', async () => {
     const onboarding = vi.fn(async (a: string) => (a === 'next' ? state('share') : state('agent')))
     const m = mockApi({ onboarding })
     const w = mount(OnboardingView, { props: { api: m.api, view: view(), ai: aiView(), brain } })
     await flushPromises()
     expect(w.get('[data-testid="onb-step"]').text()).toContain('Step 1 of 6')
-    expect(w.findAll('.pills li')).toHaveLength(6)
+    expect(w.findAll('.pills li')).toHaveLength(7)
     await w.get('[data-action="next"]').trigger('click')
     await flushPromises()
     expect(onboarding).toHaveBeenLastCalledWith('next')

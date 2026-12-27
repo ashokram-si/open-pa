@@ -1,6 +1,6 @@
 import { vi } from 'vitest'
 import type { Api } from '../src/api'
-import type { AiRoute, AiView, Settings, SettingsView } from '../src/types'
+import { emptyReceipts, type AiRoute, type AiView, type Settings, type SettingsView } from '../src/types'
 
 export const settings = (over: Partial<Settings> = {}): Settings => ({
   language: '', onboarded: true, onboarding_step: 'agent', default_mode: 'dry-run',
@@ -76,6 +76,8 @@ export function mockApi(over: Record<string, unknown> = {}) {
     historyList: vi.fn(async () => []),
     historyClear: vi.fn(async () => {}),
     undoOpen: vi.fn(async () => {}),
+    receiptsModel: vi.fn(async () => emptyReceipts),
+    onReceipts: vi.fn(async (f: (p: never) => void) => { handlers.receipts = f; return () => {} }),
     notes: vi.fn(async () => ({ ok: true, error: null, app: null, apps: {}, enabled: true })),
     permissionsCheck: vi.fn(async () => []),
     onboarding: vi.fn(async () => ({ flow: { step: 'agent', seen: ['agent'], finished: false }, can_continue: true, can_back: false, can_skip: true, skip_target: 'share', may_send: false, can_finish: false, consent_covered: true, permissions_ok: true })),

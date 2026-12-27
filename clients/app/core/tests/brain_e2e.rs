@@ -446,7 +446,13 @@ fn the_undo_buttons_run_the_demo_and_never_overlap_a_task() {
     wait_for("the demo's receipt", || b.receipts().receipt.is_some());
     let m = b.receipts();
     assert!(m.problem.is_none() && m.visible, "{m:?}");
-    assert!(m.report.unwrap().undone > 0);
+    // The first page shows these sentences; the same on the Mac.
+    let said = m.said.join("\n");
+    assert!(
+        said.contains("Made 7 folders and moved 12 files, 19 changes in all."),
+        "{said}"
+    );
+    assert_eq!(m.report.unwrap().undone, 19);
     assert!(m.receipt.unwrap().lines.iter().all(|l| l.state == LineState::Undone));
     assert!(cards.0.lock().unwrap().iter().any(|m| m.working == Some(Working::Demo)));
     b.show_receipt(false);

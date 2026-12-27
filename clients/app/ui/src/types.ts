@@ -92,6 +92,8 @@ export interface ReceiptsModel {
   working: 'last' | 'everything' | 'demo' | null
   report: UndoReport | null
   problem: { code: 'dropped' | 'no_answer' | 'stopped' | 'unavailable' | 'refused'; detail: string | null } | null
+  /** What the demo said while it ran. */
+  said: string[]
   available: boolean
   visible: boolean
   rev: number
@@ -100,7 +102,7 @@ export interface ReceiptsModel {
 export type ReceiptAction = 'last' | 'all' | 'interrupted' | 'keep' | 'demo' | 'stop' | 'close'
 
 export const emptyReceipts: ReceiptsModel = {
-  receipt: null, blocked: null, interrupted: [], working: null, report: null, problem: null, available: false, visible: false, rev: 0,
+  receipt: null, blocked: null, interrupted: [], working: null, report: null, problem: null, said: [], available: false, visible: false, rev: 0,
 }
 
 /** Where the agent last acted (display points); `seq` grows with every action. */
@@ -196,7 +198,7 @@ export interface PermissionRow {
   state: 'ok' | 'missing' | 'unknown' | 'info'
 }
 
-export type OnboardingStepName = 'agent' | 'share' | 'permissions' | 'voice' | 'practice' | 'done'
+export type OnboardingStepName = 'demo' | 'agent' | 'share' | 'permissions' | 'voice' | 'practice' | 'done'
 export interface OnboardingView {
   flow: { step: OnboardingStepName; seen: OnboardingStepName[]; finished: boolean }
   can_continue: boolean
