@@ -86,23 +86,27 @@ export interface UndoReport {
 
 /** The receipt window's state (openpa-app-core `receipts.rs`). */
 export interface ReceiptsModel {
+  /** The undo shortcut was pressed; `shown`: this card asks. */
+  asking: 'waiting' | 'shown' | null
   receipt: Receipt | null
   blocked: 'final' | 'unclear' | null
   interrupted: Receipt[]
   working: 'last' | 'everything' | 'demo' | null
   report: UndoReport | null
-  problem: { code: 'dropped' | 'no_answer' | 'stopped' | 'unavailable' | 'refused'; detail: string | null } | null
+  problem: { code: 'dropped' | 'no_answer' | 'stopped' | 'unavailable' | 'refused' | 'busy' | 'no_preview'; detail: string | null } | null
   /** What the demo said while it ran. */
   said: string[]
   available: boolean
   visible: boolean
   rev: number
+  /** The undo shortcut, while it works. */
+  keys: string | null
 }
 
-export type ReceiptAction = 'last' | 'all' | 'interrupted' | 'keep' | 'demo' | 'stop' | 'close'
+export type ReceiptAction = 'last' | 'all' | 'asked' | 'interrupted' | 'keep' | 'demo' | 'stop' | 'close'
 
 export const emptyReceipts: ReceiptsModel = {
-  receipt: null, blocked: null, interrupted: [], working: null, report: null, problem: null, said: [], available: false, visible: false, rev: 0,
+  asking: null, keys: null, receipt: null, blocked: null, interrupted: [], working: null, report: null, problem: null, said: [], available: false, visible: false, rev: 0,
 }
 
 /** Where the agent last acted (display points); `seq` grows with every action. */
@@ -134,6 +138,7 @@ export interface Settings {
   onboarding_step: string
   default_mode: string
   talk_shortcut: string
+  undo_shortcut: string
   voice_on: boolean
   voice_rate: number
   stt: string
@@ -146,12 +151,15 @@ export interface Settings {
   drive_consent: boolean
 }
 
-export type HotkeySupport = { state: 'global' } | { state: 'failed'; detail: string }
+export type HotkeySupport = { state: 'global' } | { state: 'off' } | { state: 'failed'; detail: string }
 
 export interface SettingsView {
   settings: Settings
   hotkey: HotkeySupport
   talk_display: string
+  undo_hotkey: HotkeySupport
+  undo_display: string
+  default_undo: string
   drive_available: boolean
   default_talk: string
   voice_local: boolean

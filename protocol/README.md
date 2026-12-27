@@ -87,7 +87,8 @@ keyboard on it. A second, different key (Return) or a click then sends
 `undo.request` with `scope: "task"`, that receipt's `task` and `ask_old: true`.
 Return counts only after 0.7 s and when it is not a held key; pressing the
 shortcut again, or typing anything else, never confirms. Esc closes.
-The Mac default is Control+Shift+Command+Z.
+The Mac default is Control+Shift+Command+Z, the Windows one
+Ctrl+Alt+Shift+Backspace (Ctrl+Alt with a letter is AltGr, which types).
 
 Three rules a client must keep: never send a password field's value, label or
 length; never press, type or force anything to restore beyond the one named

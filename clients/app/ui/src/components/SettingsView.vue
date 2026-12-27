@@ -18,7 +18,7 @@ const emit = defineEmits<{ changed: [SettingsView]; share: []; restartOnboarding
 
 const s = computed(() => props.view.settings)
 const message = ref('')
-const recording = ref(false)
+const recording = ref<'talk' | 'undo' | null>(null)
 const speech = ref<SpeechStatus | null>(null)
 const progress = reactive<Record<string, number>>({})
 const speechError = ref('')
@@ -44,18 +44,19 @@ async function setDrive(on: boolean) {
   await set({ drive_consent: on })
 }
 
-// Shortcut recorder: the next key combination becomes the talk shortcut.
+// Shortcut recorder: the next key combination becomes that shortcut.
 function onKey(e: KeyboardEvent) {
   if (!recording.value) return
   e.preventDefault()
   if (e.key === 'Escape') {
-    recording.value = false
+    recording.value = null
     return
   }
   const combo = comboFromEvent(e)
   if (!combo) return
-  recording.value = false
-  void set({ talk_shortcut: combo })
+  const key = recording.value === 'undo' ? 'undo_shortcut' : 'talk_shortcut'
+  recording.value = null
+  void set({ [key]: combo })
 }
 
 async function refreshSpeech() {
@@ -153,11 +154,22 @@ onBeforeUnmount(() => {
     <label>{{ t('voice.talk_key') }}</label>
     <div class="row2">
       <code data-testid="talk-key">{{ view.talk_display }}</code>
-      <button type="button" data-testid="record" @click="recording = !recording">
-        {{ recording ? t('voice.recording') : t('voice.record') }}
+      <button type="button" data-testid="record" @click="recording = recording === 'talk' ? null : 'talk'">
+        {{ recording === 'talk' ? t('voice.recording') : t('voice.record') }}
       </button>
       <button type="button" @click="set({ talk_shortcut: view.default_talk })">{{ t('voice.reset') }}</button>
     </div>
+    <label>{{ t('undo.key') }}</label>
+    <div class="row2">
+      <code data-testid="undo-key">{{ view.undo_display || t('undo.key.off') }}</code>
+      <button type="button" data-testid="record-undo" @click="recording = recording === 'undo' ? null : 'undo'">
+        {{ recording === 'undo' ? t('voice.recording') : t('voice.record') }}
+      </button>
+      <button type="button" @click="set({ undo_shortcut: view.default_undo })">{{ t('voice.reset') }}</button>
+      <button v-if="view.undo_display" type="button" data-testid="undo-off" @click="set({ undo_shortcut: '' })">{{ t('undo.key.turn_off') }}</button>
+    </div>
+    <p v-if="view.undo_hotkey.state === 'failed'" class="error" role="alert">{{ format('undo.key.failed', { detail: view.undo_hotkey.detail }) }}</p>
+    <p class="muted">{{ format('undo.key.hint', { phrase: t('undo.phrase') }) }}</p>
     <label class="check"><input type="checkbox" :checked="s.voice_on" @change="set({ voice_on: ($event.target as HTMLInputElement).checked })" /> {{ t('voice.speak') }}</label>
     <p class="muted">{{ t('voice.speak.hint') }}</p>
     <label v-if="s.voice_on" for="rate">{{ t('voice.rate') }}</label>

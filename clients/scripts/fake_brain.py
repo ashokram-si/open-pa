@@ -10,14 +10,17 @@ memory and nothing is written outside --data-dir.
 import argparse
 import asyncio
 import sys
+from pathlib import Path
 
 from websockets.asyncio.server import serve
 
 from openpa.config import Config
-from openpa.server import Hub, take_owner_token
+from openpa.server import Hub, take_owner_token, undoing
 
 
 async def main(args) -> None:
+    if (Path(args.data_dir) / "all-changes-are-old").exists():  # a test of the question about an old undo
+        undoing.OLD_S = -1
     cfg = Config(
         provider=args.provider,
         decider="fake",

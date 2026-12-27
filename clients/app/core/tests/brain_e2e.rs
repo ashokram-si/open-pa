@@ -8,6 +8,7 @@
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -408,15 +409,18 @@ fn the_ai_list_gives_a_key_only_after_the_yes_and_takes_it_back() {
 #[test]
 fn the_undo_buttons_run_the_demo_and_never_overlap_a_task() {
     use openpa_app_core::owner::OwnerToken;
-    use openpa_app_core::receipts::{ReceiptsModel, Working};
+    use openpa_app_core::receipts::{Asking, ReceiptsModel, Working};
     use openpa_client_core::protocol::undo::LineState;
 
     #[derive(Default)]
-    struct Cards(Mutex<Vec<ReceiptsModel>>);
+    struct Cards(Mutex<Vec<ReceiptsModel>>, AtomicUsize);
     impl EventSink for Cards {
         fn task_changed(&self, _: &TaskInfo) {}
         fn receipts_changed(&self, m: &ReceiptsModel) {
             self.0.lock().unwrap().push(m.clone());
+        }
+        fn receipt_asks(&self) {
+            self.1.fetch_add(1, Ordering::SeqCst);
         }
     }
 
@@ -441,6 +445,12 @@ fn the_undo_buttons_run_the_demo_and_never_overlap_a_task() {
     }
     b.look_for_interrupted();
     assert!(!b.receipts().has_card());
+    // The undo shortcut, with nothing to undo: it says so, on the card.
+    b.press_undo_shortcut();
+    wait_for("the answer to the shortcut", || cards.1.load(Ordering::SeqCst) == 1);
+    let m = b.receipts();
+    assert_eq!(m.problem.unwrap().detail.as_deref(), Some("There is nothing to undo."));
+    assert!(m.visible && b.undo("asked").is_err());
 
     b.undo("demo").unwrap();
     assert_eq!(b.receipts().working, Some(Working::Demo));
@@ -461,6 +471,19 @@ fn the_undo_buttons_run_the_demo_and_never_overlap_a_task() {
     assert!(cards.0.lock().unwrap().iter().any(|m| m.working == Some(Working::Demo)));
     b.show_receipt(false);
     assert!(!b.receipts().visible);
+    wait_for("the end of its session", || b.hold());
+    b.release();
+    // Held down or pressed again and again: one look, and never an undo.
+    let asks = cards.1.load(Ordering::SeqCst);
+    for _ in 0..10 {
+        b.press_undo_shortcut();
+    }
+    assert_eq!(b.receipts().asking, Some(Asking::Waiting));
+    wait_for("the answer", || b.receipts().visible);
+    wait_for("the keyboard", || cards.1.load(Ordering::SeqCst) == asks + 1);
+    let m = b.receipts();
+    assert_eq!(m.problem.unwrap().detail.as_deref(), Some("There is nothing to undo."));
+    assert!(m.asking.is_none() && b.undo("asked").is_err());
 
     // A brain that went away: said, not guessed.
     drop(brain);

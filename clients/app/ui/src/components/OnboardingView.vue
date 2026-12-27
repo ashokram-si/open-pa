@@ -147,7 +147,7 @@ onBeforeUnmount(() => {
       <h2>{{ t('onb.voice.title') }}</h2>
       <p class="muted">{{ t('onb.voice.sub') }}</p>
       <p>
-        {{ view.hotkey.state === 'global' ? format('talk.hint.global', { key: view.talk_display }) : format('talk.failed', { detail: view.hotkey.detail }) }}
+        {{ view.hotkey.state === 'failed' ? format('talk.failed', { detail: view.hotkey.detail }) : format('talk.hint.global', { key: view.talk_display }) }}
       </p>
       <p class="muted">{{ voiceStays(view.voice_local, ai) ? t('stt.local.note') : t('stt.cloud.note') }}</p>
     </div>

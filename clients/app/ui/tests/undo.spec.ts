@@ -4,10 +4,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import type { Api } from '../src/api'
 import HistoryView from '../src/components/HistoryView.vue'
-import { setLang } from '../src/i18n'
+import { setLang, tables } from '../src/i18n'
 import { emptyReceipts, type Receipt, type ReceiptLine, type ReceiptsModel, type UndoReport } from '../src/types'
 import ReceiptApp from '../src/undo/ReceiptApp.vue'
-import { ai, ending, headline, isStamped, kept, sent } from '../src/undo/words'
+import { age, ai, askKey, ending, headline, isStamped, kept, sent } from '../src/undo/words'
 import { mockApi } from './fixtures'
 
 const line = (over: Partial<ReceiptLine> = {}): ReceiptLine => ({ text: 'Typed 6 characters into Title in Notes', state: 'done', can_undo: true, approved: false, ...over })
@@ -204,5 +204,79 @@ describe('the words', () => {
     const two = receipt({ provider: 'OpenAI and the pointer server x', sent: { requests: 1, 'live sessions': 2 } })
     expect([ai(two), sent(two)]).toEqual(['OpenAI and the pointer server x', '2 live sessions, 1 request'])
     expect(ending(receipt())).toBeNull()
+  })
+})
+
+describe('the undo shortcut', () => {
+  const press = async (key: string, over = {}) => {
+    const e = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...over })
+    ;(document.activeElement ?? document.body).dispatchEvent(e)
+    await flushPromises()
+    return e
+  }
+  const asked = (r = receipt(), over = {}) => open({ asking: 'shown', receipt: r, ...over })
+
+  it('shows what would be undone, and Enter or a click is the yes', async () => {
+    const { api, w, button } = await asked(receipt({ lines: [line(), line(), line({ can_undo: false })] }))
+    expect(w.get('[data-testid="asks"]').text()).toBe('Undo this?')
+    expect(w.text()).toContain("1 change can't be undone and stays.")
+    expect(w.get('[role="status"]').text()).toBe('Undo this? fill in the note. Enter undoes, Esc keeps.')
+    expect(button('asked').text()).toBe('Undo 2 changes')
+    expect(document.activeElement).toBe(document.body)
+    await press('Enter')
+    expect(api.receiptAction).toHaveBeenLastCalledWith('asked')
+    await button('asked').trigger('click')
+    expect(api.receiptAction).toHaveBeenCalledTimes(2)
+  })
+
+  it('never takes a held Enter, a shortcut or anything typed for a yes', async () => {
+    const { api } = await asked()
+    for (const [key, over] of [['Enter', { repeat: true }], ['Enter', { ctrlKey: true }], ['Enter', { shiftKey: true }],
+      ['Backspace', { ctrlKey: true, altKey: true, shiftKey: true }], ['Backspace', { repeat: true }], ['Shift', {}], ['Control', {}], ['z', { ctrlKey: true }]] as const) {
+      expect((await press(key, over)).defaultPrevented, key).toBe(true)
+      expect(api.receiptAction).not.toHaveBeenCalled()
+    }
+    for (const key of ['a', ' ', 'Z', 'Backspace', 'ArrowDown', 'F5', 'Escape']) {
+      await press(key)
+      expect(api.receiptAction).toHaveBeenLastCalledWith('close')
+    }
+    expect(api.receiptAction).not.toHaveBeenCalledWith('asked')
+  })
+
+  it('after Tab, Enter and Space press the button Tab went to', () => {
+    const k = (key: string, over = {}) => ({ key, repeat: false, ctrlKey: false, altKey: false, metaKey: false, shiftKey: false, ...over })
+    expect(askKey(k('Tab'), false)).toBe('pass')
+    expect(askKey(k('Enter'), true)).toBe('pass')
+    expect(askKey(k(' '), true)).toBe('pass')
+    expect(askKey(k('Enter', { repeat: true }), true)).toBe('nothing')
+    expect(askKey(k(' ', { repeat: true }), true)).toBe('nothing')
+  })
+
+  it('a yes that came too soon changes nothing and shows no error', async () => {
+    const { w } = await asked()
+    expect(w.find('[role="alert"]').exists()).toBe(false)
+    const early = await open({ asking: 'shown', receipt: receipt() }, { receiptAction: vi.fn(async () => { throw { code: 'generic', detail: null } }) })
+    await press('Enter')
+    expect(early.w.find('[role="alert"]').exists()).toBe(false)
+    expect(early.w.find('[data-action="asked"]').exists()).toBe(true)
+  })
+
+  it('offers no yes for a change that is final, and says why there is nothing', async () => {
+    const { w } = await asked(receipt({ lines: [line({ can_undo: false })] }))
+    expect(w.get('[data-testid="asks"]').text()).toBe("This can't be undone.")
+    expect(w.find('[data-action="asked"]').exists()).toBe(false)
+    expect((await open({ problem: { code: 'no_preview', detail: null } })).w.text()).toContain('Nothing was undone.')
+  })
+
+  it('teaches the words and the keys that work, and tells how old it is', async () => {
+    expect((await open({ receipt: receipt(), keys: 'Ctrl+Alt+Shift+Backspace' })).w.text()).toContain('Later: say “roll back the last task” or press Ctrl+Alt+Shift+Backspace.')
+    expect((await open({ receipt: receipt() })).w.text()).toContain('Later: say “roll back the last task”.')
+    expect([0, 59, 60, 7200, 200_000].map((s) => age(1000, 1000 + s))).toEqual(['Just now', 'Just now', '1 minute ago', '2 hours ago', '2 days ago'])
+  })
+
+  it('teaches the same words as the Mac app', () => {
+    const swift: string = readFileSync('../../../app/Sources/OpenPAApp/ReceiptModel.swift', 'utf8')
+    const phrase = /static let clearPhrase = "([^"]+)"/.exec(swift)![1]
+    expect([tables.en['undo.phrase'], tables.nl['undo.phrase']]).toEqual([phrase, phrase])
   })
 })

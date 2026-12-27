@@ -4,7 +4,7 @@ import { emptyReceipts, type AiRoute, type AiView, type Settings, type SettingsV
 
 export const settings = (over: Partial<Settings> = {}): Settings => ({
   language: '', onboarded: true, onboarding_step: 'agent', default_mode: 'dry-run',
-  talk_shortcut: 'ctrl+space', voice_on: false, voice_rate: 0.5, stt: '', stt_language: '', auto_start_brain: true,
+  talk_shortcut: 'ctrl+space', undo_shortcut: 'ctrl+alt+shift+backspace', voice_on: false, voice_rate: 0.5, stt: '', stt_language: '', auto_start_brain: true,
   launch_at_login: false, consent_given: true, private_app: '', drive_consent: false, mic_device: '', ...over,
 })
 
@@ -31,7 +31,7 @@ export const aiView = (routes = [
 })
 
 export const view = (over: Partial<SettingsView> = {}, s: Partial<Settings> = {}): SettingsView => ({
-  settings: settings(s), hotkey: { state: 'global' }, talk_display: 'Ctrl+Space', drive_available: false,
+  settings: settings(s), hotkey: { state: 'global' }, talk_display: 'Ctrl+Space', undo_hotkey: { state: 'global' }, undo_display: 'Ctrl+Alt+Shift+Backspace', default_undo: 'ctrl+alt+shift+backspace', drive_available: false,
   default_talk: 'ctrl+space', voice_local: false, speech_models: ['parakeet:v3', 'whisper:small'], speech_models_mb: [670, 250],
   stt_languages: ['', 'en', 'nl'], mic: 'fake', recording: false, ...over,
 })

@@ -299,6 +299,10 @@ pub enum UndoAsk {
     Last,
     /// Everything a task changed.
     Task(String),
+    /// The undo shortcut: only show what the last task changed.
+    Preview,
+    /// The yes to that. The brain asks once more when it is an hour old.
+    Asked(String),
     /// A task that was cut off: leave its changes.
     Keep(String),
     Receipt(String),
@@ -310,17 +314,23 @@ pub enum UndoAsk {
 
 /// How long the brain gets for the receipt after the end of a task or an undo.
 const RECEIPT_WAIT: Duration = Duration::from_millis(1500);
+/// How long the undo shortcut waits for what it shows, as on the Mac.
+const PREVIEW_WAIT: Duration = Duration::from_secs(3);
+/// The most a question of the brain adds to an undo's time.
+const ASK_WAIT: Duration = Duration::from_secs(60);
 
 /// One undo button: connect to the brain this launch started, ask, answer its
 /// `undo.restore` requests, and end with its report and receipt. No screen is
 /// captured, no line of the brain is run (the session is a dry run), and each
-/// control it puts back must match its saved target in every part.
+/// control it puts back must match its saved target in every part. `ui.answers`:
+/// the user's answer when the brain asks about an old change; without it the
+/// answer is no.
 pub fn run_undo(
     client_name: &str,
     brain: &str,
     backends: Backends,
     hooks: RunHooks,
-    observer: UiObserver,
+    ui: UiHooks,
     ask: UndoAsk,
     budget: Duration,
 ) -> Result<(), UndoError> {
@@ -328,10 +338,18 @@ pub fn run_undo(
     let mut cfg = ClientConfig::new(client_name);
     cfg.owner_token = hooks.owner_token.clone().or_else(|| owner::from_env(brain));
     cfg.undo = true;
+    if ui.answers.is_some() {
+        cfg.confirm = ConfirmPolicy::Ask;
+    }
     let t = WsTransport::connect(brain, Duration::from_secs(5)).map_err(Unavailable)?;
     let mut c = Client::new(cfg, t, backends);
     c.set_user_monitor(hooks.user_events);
-    c.set_observer(observer);
+    if let Some(observer) = ui.observer {
+        c.set_observer(observer);
+    }
+    if let Some(answers) = ui.answers {
+        c.set_answer_source(answers);
+    }
     c.start(Duration::from_secs(5)).map_err(Unavailable)?;
     if !c.undo_on() {
         return Err(Unavailable("this brain keeps no undo journal".into()));
@@ -342,9 +360,10 @@ pub fn run_undo(
         + match ask {
             UndoAsk::Recover => RECEIPT_WAIT,
             UndoAsk::Keep(_) => Duration::from_millis(300),
+            UndoAsk::Preview => PREVIEW_WAIT,
             _ => budget,
         };
-    let mut reported = matches!(ask, UndoAsk::Receipt(_));
+    let mut reported = matches!(ask, UndoAsk::Receipt(_) | UndoAsk::Preview);
     let mut answered = false;
     while Instant::now() < end {
         c.poll_user().map_err(Dropped)?;
@@ -357,6 +376,9 @@ pub fn run_undo(
                 (reported, answered) = (true, true);
                 end = Instant::now() + RECEIPT_WAIT;
             }
+            Some(BrainEvent::Receipt(_)) if ask == UndoAsk::Preview => return Ok(()),
+            // Thinking about an answer is not the brain being slow.
+            Some(BrainEvent::ConfirmRequest(_)) => end += ASK_WAIT,
             Some(BrainEvent::Receipt(_)) if reported => {
                 answered = true;
                 // The demo's last sentence comes right behind it.

@@ -3,6 +3,8 @@
 //! ReceiptModel.swift; the words are in the locale files. Pure data, tested
 //! without a window.
 
+use std::time::{Duration, Instant};
+
 use openpa_client_core::protocol::undo::{LineState, Receipt, UndoReport};
 use openpa_client_core::runner::{UndoAsk, UndoError};
 use openpa_client_core::ui::UiEvent;
@@ -32,8 +34,35 @@ pub enum Blocked {
     Unclear,
 }
 
+/// A yes to the undo shortcut counts only after this: a key that was on its
+/// way to another app when the card came up is not an answer.
+pub const SETTLE: Duration = Duration::from_millis(700);
+
+/// The undo shortcut was pressed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Asking {
+    /// Nothing is shown yet.
+    Waiting,
+    /// The card with this receipt asks.
+    Shown,
+}
+
+/// What pressing the undo shortcut leads to. Never an undo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Pressed {
+    /// Ask the brain what the last task changed.
+    Look,
+    /// The card gets the keyboard.
+    Focus,
+    Nothing,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct ReceiptsModel {
+    pub asking: Option<Asking>,
+    #[serde(skip)]
+    since: Option<Instant>,
     /// The newest finished task that changed something.
     pub receipt: Option<Receipt>,
     pub blocked: Option<Blocked>,
@@ -49,6 +78,8 @@ pub struct ReceiptsModel {
     /// The window is open.
     pub visible: bool,
     pub rev: u64,
+    /// The undo shortcut as shown to the user, while it works.
+    pub keys: Option<String>,
     #[serde(skip)]
     undoing: Option<String>,
 }
@@ -99,6 +130,9 @@ impl ReceiptsModel {
             }
             UiEvent::UndoRecover { tasks } => {
                 self.interrupted = tasks.clone();
+                if !tasks.is_empty() {
+                    self.asking = None; // that card asks something else
+                }
                 self.visible |= !tasks.is_empty();
             }
             UiEvent::Say { text } if self.working == Some(Working::Demo) => self.said.push(text.clone()),
@@ -110,6 +144,13 @@ impl ReceiptsModel {
 
     fn received(&mut self, r: &Receipt) {
         let same = self.receipt.as_ref().is_some_and(|old| old.task == r.task);
+        if self.asking == Some(Asking::Waiting) && self.interrupted.is_empty() {
+            self.report = None;
+            self.problem = None;
+            (self.asking, self.since) = (Some(Asking::Shown), Some(Instant::now()));
+        } else if !same {
+            self.asking = None; // a yes is only for the task that was shown
+        }
         // A task that changed nothing needs no card, unless it is the one shown.
         if r.lines.is_empty() && !same {
             return;
@@ -133,15 +174,63 @@ impl ReceiptsModel {
     /// A task starts: the card makes way, unless something is still open in it.
     pub fn task_started(&mut self) {
         if self.working.is_none() && self.interrupted.is_empty() {
+            self.asking = None;
             self.visible = false;
             self.rev += 1;
         }
     }
 
+    /// The undo shortcut. Pressed again, or held, it still only shows. `busy`:
+    /// a task runs or the brain starts again.
+    pub(crate) fn press(&mut self, busy: bool) -> Pressed {
+        if self.working.is_none() && self.interrupted.is_empty() {
+            match self.asking {
+                Some(Asking::Waiting) => return Pressed::Nothing,
+                Some(Asking::Shown) => return Pressed::Focus,
+                None => {}
+            }
+            if self.available && !busy {
+                self.asking = Some(Asking::Waiting);
+                self.rev += 1;
+                return Pressed::Look;
+            }
+            self.tell(if self.available { "busy" } else { "unavailable" }, None);
+        }
+        self.visible = true;
+        self.rev += 1;
+        Pressed::Focus
+    }
+
+    /// The shortcut found nothing to show. False: nobody waits for it any more.
+    pub(crate) fn nothing_to_show(&mut self, e: UndoError) -> bool {
+        if self.asking != Some(Asking::Waiting) {
+            return false;
+        }
+        self.asking = None;
+        match e {
+            UndoError::Refused(why) => self.tell("refused", Some(why)),
+            UndoError::Unavailable(_) => self.tell("unavailable", None),
+            _ => self.tell("no_preview", None),
+        }
+        self.visible = true;
+        self.rev += 1;
+        true
+    }
+
+    fn tell(&mut self, code: &'static str, detail: Option<String>) {
+        self.report = None;
+        self.problem = Some(Problem { code, detail });
+    }
+
+    /// The yes counts: this card asks, long enough, and something can go back.
+    pub(crate) fn can_confirm(&self) -> bool {
+        self.asking == Some(Asking::Shown) && self.can_undo() && self.since.is_some_and(|t| t.elapsed() >= SETTLE)
+    }
+
     pub(crate) fn begin(&mut self, ask: &UndoAsk, of_interrupted: bool) {
         self.working = match ask {
             UndoAsk::Last => Some(Working::Last),
-            UndoAsk::Task(_) => Some(Working::Everything),
+            UndoAsk::Task(_) | UndoAsk::Asked(_) => Some(Working::Everything),
             UndoAsk::Demo => Some(Working::Demo),
             _ => None,
         };
@@ -150,6 +239,7 @@ impl ReceiptsModel {
             _ => None,
         };
         if self.working.is_some() {
+            self.asking = None;
             self.report = None;
             self.problem = None;
             self.said.clear();
@@ -185,6 +275,9 @@ impl ReceiptsModel {
 
     pub(crate) fn set_visible(&mut self, on: bool) {
         self.visible = on && self.has_card();
+        if !on {
+            self.asking = None;
+        }
         self.rev += 1;
     }
 }
@@ -306,6 +399,109 @@ mod tests {
         m.begin(&UndoAsk::Recover, false);
         m.end(&UndoAsk::Recover, Err(UndoError::NoAnswer));
         assert!(m.problem.is_none());
+    }
+
+    fn asked() -> ReceiptsModel {
+        let mut m = ReceiptsModel {
+            available: true,
+            ..Default::default()
+        };
+        assert_eq!(m.press(false), Pressed::Look);
+        assert!(
+            !m.visible,
+            "nothing is shown, and no keyboard taken, before there is something to show"
+        );
+        m.apply(&show(receipt("t1", vec![line(LineState::Done, true)])));
+        assert!(m.visible && m.asking == Some(Asking::Shown));
+        m
+    }
+
+    /// As if the card had been up for `ms`.
+    fn after(m: &mut ReceiptsModel, ms: u64) {
+        m.since = Instant::now().checked_sub(Duration::from_millis(ms));
+    }
+
+    #[test]
+    fn pressing_the_undo_shortcut_again_never_undoes() {
+        let mut m = ReceiptsModel {
+            available: true,
+            ..Default::default()
+        };
+        assert_eq!(m.press(false), Pressed::Look);
+        for _ in 0..5 {
+            assert_eq!(m.press(false), Pressed::Nothing);
+        }
+        let mut m = asked();
+        for ms in [0, 300, 5000] {
+            after(&mut m, ms);
+            assert_eq!(m.press(false), Pressed::Focus);
+            assert!(m.asking == Some(Asking::Shown) && m.working.is_none());
+        }
+    }
+
+    #[test]
+    fn a_yes_too_soon_or_for_another_task_does_not_count() {
+        let mut m = asked();
+        assert!(!m.can_confirm());
+        after(&mut m, 500);
+        assert!(!m.can_confirm());
+        after(&mut m, 700);
+        assert!(m.can_confirm());
+        m.apply(&show(receipt("t2", vec![line(LineState::Done, true)])));
+        assert!(!m.can_confirm() && m.asking.is_none());
+        // A new task, the close button and the lost keyboard end the question.
+        let mut m = asked();
+        after(&mut m, 5000);
+        m.task_started();
+        assert!(!m.can_confirm());
+        let mut m = asked();
+        after(&mut m, 5000);
+        m.set_visible(false);
+        m.set_visible(true);
+        assert!(!m.can_confirm());
+        // Nothing in it can go back.
+        let mut m = asked();
+        after(&mut m, 5000);
+        m.apply(&show(receipt("t1", vec![line(LineState::Done, false)])));
+        assert!(m.asking.is_some() && !m.can_confirm());
+    }
+
+    #[test]
+    fn the_undo_shortcut_says_why_there_is_nothing_to_show() {
+        for (e, code) in [
+            (UndoError::Refused("There is nothing to undo.".into()), "refused"),
+            (UndoError::Unavailable("x".into()), "unavailable"),
+            (UndoError::NoAnswer, "no_preview"),
+            (UndoError::Dropped("eof".into()), "no_preview"),
+        ] {
+            let mut m = ReceiptsModel {
+                available: true,
+                ..Default::default()
+            };
+            assert!(!m.nothing_to_show(UndoError::NoAnswer), "not asked");
+            m.press(false);
+            assert!(m.nothing_to_show(e) && m.visible && m.asking.is_none());
+            assert_eq!(m.problem.unwrap().code, code);
+        }
+        for (available, code) in [(false, "unavailable"), (true, "busy")] {
+            let mut m = ReceiptsModel {
+                available,
+                ..Default::default()
+            };
+            assert_eq!(m.press(true), Pressed::Focus);
+            assert!(m.visible && m.asking.is_none());
+            assert_eq!(m.problem.unwrap().code, code);
+        }
+        // A card that already asks something else gets the keyboard.
+        let mut m = ReceiptsModel {
+            available: true,
+            ..Default::default()
+        };
+        m.apply(&UiEvent::UndoRecover {
+            tasks: vec![receipt("a", vec![line(LineState::Done, true)])],
+        });
+        assert_eq!(m.press(false), Pressed::Focus);
+        assert!(m.asking.is_none() && m.problem.is_none());
     }
 
     #[test]

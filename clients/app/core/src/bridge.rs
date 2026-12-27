@@ -25,7 +25,7 @@ use serde::Serialize;
 use crate::os::{AppEntry, BackendFactory};
 use crate::overlay::OverlayModel;
 use crate::owner::OwnerToken;
-use crate::receipts::ReceiptsModel;
+use crate::receipts::{Asking, Pressed, ReceiptsModel};
 
 pub const MODES: [Mode; 4] = [Mode::DryRun, Mode::Background, Mode::Guide, Mode::Drive];
 /// The id of the confirm pill's consent question (a confirmation of the brain has its own).
@@ -96,6 +96,8 @@ pub trait EventSink: Send + Sync + 'static {
     fn overlay_changed(&self, _model: &OverlayModel) {}
     /// The receipt window changed (a new snapshot).
     fn receipts_changed(&self, _model: &ReceiptsModel) {}
+    /// The undo shortcut has something to show: the receipt gets the keyboard.
+    fn receipt_asks(&self) {}
     /// The agent said something (spoken replies, when on).
     fn said(&self, _text: &str) {}
     /// Esc twice or Stop: anything being spoken must stop.
@@ -259,6 +261,57 @@ impl Bridge {
         self.emit_receipts();
     }
 
+    /// The undo shortcut. It shows what the last task changed, with the
+    /// keyboard on it, and undoes nothing, however often it is pressed.
+    pub fn press_undo_shortcut(&self) {
+        let pressed = {
+            let mut s = self.shared.lock().unwrap();
+            let busy = s.stop.is_some() || s.held;
+            s.receipts.press(busy)
+        };
+        match pressed {
+            Pressed::Nothing => {}
+            Pressed::Focus => {
+                self.emit_receipts();
+                self.sink.receipt_asks();
+            }
+            // It only listens, so a task may start meanwhile; that ends it.
+            Pressed::Look => {
+                let this = self.clone();
+                std::thread::spawn(move || {
+                    let found = match this.undo_session(&UndoAsk::Preview, &Arc::new(AtomicBool::new(false))) {
+                        Ok(()) => this.receipts().asking.is_some(),
+                        Err(e) => {
+                            let told = this.shared.lock().unwrap().receipts.nothing_to_show(e);
+                            this.emit_receipts();
+                            told
+                        }
+                    };
+                    if found {
+                        this.sink.receipt_asks();
+                    }
+                });
+            }
+        }
+    }
+
+    /// The undo shortcut that works now, as the user reads it.
+    pub fn set_undo_keys(&self, keys: Option<String>) {
+        {
+            let mut s = self.shared.lock().unwrap();
+            s.receipts.keys = keys;
+            s.receipts.rev += 1;
+        }
+        self.emit_receipts();
+    }
+
+    /// The receipt lost the keyboard: what it asked is over.
+    pub fn receipt_left(&self) {
+        if self.receipts().asking == Some(Asking::Shown) {
+            self.show_receipt(false);
+        }
+    }
+
     /// The user's own undo buttons. `action` is a fixed word; which task it is
     /// about comes from what is shown, never from the page.
     pub fn undo(&self, action: &str) -> Result<(), AppError> {
@@ -269,6 +322,7 @@ impl Bridge {
             let ask = match action {
                 "last" if m.can_undo_last() => Some(UndoAsk::Last),
                 "all" if m.can_undo() => m.receipt.as_ref().map(|r| UndoAsk::Task(r.task.clone())),
+                "asked" if m.can_confirm() => m.receipt.as_ref().map(|r| UndoAsk::Asked(r.task.clone())),
                 "interrupted" => cut_off.map(UndoAsk::Task),
                 "keep" => cut_off.map(UndoAsk::Keep),
                 "demo" => Some(UndoAsk::Demo),
@@ -287,6 +341,7 @@ impl Bridge {
             }
             let stop = Arc::new(AtomicBool::new(false));
             s.stop = Some(stop.clone());
+            s.answers.clear();
             s.receipts.begin(&ask, action == "interrupted");
             (ask, stop)
         };
@@ -294,11 +349,17 @@ impl Bridge {
         let this = self.clone();
         std::thread::spawn(move || {
             let result = this.undo_session(&ask, &stop);
+            let asked;
             {
                 let mut s = this.shared.lock().unwrap();
                 s.receipts.end(&ask, result);
                 s.stop = None;
                 this.idle.notify_all();
+                asked = s.overlay.confirm.take().is_some(); // the connection dropped under its question
+                s.overlay.rev += asked as u64;
+            }
+            if asked {
+                this.emit_overlay();
             }
             this.emit_receipts();
         });
@@ -329,12 +390,32 @@ impl Bridge {
         let (owner, brain) = self.owner_and_brain();
         prepared.hooks.owner_token = owner;
         let observer = self.clone();
+        // An old change is asked about once more, on the confirm pill.
+        let answers = matches!(ask, UndoAsk::Asked(_)).then(|| {
+            let me = self.clone();
+            Box::new(move || std::mem::take(&mut me.shared.lock().unwrap().answers)) as _
+        });
         runner::run_undo(
             &self.factory.client_name(),
             &brain,
             prepared.backends,
             prepared.hooks,
-            Box::new(move |e: UiEvent| observer.receipt_event(&e)),
+            UiHooks {
+                observer: Some(Box::new(move |e: UiEvent| {
+                    if matches!(e, UiEvent::Confirm { .. } | UiEvent::ConfirmClosed { .. }) {
+                        {
+                            let mut s = observer.shared.lock().unwrap();
+                            s.overlay.apply(&e);
+                            // No task runs: the companion has nothing to say.
+                            s.overlay.state = CompanionState::Idle;
+                        }
+                        observer.emit_overlay();
+                    }
+                    observer.receipt_event(&e);
+                })),
+                answers,
+                ..Default::default()
+            },
             ask.clone(),
             UNDO_WAIT,
         )

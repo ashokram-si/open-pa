@@ -98,6 +98,19 @@ describe('SettingsView', () => {
     w.unmount()
   })
 
+  it('records, turns off and restores the undo shortcut, and never mixes it up with the talk one', async () => {
+    const { api } = mockApi()
+    const w = mount(SettingsView, { props: { api, view: view({ undo_hotkey: { state: 'failed', detail: 'in use' } }), ai: aiView(), brain: { state: 'connected' } } })
+    await w.get('[data-testid="record-undo"]').trigger('click')
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F9', ctrlKey: true }))
+    expect(api.settingsSet).toHaveBeenLastCalledWith({ undo_shortcut: 'ctrl+f9' })
+    await w.get('[data-testid="undo-off"]').trigger('click')
+    expect(api.settingsSet).toHaveBeenLastCalledWith({ undo_shortcut: '' })
+    expect(w.text()).toContain('This shortcut does not work: in use.')
+    const off = mount(SettingsView, { props: { api, view: view({ undo_hotkey: { state: 'off' }, undo_display: '' }), ai: aiView(), brain: { state: 'connected' } } })
+    expect(off.get('[data-testid="undo-key"]').text()).toBe('Off')
+    expect(off.find('[data-testid="undo-off"]').exists()).toBe(false)
+  })
   it('Esc cancels recording and changes nothing', async () => {
     const { api, w } = mountIt()
     await w.get('[data-testid="record"]').trigger('click')
