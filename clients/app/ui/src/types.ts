@@ -29,7 +29,7 @@ export interface Boot {
 
 /** A refusal from the Rust side: a stable code the UI translates. */
 export interface AppError {
-  code: 'drive_gated' | 'busy' | 'empty' | 'backend' | 'brain' | 'generic' | 'pick_app' | 'no_apps' | 'consent' | 'mic' | 'drive_owner' | 'drive_unavailable'
+  code: 'drive_gated' | 'busy' | 'empty' | 'backend' | 'brain' | 'generic' | 'pick_app' | 'no_apps' | 'consent' | 'mic' | 'drive_owner' | 'drive_unavailable' | 'undo_unavailable' | 'no_receipt'
   detail: string | null
 }
 
@@ -52,6 +52,53 @@ export interface ConfirmView {
   confirm_id: string
   summary: string
   countdown_s: number
+  /** The exact action, from a brain that keeps the undo journal. */
+  exact?: { class: 'no_effect' | 'undoable' | 'not_undoable' | 'unknown'; action: string; target: string; content: string } | null
+}
+
+export interface ReceiptLine {
+  text: string
+  state: 'done' | 'undone' | 'not done' | 'unclear'
+  can_undo: boolean
+  approved: boolean
+}
+
+export interface Receipt {
+  task: string
+  request: string
+  outcome: string
+  provider: string
+  local: boolean
+  sent: Record<string, number> | null
+  started: number
+  lines: ReceiptLine[]
+  can_undo: number
+}
+
+export interface UndoReport {
+  task: string
+  undone: number
+  stopped: boolean
+  rows: { action: string; kind: string; outcome: 'undone' | 'conflict' | 'not_possible' | 'unknown'; reason?: string | null; ours?: unknown; now?: unknown }[]
+}
+
+/** The receipt window's state (openpa-app-core `receipts.rs`). */
+export interface ReceiptsModel {
+  receipt: Receipt | null
+  blocked: 'final' | 'unclear' | null
+  interrupted: Receipt[]
+  working: 'last' | 'everything' | 'demo' | null
+  report: UndoReport | null
+  problem: { code: 'dropped' | 'no_answer' | 'stopped' | 'unavailable' | 'refused'; detail: string | null } | null
+  available: boolean
+  visible: boolean
+  rev: number
+}
+
+export type ReceiptAction = 'last' | 'all' | 'interrupted' | 'keep' | 'demo' | 'stop' | 'close'
+
+export const emptyReceipts: ReceiptsModel = {
+  receipt: null, blocked: null, interrupted: [], working: null, report: null, problem: null, available: false, visible: false, rev: 0,
 }
 
 /** Where the agent last acted (display points); `seq` grows with every action. */

@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use openpa_app_core::brain::{BrainManager, BrainStatus, START_WAIT};
 use openpa_app_core::bridge::{Bridge, BridgeConfig, EventSink, NullSink, TaskInfo, TaskState};
-use openpa_app_core::keys::KeyStore;
+use openpa_app_core::keys::{KeyStore, Secret};
 use openpa_app_core::os::FakeFactory;
 use openpa_app_core::overlay::OverlayModel;
 use openpa_client_core::protocol::undo::By;
@@ -74,13 +74,18 @@ fn fake_brain(python: &str) -> Server {
 }
 
 fn test_server(python: &str, extra: &[&str]) -> Server {
-    let data = root().join(".scratch/app-fake-brain");
-    std::fs::create_dir_all(&data).unwrap();
+    test_server_in(python, extra, &root().join(".scratch/app-fake-brain"), None)
+}
+
+fn test_server_in(python: &str, extra: &[&str], data: &std::path::Path, token: Option<&str>) -> Server {
+    std::fs::create_dir_all(data).unwrap();
     let mut child = Command::new(python)
         .arg(root().join("clients/scripts/fake_brain.py"))
         .args(extra)
         .arg("--data-dir")
-        .arg(&data)
+        .arg(data)
+        .env_remove("OPENPA_OWNER_TOKEN")
+        .envs(token.map(|t| ("OPENPA_OWNER_TOKEN", t)))
         .current_dir(root())
         .env_remove("OPENAI_API_KEY")
         .env_remove("ANTHROPIC_API_KEY")
@@ -245,6 +250,66 @@ fn the_launcher_starts_the_brain_on_loopback_and_stops_it_on_shutdown() {
         "brain stopped on quit"
     );
     let _ = std::io::stdout().flush();
+}
+
+/// Undo from the buttons, against the real brain with a journal of its own.
+#[test]
+fn the_undo_buttons_run_the_demo_and_never_overlap_a_task() {
+    use openpa_app_core::owner::OwnerToken;
+    use openpa_app_core::receipts::{ReceiptsModel, Working};
+    use openpa_client_core::protocol::undo::LineState;
+
+    #[derive(Default)]
+    struct Cards(Mutex<Vec<ReceiptsModel>>);
+    impl EventSink for Cards {
+        fn task_changed(&self, _: &TaskInfo) {}
+        fn receipts_changed(&self, m: &ReceiptsModel) {
+            self.0.lock().unwrap().push(m.clone());
+        }
+    }
+
+    let Some(py) = python() else { return };
+    let token = OwnerToken::new().unwrap();
+    let data = root().join(format!(".scratch/app-undo-{}", std::process::id()));
+    let brain = test_server_in(&py, &[], &data, Some(token.expose()));
+    let cards = Arc::new(Cards::default());
+    let config = BridgeConfig {
+        brain_url: brain.url.clone(),
+        seconds: 20,
+        drive_available: false,
+    };
+    let b = Bridge::new(config, Arc::new(FakeFactory), cards.clone());
+    // Not our brain: there is no undo to offer.
+    assert_eq!(b.undo("demo").unwrap_err().code, "undo_unavailable");
+    b.set_owner(Some(token));
+    assert!(b.receipts().available);
+    // Nothing is shown, so there is nothing these could be about.
+    for action in ["last", "all", "interrupted", "keep", "rm -rf"] {
+        assert!(b.undo(action).is_err(), "{action}");
+    }
+    b.look_for_interrupted();
+    assert!(!b.receipts().has_card());
+
+    b.undo("demo").unwrap();
+    assert_eq!(b.receipts().working, Some(Working::Demo));
+    assert_eq!(b.ask("something else", "dry-run", None).unwrap_err().code, "busy");
+    assert_eq!(b.undo("demo").unwrap_err().code, "busy");
+    wait_for("the end of the demo", || b.receipts().working.is_none());
+    wait_for("the demo's receipt", || b.receipts().receipt.is_some());
+    let m = b.receipts();
+    assert!(m.problem.is_none() && m.visible, "{m:?}");
+    assert!(m.report.unwrap().undone > 0);
+    assert!(m.receipt.unwrap().lines.iter().all(|l| l.state == LineState::Undone));
+    assert!(cards.0.lock().unwrap().iter().any(|m| m.working == Some(Working::Demo)));
+    b.show_receipt(false);
+    assert!(!b.receipts().visible);
+
+    // A brain that went away: said, not guessed.
+    drop(brain);
+    wait_for("the undo session to end", || b.undo("demo").is_ok());
+    wait_for("the end of the second demo", || b.receipts().working.is_none());
+    assert_eq!(b.receipts().problem.unwrap().code, "unavailable");
+    let _ = std::fs::remove_dir_all(&data);
 }
 
 /// A brain stand-in that plays one task: label, drawings, a confirmation, and
@@ -624,7 +689,10 @@ mod drive {
             let url = format!("ws://127.0.0.1:{port}/v1/session");
             let mut m = BrainManager::new(&url).unwrap();
             let extra = ["--provider".to_string(), "fake:demo".to_string()];
-            let status = m.ensure(Some(std::path::Path::new(py)), || Ok(vec![]), &extra, START_WAIT);
+            // Its own data folder: a test must not write in the user's undo journal.
+            let data = super::root().join(".scratch/app-owned-brain").display().to_string();
+            let env = || Ok(vec![("OPENPA_DATA_DIR".to_string(), Secret::new(data))]);
+            let status = m.ensure(Some(std::path::Path::new(py)), env, &extra, START_WAIT);
             tries += 1;
             if status == BrainStatus::Started {
                 return (m, url);

@@ -16,7 +16,7 @@ use std::time::Duration;
 use openpa_client_core::consent;
 use openpa_client_core::protocol::Mode;
 use openpa_client_core::protocol::undo::By;
-use openpa_client_core::runner::{self, Args, UiHooks};
+use openpa_client_core::runner::{self, Args, UiHooks, UndoAsk, UndoError};
 use openpa_client_core::safety::{UserEvent, UserEventKind};
 use openpa_client_core::session::UserMonitor;
 use openpa_client_core::ui::{AudioMsg, CompanionState, ConfirmAnswer, UiEvent};
@@ -25,12 +25,15 @@ use serde::Serialize;
 use crate::os::{AppEntry, BackendFactory};
 use crate::overlay::OverlayModel;
 use crate::owner::OwnerToken;
+use crate::receipts::ReceiptsModel;
 
 pub const MODES: [Mode; 4] = [Mode::DryRun, Mode::Background, Mode::Guide, Mode::Drive];
 /// The id of the confirm pill's consent question (a confirmation of the brain has its own).
 pub const CONSENT_ID: &str = "consent";
 const CONSENT_WAIT: Duration = Duration::from_secs(120);
 const MAX_LINES: usize = 500;
+/// The longest an undo may go without its report (as the Mac app).
+const UNDO_WAIT: Duration = Duration::from_secs(90);
 const MAX_TASKS: usize = 50;
 const MAX_TEXT: usize = 4000;
 
@@ -80,6 +83,8 @@ pub trait EventSink: Send + Sync + 'static {
     fn task_changed(&self, task: &TaskInfo);
     /// The overlay or confirm pill changed (a new snapshot).
     fn overlay_changed(&self, _model: &OverlayModel) {}
+    /// The receipt window changed (a new snapshot).
+    fn receipts_changed(&self, _model: &ReceiptsModel) {}
     /// The agent said something (spoken replies, when on).
     fn said(&self, _text: &str) {}
     /// Esc twice or Stop: anything being spoken must stop.
@@ -110,6 +115,7 @@ struct Shared {
     stop: Option<Arc<AtomicBool>>,
     next_id: u64,
     overlay: OverlayModel,
+    receipts: ReceiptsModel,
     /// Answers from the pill, drained by the session.
     answers: Vec<ConfirmAnswer>,
     /// Push-to-talk audio for the running voice task, drained by its session.
@@ -147,6 +153,7 @@ impl Bridge {
                 stop: None,
                 next_id: 1,
                 overlay: OverlayModel::default(),
+                receipts: ReceiptsModel::default(),
                 answers: Vec::new(),
                 audio: Vec::new(),
                 voice: false,
@@ -187,7 +194,125 @@ impl Bridge {
     /// proof; Drive mode needs it (the brain honours Drive consent only from
     /// the app that started it).
     pub fn set_owner(&self, token: Option<OwnerToken>) {
-        self.shared.lock().unwrap().owner = token;
+        let changed = {
+            let mut s = self.shared.lock().unwrap();
+            let on = token.is_some();
+            s.owner = token;
+            let changed = s.receipts.available != on;
+            s.receipts.available = on;
+            s.receipts.rev += changed as u64;
+            changed
+        };
+        if changed {
+            self.emit_receipts();
+        }
+    }
+
+    pub fn receipts(&self) -> ReceiptsModel {
+        self.shared.lock().unwrap().receipts.clone()
+    }
+
+    /// Open or put away the receipt window. It opens only with something to show.
+    pub fn show_receipt(&self, on: bool) {
+        self.shared.lock().unwrap().receipts.set_visible(on);
+        self.emit_receipts();
+    }
+
+    /// The user's own undo buttons. `action` is a fixed word; which task it is
+    /// about comes from what is shown, never from the page.
+    pub fn undo(&self, action: &str) -> Result<(), AppError> {
+        let (ask, stop) = {
+            let mut s = self.shared.lock().unwrap();
+            let m = &s.receipts;
+            let cut_off = m.interrupted.first().map(|r| r.task.clone());
+            let ask = match action {
+                "last" if m.can_undo_last() => Some(UndoAsk::Last),
+                "all" if m.can_undo() => m.receipt.as_ref().map(|r| UndoAsk::Task(r.task.clone())),
+                "interrupted" => cut_off.map(UndoAsk::Task),
+                "keep" => cut_off.map(UndoAsk::Keep),
+                "demo" => Some(UndoAsk::Demo),
+                _ => None,
+            };
+            let ask = ask.ok_or_else(|| AppError::new("generic"))?;
+            if s.owner.is_none() {
+                return Err(AppError::new("undo_unavailable"));
+            }
+            // One session at a time acts: a task and an undo never overlap.
+            if s.stop.is_some() {
+                return Err(AppError::new("busy"));
+            }
+            let stop = Arc::new(AtomicBool::new(false));
+            s.stop = Some(stop.clone());
+            s.receipts.begin(&ask, action == "interrupted");
+            (ask, stop)
+        };
+        self.emit_receipts();
+        let this = self.clone();
+        std::thread::spawn(move || {
+            let result = this.undo_session(&ask, &stop);
+            {
+                let mut s = this.shared.lock().unwrap();
+                s.receipts.end(&ask, result);
+                s.stop = None;
+                this.idle.notify_all();
+            }
+            this.emit_receipts();
+        });
+        Ok(())
+    }
+
+    /// Stop a running undo (Esc twice, as the client sees it). What went back
+    /// before that stays back.
+    pub fn stop_undo(&self) {
+        let s = self.shared.lock().unwrap();
+        if let (Some(_), Some(flag)) = (s.receipts.working, &s.stop) {
+            flag.store(true, Ordering::SeqCst);
+        }
+    }
+
+    /// Ask a brain that just started whether a crash cut a task off. Blocks for
+    /// a moment; it only listens, so a task may start meanwhile.
+    pub fn look_for_interrupted(&self) {
+        if let Err(e) = self.undo_session(&UndoAsk::Recover, &Arc::new(AtomicBool::new(false))) {
+            eprintln!("undo: no look for cut-off tasks: {e:?}");
+        }
+    }
+
+    fn undo_session(&self, ask: &UndoAsk, stop: &Arc<AtomicBool>) -> Result<(), UndoError> {
+        // A dry run, so no line of the brain could act; only undo.restore writes.
+        let mut prepared = self.factory.build(Mode::DryRun, None).map_err(UndoError::Unavailable)?;
+        prepared.hooks.user_events = with_stop(prepared.hooks.user_events, stop.clone());
+        let (owner, brain) = self.owner_and_brain();
+        prepared.hooks.owner_token = owner;
+        let observer = self.clone();
+        runner::run_undo(
+            &self.factory.client_name(),
+            &brain,
+            prepared.backends,
+            prepared.hooks,
+            Box::new(move |e: UiEvent| observer.receipt_event(&e)),
+            ask.clone(),
+            UNDO_WAIT,
+        )
+    }
+
+    fn owner_and_brain(&self) -> (Option<String>, String) {
+        let s = self.shared.lock().unwrap();
+        (
+            s.owner.as_ref().map(|t| t.expose().to_string()),
+            s.brain_url.clone().unwrap_or_else(|| self.cfg.brain_url.clone()),
+        )
+    }
+
+    fn receipt_event(&self, e: &UiEvent) {
+        if self.shared.lock().unwrap().receipts.apply(e) {
+            self.emit_receipts();
+        }
+    }
+
+    fn emit_receipts(&self) {
+        let m = self.receipts();
+        self.sink.receipts_changed(&m);
     }
 
     /// Don't carry earlier exchanges to a newly selected model or provider.
@@ -293,6 +418,9 @@ impl Bridge {
                 if previous < s.context_start || !s.tasks.last().is_some_and(matches) {
                     return Err(AppError::new("follow_up"));
                 }
+                if s.receipts.working.is_some() {
+                    return Err(AppError::new("busy")); // a correction never cuts an undo short
+                }
                 if let Some(flag) = &s.stop {
                     // A correction can arrive while the old worker still owns keys,
                     // the pointer, or a confirmation. Only its own successor can wait.
@@ -354,6 +482,7 @@ impl Bridge {
                 s.tasks.remove(0);
             }
             s.overlay.begin_task();
+            s.receipts.task_started();
             s.answers.clear();
             s.audio.clear();
             s.voice = text.is_none();
@@ -361,6 +490,7 @@ impl Bridge {
         };
         self.emit(id);
         self.emit_overlay();
+        self.emit_receipts();
         let this = self.clone();
         let text = text.map(str::to_string);
         let private = private.map(str::to_string);
@@ -528,13 +658,8 @@ impl Bridge {
         prepared.hooks.user_events = with_stop(prepared.hooks.user_events, stop.clone());
         // The brain this app started proves its token before anything is sent
         // (the client core's owner handshake); any other brain is named unverified.
-        prepared.hooks.owner_token = self
-            .shared
-            .lock()
-            .unwrap()
-            .owner
-            .as_ref()
-            .map(|t| t.expose().to_string());
+        let (owner, brain) = self.owner_and_brain();
+        prepared.hooks.owner_token = owner;
         // Real runs: the client core asks who receives the screen before the first frame and
         // keeps the answer in ~/.openpa/client-consent.json, as the command-line clients do.
         // Here the question goes to the confirm pill and the answer comes back from it.
@@ -548,13 +673,7 @@ impl Bridge {
             ));
         }
         let args = Args {
-            brain: self
-                .shared
-                .lock()
-                .unwrap()
-                .brain_url
-                .clone()
-                .unwrap_or_else(|| self.cfg.brain_url.clone()),
+            brain,
             text: text.map(str::to_string),
             mode,
             private: private.map(str::to_string),
@@ -570,7 +689,7 @@ impl Bridge {
         let answers = self.clone();
         let ui = UiHooks {
             follow_up: context,
-            undo: false,
+            undo: true,
             observer: Some(Box::new(move |e: UiEvent| {
                 match &e {
                     UiEvent::Say { text } => observer.sink.said(text),
@@ -582,6 +701,7 @@ impl Bridge {
                     UiEvent::Task { title, .. } => observer.name_voice_task(id, title),
                     _ => {}
                 }
+                observer.receipt_event(&e);
                 observer.shared.lock().unwrap().overlay.apply(&e);
                 observer.emit_overlay();
             })),

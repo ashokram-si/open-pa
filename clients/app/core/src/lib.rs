@@ -27,6 +27,7 @@ pub mod os;
 pub mod overlay;
 pub mod owner;
 pub mod permissions;
+pub mod receipts;
 pub mod settings;
 pub mod speech;
 pub mod voice;

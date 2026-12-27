@@ -31,21 +31,28 @@ use openpa_app_core::onboarding::Flow;
 use openpa_app_core::os::AppEntry;
 use openpa_app_core::os::{BackendFactory, FakeFactory, OsFactory};
 use openpa_app_core::overlay::OverlayModel;
+use openpa_app_core::receipts::{Blocked, ReceiptsModel};
 use openpa_app_core::settings::SettingsStore;
 use openpa_app_core::speech::{self, Voice};
 use openpa_app_core::voice::Ptt;
 use openpa_client_core::protocol::DEFAULT_BRAIN_URL;
 use openpa_client_core::protocol::undo::By;
 use openpa_client_core::ui::CompanionState;
-use tauri::menu::{Menu, MenuItem};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent};
 
 const POPOVER: &str = "popover";
 const OVERLAY: &str = "overlay";
 const PILL: &str = "pill";
-/// Logical size of the confirm pill window.
+const RECEIPT: &str = "receipt";
+/// Logical size of the confirm pill window until its page says how high it is.
 const PILL_SIZE: (f64, f64) = (460.0, 200.0);
+/// Logical width of the receipt window, with room for the paper's shadow.
+const RECEIPT_WIDTH: f64 = 372.0;
+/// How long the pill must be up before a yes counts, as on the Mac: a click
+/// meant for the app under it must not approve anything (OPA-win-8).
+const APPROVE_SETTLE: std::time::Duration = std::time::Duration::from_secs(1);
 /// Logical width of the bar (the popover); its height follows the content.
 const BAR_WIDTH: f64 = 640.0;
 /// When the bar last hid because it lost focus: a tray click that caused the
@@ -79,6 +86,8 @@ pub(crate) struct App {
     pub(crate) hotkey: Mutex<HotkeySupport>,
     pub(crate) cancel_install: Mutex<Option<Arc<AtomicBool>>>,
     pub(crate) flow: Mutex<Option<Flow>>,
+    /// The open confirmation and since when it shows.
+    asked: Mutex<Option<(String, std::time::Instant)>>,
 }
 
 struct Sink {
@@ -115,7 +124,42 @@ impl EventSink for Sink {
         self.voice.stop();
     }
 
+    fn receipts_changed(&self, m: &ReceiptsModel) {
+        let _ = self.app.emit_to(RECEIPT, "receipts-model", m);
+        if let Some(menu) = self.app.try_state::<UndoMenu>() {
+            menu.update(m);
+        }
+        let Some(w) = self.app.get_webview_window(RECEIPT) else {
+            return;
+        };
+        let open = w.is_visible().unwrap_or(false);
+        if !m.visible {
+            let _ = w.hide();
+        } else if !open {
+            // Top right, over the user's app, without taking the keyboard.
+            if let Ok(Some(mon)) = w.primary_monitor() {
+                let k = mon.scale_factor();
+                let (p, size) = (mon.position(), mon.size());
+                let x = p.x + size.width as i32 - (RECEIPT_WIDTH * k) as i32;
+                let _ = w.set_position(tauri::PhysicalPosition::new(x, p.y));
+            }
+            let _ = w.set_focusable(false);
+            let _ = w.show();
+            let _ = w.set_focusable(true);
+        }
+    }
+
     fn overlay_changed(&self, m: &OverlayModel) {
+        if let Some(app) = self.app.try_state::<Arc<App>>() {
+            let mut asked = app.asked.lock().unwrap();
+            match &m.confirm {
+                Some(c) if asked.as_ref().is_none_or(|(id, _)| *id != c.confirm_id) => {
+                    *asked = Some((c.confirm_id.clone(), std::time::Instant::now()));
+                }
+                Some(_) => {}
+                None => *asked = None,
+            }
+        }
         for label in [OVERLAY, PILL, POPOVER] {
             let _ = self.app.emit_to(label, "overlay-model", m);
         }
@@ -165,8 +209,8 @@ fn apply_overlay_windows(app: &AppHandle, m: &OverlayModel) {
         }
     }
     if let Some(w) = app.get_webview_window(PILL) {
-        if m.confirm.is_some() {
-            // A fixed logical size, bottom centre of the primary monitor.
+        if m.confirm.is_some() && !w.is_visible().unwrap_or(false) {
+            // A first logical size, bottom centre of the primary monitor.
             let _ = w.set_size(tauri::LogicalSize::new(PILL_SIZE.0, PILL_SIZE.1));
             if let Ok(Some(mon)) = w.primary_monitor() {
                 let k = mon.scale_factor();
@@ -178,7 +222,7 @@ fn apply_overlay_windows(app: &AppHandle, m: &OverlayModel) {
             }
             let _ = w.show();
             let _ = w.set_focus();
-        } else {
+        } else if m.confirm.is_none() {
             let _ = w.hide();
         }
     }
@@ -276,8 +320,107 @@ async fn list_apps(app: State<'_, Arc<App>>) -> Result<Vec<AppEntry>, AppError> 
 
 /// The pill's answer. Only an open confirmation takes it.
 #[tauri::command]
-fn confirm_answer(app: State<'_, Arc<App>>, confirm_id: String, approved: bool) {
-    app.bridge.answer_confirm(&confirm_id, approved, By::Click);
+fn confirm_answer(app: State<'_, Arc<App>>, confirm_id: String, approved: bool, key: bool) {
+    let settled = app
+        .asked
+        .lock()
+        .unwrap()
+        .as_ref()
+        .is_some_and(|(id, since)| *id == confirm_id && since.elapsed() >= APPROVE_SETTLE);
+    if approved && !settled {
+        return; // a no always counts
+    }
+    let by = if key { By::Key } else { By::Click };
+    app.bridge.answer_confirm(&confirm_id, approved, by);
+}
+
+#[tauri::command]
+fn receipts_model(app: State<'_, Arc<App>>) -> ReceiptsModel {
+    app.bridge.receipts()
+}
+
+/// The receipt window's buttons: last, all, interrupted, keep, demo, stop, close.
+#[tauri::command]
+fn receipt_action(app: State<'_, Arc<App>>, action: String) -> Result<(), AppError> {
+    match action.as_str() {
+        "stop" => app.bridge.stop_undo(),
+        "close" => app.bridge.show_receipt(false),
+        a => return app.bridge.undo(a),
+    }
+    Ok(())
+}
+
+/// From the popover: show the receipt, or start the demo. Undoing stays with
+/// the receipt's own buttons.
+#[tauri::command]
+fn undo_open(app: State<'_, Arc<App>>, demo: bool) -> Result<(), AppError> {
+    if demo {
+        return app.bridge.undo("demo");
+    }
+    app.bridge.show_receipt(true);
+    if app.bridge.receipts().has_card() {
+        Ok(())
+    } else {
+        Err(AppError {
+            code: "no_receipt",
+            detail: None,
+        })
+    }
+}
+
+/// The page of the pill or the receipt says how high its card is. The pill
+/// grows up from its bottom edge, the receipt down from its top.
+#[tauri::command]
+fn fit_card(window: tauri::WebviewWindow, height: f64) {
+    let (width, up) = match window.label() {
+        PILL => (PILL_SIZE.0, true),
+        RECEIPT => (RECEIPT_WIDTH, false),
+        _ => return,
+    };
+    let height = height.clamp(80.0, 760.0);
+    let k = window.scale_factor().unwrap_or(1.0);
+    let (at, old) = (window.outer_position(), window.outer_size());
+    let _ = window.set_size(tauri::LogicalSize::new(width, height));
+    if up && let (Ok(at), Ok(old)) = (at, old) {
+        let y = at.y + old.height as i32 - (height * k) as i32;
+        let _ = window.set_position(tauri::PhysicalPosition::new(at.x, y));
+    }
+}
+
+/// Undo in the tray menu, as in the Mac app's menu.
+struct UndoMenu {
+    lang: Lang,
+    last: MenuItem<tauri::Wry>,
+    all: MenuItem<tauri::Wry>,
+    show: MenuItem<tauri::Wry>,
+    demo: MenuItem<tauri::Wry>,
+}
+
+impl UndoMenu {
+    fn new(app: &AppHandle, lang: Lang) -> tauri::Result<Self> {
+        let item = |id: &str, key| MenuItem::with_id(app, id, i18n::t(lang, key), false, None::<&str>);
+        Ok(UndoMenu {
+            lang,
+            last: item("undo-last", "undo.last")?,
+            all: item("undo-all", "undo.all")?,
+            show: item("undo-show", "undo.menu.show")?,
+            demo: item("undo-demo", "undo.menu.demo")?,
+        })
+    }
+
+    fn update(&self, m: &ReceiptsModel) {
+        let last = i18n::t(self.lang, "undo.last");
+        let text = match m.blocked {
+            Some(Blocked::Final) => format!("{last} ({})", i18n::t(self.lang, "undo.blocked.final")),
+            Some(Blocked::Unclear) => format!("{last} ({})", i18n::t(self.lang, "undo.blocked.unclear")),
+            None => last.to_string(),
+        };
+        let _ = self.last.set_text(text);
+        let _ = self.last.set_enabled(m.can_undo_last());
+        let _ = self.all.set_enabled(m.can_undo());
+        let _ = self.show.set_enabled(m.has_card());
+        let _ = self.demo.set_enabled(m.available && m.working.is_none());
+    }
 }
 
 #[tauri::command]
@@ -365,6 +508,11 @@ fn ensure_brain(app: &App, start: bool) -> BrainStatus {
     // Sessions present this brain's owner proof; Drive needs it.
     app.bridge.set_owner(brain.owner());
     app.bridge.set_brain_url(brain.url());
+    // A brain that just started may know of a task a crash cut off.
+    if matches!(status, BrainStatus::Started) && brain.owner().is_some() {
+        let bridge = app.bridge.clone();
+        std::thread::spawn(move || bridge.look_for_interrupted());
+    }
     if let Some(note) = brain.moved_note() {
         eprintln!("brain: {note}");
     }
@@ -453,6 +601,10 @@ fn main() {
             list_apps,
             confirm_answer,
             overlay_model,
+            receipts_model,
+            receipt_action,
+            fit_card,
+            undo_open,
             extra::settings_get,
             extra::settings_set,
             extra::accept_consent,
@@ -533,6 +685,7 @@ fn main() {
                 hotkey: Mutex::new(HotkeySupport::Global),
                 cancel_install: Mutex::new(None),
                 flow: Mutex::new(None),
+                asked: Mutex::new(None),
             });
             state.ptt.set_device(&state.settings.get().mic_device);
             tauri_app.manage(state.clone());
@@ -547,7 +700,17 @@ fn main() {
 
             let open = MenuItem::with_id(&handle, "open", i18n::t(lang, "tray.open"), true, None::<&str>)?;
             let quit_item = MenuItem::with_id(&handle, "quit", i18n::t(lang, "tray.quit"), true, None::<&str>)?;
-            let menu = Menu::with_items(&handle, &[&open, &quit_item])?;
+            let undo = UndoMenu::new(&handle, lang)?;
+            let line = PredefinedMenuItem::separator(&handle)?;
+            let end = PredefinedMenuItem::separator(&handle)?;
+            let menu = Menu::with_items(
+                &handle,
+                &[
+                    &open, &line, &undo.last, &undo.all, &undo.show, &undo.demo, &end, &quit_item,
+                ],
+            )?;
+            undo.update(&state.bridge.receipts());
+            tauri_app.manage(undo);
             let mut tray = TrayIconBuilder::new()
                 .tooltip(i18n::t(lang, "tray.tooltip"))
                 .menu(&menu)
@@ -555,7 +718,20 @@ fn main() {
                 .on_menu_event(|app, event| match event.id().as_ref() {
                     "open" => show_popover(app),
                     "quit" => quit(app),
-                    _ => {}
+                    id => {
+                        let Some(state) = app.try_state::<Arc<App>>() else {
+                            return;
+                        };
+                        match id {
+                            "undo-show" => state.bridge.show_receipt(true),
+                            "undo-last" | "undo-all" | "undo-demo" => {
+                                if let Err(e) = state.bridge.undo(&id["undo-".len()..]) {
+                                    eprintln!("undo: {}", e.code);
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
                 })
                 .on_tray_icon_event(|tray, event| {
                     if let TrayIconEvent::Click {
@@ -607,13 +783,18 @@ fn main() {
             }
 
             // The overlay and the pill are hidden, never closed; the overlay takes no input.
-            for label in [OVERLAY, PILL] {
+            for label in [OVERLAY, PILL, RECEIPT] {
                 if let Some(w) = tauri_app.get_webview_window(label) {
                     let hide = w.clone();
                     w.on_window_event(move |e| {
                         if let WindowEvent::CloseRequested { api, .. } = e {
                             api.prevent_close();
                             let _ = hide.hide();
+                            if label == RECEIPT
+                                && let Some(app) = hide.try_state::<Arc<App>>()
+                            {
+                                app.bridge.show_receipt(false);
+                            }
                         }
                     });
                 }

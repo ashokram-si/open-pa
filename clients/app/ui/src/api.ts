@@ -4,7 +4,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import type {
   AppEntry, AppError, Boot, CodexModel, BrainStatus, ChatgptSignIn, HistoryEntry, NotesAnswer, OnboardingView, OverlayModel,
-  OllamaModel, PermissionRow, SettingsView, SpeechProgress, SpeechStatus, TaskInfo,
+  OllamaModel, PermissionRow, ReceiptAction, ReceiptsModel, SettingsView, SpeechProgress, SpeechStatus, TaskInfo,
 } from './types'
 
 export const api = {
@@ -12,7 +12,13 @@ export const api = {
   ask: (text: string, mode: string, appName?: string | null, previous?: number) =>
     invoke<number>('ask', { text, mode, appName: appName ?? null, previous }),
   listApps: () => invoke<AppEntry[]>('list_apps'),
-  confirmAnswer: (confirmId: string, approved: boolean) => invoke<void>('confirm_answer', { confirmId, approved }),
+  /** `key`: answered from the keyboard (or a screen reader), not with a click. */
+  confirmAnswer: (confirmId: string, approved: boolean, key: boolean) => invoke<void>('confirm_answer', { confirmId, approved, key }),
+  receiptsModel: () => invoke<ReceiptsModel>('receipts_model'),
+  receiptAction: (action: ReceiptAction) => invoke<void>('receipt_action', { action }),
+  onReceipts: (f: (m: ReceiptsModel) => void): Promise<UnlistenFn> => listen<ReceiptsModel>('receipts-model', (e) => f(e.payload)),
+  undoOpen: (demo: boolean) => invoke<void>('undo_open', { demo }),
+  fitCard: (height: number) => invoke<void>('fit_card', { height }),
   overlayModel: () => invoke<OverlayModel>('overlay_model'),
   stopTask: (id: number) => invoke<boolean>('stop_task', { id }),
   listTasks: () => invoke<TaskInfo[]>('list_tasks'),

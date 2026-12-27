@@ -29,6 +29,7 @@
     "allow-speech-remove",
     "allow-history-list",
     "allow-history-clear",
+    "allow-undo-open",
     "allow-notes",
     "allow-permissions-check",
     "allow-chatgpt-check",

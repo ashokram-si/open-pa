@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-receipts-model"
+description = "Enables the receipts_model command without any pre-configured scope."
+commands.allow = ["receipts_model"]
+
+[[permission]]
+identifier = "deny-receipts-model"
+description = "Denies the receipts_model command without any pre-configured scope."
+commands.deny = ["receipts_model"]

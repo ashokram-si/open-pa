@@ -54,6 +54,7 @@ export function mockApi(over: Record<string, unknown> = {}) {
     speechRemove: vi.fn(async () => {}),
     historyList: vi.fn(async () => []),
     historyClear: vi.fn(async () => {}),
+    undoOpen: vi.fn(async () => {}),
     notes: vi.fn(async () => ({ ok: true, error: null, app: null, apps: {}, enabled: true })),
     permissionsCheck: vi.fn(async () => []),
     chatgptCheck: vi.fn(async () => 'missing'),
