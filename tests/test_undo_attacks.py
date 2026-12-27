@@ -298,3 +298,23 @@ def test_undone_is_never_said_without_looking(monkeypatch, tmp_path):
         assert a.fields["Title"] == "one" and report["undone"] == 0 and report["rows"][0]["outcome"] == "conflict"
 
     run(monkeypatch, tmp_path, body)
+
+
+@pytest.mark.parametrize("label", ["Reply", "Post your reply", "Message or call", "Order number"])
+def test_a_click_into_a_field_never_asks(monkeypatch, tmp_path, label):
+    async def body(a):
+        button(a, label, "AXTextArea")
+        await a.ask("go there", [[CLICK], WROTE])
+        assert not a.confirms
+
+    run(monkeypatch, tmp_path, body)
+
+
+@pytest.mark.parametrize("role", ["AXRow", "AXCell"])
+def test_opening_a_message_that_mentions_an_order_never_asks(monkeypatch, tmp_path, role):
+    async def body(a):
+        button(a, "Bookshop: your order 1234 will be delivered on Tuesday", role)
+        await a.ask("open that one", [[CLICK], WROTE])
+        assert not a.confirms
+
+    run(monkeypatch, tmp_path, body)

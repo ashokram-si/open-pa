@@ -78,6 +78,7 @@ SHOW_WORDS = re.compile(
 )
 SHOW_ROLES = {"tab", "row", "cell", "outlinerow", "disclosuretriangle", "treeitem", "listitem",
               "menubaritem", "scrollbar", "statictext", "heading"}  # fmt: skip
+CONTENT_ROLES = {"row", "cell", "outlinerow", "treeitem"}  # picking one opens or selects it
 VALUE_ROLES = {"checkbox", "switch", "toggle", "radiobutton", "radio", "popupbutton", "combobox",
                "slider", "incrementor", "stepper", "togglebutton"}  # fmt: skip
 TEXT_ROLES = {"textfield", "textarea", "searchfield", "combobox", "field", "document", "edit"}
@@ -200,10 +201,13 @@ def _acts(label: str) -> bool:
 
 def _press(facts: Facts) -> str:
     role, label = _role(facts.role), _label(facts.label)
+    if role in TEXT_ROLES:
+        return NO_EFFECT  # only puts the cursor there, also in a box named "Reply"
     if FINAL_WORDS.search(label):
-        return FINAL
-    if role in TEXT_ROLES or role in SHOW_ROLES:
-        return NO_EFFECT  # puts the cursor there or picks what is shown
+        # A long row is content that mentions the word, such as a mail about an order.
+        return NO_EFFECT if role in CONTENT_ROLES and len(label.split()) > 4 else FINAL
+    if role in SHOW_ROLES:
+        return NO_EFFECT  # picks what is shown
     if role in VALUE_ROLES:
         return UNDOABLE if facts.captured else UNSURE
     if label and SHOW_WORDS.match(label):
