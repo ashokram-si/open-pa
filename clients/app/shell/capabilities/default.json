@@ -37,6 +37,7 @@
     "allow-history-list",
     "allow-history-clear",
     "allow-undo-open",
+    "allow-undo-show",
     "allow-receipts-model",
     "allow-notes",
     "allow-permissions-check",

@@ -76,6 +76,7 @@ export function mockApi(over: Record<string, unknown> = {}) {
     speechRemove: vi.fn(async () => {}),
     historyList: vi.fn(async () => []),
     historyClear: vi.fn(async () => {}),
+    undoShow: vi.fn(async () => {}),
     undoOpen: vi.fn(async () => {}),
     receiptsModel: vi.fn(async () => emptyReceipts),
     onReceipts: vi.fn(async (f: (p: never) => void) => { handlers.receipts = f; return () => {} }),

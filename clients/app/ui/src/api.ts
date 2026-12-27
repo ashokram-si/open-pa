@@ -18,6 +18,7 @@ export const api = {
   receiptsModel: () => invoke<ReceiptsModel>('receipts_model'),
   receiptAction: (action: ReceiptAction) => invoke<void>('receipt_action', { action }),
   onReceipts: (f: (m: ReceiptsModel) => void): Promise<UnlistenFn> => listen<ReceiptsModel>('receipts-model', (e) => f(e.payload)),
+  undoShow: () => invoke<void>('undo_show'),
   undoOpen: (demo: boolean) => invoke<void>('undo_open', { demo }),
   fitCard: (height: number) => invoke<void>('fit_card', { height }),
   overlayModel: () => invoke<OverlayModel>('overlay_model'),

@@ -143,3 +143,4 @@ The tests check these with stand-ins for Windows. Only a real PC proves them.
 | 48 | Make a long name, `A very long report name.txt`, in Documents. Ask to move it to the Recycle Bin, then undo | It comes back to the same place with the same name |
 | 49 | Ask the same for a file on a USB stick | Refused: that drive has no Recycle Bin. The file is still there and Windows asks nothing |
 | 50 | Download any `.exe` or Word file. Ask to copy it, then look at Properties of the copy | The copy still says it came from another computer (**Unblock**), as the original does |
+| 51 | After a task press **Undo...** in the window of Open PA. Then the shortcut named on it, from Notepad | Both show what the last task changed and undo nothing. Enter or a click there undoes it |

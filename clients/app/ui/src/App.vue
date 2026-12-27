@@ -53,6 +53,8 @@ const input = ref<HTMLInputElement | null>(null)
 const card = ref<HTMLElement | null>(null)
 const latest = computed(() => tasks.value[tasks.value.length - 1] ?? null)
 /** The latest words were cut or unsure: they wait for Enter. */
+/** The undo shortcut, only when it works on this computer. */
+const undoKeys = computed(() => (view.value?.undo_hotkey.state === 'global' ? view.value.undo_display : ''))
 const waiting = computed(() => !!latest.value?.heard && latest.value.heard.status !== 'run')
 /** "Undo that?" still shows; after a few seconds its button goes too. */
 const asking = ref(false)
@@ -421,6 +423,9 @@ onBeforeUnmount(() => {
             <ModeSwitch v-model="mode" :modes="modes" :gated="gated" />
             <button v-if="mode !== 'drive' && !text.trim()" type="button" class="chip" data-testid="live-voice"
               :title="t('bar.live_status')" :disabled="submitting" @click="mic(true)">{{ t('bar.live') }}</button>
+            <button type="button" class="chip" data-testid="undo-button" :title="t('bar.undo.title')" @click="props.api.undoShow()">
+              {{ t('bar.undo') }}<span v-if="undoKeys" class="chip-k"> {{ undoKeys }}</span>
+            </button>
             <button type="button" class="chip" data-nav="history" @click="page = 'history'">{{ t('nav.history') }}</button>
           </div>
           <ScopePicker v-if="!listening" v-model:scope="scope" v-model:app="appName" :api="props.api" />

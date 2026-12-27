@@ -24,6 +24,7 @@ fn main() {
         "receipt_action",
         "fit_card",
         "undo_open",
+        "undo_show",
         "settings_get",
         "settings_set",
         "accept_consent",

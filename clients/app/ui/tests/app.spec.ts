@@ -31,6 +31,21 @@ describe('App', () => {
     w.unmount()
   })
 
+  it('has an Undo button that names the shortcut, and only one that works', async () => {
+    const off = { undo_hotkey: { state: 'failed', detail: 'taken' } } as const
+    for (const [v, keys] of [[view(), true], [view(off as never), false]] as const) {
+      const { api } = fakeApi({ settingsGet: vi.fn(async () => v) })
+      const w = mount(App, { props: { api } })
+      await flushPromises()
+      const b = w.get('[data-testid="undo-button"]')
+      expect(b.text()).toContain('Undo')
+      expect(b.text().includes('Ctrl+Alt+Shift+Backspace')).toBe(keys)
+      await b.trigger('click')
+      expect(api.undoShow).toHaveBeenCalledTimes(1)
+      w.unmount()
+    }
+  })
+
   it.each(['cut', 'unsure'] as const)('waits with %s words in the box until Enter', async (status) => {
     const { api, emitTask } = fakeApi()
     const w = mount(App, { props: { api } })

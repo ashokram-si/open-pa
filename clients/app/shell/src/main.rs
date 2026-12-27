@@ -411,6 +411,13 @@ fn receipt_action(window: tauri::WebviewWindow, app: State<'_, Arc<App>>, action
     Ok(())
 }
 
+/// The Undo button in the main window: the same as the undo shortcut. It
+/// shows what the last task changed and undoes nothing.
+#[tauri::command]
+fn undo_show(app: State<'_, Arc<App>>) {
+    app.bridge.press_undo_shortcut();
+}
+
 /// From the popover: show the receipt, or start the demo. Undoing stays with
 /// the receipt's own buttons.
 #[tauri::command]
@@ -717,6 +724,7 @@ fn main() {
             receipt_action,
             fit_card,
             undo_open,
+            undo_show,
             extra::settings_get,
             extra::settings_set,
             extra::accept_consent,
