@@ -102,6 +102,16 @@ import Testing
         #expect(s.speechModel == "parakeet:v3")
     }
 
+    /// OPA-ai-60: a finished download ends although another program still holds its output.
+    @Test func aStrangerHoldingTheOutputDoesNotKeepTheDownload() async throws {
+        let m = try models("echo ready; sleep 8 & exit 0")
+        var picked = false
+        let start = Date()
+        m.install("whisper:small") { picked = true }
+        await wait(m) { picked }
+        #expect(picked && m.working == nil && Date().timeIntervalSince(start) < 5)
+    }
+
     @Test func cancelStopsTheToolAndTheModelIsMissing() async throws {
         let m = try models(#"echo "progress 0.1"; exec sleep 30"#)
         var picked = false

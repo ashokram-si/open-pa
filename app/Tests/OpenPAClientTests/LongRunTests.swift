@@ -25,7 +25,7 @@ import Testing
         return out
     }
 
-    @MainActor @Test func aThousandStepsLeaveNothingBehind() async throws {
+    @MainActor @Test func thousandsOfStepsLeaveNothingBehind() async throws {
         var cfg = SessionConfig()
         cfg.mode = .dryRun
         cfg.captureEnabled = false
@@ -45,11 +45,19 @@ import Testing
             #expect(answered == want)
         }
         try await steps(200)
-        let (before, lists) = (Self.memoryMB(), Self.lists(s))
-        try await steps(1000)
-        let (after, then) = (Self.memoryMB(), Self.lists(s))
-        print("1000 steps, simulated: memory \(before) -> \(after) MB, lists \(then)")
-        #expect(after - before < 15)
+        let lists = Self.lists(s)
+        // The memory is the whole process's, and other suites run beside this
+        // one. A leak grows in every round, a neighbour does not: the round
+        // that grew least counts.
+        var grown: [Double] = []
+        for _ in 0..<5 {
+            let before = Self.memoryMB()
+            try await steps(1000)
+            grown.append(Self.memoryMB() - before)
+        }
+        let then = Self.lists(s)
+        print("5 rounds of 1000 steps, simulated: grown by \(grown) MB, lists \(then)")
+        #expect((grown.min() ?? .infinity) < 3)
         for (name, n) in then where n > 0 { #expect(n <= max(lists[name] ?? 0, 256), "\(name) keeps growing") }
         s.close()
     }

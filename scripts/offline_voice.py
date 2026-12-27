@@ -204,6 +204,15 @@ class Ollama:
 # -- one phrase
 
 
+def settled(ask, limit=2.0) -> int:
+    """The sandbox's answer once it stands. A speech process has no sandbox yet
+    in its first moments: 20 to 35 ms in nine starts, blocked ever after."""
+    end = time.monotonic() + limit
+    while (denied := ask()) == 0 and time.monotonic() < end:
+        time.sleep(0.02)
+    return denied
+
+
 def apples_speech() -> set[int]:
     """The macOS processes that write the words; raises when one may use the network."""
     lib, pids, name = ctypes.CDLL("/usr/lib/libproc.dylib"), (ctypes.c_int * 8192)(), ctypes.create_string_buffer(64)
@@ -211,10 +220,7 @@ def apples_speech() -> set[int]:
     found = set()
     for p in pids[: max(0, lib.proc_listallpids(pids, ctypes.sizeof(pids)))]:
         if lib.proc_name(p, name, 64) > 0 and name.value == b"localspeechrecognition":
-            # macOS closes a new one's sandbox some 25 ms after it starts.
-            until = time.monotonic() + 1
-            while (denied := check(p, b"network-outbound", 0)) == 0 and time.monotonic() < until:
-                time.sleep(0.005)
+            denied = settled(lambda p=p: check(p, b"network-outbound", 0))
             if denied == 0:
                 raise SystemExit(f"macOS speech recognition (process {p}) may use the network")
             if denied == 1:  # -1: it ended meanwhile

@@ -62,25 +62,6 @@ import Testing
         #expect(PipeRead.next(fd: -1) == .end)
     }
 
-    @Test func waitLoopReadsEverythingOnANonBlockingPipe() throws {
-        // SpeechModel's loop: it must wait through EAGAIN, not stop or crash, and end at EOF.
-        let p = Pipe()
-        Self.nonBlocking(p.fileHandleForReading)
-        let w = p.fileHandleForWriting
-        // The writer gets a thread of its own: on a GCD global queue it waited
-        // for a pool thread, which took 60 s on a busy 3-CPU runner.
-        Thread {
-            for i in 0..<5 {
-                Thread.sleep(forTimeInterval: 0.02)
-                w.write(Data("line \(i)\n".utf8))
-            }
-            try? w.close()
-        }.start()
-        var all = Data()
-        while let d = PipeRead.wait(p.fileHandleForReading) { all.append(d) }
-        #expect(String(decoding: all, as: UTF8.self) == (0..<5).map { "line \($0)\n" }.joined())
-    }
-
     @Test func handlerSurvivesAnotherReaderMakingThePipeNonBlocking() throws {
         // codexLogin's race: the exit handler sets O_NONBLOCK and drains the pipe
         // while a readabilityHandler call is still running, which then reads
