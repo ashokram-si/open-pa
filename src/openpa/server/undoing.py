@@ -16,6 +16,7 @@ import asyncio
 import logging
 import time
 import uuid
+from urllib.parse import urlsplit
 from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -146,6 +147,20 @@ class Counted:
         return await self._decider.decide(questions, *args, **kw)
 
 
+class CountedPointer:
+    """The pointer lane, counting its use."""
+
+    def __init__(self, pointer, count):
+        self._pointer, self._count = pointer, count
+
+    def __getattr__(self, name):
+        return getattr(self._pointer, name)
+
+    async def point(self, *args, **kw):
+        self._count()
+        return await self._pointer.point(*args, **kw)
+
+
 class SessionUndo:
     def __init__(self, session, service=None):
         self.s = session
@@ -164,7 +179,7 @@ class SessionUndo:
         self._start_apps: set[str] = set()
         self.sent: dict[str, int] | None = None
         self.used: str | None = None  # the hosted or local model that was really asked
-        self.remote = False
+        self.receivers: list[str] = []  # services not on this computer that got something
         self.recordings = 0  # sent to a hosted speech service since the last task
         self.voice: str | None = None  # that service
         self.confirm_by: dict[str, str] = {}  # how each open question was answered
@@ -224,15 +239,52 @@ class SessionUndo:
         """A request went out. What stays on this computer isn't counted."""
         if self.sent is None:
             return
-        if kind == "provider":
-            self.used = self.label(spec)
-        if kind == "provider" and not egress._pointer_is_local(self.s.cfg):
-            self.remote = True  # another server gets the picture too
-        if not self.is_local(kind, spec):
-            self.remote = True
-            self.used = self.used or self.label(spec)
-            self.sent["requests"] += 1
-            self.sent["screenshots"] += images
+        if self.is_local(kind, spec):
+            if kind == "provider":
+                self.used = self.label(spec)
+            return
+        self.left(self.label(spec), images)
+
+    def left(self, name: str, images: int, what: str = "requests") -> None:
+        """Something went to `name`, a service that isn't on this computer."""
+        if self.sent is None:
+            return
+        if name not in self.receivers:
+            self.receivers.append(name)
+        self.sent[what] = self.sent.get(what, 0) + 1
+        self.sent["screenshots"] += images
+
+    def count_routed(self, provider, images: int) -> None:
+        """A turn by the user's AI list (providers/routed.py), which has chosen
+        who gets it. Counted when it really goes out: the list may refuse it."""
+        route = provider.route
+
+        def sent() -> None:
+            name = f"{route.label} {route.model}".strip()
+            if route.leaves_computer:
+                self.left(name, images if route.vision else 0)
+            else:
+                self.used = name
+
+        real = provider.provider
+        if not hasattr(real, "on_request"):
+            return sent()
+        ask = real.on_request
+
+        def on_request() -> None:
+            ask()  # raises when the list refuses it
+            sent()
+
+        real.on_request = on_request
+
+    def pointed(self, pointer):
+        """The pointer lane, counted when a server elsewhere gets the picture."""
+        if pointer is None or not self.wanted or egress._pointer_is_local(self.s.cfg):
+            return pointer
+        from ..point import pointer_url
+
+        host = urlsplit(pointer_url(self.s.cfg.pointer, self.s.cfg)).hostname
+        return CountedPointer(pointer, lambda: self.left(f"the pointer server {host}", 0, "pointer sessions"))
 
     def counted(self, decider, spec: str):
         if decider is None or not self.wanted:
@@ -249,15 +301,16 @@ class SessionUndo:
         await asyncio.to_thread(self.service.open)  # opened long ago; drops what is too old
         s = self.s
         self.key = self._name(key)
-        self.direct, self.sent, self.used, self.remote = direct, {"requests": 0, "screenshots": 0}, None, False
-        voice = None
+        self.direct, self.sent, self.used, self.receivers = direct, {"requests": 0, "screenshots": 0}, None, []
         if self.recordings:
-            self.sent["recordings"], self.remote, voice = self.recordings, True, self.voice
+            self.sent["recordings"] = self.recordings
+            self.receivers.append(self.voice)
             self.recordings = 0
         if live is not None:
-            self.used, self.remote = self.label(live), not self.is_local("provider", live)
-            if self.remote:
-                self.sent["live sessions"] = 1
+            if self.is_local("provider", live):
+                self.used = self.label(live)
+            else:
+                self.left(self.label(live), 0, "live sessions")
         self.approvals.cancel_all()
         front = s.target_app or s.state.get("frontmost_app")
         front = front if isinstance(front, str) and front.casefold() not in OURS else None
@@ -285,7 +338,7 @@ class SessionUndo:
             self.service.active.discard(name)
             if record is not None:
                 with suppress(Exception):
-                    record.end(outcome, sent, provider=self.used or voice or "none", local=not self.remote)
+                    record.end(outcome, sent, provider=" and ".join(self.receivers) or self.used or "none", local=not self.receivers)
                 if show:
                     # A question answered in Guide, or lines that changed nothing
                     # for another program, need no receipt on screen.
@@ -306,6 +359,8 @@ class SessionUndo:
     def _outcome(self, key: str | None) -> str:
         if key is None or not key.isdigit() or int(key) not in self.s.stopped:
             return "finished"
+        if self.s.end_status == "paused":
+            return "paused"  # its AI ran out; the same request goes on with it
         return "stopped" if self.s.stopping or self.s.end_status == "stopped" else "failed"
 
     async def show(self, task: str, only_changes: bool = False) -> None:

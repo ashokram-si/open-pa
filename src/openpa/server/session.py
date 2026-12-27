@@ -96,6 +96,9 @@ class NoUndo:
     def heard(self):
         pass
 
+    def pointed(self, pointer):
+        return pointer
+
     def keep(self, _task):
         raise ValueError("undo needs the capability undo")
 
@@ -1412,7 +1415,7 @@ class Session:
             return None
         from ..point import get_pointer
 
-        return get_pointer(self.cfg.pointer, self.cfg)
+        return self.undo.pointed(get_pointer(self.cfg.pointer, self.cfg))
 
     def brain(self, provider=None, decider=None, planning=False, model=None):
         """planning=True: the provider writes the lines (a task), not the owner (`act`).

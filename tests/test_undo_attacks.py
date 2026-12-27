@@ -10,11 +10,13 @@ import time
 import pytest
 
 from brain_host import as_brain_host
+from fake_ai import DAY_OVER, KEY, KEY_ENVS, fake_ai
 from test_undo_server import CLICK, WROTE, button, run, ui, undo
 from test_undo_server_crash import record_kills
 from test_undo_server_files import go, home  # noqa: F401 - a fixture
 from undo_fake_app import app, make_hub
 
+from openpa import route_settings
 from openpa.undo import files
 from openpa.undo import journal as j
 from openpa.undo.classify import Facts, classify
@@ -672,3 +674,131 @@ def test_the_card_names_everything_a_yes_covers(monkeypatch, tmp_path, home):  #
         assert long in shown and "You didn't mention eve@example.net" in shown
 
     go(monkeypatch, tmp_path, body)
+
+
+@pytest.fixture
+def ai(monkeypatch):
+    """Every AI company, on loopback (fake_ai.py)."""
+    for name in KEY_ENVS:
+        monkeypatch.setenv(name, KEY)
+    with fake_ai() as fake:
+        yield fake
+
+
+def ai_list(ai, tmp_path, *rows, requests_per_day=None):
+    """The session's settings with the AI list in charge: `rows` turned on, in order."""
+    cfg = ai.config(tmp_path, provider="routes:", decider="fake", stt="fake:search")
+    s = route_settings.open_settings(cfg)
+    s.change("openrouter", enabled=False)
+    for rid in rows:
+        extra = {
+            "ollama": {"model": "qwen3-vl:4b-instruct"},
+            "openrouter": {"requests_per_day": requests_per_day or 50},
+        }.get(rid, {"usd_per_day": 1.0, "usd_in": 1.0, "usd_out": 2.0})
+        s.change(rid, enabled=True, **extra)
+    s.change(order=list(rows))
+    ledger = route_settings.open_ledger(cfg)
+    for rid in rows:
+        if rid != "ollama":
+            ledger.accept(route_settings.one(rid, s.rows[rid], cfg).route)
+    return cfg
+
+
+def with_list(monkeypatch, tmp_path, cfg, body):
+    from openpa.providers._http import aclose_all
+    from openpa.providers.routed import RoutedProvider
+
+    async def go_on():
+        hub = make_hub(monkeypatch, tmp_path / "data")
+        hub.cfg = cfg
+        cfg.app_response_timeout_s = 0.2
+        monkeypatch.setattr("openpa.server.session.get_provider", lambda *_: RoutedProvider(cfg))
+        try:
+            async with app(monkeypatch, tmp_path / "data", hub) as a:
+                await body(a)
+        finally:
+            await aclose_all()
+
+    asyncio.run(go_on())
+
+
+def test_the_receipt_names_who_got_the_request(monkeypatch, tmp_path, ai):
+    """The first on the list is busy, the second answers: both got the screen."""
+    ai.script = [DAY_OVER, 'type "hello"\n', 'done "ok"\n']
+
+    async def body(a):
+        got = await a.ask("write hello", timeout=10)
+        assert "Claude" in got["provider"] or "Anthropic" in got["provider"], got
+        assert "DeepSeek" in got["provider"] and got["local"] is False
+        assert got["sent"]["requests"] == len(ai.posts), (got, len(ai.posts))
+
+    with_list(monkeypatch, tmp_path, ai_list(ai, tmp_path, "anthropic", "deepseek"), body)
+
+
+def test_a_model_on_this_computer_is_local_also_on_a_list_with_others(monkeypatch, tmp_path, ai):
+    ai.script = ['type "hello"\n', 'done "ok"\n']
+
+    async def body(a):
+        got = await a.ask("write hello", timeout=10)
+        assert got["local"] is True and got["sent"]["requests"] == 0 and "Ollama" in got["provider"], got
+
+    with_list(monkeypatch, tmp_path, ai_list(ai, tmp_path, "ollama", "anthropic"), body)
+
+
+def test_a_paused_and_a_continued_task_each_count_their_own(monkeypatch, tmp_path, ai):
+    cfg = ai_list(ai, tmp_path, "openrouter", requests_per_day=1)
+    ai.script = ['type "hello"\n']
+
+    async def body(a):
+        first = await a.ask("write hello", timeout=10)
+        assert first["outcome"] == "paused" and first["sent"]["requests"] == len(ai.posts) == 1, first
+        (tmp_path / "data" / "routes.json").unlink()  # the next day
+        route_settings.open_ledger(cfg).accept(
+            route_settings.one("openrouter", route_settings.open_settings(cfg).rows["openrouter"], cfg).route
+        )
+        again = await a.ask("write hello", timeout=10)
+        assert "was paused and now goes on" in str(ai.posts[1]), ai.posts
+        assert again["sent"]["requests"] == len(ai.posts) - 1 and again["task"] != first["task"]
+        assert not again["lines"] and "OpenRouter" in again["provider"]
+        assert (await undo(a, scope="task", task=first["task"]))["undone"] == 1 and a.fields["Title"] == ""
+
+    with_list(monkeypatch, tmp_path, cfg, body)
+
+
+def test_a_hosted_check_next_to_a_local_ai_is_named(monkeypatch, tmp_path):
+    async def body(a):
+        a.s.cfg.provider = "ollama:qwen3-vl"
+        got = await a.ask("write it", [['type "hello"'], ['press cmd+s'], WROTE])
+        assert got["local"] is False and "OpenRouter" in got["provider"] and "Ollama" not in got["provider"]
+
+    run(monkeypatch, tmp_path, body, risk=0.0)
+
+
+def test_a_pointer_on_another_server_counts_only_when_asked(monkeypatch, tmp_path):
+    class Dexter:
+        name = "dexter"
+
+        async def point(self, *_a, **_kw):
+            return None
+
+    async def body(a):
+        a.s.cfg.decider = "local"
+        a.s.cfg.pointer = "dexter:wss://pointer.example.com/ws"
+        monkeypatch.setattr("openpa.point.get_pointer", lambda *_: Dexter())
+        monkeypatch.setattr(type(a.s), "private_capture", True)
+
+        async def nothing():
+            pass
+
+        async def point():
+            await a.s.pointer().point("the blue button")
+
+        got = []
+        for i, act in enumerate((nothing, point)):
+            await a.s.undo.recorded(act, "x", user=True, key=str(90 + i))
+            got.append(await receipt_of(a, str(90 + i)))
+        assert got[0]["local"] is True
+        assert got[1]["local"] is False and got[1]["sent"]["pointer sessions"] == 1
+        assert "pointer.example.com" in got[1]["provider"]
+
+    run(monkeypatch, tmp_path, body)

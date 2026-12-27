@@ -101,7 +101,7 @@ class Receipt:
         if self.sent is None:
             return f"AI: {self.provider}. The task was cut off or not saved, so what was sent wasn't counted."
         what = ", ".join(f"{n} {k if n != 1 else k.rstrip('s')}" for k, n in self.sent.items() if n)
-        return f"AI: {self.provider}. Sent to it: {what or 'nothing'}."
+        return f"AI: {self.provider}. Sent to {'them' if ' and ' in self.provider else 'it'}: {what or 'nothing'}."
 
 
 def _name(path: Any) -> str:

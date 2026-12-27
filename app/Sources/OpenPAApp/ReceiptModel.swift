@@ -201,7 +201,9 @@ final class ReceiptModel: ObservableObject {
         case "stopped": return "Stopped before the end."
         case "failed": return "It did not finish."
         case "interrupted": return "Cut off before the end."
+        case "paused": return "Paused, its AI ran out. Ask the same again to go on."
         case "still running": return "Still running."
+        case "not recorded": return "How it ended was not saved."
         default: return nil
         }
     }
