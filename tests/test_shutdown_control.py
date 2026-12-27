@@ -33,6 +33,7 @@ class HangingSession:
     def __init__(self):
         self.started = asyncio.Event()
         self.cancelled = False
+        self.tool = self  # another program's requests come in there
 
     async def call(self, **_):
         self.started.set()

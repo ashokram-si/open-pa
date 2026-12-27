@@ -13,7 +13,7 @@ enum DrawMetrics {
     static let cardWidth: CGFloat = 260
     static let answerWidth: CGFloat = 380
     static let answerMaxHeight: CGFloat = 420
-    /// The Open PA mark (an "F" disc) that starts every label, pill and text,
+    /// The Open PA mark (the receipt) that starts every label, pill and text,
     /// so no drawn word passes for the system's or another app's. Its width
     /// with the gap after it.
     static let mark: CGFloat = 14
@@ -298,7 +298,7 @@ enum DrawRenderer {
         }
         c.stroke(shape, with: .color(.white.opacity(0.85)), lineWidth: 1)
         var x = r.minX + 8
-        mark(at: CGPoint(x: x + DrawMetrics.mark / 2, y: r.midY), disc: words, ink: color, in: &c)
+        mark(at: CGPoint(x: x + DrawMetrics.mark / 2, y: r.midY), paper: words, ink: color, in: &c)
         x += DrawMetrics.markSpan + 2
         if let icon {
             let img = c.resolve(Image(systemName: icon))
@@ -310,20 +310,21 @@ enum DrawRenderer {
     }
 
     static func text(_ s: String, at p: CGPoint, color: Color, words: Color, in c: inout GraphicsContext) {
-        mark(at: CGPoint(x: p.x + DrawMetrics.mark / 2, y: p.y), disc: color, ink: words, in: &c)
+        mark(at: CGPoint(x: p.x + DrawMetrics.mark / 2, y: p.y), paper: color, ink: words, in: &c)
         var l = c
         l.addFilter(.shadow(color: .black.opacity(0.55), radius: 2))
         l.draw(l.resolve(Text(s).font(Font(DrawMetrics.textFont)).foregroundColor(color)),
                at: CGPoint(x: p.x + DrawMetrics.markSpan, y: p.y), anchor: .leading)
     }
 
-    /// The Open PA mark: a small disc with an "F", the same on every drawn word.
-    static func mark(at p: CGPoint, disc: Color, ink: Color, in c: inout GraphicsContext) {
+    /// The Open PA mark, the same on every drawn word: the receipt in `paper`
+    /// with its undo arrow in `ink`.
+    static func mark(at p: CGPoint, paper: Color, ink: Color, in c: inout GraphicsContext) {
         let d = DrawMetrics.mark
-        let r = CGRect(x: p.x - d / 2, y: p.y - d / 2, width: d, height: d)
-        c.fill(Path(ellipseIn: r), with: .color(disc))
-        let f = c.resolve(Text("F").font(.system(size: 9.5, weight: .heavy, design: .rounded)).foregroundColor(ink))
-        c.draw(f, at: p)
+        let t = CGAffineTransform(translationX: p.x - d / 2, y: p.y - d / 2).scaledBy(x: d / 28, y: d / 28)
+        c.fill(Mark.receipt.applying(t), with: .color(paper))
+        c.stroke(Mark.arrow.applying(t), with: .color(ink), lineWidth: 2.8 * d / 28)
+        c.fill(Mark.arrowHead.applying(t), with: .color(ink))
     }
 
     static func badge(_ item: DrawItem, in c: inout GraphicsContext, progress k: Double, reduce: Bool, bounds: CGRect? = nil) {

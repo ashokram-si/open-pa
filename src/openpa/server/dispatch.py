@@ -36,7 +36,9 @@ from ..commands import (
     MAX_ACT_LINES,
     MUTATING,
     Command,
+    Rejected,
     describe_command,
+    parse_file_line,
     parse_line,
     quote,
     visible_controls,
@@ -47,10 +49,18 @@ from ..elements import _clean_text
 from ..platforms import resolve_platform
 from ..redact import redact
 from ..act.keys import normalize_key
-from ..safety.gate import MODIFIER_KEYS, SafetyGate, _unside
+from ..safety.gate import MODIFIER_KEYS, SafetyGate, Verdict, _unside
 from ..undo.journal import UNDOABLE, UNKNOWN
+from . import tool_guard
 from ..tasks.routines import Recording
 from . import file_commands
+
+
+def needs_table(line: str) -> bool:
+    """A direct line whose check reads the button list of the picture it was
+    written for. Only a plain scroll does not: it names no element, presses
+    nothing, and has nothing for the gate to look up."""
+    return line.split(None, 1)[:1] != ["scroll"]
 
 
 def target(cmd, frame):
@@ -189,6 +199,8 @@ class WireGate(SafetyGate):
 
         self.held = session.held
         self.line = session.typed_line
+        self.outside = False  # another program's lines (tool_guard.py)
+        self._landed: dict[int, dict] = {}  # what `assess` was told, for `finalize`
 
     def target_app(self):
         """The session's target app: element tables come from it only."""
@@ -223,6 +235,44 @@ class WireGate(SafetyGate):
         """The session's undo (server/undoing.py), or None where it is off."""
         undo = getattr(self.s, "undo", None)
         return undo if undo is not None and undo.on else None
+
+    def outside_refused(self, cmd, plan, seen=None) -> str:
+        """Why another program's line is refused whatever the user would say
+        (tool_guard.py), or "". `seen`: what the app read right before it."""
+        if not self.outside:
+            return ""
+        state, held = self.s.state, plan.get("held", ())
+        text = lambda v: v if isinstance(v, str) else ""  # noqa: E731
+        keyboard = cmd.verb in tool_guard.KEY_VERBS
+        target = (seen or {}).get("target") or {}
+        apps, window = [], ""
+        if target:
+            apps, window = [(text(target.get("app")), text(target.get("bundle")))], text(target.get("window"))
+        elif keyboard:
+            # Where keys go: said by the app, else the app the session acts in.
+            focus = state.get("ax_focus") if isinstance(state.get("ax_focus"), dict) else {}
+            bundle = text(state.get("keys_bundle"))
+            apps = [("", bundle), ("", text(plan.get("app")))]
+            if not bundle:
+                front = self.target_app() or text(state.get("frontmost_app"))
+                apps += [(front, text(state.get("frontmost_bundle"))), ("", text(focus.get("bundle")))]
+        keys = self.keys_down(cmd, held)
+        if cmd.verb in ("type", "el_type") and (down := self.held_keys(held) - {"mouse"}):
+            keys = down | {"space" if c == " " else c.lower() for c in cmd.args["text"]}
+        why = tool_guard.refused(
+            cmd, targets=plan.get("targets") or (), focus=plan.get("focus") or (), apps=apps, window=window,
+            typed=self.typed_line, keys=keys, windows=self.platform == "windows",
+        )  # fmt: skip
+        return f"{tool_guard.WHO} {why}" if why else ""
+
+    async def assess(self, cmd, frame=None, context="", **plan):
+        if why := self.outside_refused(cmd, plan):
+            return Verdict("deny", why)
+        if self.outside:
+            if len(self._landed) > 64:
+                self._landed.clear()
+            self._landed[id(cmd)] = plan
+        return await super().assess(cmd, frame, context, **plan)
 
     async def risk(self, cmd, frame, context, under="", targets=()):
         undo = self.undo
@@ -278,6 +328,11 @@ class WireGate(SafetyGate):
     async def finalize(self, cmd, v):
         v = self.in_order_verdict(cmd, v)
         s = self.s
+        if self.outside and v.action != "deny":
+            # Again, now that the app said exactly where it lands.
+            line = self.undo.line(s.cmd_id) if self.undo else None
+            if why := self.outside_refused(cmd, self._landed.pop(id(cmd), {}), line and line.seen):
+                v = Verdict("deny", why)
         if self.undo:
             v = self.undo.tighten(s.cmd_id, v)
         await s.emit(
@@ -1959,10 +2014,23 @@ class SessionBrain(Brain):
             )
         # The table read for this frame, as a planner turn waits for it
         # (BrainLoop._turn): the client sends it just after the frame.
-        table = await self.elements.wait_for(frame.seq, frame.width, frame.height) if self.elements else None
-        commands = [parse_line(line, width=frame.width, height=frame.height, elements=table) for line in lines]
+        # Lines that name no element and aim at none (a scroll) need no table
+        # read for it: they take the newest there is, and wait for nothing.
+        table = None
+        if self.elements:
+            if any(needs_table(line) for line in lines) or self.gate.held:
+                table = await self.elements.wait_for(frame.seq, frame.width, frame.height)
+            else:
+                table = self.elements.for_frame(frame.width, frame.height)
+        commands = [
+            self.cfg.files
+            and parse_file_line(line)
+            or parse_line(line, width=frame.width, height=frame.height, elements=table)
+            for line in lines
+        ]
         if any(not isinstance(c, Command) or "\n" in line or "\r" in line for c, line in zip(commands, lines)):
-            raise ValueError("invalid command batch")
+            why = next((f": {c.reason}" for c in commands if isinstance(c, Rejected) and self.outside_task), "")
+            raise ValueError(f"invalid command batch{why}")
         self.task = "Direct commands"
         self._step_start_t = self.clock.now()  # a `wait` in this batch counts from its own lines
         # The gate names what a pixel click lands on from this table (a
@@ -1988,7 +2056,10 @@ class SessionBrain(Brain):
                         # the table for the newest frame: an earlier line of
                         # the batch may have opened a dialog.
                         newest = self.ring.newest() or frame
-                        self.table = await self.elements.wait_for(newest.seq, frame.width, frame.height)
+                        if needs_table(lines[i - 1]) or self.gate.held:
+                            self.table = await self.elements.wait_for(newest.seq, frame.width, frame.height)
+                        else:
+                            self.table = self.elements.for_frame(frame.width, frame.height)
                         self._table_for = newest.seq
                     t = self.clock.now()
                     # The whole batch is known. `i` counts from 1, so
