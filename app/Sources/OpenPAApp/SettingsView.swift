@@ -437,6 +437,12 @@ struct SettingsView: View {
                     Text("Remember my recent tasks and preferences")
                     Text("Kept only on this Mac in ~/.openpa/memory.json (readable by you alone). A short summary goes to the AI in use with each request, so it plans with your context. Nothing else leaves the Mac.")
                         .font(T.callout).foregroundStyle(P.ink2)
+                    let omitted = state.companion.memoryEnabled ? MemoryStore.omittedFromContext(memoryContents) : 0
+                    if omitted > 0 {
+                        Text(omitted == 1 ? "1 saved entry does not fit in the summary. It stays saved here."
+                             : "\(omitted) saved entries do not fit in the summary. They stay saved here.")
+                            .font(T.callout).foregroundStyle(P.ink2)
+                    }
                 }
             }
             if memoryContents.isEmpty {
