@@ -230,6 +230,8 @@ REFUSED_STUCK = "every line was refused"
 STILL_TURNS_LIMIT = 3
 STILL_VERBS = frozenset({"click", "double", "drag", "scroll", "el_press"})
 STILL_SAY_WAIT_MS = 1000
+# Alone these only page through a view: the picture has to move (freefall 1663).
+PAGING_KEYS = frozenset({"pageup", "pagedown", "home", "end"})
 STILL_STUCK = "turns in a row changed nothing on screen"
 # An address opened again this soon is skipped (public review: "Safari, open
 # YouTube" opened the same tab four times back to back). Every open of a URL
@@ -4401,9 +4403,8 @@ class Brain:
         # The same launch again (app search, the same name, Return) opens the
         # search and one more window: the screen moves, but nothing new was done.
         launched = self._turn_launches
-        counted = acts == self._prev_actions and (
-            not moved or (self._prev_done and done) or drawn_only or self._retyped or launched
-        )
+        same = acts == self._prev_actions
+        counted = same and (not moved or (self._prev_done and done) or drawn_only or self._retyped or launched)
         if counted:
             self._repeat_streak += 1
         elif self._repeat_blocked and self._turn_typed and not self._turn_submits and self._same_text_typed():
@@ -4436,6 +4437,14 @@ class Brain:
                 )
             self._log("repeat_stuck", typed=self._turn_typed, turn=self._turn_no)
             return True
+        if same and not counted and acts:
+            # A video or a ticker moves the screen too, so this is no proof
+            # that the first click did not work (freefall 3400).
+            self.feedback.append(
+                "You wrote the same actions again while the screen changed. The change may be a video or an animation. "
+                "Check whether the task is already done before you repeat them, above all for a switch such as "
+                "Play/Pause."
+            )
         if counted and self._repeat_streak == 1:
             self.feedback.append(
                 "You wrote exactly the same actions as last turn: " + "; ".join(acts) + ". They did not finish "
@@ -4689,6 +4698,15 @@ class Brain:
                     self.feedback.append(
                         f"No visible screen change after {cmd.as_written}. "
                         "Verify the target position or try a different control."
+                    )
+                elif cmd.verb == "scroll" or (
+                    cmd.verb == "press" and len(keys := cmd.args.get("keys", [])) == 1 and keys[0] in PAGING_KEYS
+                ):
+                    no_change = True
+                    self.feedback.append(
+                        f"No visible screen change after {cmd.as_written}. "
+                        "It may already be at the end, or the part that scrolls may not have the focus or the "
+                        "pointer. Do not send it again unchanged."
                     )
             self._last_mutating_cmd = None
         return no_change
