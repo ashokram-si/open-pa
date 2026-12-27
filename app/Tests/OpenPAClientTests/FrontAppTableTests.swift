@@ -147,6 +147,25 @@ import Testing
         #expect(try sent.all.last { $0.type == EventType.axResult }?.payload(AXResult.self).elements.isEmpty == true)
     }
 
+    @Test func thePasswordManagerSharedInPrivateModeStaysHereAsText() {
+        for (hide, vault, sent) in [(true, true, 0), (true, false, 1), (false, true, 1)] {
+            var cfg = SessionConfig()
+            cfg.targetApp = "Vault"
+            cfg.captureMode = .app
+            cfg.captureEnabled = false
+            cfg.inputTap = false
+            cfg.capture.hidePasswordManagers = hide
+            let s = ClientSession(config: cfg, overlay: nil)
+            s.appForAX = { _, _ in NSRunningApplication.current }
+            s.isVault = { _ in vault }
+            let info = AXElementInfo(role: "AXStaticText", value: "ann@example.com", x: 1, y: 1, w: 10, h: 10)
+            let entry = ElementEntry(info: info, actionable: false, snapshot: snap, ref: AXNode.application(pid: 1))
+            s.readTarget = { _, _, _ in ([entry], false) }
+            #expect(s.readTable(m, nil, nil).entries.count == sent)
+            if sent == 0 { #expect(s.elementsForAX(NSRunningApplication.current, m, nil).isEmpty) }
+        }
+    }
+
     // MARK: when a line may run
 
     let who = ProcessIdentity(pid: 1, startSec: 5, startUsec: 0)

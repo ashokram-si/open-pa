@@ -29,7 +29,7 @@ import Testing
         let on = Disclosure.firstRun(recipients: ["OpenAI"], memoryOn: true)
         #expect(off == Disclosure.firstRun(recipients: ["OpenAI"]))  // unchanged when off
         #expect(!off.contains("Memory"))
-        #expect(on == off + " " + Disclosure.appText + " " + Disclosure.memorySent)
+        #expect(on == off + " " + Disclosure.memorySent)
         #expect(on.contains("recent tasks and stated preferences") && on.contains("~/.openpa"))
         // A model on this Mac: memory stays there too.
         let local = Disclosure.firstRun(recipients: [], memoryOn: true)

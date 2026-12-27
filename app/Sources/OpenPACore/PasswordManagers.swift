@@ -18,7 +18,7 @@ public enum PasswordManagers {
     public static let names = ["1password", "bitwarden", "keepassxc", "keepass", "dashlane", "lastpass", "protonpass",
                                "keychainaccess"]
     /// System Settings shows passwords in a pane titled Passwords.
-    static let settingsBundle = "com.apple.systempreferences"
+    public static let settingsBundle = "com.apple.systempreferences"
 
     static func squash(_ s: String) -> String {
         String(s.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.map(Character.init))

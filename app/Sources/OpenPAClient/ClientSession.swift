@@ -196,10 +196,18 @@ public final class ClientSession {
     /// The app an AX read looks at, and a target's process by name. Tests
     /// swap them to see which process would have been read.
     var appForAX: (String?, ProcessIdentity?) -> NSRunningApplication? = { AXSearch.app(target: $0, bound: $1) }
+    /// The app's windows are black in the picture when the user hides password
+    /// managers: then its texts stay here too. Replaceable in tests.
+    var isVault: (NSRunningApplication?) -> Bool = { ElementReader.isVault($0) }
+    var readTarget: (NSRunningApplication?, Mapping?, Int) -> (entries: [ElementEntry<AXNode>], truncated: Bool) = {
+        ElementReader.table(of: $0, mapping: $1, limit: $2)
+    }
     /// The elements an `ax.query` answers with: on a shared screen only what
     /// the last picture shows.
-    lazy var elementsForAX: (NSRunningApplication?, Mapping?, FrontView?) -> [AXElementInfo] = { [config] app, mapping, view in
-        if config.targetApp != nil { return AXSearch.elements(of: app, mapping: mapping).1 }
+    lazy var elementsForAX: (NSRunningApplication?, Mapping?, FrontView?) -> [AXElementInfo] = { [config, isVault] app, mapping, view in
+        if config.targetApp != nil {
+            return config.capture.hidePasswordManagers && isVault(app) ? [] : AXSearch.elements(of: app, mapping: mapping).1
+        }
         guard let mapping else { return [] }
         return ElementReader.frontTable(of: app, mapping: mapping, view: view,
                                         hidesPasswordManagers: config.capture.hidePasswordManagers, limit: 300).entries.map(\.info)
@@ -1043,10 +1051,11 @@ public final class ClientSession {
     }
     /// One read of the target app, or without one of the app in front. Runs on
     /// `axWork`. Replaceable in tests.
-    lazy var readTable: (Mapping, ProcessIdentity?, FrontView?) -> TableRead = { [config] mapping, bound, view in
+    lazy var readTable: (Mapping, ProcessIdentity?, FrontView?) -> TableRead = { [config, appForAX, isVault, readTarget] mapping, bound, view in
         let t0 = Date()
-        let app = AXSearch.app(target: config.targetApp, bound: bound)
-        let read = config.targetApp != nil ? ElementReader.table(of: app, mapping: mapping)
+        let app = appForAX(config.targetApp, bound)
+        if config.targetApp != nil, config.capture.hidePasswordManagers, isVault(app) { return TableRead() }
+        let read = config.targetApp != nil ? readTarget(app, mapping, ElementOrdering.defaultLimit)
             : ElementReader.frontTable(of: app, mapping: mapping, view: view, hidesPasswordManagers: config.capture.hidePasswordManagers)
         return TableRead(entries: read.entries, truncated: read.truncated,
                          owner: app.flatMap { ProcessIdentity.of($0.processIdentifier) }, ms: Date().timeIntervalSince(t0) * 1000)
