@@ -74,9 +74,26 @@ def same(a: dict | None, b: dict | None, moved_drive: bool = False) -> bool:
     return all(a.get(k) == b.get(k) for k in keys)
 
 
+def _own(journal: Journal | None) -> list[Path]:
+    """Open PA's own data and settings. Moving them away would turn undo and
+    the user's limits off, so no file command touches them."""
+    home = Path.home()
+    own = [home / ".openpa", home / ".config" / "openpa"]
+    if (path := getattr(journal, "path", None)) is not None:
+        own += [Path(str(path) + end) for end in ("", "-wal", "-shm", "-journal")]
+    return [Path(os.path.realpath(p)) for p in own]
+
+
+def _is_own(real: Path, own: list[Path]) -> bool:
+    # Without case: both systems open ".OpenPA" as ".openpa".
+    a = Path(str(real).casefold())
+    return any(a.is_relative_to(b) or b.is_relative_to(a) for b in (Path(str(p).casefold()) for p in own))
+
+
 class FileActions:
     def __init__(self, journal: Journal, roots: Iterable[str | Path]):
         self.journal = journal
+        self.own = _own(journal)
         self.roots = []
         for r in roots:
             if osfile.elsewhere(r):
@@ -86,6 +103,8 @@ class FileActions:
                 raise Refused(f"There is no folder called {Path(r).name}.")
             if Path.home().resolve().is_relative_to(real):
                 raise Refused("Name a folder inside your home folder, not the whole computer.")
+            if any(Path(str(real).casefold()).is_relative_to(str(p).casefold()) for p in self.own):
+                raise Refused(f"{real.name} holds Open PA's own data, so I leave it alone.")
             self.roots.append(real)
 
     # -- checks
@@ -104,6 +123,8 @@ class FileActions:
         base = next((r for r in roots if real != r and real.is_relative_to(r)), None)
         if base is None:
             raise Refused(f"{p.name} is outside the folders you named.")
+        if _is_own(real, self.own):
+            raise Refused(f"{p.name} holds Open PA's own data, so I leave it alone.")
         parts = real.relative_to(base).parts
         if any(x.casefold() in SECRET_DIRS for x in real.parts) or any(SECRET_FILE.search(x) for x in parts):
             raise Refused(f"{p.name} looks like it holds passwords or keys, so I leave it alone.")

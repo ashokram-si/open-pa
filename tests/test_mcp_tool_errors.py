@@ -18,13 +18,13 @@ from test_server import client
 
 BAD_CALLS = [
     ("openpa_run_task", {"text": ""}),
-    ("openpa_run_task", {"text": "x", "provider": "bogus:y"}),
+    ("openpa_run_task", {"text": "x", "mode": "bogus"}),
     ("openpa_act", {"lines": []}),
     ("openpa_act", {"lines": ["bogus"]}),
     ("openpa_task_status", {"id": 999}),
     ("openpa_point", {"instruction": ""}),
     ("openpa_decide", {"questions": [{"name": "q"}]}),
-    ("openpa_set_mode", {"mode": "drive"}),
+    ("openpa_set_mode", {"mode": "drive"}),  # no such tool: only the user picks the mode
 ]
 
 

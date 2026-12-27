@@ -250,6 +250,8 @@ public final class Executor {
     }
 
     /// The frontmost app's pid: where drive-mode key events land.
+    /// The process whose window is on top at a point, Open PA's own left out.
+    var pidUnder: (CGPoint) -> pid_t? = { Apps.pidAt($0, excluding: [ProcessInfo.processInfo.processIdentifier]) }
     public var frontmostPID: () -> pid_t? = { Apps.frontmost?.processIdentifier }
     /// Asks macOS to bring a process to the front. The accessibility request
     /// is the fallback: macOS may decline `activate` from an app that is not
@@ -1598,8 +1600,12 @@ public final class Executor {
     /// typed keys at the element's centre when AX focus or press fails;
     /// refuse with `ax_focus_failed` instead, so the brain checks the line
     /// the normal way before it is sent again.
+    /// `readIn`: without a target app (the whole screen is shared), the
+    /// process the table was read from. The line runs in that process only
+    /// and, except in Background, only while it is still in front; else
+    /// `stale_target`, so the brain looks at the screen again.
     public func executeElement(_ cmd: Command, node: AXNode, expected: ElementSnapshot, mapping: Mapping?,
-                               axOnly: Bool = false, confirmed: Bool = false) -> ExecOutcome {
+                               axOnly: Bool = false, confirmed: Bool = false, readIn: ProcessIdentity? = nil) -> ExecOutcome {
         injected.begin()
         defer { injected.end() }
         let selection = selectedAll
@@ -1608,7 +1614,16 @@ public final class Executor {
             ExecOutcome(ok: false, error: why, via: "none", observed: detail.map { ["detail": $0] } ?? [:])
         }
         if mode == .guide && !cmd.isGuideSafe { return fail(Self.guideRefusal) }
-        guard let name = targetApp, let pid = Apps.find(name)?.processIdentifier else { return fail("no_target_app") }
+        let pid: pid_t
+        if let name = targetApp {
+            guard let p = Apps.find(name)?.processIdentifier else { return fail("no_target_app") }
+            pid = p
+        } else {
+            guard let readIn else { return fail("no_target_app") }
+            guard targetAlive(readIn) else { return fail("stale_target", "the app exited") }
+            if mode != .background, frontmostPID() != readIn.pid { return fail("stale_target", "another app is in front") }
+            pid = readIn.pid
+        }
         guard expected.pid == pid, node.pid == pid else { return fail("off_target_element") }
         let now = ElementReader.snapshot(node)
         if let why = ElementCheck.changed(expected, now) { return fail("stale_target", why) }
@@ -1645,6 +1660,8 @@ public final class Executor {
             guard let p = center, let m = mapping, let shot = m.toShot(Double(p.x), Double(p.y)) else {
                 return fail("no_frame_mapping")
             }
+            // On a shared screen a click lands on whatever window is on top there.
+            if targetApp == nil, pidUnder(p) != pid { return fail("stale_target", "another window covers it") }
             switch c {
             case .click: return execute(.click(x: shot.x, y: shot.y, button: .left, count: 1), mapping: m)
             default: return execute(c, mapping: m)

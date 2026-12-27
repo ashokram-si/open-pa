@@ -113,24 +113,44 @@ import Testing
         #expect(result.undo?.outcome == "failed" && s.executor.postedCount == 0)
     }
 
+    /// The promise is an answer within 0.6 s, however long the app hangs. The
+    /// timer is the test's own, so a busy computer cannot change the result:
+    /// what counts is what was asked of the timer, and that the answer needs
+    /// nothing else, least of all the read, which is still hanging.
     @MainActor @Test func aHungAppAnswersInTimeAndOffTheMainThread() async throws {
         let field = FakeControl("AXTextField", "Name", value: "a")
+        let gate = DispatchSemaphore(value: 0), reading = DispatchSemaphore(value: 0)
         nonisolated(unsafe) var onMain = false
         field.onRead = {
             onMain = onMain || Thread.isMainThread
-            usleep(700_000)
+            reading.signal()
+            gate.wait()
         }
-        let (s, _, sent) = session(FakeMac([field]), find: { _ in .keys({ field }) }, real: true)
-        let start = Date()
+        let (s, desk, sent) = session(FakeMac([field]), find: { _ in .keys({ field }) }, real: true)
+        var timers: [(delay: Double, fire: () -> Void)] = []
+        desk.timer = { timers.append(($0, $1)) }
         s.handle(try event(EventType.undoPrepare, UndoPrepare(id: "j1", cmd: cmd("type \"b\""))))
-        #expect(Date().timeIntervalSince(start) < 0.1)
+        // Set before the read starts, and it leaves half the promise for the way back.
+        #expect(timers.count == 1 && timers[0].delay == 0.28 && timers[0].delay <= 0.6 / 2)
+        await waitUntil { reading.wait(timeout: .now()) == .success }
+        #expect(sent.all.isEmpty)
+        try #require(timers.first).fire()
         await waitUntil { !sent.all.isEmpty }
-        let took = Date().timeIntervalSince(start)
-        #expect(try sent.all[0].payload(UndoPrepared.self) == UndoPrepared(id: "j1", restorable: false, reason: "timeout"))
-        #expect(took < 0.6 && !onMain)  // 0.28 s, plus what a loaded machine adds
+        #expect(try #require(sent.all.first).payload(UndoPrepared.self) == UndoPrepared(id: "j1", restorable: false, reason: "timeout"))
+        #expect(!onMain)
         // The late read is thrown away, not sent.
-        try await Task.sleep(nanoseconds: 700_000_000)
+        for _ in 0..<50 { gate.signal() }
+        desk.queue.sync {}
+        await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } }
         #expect(sent.all.count == 1)
+    }
+
+    /// The app's own timer: it fires by itself, off the main thread, never early.
+    @Test func theDeadlineTimerFiresOffTheMainThread() async {
+        let desk = UndoDesk(reader: FakeMac([]).reader, prepareOn: DispatchQueue(label: "test")) { _, _, _ in .nothing }
+        let start = DispatchTime.now().uptimeNanoseconds
+        let main = await withCheckedContinuation { c in desk.timer(0.02) { c.resume(returning: Thread.isMainThread) } }
+        #expect(!main && DispatchTime.now().uptimeNanoseconds - start >= 20_000_000)
     }
 
     @MainActor @Test func stopDuringACaptureAnswersStopped() async throws {
@@ -144,9 +164,7 @@ import Testing
         desk.deadline = 20
         s.handle(try event(EventType.undoPrepare, UndoPrepare(id: "j1", cmd: cmd("type \"b\""))))
         await waitUntil { reading.wait(timeout: .now()) == .success }
-        let start = Date()
-        s.userStop()
-        #expect(Date().timeIntervalSince(start) < 0.5)  // Stop never waits for the read
+        s.userStop()  // returns while the read still hangs: Stop never waits for it
         gate.signal()
         gate.signal()
         let answers = { sent.all.filter { $0.type == EventType.undoPrepared } }
