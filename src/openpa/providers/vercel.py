@@ -105,6 +105,7 @@ class VercelProvider(OpenAICompatibleProvider):
             timing=self.timing,
             base_url=self.base_url,
             model_spec=self.name,
+            before=self.on_request,
         ):
             if "error" in ev:
                 err = ev["error"]

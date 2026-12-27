@@ -117,6 +117,7 @@ def _drop_thinking_for_retry(payload: dict, exc: ProviderError) -> bool:
 
 
 class GeminiProvider:
+    on_request = None
     supports_images = True
     supports_audio_in = True  # via inline audio parts; the MVP streams text only
     # Gemini writes points on a 0-1000 grid whatever the prompt asks; the brain
@@ -157,9 +158,14 @@ class GeminiProvider:
                     timing=self.timing,
                     base_url=self.base_url,
                     model_spec=self.name,
+                    before=self.on_request,
                 ):
                     if "error" in ev:
-                        raise ProviderError(f"Gemini error: {stream_error_text(ev['error'])}")
+                        err = ev["error"]
+                        code = err.get("code") if isinstance(err, dict) else None
+                        raise ProviderError(
+                            f"Gemini error: {stream_error_text(err)}", status=code if type(code) is int else None
+                        )
                     for cand in ev.get("candidates", []):
                         for part in cand.get("content", {}).get("parts", []):
                             text = part.get("text")
@@ -176,6 +182,9 @@ class GeminiProvider:
                     if usage:
                         self.timing.input_tokens = usage.get("promptTokenCount")
                         self.timing.output_tokens = usage.get("candidatesTokenCount")
+                        thought = usage.get("thoughtsTokenCount")
+                        if isinstance(thought, int) and thought > 0:  # billed as output, reported apart
+                            self.timing.output_tokens = (self.timing.output_tokens or 0) + thought
             except ProviderError as exc:
                 # Some models reject a thinking setting with HTTP 400: drop it
                 # once and retry, reusing the frames encoded for this turn.

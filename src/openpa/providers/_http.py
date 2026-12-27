@@ -210,13 +210,17 @@ async def sse_json(
     base_url: str = "",
     model_spec: str = "",
     last: Callable[[dict[str, Any]], bool] | None = None,
+    before: Callable[[], None] | None = None,
 ) -> AsyncIterator[dict[str, Any]]:
     """POST `payload` and yield each SSE `data:` JSON object as it arrives.
     `model_spec` ("ollama:qwen2.5vl:7b") is named when the server answers 404.
     `last` tells the event after which the server sends nothing more: it is
     the last one yielded, and the caller may stop there (the rest of the body
-    is read in the background, finish_later)."""
+    is read in the background, finish_later). `before` runs right before the
+    request is sent and may refuse it by raising (Provider.on_request)."""
     c = client(base_url or _origin(url))
+    if before is not None:
+        before()
     resp = await c.send(c.build_request("POST", url, headers=headers, json=payload), stream=True)
     handed_off = False
     try:

@@ -123,6 +123,10 @@ _BARE_KEY = re.compile(r"^[A-Za-z0-9_-]+$")
 _V1_APPROVALS = {"execCommandApproval", "applyPatchApproval"}
 _V2_APPROVALS = {"item/commandExecution/requestApproval", "item/fileChange/requestApproval"}
 
+PLAN_LIMIT = (
+    "Your ChatGPT plan's Codex limit is used up for now. Wait until it resets, or pick another AI in Settings > Models."
+)
+_PLAN_LIMIT = re.compile(r"usage[ _]?limit|SpendLimit|sessionBudget", re.I)
 SIGN_IN_HINT = "Run `codex login` in Terminal and choose Sign in with ChatGPT."
 INSTALL_HINT = (
     "Open PA could not find a trusted Codex CLI. Install it yourself (see developers.openai.com/codex), "
@@ -139,6 +143,11 @@ def codex_error(prefix: str, err: Any, model: str | None) -> str:
     it asked for none (Codex then uses the model from its own settings), and
     None when the caller does not know."""
     raw = str((err.get("message") if isinstance(err, dict) else None) or "unknown")
+    info = json.dumps(err.get("codexErrorInfo")) if isinstance(err, dict) else ""
+    if _PLAN_LIMIT.search(info) or _PLAN_LIMIT.search(raw):
+        return f"{prefix}: {PLAN_LIMIT}"
+    if info == '"unauthorized"':
+        return f"{prefix}: the Codex CLI is not signed in. {SIGN_IN_HINT}"
     text, code = raw, ""
     start = raw.find("{")
     if start >= 0:
@@ -1106,6 +1115,7 @@ class ChatGPTProvider:
     supports_images = True
     supports_audio_in = False
     coordinate_space = "pixels"
+    on_request = None
 
     def __init__(
         self,
@@ -1198,6 +1208,8 @@ class ChatGPTProvider:
             turn_params: dict[str, Any] = {"threadId": thread_id, "input": items}
             if self.effort:
                 turn_params["effort"] = self.effort
+            if self.on_request is not None:
+                self.on_request()
             turn = await client.request("turn/start", turn_params)
             turn_id = str(((turn or {}).get("turn") or {}).get("id") or "")
             self.timing.mark_headers()
