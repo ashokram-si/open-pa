@@ -44,6 +44,7 @@ from ..config import split_spec
 from ..open_links import SCHEME, planner_link
 from ..elements import _clean_text
 from ..platforms import resolve_platform
+from ..redact import redact
 from ..act.keys import normalize_key
 from ..safety.gate import MODIFIER_KEYS, SafetyGate, _unside
 from ..undo.journal import UNDOABLE, UNKNOWN
@@ -150,6 +151,18 @@ def _reported_name(name: str) -> str:
     if k.startswith("mouse"):
         return "mouse"
     return _unside(normalize_key(k) or k)
+
+
+def refused_because(cmd: Command, reason: object) -> str:
+    """Why a refused line stopped the task, for History, the log and the
+    error (freefall 928): the line and the reason, never what it types."""
+    text = str(cmd.args.get("text") or "") if cmd.verb in ("type", "el_type") else ""
+    line = f"{cmd.raw.split(chr(34))[0].strip()} (text not shown)" if text else cmd.raw
+    why = str(reason or "").removeprefix("denied: ")
+    if text:
+        why = why.replace(text, "...")
+    line, why = (redact(_clean_text(part) or "") for part in (line, why))
+    return f"command failed or denied: {line[:100]}" + (f" ({why[:120]})" if why else "")
 
 
 class WireGate(SafetyGate):
@@ -1529,7 +1542,7 @@ class SessionBrain(Brain):
             # The app refused this same line last time: skipping it now and
             # taking the `done` after it would end the task as if it had run.
             self._done_summary = None
-            self.killswitch.trigger("command failed or denied")
+            self.killswitch.trigger(refused_because(cmd, "it was refused before"))
             return
         if timing.extra.get("repeat_skipped") or timing.extra.get("skipped"):
             # The repeat guard skipped it, or a stop landed while it was gated
@@ -1606,7 +1619,9 @@ class SessionBrain(Brain):
                 # copy of the last two: the turn ends as stuck with its reason.
                 pass
             else:
-                self.killswitch.trigger(timing.extra.get("stop_reason") or "command failed or denied")
+                self.killswitch.trigger(
+                    timing.extra.get("stop_reason") or refused_because(cmd, error or self._deny_reason)
+                )
         elif cmd.verb == "note":
             await s.publish_tasks()
         elif cmd.verb in MUTATING:
@@ -1685,7 +1700,7 @@ class SessionBrain(Brain):
             self._recoveries += 1
             self.feedback.append(why)
         else:
-            self.killswitch.trigger("command failed or denied")
+            self.killswitch.trigger(refused_because(cmd, "the text is too long for one line"))
         return True
 
     async def model_called(self, *, turn, timing, images):

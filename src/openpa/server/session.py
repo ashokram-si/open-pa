@@ -416,9 +416,14 @@ def failure_message(result) -> str:
         text = "Task exceeded its time limit"
     elif result.status == "stuck" and (result.error or "").startswith(_refused_stuck()):
         # No model text in it: the reason only counts turns (public #1226).
+        from ..brain.loop import RAN_BEFORE
+
+        ran = RAN_BEFORE in (result.error or "")
         text = (
-            "Stopped: every planned line was refused for several turns, so nothing ran "
-            "(for example a system shortcut, which Background and Private mode never send)"
+            "Stopped: every planned line was refused for several turns"
+            + ("" if ran else ", so nothing ran")
+            + " (for example a system shortcut, which Background and Private mode never send)"
+            + (f". {RAN_BEFORE.capitalize()}." if ran else "")
         )
     elif result.status == "stuck":
         # The repeat guard's error quotes the repeated lines, which can hold

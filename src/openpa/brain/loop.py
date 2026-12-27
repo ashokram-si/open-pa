@@ -214,6 +214,7 @@ RETARGET_POLL_S = 0.05
 # cannot change and more turns only repeat the refusal.
 REFUSED_TURNS_LIMIT = 3
 REFUSED_STUCK = "every line was refused"
+RAN_BEFORE = "earlier steps did run"
 # Turns in a row after which the screen showed no change at all (no changed
 # frame from the turn's start to the end of its settle wait) before a run
 # stops as stuck. The same-batch guard misses a model that takes turns between
@@ -1205,6 +1206,7 @@ class Brain:
         self._spoke = False  # a say or answer line ran in this run
         self._answered = False  # an answer line ran since the last refused draw-only done
         self._draw_refused = False  # a done after only drawings was refused in this run
+        self._deny_reason = ""  # why the gate refused the last refused line
         self._ran_action = False  # an action (click, type, press, ...) ran in this run
         self._drew = False  # a drawing (box, circle, ...) ran in this run
         # Where a say line's words go while the model still writes it (a
@@ -2837,6 +2839,7 @@ class Brain:
             why = "not sent again: the user did not confirm a second send" if resend else f"{cmd.verb} denied"
             if resend:
                 timing.extra["stop_reason"] = why  # the app's stop says so too
+            self._deny_reason = verdict.reason
             self._stop_on_refused(cmd, why)  # after the let-go above, which a stop would skip
             return
         self._send_to = None
@@ -4368,7 +4371,10 @@ class Brain:
                 self._refused_streak += 1
                 if self._refused_streak >= REFUSED_TURNS_LIMIT:
                     result.status = "stuck"
-                    result.error = f"{REFUSED_STUCK} in {self._refused_streak} turns in a row, so nothing ran"
+                    n = self._refused_streak
+                    result.error = f"{REFUSED_STUCK} in {n} turns in a row, so nothing ran"
+                    if self._ran_action:  # not true of the whole run (freefall 1981)
+                        result.error = f"{REFUSED_STUCK} in the last {n} turns that tried to act; {RAN_BEFORE}"
                     return True
             return False  # a turn without actions (say, wait) neither repeats nor resets
         self._refused_streak = 0

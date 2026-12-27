@@ -77,7 +77,12 @@ def client(base_url: str = "") -> httpx.AsyncClient:
     local = _is_loopback(httpx.URL(base_url).host)
     mark = 0 if local else _proxy_mark()
     entry = _clients.get(base_url)
-    if entry is not None and entry[0] is loop and not entry[1].is_closed and getattr(entry[1], "_proxies", mark) != mark:
+    if (
+        entry is not None
+        and entry[0] is loop
+        and not entry[1].is_closed
+        and getattr(entry[1], "_proxies", mark) != mark
+    ):
         _old_clients.append(_clients.pop(base_url))
         entry = None
     if entry is None or entry[0] is not loop or entry[1].is_closed:
