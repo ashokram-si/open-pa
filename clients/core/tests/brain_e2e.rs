@@ -875,3 +875,71 @@ mod undo {
         assert!(ask(&b, &owner::random_hex().unwrap(), &tree, UndoAsk::Last).0.is_err());
     }
 }
+
+/// Memory in KB, processor seconds, threads and open files of a process.
+#[cfg(target_os = "macos")]
+fn usage(pid: u32) -> (f64, f64, usize, usize) {
+    let run = |cmd: &str, args: &[&str]| {
+        String::from_utf8_lossy(&Command::new(cmd).args(args).output().unwrap().stdout).into_owned()
+    };
+    let pid = pid.to_string();
+    let ps = run("ps", &["-o", "rss=,time=", "-p", &pid]);
+    let mut words = ps.split_whitespace();
+    let memory = words.next().unwrap().parse().unwrap();
+    let time = words.next().unwrap().replace(',', ".");
+    let seconds = time.split(':').fold(0.0, |t, part| t * 60.0 + part.parse::<f64>().unwrap());
+    let threads = run("ps", &["-M", "-p", &pid]).lines().count() - 1;
+    (memory, seconds, threads, run("lsof", &["-p", &pid]).lines().count())
+}
+
+/// X06: the shared Rust client and a brain that sees a new connection for each
+/// task, as the Windows app makes one. Simulated: fake screen and a scripted
+/// AI. `cargo test --test brain_e2e -- --ignored --nocapture a_long_run`,
+/// OPENPA_LONG_TASKS and OPENPA_LONG_IDLE (seconds) set how long.
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "takes minutes"]
+fn a_long_run_leaves_nothing_behind() {
+    use openpa_client_core::runner::{parse_args, run};
+    let number = |name: &str, or: u64| std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(or);
+    let Some(b) = brain() else { return };
+    let (me, brain) = (std::process::id(), b.child.id());
+    let args = ["--fake", "--brain", &b.url, "--text", "show me a dry run", "--seconds", "20"];
+    let task = parse_args(&args.map(String::from)).unwrap();
+    let mut first = None;
+    let tasks = number("OPENPA_LONG_TASKS", 100);
+    for n in 1..=tasks {
+        run("openpa-test/0.1", &task, fakes::backends(Some(APP)).0).unwrap();
+        if n % 20 == 0 {
+            let now = (usage(me), usage(brain));
+            println!("after {n}: client {:?} brain {:?}", now.0, now.1);
+            first.get_or_insert(now);
+        }
+    }
+    let (first, last) = (first.unwrap(), (usage(me), usage(brain)));
+    for (who, a, z) in [("client", first.0, last.0), ("brain", first.1, last.1)] {
+        assert!(z.2 <= a.2 + 1 && z.3 <= a.3 + 2, "{who} left threads or files: {a:?} {z:?}");
+        assert!(z.0 - a.0 < 20_000.0, "{who} grew: {a:?} {z:?}");
+    }
+    // At rest with a session open, as while Open PA listens: a picture a second goes out.
+    let idle = number("OPENPA_LONG_IDLE", 60);
+    let t = WsTransport::connect(&b.url, Duration::from_secs(5)).unwrap();
+    let mut c = Client::new(ClientConfig::new("openpa-test/0.1"), t, fakes::backends(Some(APP)).0);
+    c.start(Duration::from_secs(5)).unwrap();
+    let (before, start) = ((usage(me), usage(brain)), Instant::now());
+    let mut last = start;
+    while start.elapsed() < Duration::from_secs(idle) {
+        c.pump(Duration::from_millis(100)).unwrap();
+        if last.elapsed() >= Duration::from_secs(1) {
+            last = Instant::now();
+            c.capture_once().unwrap();
+        }
+    }
+    assert!(!c.stopped());
+    let after = (usage(me), usage(brain));
+    for (who, a, z) in [("client", before.0, after.0), ("brain", before.1, after.1)] {
+        let share = 100.0 * (z.1 - a.1) / idle as f64;
+        println!("idle {idle} s: {who} {share:.2} % of one core, memory {} -> {} KB", a.0, z.0);
+        assert!(share < 1.0, "{who} is busy at rest");
+    }
+}
