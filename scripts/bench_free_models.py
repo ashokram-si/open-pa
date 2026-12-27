@@ -15,7 +15,7 @@ answered no. No real screen, app or input is used.
 
 Limits, enforced where each HTTP request is built, so a retry counts too:
 only ids ending in ":free", `data_collection: "deny"` on every request, and at
-most --cap requests per UTC day (never more than 40), counted in a ledger file
+most --cap requests per UTC day (never more than 50), counted in a ledger file
 that outlives the process. A request is counted before it is sent, whatever
 comes back. The key is read from --key-file into this process only.
 """
@@ -44,7 +44,7 @@ from openpa.providers.base import ProviderError  # noqa: E402
 from openpa.providers.openai_compatible import OpenAICompatibleProvider  # noqa: E402
 from openpa.providers.openrouter import OpenRouterProvider  # noqa: E402
 
-HARD_CAP = 40  # of the free tier's 50 requests a day
+HARD_CAP = 50  # all of the free tier's requests for one day
 SPACING_S = 4.0  # the free tier allows 20 requests a minute
 MAX_TOKENS = 600  # LoopConfig.max_tokens
 API = "https://openrouter.ai/api/v1"
