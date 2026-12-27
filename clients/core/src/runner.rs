@@ -1282,6 +1282,7 @@ mod tests {
         // public #3003, #2809: a bare "ok=true" read as typed.
         use crate::protocol::CommandResult;
         let result = |ok: bool, via: Option<&str>, error: Option<&str>| CommandResult {
+            undo: None,
             cmd_id: "c_1".into(),
             ok,
             at: 1.0,

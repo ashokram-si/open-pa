@@ -234,6 +234,7 @@ mod tests {
 
     fn created(provider: &str, decider: &str, stt: &str, voice_local: bool) -> SessionCreated {
         SessionCreated {
+            undo: None,
             session: "s".into(),
             brain: "openpa/0.2".into(),
             missing_key_env: None,

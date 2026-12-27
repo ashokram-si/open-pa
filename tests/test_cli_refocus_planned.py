@@ -1308,6 +1308,9 @@ WINDOW_SITES = {
     ("DrawOverlay.swift", "level"): 1,
     # the one-time Drive step window (DriveStepView): .floating, 500x290, never full-display
     ("main.swift", "level"): 1,
+    # the receipt: .floating, 332 points wide, never full-display
+    ("ReceiptView.swift", "contentRect"): 1,
+    ("ReceiptView.swift", "level"): 1,
 }
 SITE_PATTERNS = {
     "contentRect": re.compile(r"contentRect:"),

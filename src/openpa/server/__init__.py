@@ -28,6 +28,7 @@ from websockets.exceptions import ConnectionClosed, InvalidMessage, InvalidUpgra
 from ..config import ConfigError, _is_loopback, host_kind
 from ..private_dir import ensure_private_dir
 from ..redact import redact, redact_value
+from ..undo.service import UndoService
 from . import session as session_mod
 from .session import Session
 
@@ -114,6 +115,7 @@ class Hub:
         # starting block is per process, so a task id from before a brain
         # restart cannot name a task of the new process either (public #1159).
         self.task_ids = functools.partial(next, itertools.count(_task_id_start()))
+        self.undo = UndoService(getattr(cfg, "data_dir", None))  # opens at the first app with undo
         self._nonces = set()  # owner nonces already used: a proof is good once
         self._control_tasks: set[asyncio.Task] = set()  # control requests in flight
 
@@ -143,7 +145,7 @@ class Hub:
             await ws.close(1008, "expected /v1/session")
             return
         # The task path loads once session.created is out (Session.create).
-        s = Session(self.cfg, ws, task_ids=self.task_ids, defer_task_path=True)
+        s = Session(self.cfg, ws, task_ids=self.task_ids, defer_task_path=True, undo=self.undo)
         try:
             try:
                 async with asyncio.timeout(10):

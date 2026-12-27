@@ -111,6 +111,10 @@ public struct SessionEvents {
     public var axQuery: (AXQuery, Int, Double) -> Void = { _, _, _ in }  // (query, elements, ms)
     /// A point or ink line was shown on the overlay.
     public var guide: (GuideMark) -> Void = { _ in }
+    /// What a finished task changed; how an undo went; tasks a crash cut off.
+    public var receipt: (Receipt) -> Void = { _ in }
+    public var undoReport: (UndoReport) -> Void = { _ in }
+    public var undoRecover: ([Receipt]) -> Void = { _ in }
     public init() {}
 }
 
@@ -185,6 +189,8 @@ public final class ClientSession {
     public var inputUnfinished: Bool { inFlight != nil || !queue.isEmpty || !executor.held.isEmpty }
     let work = DispatchQueue(label: "openpa.exec")
     let axWork = DispatchQueue(label: "openpa.ax")
+    /// Reads old values before actions and puts them back. Replaceable in tests.
+    lazy var undo: UndoDesking = UndoDesk<AXNode>.live(executor: executor, work: work)
     /// The app an AX read looks at, and a target's process by name. Tests
     /// swap them to see which process would have been read.
     var appForAX: (String?, ProcessIdentity?) -> NSRunningApplication? = { AXSearch.app(target: $0, bound: $1) }
@@ -387,8 +393,8 @@ public final class ClientSession {
         connection.connect()
         overlay?.model.onStop = { [weak self] in self?.userStop() }
         overlay?.model.onLog = { [weak self] line in self?.events.log(line) }
-        overlay?.model.onConfirm = { [weak self] id, ok in
-            self?.send(EventType.confirmReply, ConfirmReply(confirmID: id, approved: ok))
+        overlay?.model.onConfirm = { [weak self] id, ok, source in
+            self?.send(EventType.confirmReply, ConfirmReply(confirmID: id, approved: ok, by: source.wire))
         }
         overlay?.drawing.store.onEvent = { [weak self] e in
             guard let self, !self.stopped else { return }
@@ -832,6 +838,8 @@ public final class ClientSession {
             events.error(e)
             return
         }
+        // The answer to the open question, not a new task.
+        if overlay?.model.hearConfirm(text) == true { return }
         events.log("push to talk: transcribed with Apple's on-device speech (\(e.message))")
         if saidOnDeviceNotice || config.onDeviceIsChosen {
             overlay?.model.transcript(text)
@@ -1299,6 +1307,16 @@ public final class ClientSession {
         case EventType.confirmRequest:
             guard !takeoverPending else { return }
             if let r = try? env.payload(ConfirmRequest.self) { confirm(r) }
+        case EventType.undoPrepare:
+            prepareUndo(env)
+        case EventType.undoRestore:
+            restoreUndo(env)
+        case EventType.undoReport:
+            if let r = strict(UndoReport.self, env) { events.undoReport(r) }
+        case EventType.undoRecover:
+            if let r = strict(UndoRecover.self, env) { events.undoRecover(r.tasks) }
+        case EventType.receiptShow:
+            if let r = strict(ReceiptShow.self, env) { events.receipt(r.receipt) }
         case EventType.inkDraw:
             if let i = try? env.payload(InkDraw.self) { ink(i) }
         case EventType.say:
@@ -1330,6 +1348,7 @@ public final class ClientSession {
             }
         case EventType.liveTranscript:
             if let t = try? env.payload(LiveTranscript.self) {
+                if t.role == "user", t.final == true { overlay?.model.hearConfirm(t.text) }
                 if t.role == "user" { overlay?.model.transcript(t.text) } else { overlay?.model.say(t.text) }
                 events.liveTranscript(t)
             }
@@ -1341,7 +1360,9 @@ public final class ClientSession {
         case EventType.liveActivity:
             if let a = try? env.payload(LiveActivity.self) {
                 if a.interrupted == true { voice?.flush() }
-                if a.who == "user", a.active, !busy { overlay?.model.set(state: .listening) }
+                // Not while a question is open: leaving Waiting answers it no,
+                // and what they are saying may be the answer.
+                if a.who == "user", a.active, !busy, overlay?.model.confirm == nil { overlay?.model.set(state: .listening) }
                 events.liveActivity(a)
             }
         case EventType.clockReport:
@@ -1364,6 +1385,100 @@ public final class ClientSession {
         default:
             events.log("unhandled event \(env.type)")
         }
+    }
+
+    // MARK: - Undo
+
+    /// A message that does not fit the contract is dropped whole, and logged without its text.
+    private func strict<T: Decodable>(_ type: T.Type, _ env: Envelope) -> T? {
+        do { return try env.payload(type) } catch {
+            events.log("bad \(public: env.type), ignored")
+            return nil
+        }
+    }
+
+    /// Where a line will act on screen, in global points.
+    private func globalPoint(_ command: Command, _ cmd: WireCommand) -> CGPoint? {
+        guard let p = command.point, let m = cmd.frame_seq.flatMap({ frames[$0] }) ?? latest else { return nil }
+        let g = m.toGlobal(Double(p.x), Double(p.y))
+        return CGPoint(x: g.x, y: g.y)
+    }
+
+    private func command(of cmd: WireCommand) -> Command? {
+        let m = cmd.frame_seq.flatMap { frames[$0] } ?? latest
+        return CommandParser.parse(cmd.line, width: m?.shotW, height: m?.shotH)?.command
+    }
+
+    private func element(of cmd: WireCommand, _ command: Command) -> AXNode? {
+        guard let ref = cmd.element, ref.n == command.element else { return nil }
+        return tables.lookup(table: ref.table, n: ref.n)?.ref
+    }
+
+    func prepareUndo(_ env: Envelope) {
+        guard let r = strict(UndoPrepare.self, env) else {
+            // The brain waits for this answer: say no at once when the id can be read.
+            if let id = env.data["id"]?.string, !id.isEmpty, id.count <= 200 {
+                send(EventType.undoPrepared, UndoPrepared(id: id, restorable: false, reason: "bad_message"))
+            }
+            return
+        }
+        func no(_ why: String) { send(EventType.undoPrepared, UndoPrepared(id: r.id, restorable: false, reason: why)) }
+        guard !takeoverPending, let backend = backend(for: r.cmd) else { return no("stopped") }
+        guard backend !== simulation, backend.mode != .guide, !privateUnbound else { return no("not_supported") }
+        guard let command = command(of: r.cmd) else { return no("not_supported") }
+        undo.prepare(id: r.id, command: command, element: element(of: r.cmd, command), point: globalPoint(command, r.cmd)) { [weak self] p in
+            self?.send(EventType.undoPrepared, p)
+        }
+    }
+
+    func restoreUndo(_ env: Envelope) {
+        guard let r = strict(UndoRestore.self, env) else {
+            if let id = env.data["id"]?.string, !id.isEmpty, id.count <= 200 {
+                send(EventType.undoRestored, UndoRestored(id: id, outcome: "failed"))
+            }
+            return
+        }
+        guard !stopped, !takeoverPending else {
+            send(EventType.undoRestored, UndoRestored(id: r.id, outcome: "failed"))
+            return
+        }
+        // Open PA's own changes are not the user's: nothing here may approve a card.
+        InjectedInput.shared.begin()
+        undo.restore(r) { [weak self] out in
+            InjectedInput.shared.end()
+            self?.send(EventType.undoRestored, out)
+        }
+    }
+
+    /// Undo buttons: the last change, or everything the task did.
+    public func requestUndo(task: String?) {
+        resumeInput()
+        send(EventType.undoRequest, UndoRequest(scope: task == nil ? "last" : "task", task: task))
+    }
+    public func keepTask(_ task: String) { send(EventType.undoKeep, UndoTaskRef(task)) }
+    public func getReceipt(_ task: String) { send(EventType.receiptGet, UndoTaskRef(task)) }
+    public func startDemo() {
+        resumeInput()
+        send(EventType.demoStart, [String: String]())
+    }
+
+    /// The command ran (or was refused): finish it, with the new value when it
+    /// belongs to a journal row. The read waits on undo's queue, never on Stop's.
+    func settle(_ cmd: WireCommand, _ command: Command?, _ out: ExecOutcome, ticket: UUID) {
+        guard let id = cmd.journal_id else { return finish(cmd, out) }
+        // Refused before anything was posted: a value that differs now is the user's.
+        if out.via == "none", out.error == "stale_target" { return finish(cmd, out) }
+        undo.after(id: id, command: command, outcome: out, stopped: { [weak self] in self?.generation != ticket }) { [weak self] u in
+            guard let self, self.generation == ticket else { return }
+            self.finish(cmd, out, undo: u)
+        }
+    }
+
+    /// Checked on the executor queue, right before the action posts: the value
+    /// the brain saved is no longer the one there, so nothing may be changed.
+    private func undoMoved(_ cmd: WireCommand, _ command: Command, element: AXNode?, point: CGPoint?) -> ExecOutcome? {
+        guard let id = cmd.journal_id, let why = undo.changed(id: id, command: command, element: element, point: point) else { return nil }
+        return ExecOutcome(ok: false, error: "stale_target", via: "none", observed: ["detail": "\(why); nothing was changed"])
     }
 
     /// The gate is deciding a line that acts at a point: fly the pointer there
@@ -1396,7 +1511,8 @@ public final class ClientSession {
     func confirm(_ r: ConfirmRequest) {
         if let o = overlay {
             o.model.requestConfirm(id: r.confirm_id, summary: r.summary,
-                                   countdown: Self.confirmWait(requested: r.countdown_s, limit: confirmCountdown))
+                                   countdown: Self.confirmWait(requested: r.countdown_s, limit: confirmCountdown),
+                                   ask: BuddyModel.ConfirmAsk(r))
         } else {
             let ok = config.autoConfirm ?? false
             events.log("confirmation \(public: ok ? "approved" : "denied") by --confirm policy")
@@ -1696,6 +1812,7 @@ public final class ClientSession {
             o.model.fly(to: CGPoint(x: g.x, y: g.y))
         }
         let recheck = focusCheck(cmd, command, backend: backend)
+        let point = globalPoint(command, cmd)
         work.async { [weak self] in
             // Stopped while this waited on the queue: post nothing.
             guard let self, self.generation == ticket else { return }
@@ -1709,8 +1826,8 @@ public final class ClientSession {
                 }
                 return
             }
-            let out = backend.execute(command, mapping: mapping, confirmed: cmd.confirmed == true,
-                                      activate: cmd.activate == true)
+            let out = self.undoMoved(cmd, command, element: nil, point: point)
+                ?? backend.execute(command, mapping: mapping, confirmed: cmd.confirmed == true, activate: cmd.activate == true)
             DispatchQueue.main.async {
                 guard self.generation == ticket else { return }
                 // The one Background line that changes what the keyboard reaches.
@@ -1718,7 +1835,7 @@ public final class ClientSession {
                    ["app", "folder"].contains(out.observed["open"] ?? "") {
                     self.events.log("cmd \(cmd.cmd_id): background open brought it forward (activate)")
                 }
-                self.finish(cmd, out)
+                self.settle(cmd, command, out, ticket: ticket)
             }
         }
     }
@@ -1890,8 +2007,9 @@ public final class ClientSession {
         work.async { [weak self] in
             // Stopped while this waited on the queue: post nothing.
             guard let self, self.generation == ticket else { return }
-            let out = backend.executeElement(command, node: entry.ref, expected: entry.snapshot, mapping: mapping,
-                                             axOnly: cmd.ax_only == true, confirmed: cmd.confirmed == true)
+            let out = self.undoMoved(cmd, command, element: entry.ref, point: nil)
+                ?? backend.executeElement(command, node: entry.ref, expected: entry.snapshot, mapping: mapping,
+                                          axOnly: cmd.ax_only == true, confirmed: cmd.confirmed == true)
             DispatchQueue.main.async {
                 guard self.generation == ticket else { return }
                 if out.ok, case .draw(let d) = command, let area = out.area {
@@ -1899,27 +2017,29 @@ public final class ClientSession {
                     return
                 }
                 if out.ok, command.isShow { self.show(command, mapping: mapping, outcome: out) }
-                self.finish(cmd, out)
+                self.settle(cmd, command, out, ticket: ticket)
             }
         }
     }
 
-    func commandResult(_ cmd: WireCommand, _ out: ExecOutcome) -> CommandResult {
+    func commandResult(_ cmd: WireCommand, _ out: ExecOutcome, undo: UndoOutcome? = nil) -> CommandResult {
         var obs = out.observedJSON
         if case .object(var o) = obs, !out.planned.isEmpty, config.mode == .dryRun {
             o["planned"] = .array(out.planned.prefix(12).map { .string($0.describe) })
             obs = .object(o)
         }
-        return CommandResult(cmdID: cmd.cmd_id, ok: out.ok, at: out.postedAt ?? clock.now(), error: out.error, observed: obs)
+        return CommandResult(cmdID: cmd.cmd_id, ok: out.ok, at: out.postedAt ?? clock.now(), error: out.error, observed: obs,
+                             // Refused before it reached the executor: nothing changed.
+                             undo: undo ?? cmd.journal_id.map { UndoOutcome(id: $0, outcome: out.ok ? "unknown" : "failed") })
     }
 
-    func finish(_ cmd: WireCommand, _ out: ExecOutcome) {
+    func finish(_ cmd: WireCommand, _ out: ExecOutcome, undo: UndoOutcome? = nil) {
         guard inFlight?.cmd_id == cmd.cmd_id else { return }  // NACKed meanwhile
         inFlight = nil
         busy = !queue.isEmpty
         lastRanCmd = cmd.cmd_id
         lastFinishedAt = clock.now()
-        send(EventType.commandResults, CommandResults(results: [commandResult(cmd, out)]))
+        send(EventType.commandResults, CommandResults(results: [commandResult(cmd, out, undo: undo)]))
         // The local note may name another app: log and show it, never send it.
         // While the model may see Open PA the pill can land in a frame, so
         // it then shows the error without the name.
@@ -1970,6 +2090,7 @@ public final class ClientSession {
         inFlight = nil
         busy = false
         generation = UUID()
+        undo.stop()  // a capture answers "stopped"; a restore changes nothing more
         let released = work.sync {
             simulation.releaseAll()
             return executor.releaseAll()

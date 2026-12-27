@@ -3,6 +3,7 @@ AI says it did."""
 
 from __future__ import annotations
 
+import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -11,6 +12,18 @@ from typing import Any
 from .journal import DONE, FAILED, KEPT, NO_EFFECT, PREPARED, RUNNING, UNDOABLE, UNDONE, Action, Journal
 
 TASK = "task.info"
+NOT_KNOWN = "not known"
+
+
+# Line breaks, other control characters and marks that turn the text direction.
+BREAKS = re.compile("[\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]+")
+
+
+def one_line(text: str, most: int = 200) -> str:
+    """A name from the screen or the disk, so that it can't add a line of its
+    own to a receipt or a question."""
+    text = " ".join(BREAKS.sub(" ", text).split())
+    return text if len(text) <= most else text[: most - 3] + "..."
 
 
 class TaskRecord:
@@ -22,10 +35,11 @@ class TaskRecord:
         self.id = journal.prepare(task, TASK, NO_EFFECT, data).id
         journal.mark(self.id, RUNNING)
 
-    def end(self, outcome: str, sent: dict[str, int] | None = None) -> None:
+    def end(self, outcome: str, sent: dict[str, int] | None = None, **now_known: Any) -> None:
         """`outcome`: finished, stopped or failed. `sent`: what left the
-        computer, such as {"screenshots": 2, "requests": 5}."""
-        self.journal.mark(self.id, DONE, outcome=outcome, sent=sent or {})
+        computer, such as {"screenshots": 2, "requests": 5}. `now_known`: a
+        provider or local that turned out different while it ran."""
+        self.journal.mark(self.id, DONE, outcome=outcome, sent=sent or {}, **now_known)
 
 
 class TaskHandler:
@@ -66,7 +80,7 @@ class Receipt:
 
     def as_text(self) -> str:
         out = [f"Open PA receipt, {time.strftime('%d %b %Y %H:%M', time.localtime(self.started))}"]
-        out += [f"You asked: {self.request}", f"Result: {self.outcome}", ""]
+        out += [f"You asked: {one_line(self.request, 2000)}", f"Result: {self.outcome}", ""]
         for x in self.lines:
             notes = [x.state] if x.state != "done" else []
             notes += ["you approved this"] if x.approved else []
@@ -81,11 +95,13 @@ class Receipt:
 
     def privacy(self) -> str:
         if self.local:
-            return f"AI: {self.provider}, on this computer. Nothing left it."
+            # Only about AI: the task itself may have sent a mail or opened a page.
+            where = "" if self.provider.startswith("none") else ", on this computer"
+            return f"AI: {self.provider}{where}. Nothing was sent to an AI service."
         if self.sent is None:
-            return f"AI: {self.provider}. The task was cut off, so what was sent wasn't counted."
+            return f"AI: {self.provider}. The task was cut off or not saved, so what was sent wasn't counted."
         what = ", ".join(f"{n} {k if n != 1 else k.rstrip('s')}" for k, n in self.sent.items() if n)
-        return f"AI: {self.provider}. Sent to it: {what or 'nothing'}."
+        return f"AI: {self.provider}. Sent to {'them' if ' and ' in self.provider else 'it'}: {what or 'nothing'}."
 
 
 def _name(path: Any) -> str:
@@ -109,32 +125,50 @@ def describe(a: Action) -> str:
     app = f" in {d['app']}" if d.get("app") else ""
     if a.kind == "ui.type":
         # The length, never the words: they may be private.
-        n = d.get("typed", 0)
+        n = d.get("typed")
+        if n is None:
+            return f"Typed into {where}{app}"
         return f"Typed {n} character{'' if n == 1 else 's'} into {where}{app}"
     if a.kind == "ui.open":
         return f"Opened {d.get('app') or where}"
+    if a.kind == "ui.drag":
+        return f"Dragged{app}"
+    if a.kind == "ui.copy":
+        return "Copied a picture to the clipboard"
+    if a.kind == "ui.key":
+        return f"Pressed {d.get('keys') or 'keys'}{app}"
     return f"{'Set' if a.klass == UNDOABLE else 'Pressed'} {where}{app}"
+
+
+def _can_undo(a: Action) -> bool:
+    if a.state != DONE or a.klass != UNDOABLE:
+        return False
+    # A screen change goes back only from a known new value; an app only when
+    # it is known which copy was opened.
+    d = a.data
+    if "restore" not in d:
+        return True
+    return "after" in d and (d["restore"] != "app" or d.get("target", {}).get("pid") is not None)
 
 
 def build(journal: Journal, task: str) -> Receipt:
     actions = journal.task(task)
     info = next((a for a in actions if a.kind == TASK), None)
     d = info.data if info else {}
+    # What nobody wrote down is not known. It is never "no AI" or "nothing left".
     receipt = Receipt(
         task,
         d.get("request", "(hidden, it held a secret)" if d.get("withheld") else "(not recorded)"),
-        d.get("outcome", "still running"),
-        d.get("provider", "no AI"),
-        bool(d.get("local", not d.get("provider"))),
-        d.get("sent", {}),
+        d.get("outcome", "still running" if info else "not recorded"),
+        d.get("provider", NOT_KNOWN),
+        bool(d.get("local")),
+        d.get("sent"),
         actions[0].created if actions else time.time(),
     )
     words = {DONE: "done", KEPT: "unclear", UNDONE: "undone", FAILED: "not done", PREPARED: "not done"}
     for a in actions:
-        if a.klass == NO_EFFECT:
-            continue
+        if a.klass == NO_EFFECT or (a.state == FAILED and a.data.get("again")):
+            continue  # the same line went out again as its own row
         state = words.get(a.state, "unclear")
-        receipt.lines.append(
-            Line(describe(a), state, a.state == DONE and a.klass == UNDOABLE, bool(a.data.get("approved")))
-        )
+        receipt.lines.append(Line(one_line(describe(a), 400), state, _can_undo(a), bool(a.data.get("approved"))))
     return receipt

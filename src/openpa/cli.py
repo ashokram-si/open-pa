@@ -1890,6 +1890,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="for the app that starts this brain: its owner token is the first line on stdin",
     )
     serve.set_defaults(func=cmd_serve)
+    demo = sub.add_parser("demo-undo", help="tidy a sample folder, then undo everything (no AI, no network, no login)")
+    demo.set_defaults(func=cmd_demo_undo)
     speech = sub.add_parser("speech-model", help="on-device speech-to-text: download, check or remove the model")
     speech.add_argument("action", choices=["install", "status", "remove"])
     speech.add_argument(
@@ -1919,6 +1921,40 @@ def build_parser() -> argparse.ArgumentParser:
     nsub.add_parser("clear", help="forget all notes for all apps")
     notes.set_defaults(func=cmd_notes)
     return p
+
+
+def cmd_demo_undo(args) -> int:
+    """`openpa demo-undo`: its own sample folder and its own history, both
+    removed at the end. Your files and data folder are not touched."""
+    import tempfile
+
+    from .undo.demo import demo
+    from .undo.journal import Journal
+
+    async def show() -> bool:
+        exact = False
+        with tempfile.TemporaryDirectory(prefix="openpa-demo-") as d:
+            journal = Journal(Path(d) / "undo.sqlite")
+            try:
+                async for step, detail in demo(journal, d):
+                    match step:
+                        case "made":
+                            print("Made a sample folder with 12 mixed files.")
+                        case "plan":
+                            print(f"Plan: {detail}")
+                        case "moved":
+                            print(f"Moved {detail} files.")
+                        case "receipt":
+                            print("\n" + detail.as_text() + "\n")
+                        case "undone":
+                            exact = detail["exact"]
+                            print(f"Undid {detail['undone']} changes.")
+            finally:
+                journal.close()
+        print("Every file is back exactly as it was." if exact else "Not everything went back. Please report this.")
+        return exact
+
+    return 0 if asyncio.run(show()) else 1
 
 
 def _running_apps() -> list[tuple[str, str]]:

@@ -653,6 +653,7 @@ impl<T: Transport> Client<T> {
                     &ConfirmReply {
                         confirm_id: r.confirm_id.clone(),
                         approved,
+                        by: None,
                     },
                 )?;
             }
@@ -683,7 +684,14 @@ impl<T: Transport> Client<T> {
                 state: t.state.clone(),
                 title: t.title.clone(),
             }),
-            BrainEvent::Other(_) => {}
+            // Sent only to a client with the `undo` capability, which this one
+            // does not send yet.
+            BrainEvent::UndoPrepare(_)
+            | BrainEvent::UndoRestore(_)
+            | BrainEvent::UndoReport(_)
+            | BrainEvent::UndoRecover(_)
+            | BrainEvent::Receipt(_)
+            | BrainEvent::Other(_) => {}
         }
         Ok(())
     }
@@ -755,6 +763,7 @@ impl<T: Transport> Client<T> {
             &ConfirmReply {
                 confirm_id: id.to_string(),
                 approved,
+                by: None,
             },
         )?;
         self.notify(UiEvent::ConfirmClosed {
@@ -965,6 +974,7 @@ impl<T: Transport> Client<T> {
                 at,
                 error: None,
                 observed: Some(observed),
+                undo: None,
             },
             Err(error) => CommandResult {
                 cmd_id: c.cmd_id.clone(),
@@ -972,6 +982,7 @@ impl<T: Transport> Client<T> {
                 at,
                 error: Some(error),
                 observed: None,
+                undo: None,
             },
         }
     }
@@ -1354,6 +1365,7 @@ impl<T: Transport> Client<T> {
             at,
             error: Some("bad_command: interrupted by the user".into()),
             observed: None,
+            undo: None,
         }));
         let nack = InputNack {
             scope,

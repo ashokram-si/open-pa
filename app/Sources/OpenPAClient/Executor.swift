@@ -376,6 +376,19 @@ public final class Executor {
         return nil
     }
 
+    /// The process this executor's keys (or a click at `point`) would reach
+    /// now, for reading only: waits for nothing and changes nothing, unlike
+    /// `targetPID`. Call it on the executor queue.
+    func undoPID(at point: CGPoint?) -> pid_t? {
+        if let name = targetApp { return Apps.find(name)?.processIdentifier }
+        if let p = point, let pid = Apps.pidAt(p, excluding: [ownPID]) { return pid }
+        if mode != .drive {
+            if let path = launchingPath { return runningPID(path) }
+            if let last = lastPID { return last }
+        }
+        return frontmostPID().flatMap { $0 == ownPID ? nil : $0 }
+    }
+
     // MARK: - Execute
 
     /// Marks the time this executor acts, so nothing it posts can approve
