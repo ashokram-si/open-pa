@@ -1,0 +1,818 @@
+"""Undo in a session: the journal around every changing line, bound approvals,
+task limits, and putting things back (docs/architecture.md).
+
+One line goes: `prepare` (the app reads the old value, the journal gets the
+intent, fixed rules give the class) -> the safety gate -> `tighten` (what the
+class and the task's limits add) -> the user's yes, if asked -> `ready` (the
+yes still fits what is there) -> `started` -> sent -> `settle`.
+
+Only for a client that lists the capability `undo`; for any other, `on` is
+False and nothing here runs.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+import uuid
+from contextlib import suppress
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+from typing import Any
+
+from ..commands import element_name
+from ..config import split_spec
+from ..safety import egress
+from ..safety.acting import AgentActing, acting
+from ..safety.gate import AX_FOCUS_FAILED, SECURE_FIELD, Verdict, describe_command
+from ..undo import Journal, UndoEngine, receipt
+from ..undo import journal as j
+from ..undo.approval import Approvals, fingerprint
+from ..undo.boundary import Boundary
+from ..undo.classify import TEXT_ROLES, Facts, _role, classify, stricter
+from ..undo.engine import NOT_POSSIBLE, Conflict
+from ..undo.files import FileActions
+from ..undo.receipt import TaskHandler, TaskRecord
+
+log = logging.getLogger("openpa.undo")
+
+CAPABILITY = "undo"
+# Verbs that reach the client and can change something.
+CHANGES = {"click", "double", "drag", "type", "press", "hold", "open", "copy", "el_press", "el_type"}
+PREPARE_S = 0.3  # no answer by then: the old value counts as not saved
+RESTORE_S = 8.0  # an app may take a few seconds to quit
+MAX_VALUE = 100_000
+OLD_S = 3600  # a spoken "undo" of something older asks first
+HIDDEN = "(hidden)"
+OURS = ("open pa", "openpa")
+CANT = "this can't be undone"
+UNSURE = "I can't tell if this can be undone"
+NOT_SAVED = "its old value could not be saved, so this can't be undone"
+NO_VOICE = "This can't be undone, so it needs a click or a key press. A spoken yes is not enough. Nothing was done."
+PICKS = {"menuitem", "listitem", "option"}  # choosing one can put its name somewhere
+
+
+@dataclass
+class Line:
+    """One command between its look at the old value and its outcome."""
+
+    cmd: Any
+    cmd_id: str
+    id: str = field(default_factory=lambda: uuid.uuid4().hex)
+    klass: str = j.UNSURE
+    why: str = UNSURE  # why it asks, when it does
+    item: dict | None = None
+    seen: dict | None = None  # the app's checked answer to undo.prepare
+    row: str | None = None  # its journal row
+    state: str = j.PREPARED
+    content: str = ""
+    secret: bool = False
+    where: str = ""
+    outside: list[tuple[str, str, str]] = field(default_factory=list)
+    print_: str = ""
+    asked: bool = False
+    by: str | None = None
+
+
+def _text(value: Any, most: int = 1000) -> bool:
+    return isinstance(value, str) and len(value) <= most
+
+
+NAMES = ("app", "bundle", "window", "role", "label", "identifier", "path")
+
+
+def _target(t: Any) -> bool:
+    """Is `t` a well-formed target: which control, or which app?"""
+    if not isinstance(t, dict) or not t.keys() <= {*NAMES, "pid", "started"}:
+        return False
+    pid, started = t.get("pid"), t.get("started")
+    return (
+        all(_text(t.get(k), 4096) for k in NAMES)
+        and (pid is None or type(pid) is int and pid > 0)
+        and (started is None or type(started) in (int, float) and 0 < started < float("inf"))
+    )
+
+
+def launched(before: Any, now: Any) -> dict | None:
+    """The app a line opened, with its process number and start time, or None.
+    Only those two may be new: everything else must be what was read before
+    the app started, so a result can't point undo at another app."""
+    if not _target(before) or not _target(now) or now.get("pid") is None or now.get("started") is None:
+        return None
+    if before.get("pid") is not None or before.get("started") is not None or not now["identifier"]:
+        return None
+    return dict(now) if all(now[k] == before[k] for k in NAMES) else None
+
+
+def checked(d: Any) -> dict | None:
+    """An undo.prepared answer, or None when any part of it is wrong. The
+    class of an action rests on it, so nothing in it is guessed."""
+    if not isinstance(d, dict) or not isinstance(d.get("restorable"), bool):
+        return None
+    facts, target, before = d.get("facts"), d.get("target"), d.get("before")
+    if facts is not None:
+        if not isinstance(facts, dict) or not all(_text(facts.get(k)) for k in ("role", "label")):
+            return None
+        if not all(isinstance(facts.get(k), bool) for k in ("password", "rich", "search", "editor")):
+            return None
+        if not isinstance(facts.get("was_running"), (bool, type(None))):
+            return None
+    if target is not None and not _target(target):
+        return None
+    if not isinstance(before, (str, bool, type(None))) or (isinstance(before, str) and len(before) > MAX_VALUE):
+        return None
+    if facts and facts["password"]:
+        # A password field says nothing about itself, whatever the app sent.
+        before, facts = None, {**facts, "label": ""}
+        target = target and {**target, "label": ""}
+    return {"restorable": d["restorable"], "facts": facts, "target": target, "before": before}
+
+
+class Counted:
+    """The safety check's model, counting what is sent to it."""
+
+    def __init__(self, decider, count):
+        self._decider, self._count = decider, count
+
+    def __getattr__(self, name):
+        return getattr(self._decider, name)
+
+    async def decide(self, questions, *args, **kw):
+        images = 0 if getattr(self._decider, "text_only", False) else len(kw.get("images") or ())
+        self._count(images)
+        return await self._decider.decide(questions, *args, **kw)
+
+
+class SessionUndo:
+    def __init__(self, session, service=None):
+        self.s = session
+        self.service = service
+        self.journal: Journal | None = None
+        self.wanted = False
+        self.approvals = Approvals()
+        self.key: str | None = None  # the running task's name in the journal
+        self.boundary = Boundary()
+        self.direct = False  # the user's own words are the command itself
+        self.now: Line | None = None
+        self.orig = None  # the planner's own Command object behind `now`
+        self.late: dict[str, None] = {}  # rows left unknown by a stop: a late result may still say
+        self._classes: dict[int, tuple[Any, asyncio.Future]] = {}
+        self._front = None
+        self._start_apps: set[str] = set()
+        self.sent: dict[str, int] | None = None
+        self.used: str | None = None  # the hosted or local model that was really asked
+        self.remote = False
+        self.confirm_by: dict[str, str] = {}  # how each open question was answered
+
+    # -- the session
+
+    @property
+    def on(self) -> bool:
+        """This session's screen changes go through the journal."""
+        return self.wanted and self.s.mode in ("background", "drive")
+
+    async def start(self) -> None:
+        """session.create: open the journal, once per brain."""
+        s = self.s
+        self.wanted = CAPABILITY in s.capabilities and not s.local and self.service is not None
+        if self.wanted:
+            self.journal = await asyncio.to_thread(self.service.open)
+
+    async def greet(self) -> None:
+        """After session.created: what the user must know, and tasks cut off."""
+        if not self.wanted:
+            return
+        if notice := self.service.take_notice():
+            await self.s.emit("error", code="undo_history", message=notice)
+        if self.journal is None or not self.service.recovers:
+            return
+        cut = await self.engine().recover(skip=lambda task: task in self.service.active)
+        shown = [r for r in (receipt.build(self.journal, task) for task in cut) if r.lines]
+        if shown:
+            await self.s.emit("undo.recover", tasks=[r.as_dict() for r in shown])
+
+    def label(self, spec: str) -> str:
+        from .dispatch import VENDOR_NAMES
+
+        vendor, model = split_spec(spec or "")
+        return f"{VENDOR_NAMES.get(vendor, vendor.capitalize() or 'none')} {model}".strip()
+
+    def is_local(self, kind: str, spec: str) -> bool:
+        try:
+            return egress.is_local(kind, spec, self.s.cfg)
+        except Exception:  # noqa: BLE001 - unclear is not local
+            return False
+
+    def count(self, kind: str, spec: str, images: int) -> None:
+        """A request went out. What stays on this computer isn't counted."""
+        if self.sent is None:
+            return
+        if kind == "provider":
+            self.used = self.label(spec)
+        if not self.is_local(kind, spec):
+            self.remote = True
+            self.used = self.used or self.label(spec)
+            self.sent["requests"] += 1
+            self.sent["screenshots"] += images
+
+    def counted(self, decider, spec: str):
+        if decider is None or not self.wanted:
+            return decider
+        return Counted(decider, lambda images: self.count("decider", spec, images))
+
+    async def recorded(self, run, request: str, *, user: bool, direct=False, key: str | None = None, show=True):
+        """Run one task (`run()` is its coroutine) with its own journal entry
+        and receipt. `user`: the words are the user's own. Anything else (a
+        model's or another program's request) names nothing for the limits."""
+        if not self.wanted:
+            return await run()
+        s = self.s
+        self.key = self._name(key)
+        self.direct, self.sent, self.used, self.remote = direct, {"requests": 0, "screenshots": 0}, None, False
+        self.approvals.cancel_all()
+        front = s.target_app or s.state.get("frontmost_app")
+        front = front if isinstance(front, str) and front.casefold() not in OURS else None
+        self._start_apps = {front.casefold()} if front else set()
+        self.boundary = Boundary.from_request(request if user else "", front_app=front)
+        record = None
+        self.service.active.add(self.key)
+        outcome = "failed"
+        try:
+            if self.journal is not None:
+                with suppress(Exception):  # a full disk: every change asks (prepare)
+                    record = TaskRecord(self.journal, self.key, request, "none", local=True)
+            result = await run()
+            outcome = self._outcome(key)
+            return result
+        except asyncio.CancelledError:
+            outcome = "stopped"
+            raise
+        finally:
+            sent, self.sent = self.sent, None
+            name, self.key = self.key, None
+            self.direct = False
+            self.approvals.cancel_all()
+            self.service.active.discard(name)
+            if record is not None:
+                with suppress(Exception):
+                    record.end(outcome, sent, provider=self.used or "none", local=not self.remote)
+                if show:
+                    # A question answered in Guide, or lines that changed nothing
+                    # for another program, need no receipt on screen.
+                    await self.show(name, only_changes=key is None or not self.on)
+
+    def _name(self, key: str | None) -> str:
+        """The task's own id, as the app knows it. A task run again is a new
+        entry, with its own receipt."""
+        if key is None:
+            return f"direct-{uuid.uuid4().hex[:12]}"
+        name, n = key, 1
+        with suppress(Exception):
+            while self.journal is not None and self.journal.task(name):
+                n += 1
+                name = f"{key}-{n}"
+        return name
+
+    def _outcome(self, key: str | None) -> str:
+        if key is None or not key.isdigit() or int(key) not in self.s.stopped:
+            return "finished"
+        return "stopped" if self.s.stopping or self.s.end_status == "stopped" else "failed"
+
+    async def show(self, task: str, only_changes: bool = False) -> None:
+        """receipt.show, from the journal. A closed connection misses it: the
+        app can ask with receipt.get."""
+        with suppress(Exception):
+            shown = receipt.build(self.journal, task)
+            if shown.lines or not only_changes:
+                await self.s.emit("receipt.show", receipt=shown.as_dict())
+
+    # -- one line, before the gate
+
+    def may_wait(self, cmd, targets=()) -> bool:
+        """Could this line be undoable, so that its hosted risk question is
+        worth holding back until the app has read the old value?"""
+        role = "textfield"
+        if cmd.verb in ("click", "double", "el_press"):
+            el = cmd.args.get("element") or (targets[0] if len(targets) == 1 else None)
+            role = str(el.get("role") or "") if isinstance(el, dict) else ""
+        elif cmd.verb not in ("type", "el_type", "open"):
+            return False
+        best = Facts(role=role, captured=True, editor=True, was_running=False)
+        return classify(cmd.verb, cmd.args, best) == j.UNDOABLE
+
+    async def class_of(self, cmd) -> str:
+        """The line's class, once it is next and the app has answered."""
+        if self.now is not None and (cmd is self.now.cmd or cmd is self.orig):
+            return self.now.klass
+        held = self._classes.get(id(cmd))
+        if held is None:
+            held = self._classes[id(cmd)] = (cmd, asyncio.get_running_loop().create_future())
+        return await asyncio.shield(held[1])
+
+    def _tell(self, *cmds) -> None:
+        for cmd in cmds:
+            held = self._classes.pop(id(cmd), None)
+            if held is not None and not held[1].done():
+                held[1].set_result(self.now.klass if self.now else j.UNSURE)
+
+    async def look(self, row: str, item: dict) -> dict | None:
+        if self.journal is None:
+            return None
+        cmd = {k: v for k, v in item.items() if k not in ("image", "confirmed")}
+        return checked(await self.s.request("undo:" + row, "undo.prepare", PREPARE_S, id=row, cmd=cmd))
+
+    async def prepare(self, brain, cmd, frame) -> None:
+        """Read the old value, fix the class and write the intent down."""
+        self.now = None
+        if not self.on or cmd.verb not in CHANGES:
+            self._tell(cmd, self.orig)
+            return
+        line = Line(cmd, self.s.cmd_id)
+        try:
+            args = self._args(cmd, brain.gate)
+            quiet = classify(cmd.verb, args) == j.NO_EFFECT
+            item = brain.executor.item(cmd, frame, image=False)
+            line.item = item if isinstance(item, dict) else None
+            if line.item is not None and not quiet:
+                line.seen = await self.look(line.id, line.item)
+            self._classify(line, args, quiet)
+            self._limits(line)
+            self._journal(line)
+            line.print_ = self._print(line)
+            self.now = line
+        finally:
+            self._tell(cmd, self.orig)
+
+    @staticmethod
+    def _args(cmd, gate) -> dict:
+        """The line's arguments with what is held down counted in: `press q`
+        under a held cmd is cmd+q."""
+        held = gate.held_keys()
+        if cmd.verb == "press" and held:
+            return {"keys": [*cmd.args["keys"], *held]}
+        if cmd.verb == "type" and gate.chords():
+            return {}  # not text: each letter is a shortcut
+        if cmd.verb == "open":
+            text = cmd.args.get("text", "").strip()
+            if text.startswith(("~/", "/")) and not text.rstrip("/").lower().endswith(".app"):
+                with suppress(OSError, RuntimeError):
+                    if Path(text).expanduser().is_dir():
+                        return {**cmd.args, "folder": True}
+        return cmd.args
+
+    def _facts(self, line: Line) -> tuple[Facts, dict]:
+        seen = line.seen or {}
+        facts = seen.get("facts") or {}
+        el = line.cmd.args.get("element")
+        if not facts and isinstance(el, dict):
+            # The table is the app's own reading too, only older.
+            facts = {"role": str(el.get("role") or ""), "label": element_name(el)}
+        captured = bool(seen.get("restorable") and seen.get("target") and seen.get("before") is not None)
+        return Facts(**facts, captured=captured), facts
+
+    def _classify(self, line: Line, args: dict, quiet: bool) -> None:
+        cmd = line.cmd
+        facts, raw = self._facts(line)
+        el = cmd.args.get("element")
+        if cmd.verb == "type" and not args:
+            line.klass = j.UNSURE
+        elif quiet and not facts.password:
+            line.klass, line.why = j.NO_EFFECT, ""
+        else:
+            line.klass = classify(cmd.verb, args, facts)
+            if isinstance(el, dict) and not facts.password:
+                # The name the user and the AI saw counts as well, only to be stricter.
+                seen_as = classify(cmd.verb, args, replace(facts, label=element_name(el)))
+                if seen_as == j.FINAL:
+                    line.klass = j.FINAL
+        target = (line.seen or {}).get("target") or {}
+        if line.klass == j.UNDOABLE and not facts.captured:
+            line.klass, line.why = j.UNSURE, NOT_SAVED
+        elif line.klass == j.UNSURE and cmd.verb in ("type", "el_type") and not facts.captured:
+            line.why = NOT_SAVED
+        elif line.klass == j.FINAL:
+            line.why = CANT
+        if cmd.verb in ("type", "el_type", "open"):
+            line.content = cmd.args.get("text", "")
+            line.secret = facts.password or self.service_secret(line.content)
+        name = "a password field" if facts.password else raw.get("label") or target.get("label") or ""
+        app = target.get("app") or ""
+        line.where = f"{name or raw.get('role') or 'the screen'}{f' in {app}' if app else ''}"
+
+    @staticmethod
+    def service_secret(text: str) -> bool:
+        from ..undo.service import is_secret
+
+        return bool(text) and is_secret(text)
+
+    def _limits(self, line: Line) -> None:
+        """What this line would add to the task that the user did not name."""
+        if self.direct:
+            return  # the user gave this exact command
+        cmd, seen, b = line.cmd, line.seen or {}, self.boundary
+        found: list[tuple[str, str, str]] = []
+        text = line.content
+        if cmd.verb == "open" and not text.lower().startswith(("http://", "https://", "mailto:")):
+            if text.startswith(("~/", "/")) and not text.rstrip("/").lower().endswith(".app"):
+                if why := b.folder(text):
+                    found.append(("folder", text, why))
+            else:
+                name = Path(text).name if "/" in text else text
+                if name.casefold() not in self._start_apps and (why := b.app(name)):
+                    found.append(("app", name, why))
+        elif text and not line.secret:
+            found += b.news(text)
+            before = seen.get("before")
+            if cmd.verb == "type" and isinstance(before, str) and before:
+                # An address split over two lines is still that address.
+                old = {v for _, v, _ in b.news(before)}
+                found += [n for n in b.news(before + text) if n[1] not in old]
+        app = (seen.get("target") or {}).get("app") or ""
+        if not self._start_apps and app and app.casefold() not in OURS:
+            self._start_apps = {app.casefold()}  # our own window hid it when the task started
+        if cmd.verb != "open" and app and app.casefold() not in (*self._start_apps, *OURS) and (why := b.app(app)):
+            found.append(("app", app, why))
+        facts = seen.get("facts") or {}
+        if cmd.verb in ("click", "double", "el_press") and _role(facts.get("role", "")) in PICKS:
+            found += b.news(facts.get("label", ""))
+        line.outside = list({v: (k, v, why) for k, v, why in found}.values())
+
+    def _journal(self, line: Line) -> None:
+        if line.klass == j.NO_EFFECT:
+            return
+        if self.journal is None or self.key is None:
+            line.klass, line.why = stricter(line.klass, j.UNSURE), line.why or NOT_SAVED
+            if line.klass == j.UNSURE:
+                line.why = NOT_SAVED
+            return
+        cmd, seen = line.cmd, line.seen or {}
+        target, facts = seen.get("target") or {}, self._facts(line)[1]
+        hidden = bool(facts.get("password"))
+        data: dict[str, Any] = {"app": target.get("app", ""), "role": facts.get("role", "")}
+        data["label"] = "a password field" if hidden else facts.get("label") or target.get("label", "")
+        undoable = line.klass == j.UNDOABLE
+        kind = {"drag": "drag", "copy": "copy", "open": "open", "press": "key", "hold": "key"}.get(cmd.verb)
+        if cmd.verb in ("type", "el_type"):
+            kind = "type"
+            if not hidden:
+                data["typed"] = len(line.content)
+        elif cmd.verb in ("press", "hold"):
+            data["keys"] = "+".join(cmd.args.get("keys") or [str(cmd.args.get("key", ""))])
+        elif cmd.verb == "open" and not data["app"]:
+            data["app"] = HIDDEN if line.secret else line.content
+        kind = kind or ("set" if undoable else "press")
+        if undoable:
+            before = seen["before"]
+            restore = (
+                "app"
+                if cmd.verb == "open"
+                else "toggle"
+                if isinstance(before, bool)
+                else "text"
+                if kind in ("type", "key") or _role(facts.get("role", "")) in TEXT_ROLES - {"combobox"}
+                else "choice"
+            )
+            data |= {"before": before, "target": target, "restore": restore}
+            if kind == "type":
+                data["text"] = line.content  # to recognise it after a crash
+        try:
+            row = self.journal.prepare(self.key, f"ui.{kind}", line.klass, data, line.id)
+        except Exception as exc:  # noqa: BLE001 - nothing is saved, so nothing is undoable: ask
+            log.error("undo journal: %s", type(exc).__name__)
+            line.klass, line.why = stricter(line.klass, j.UNSURE), NOT_SAVED
+            return
+        line.row = row.id
+        if row.klass != line.klass:
+            line.klass, line.why = row.klass, "it holds a secret that is never saved, so this can't be undone"
+
+    def _print(self, line: Line) -> str:
+        """What a yes covers: action, target, content and screen."""
+        s, seen = self.s, line.seen or {}
+        front = s.state.get("frontmost_app")
+        if isinstance(front, str) and front.casefold() not in OURS:
+            self._front = front  # our own window comes forward to ask
+        frame = s.ring.newest()
+        size = (frame.width, frame.height) if frame is not None else None
+        target = seen.get("target") or (line.item or {}).get("element") or (line.item or {}).get("target")
+        screen = [seen.get("before"), seen.get("facts"), size, None if seen.get("target") else self._front]
+        return fingerprint([line.cmd.raw, line.item and line.item.get("mode")], target, line.content, screen)
+
+    # -- the gate
+
+    def line(self, cmd_id: str) -> Line | None:
+        return self.now if self.on and self.now is not None and self.now.cmd_id == cmd_id else None
+
+    def reasons(self, line: Line) -> list[str]:
+        why = [sentence for _, _, sentence in line.outside]
+        if line.klass == j.FINAL or (line.klass == j.UNSURE and not self.direct):
+            why.append(line.why)
+        return why
+
+    def tighten(self, cmd_id: str, v: Verdict) -> Verdict:
+        """Add what the class and the limits ask for. Never relaxes `v`."""
+        line = self.line(cmd_id)
+        if line is None or v.action == "deny" or not (why := self.reasons(line)):
+            return v
+        if v.action == "confirm" and v.reason:
+            why.insert(0, v.reason)
+        # `force`: also with confirmations off. That switch is about risk
+        # scores; this is about what can't be put back.
+        return Verdict("confirm", "; ".join(why), v.risk, v.decision_ms, v.backend, force=True)
+
+    def fields(self, cmd, cmd_id: str) -> dict[str, str]:
+        """What the app shows of the exact action (confirm.request)."""
+        line = self.line(cmd_id)
+        if line is None:
+            return {}
+        content = HIDDEN if line.secret else line.content[:2000]
+        action = {"type": "Type", "el_type": "Type", "open": "Open"}.get(cmd.verb) or describe_command(cmd)
+        return dict(action_class=line.klass, action=action, target=line.where, content=content)
+
+    async def approve(self, cmd_id: str, by: str | None) -> bool:
+        """The user said yes. False when this yes does not count."""
+        line = self.line(cmd_id)
+        if line is None:
+            return True
+        line.asked = True
+        if not self.approvals.grant(line.id, line.print_, line.klass, by or "voice"):
+            await self.s.emit("error", code="needs_click", message=NO_VOICE)
+            return False
+        line.by = by or "voice"
+        for kind, value, _ in line.outside:
+            self.widen(kind, value)
+        return True
+
+    def widen(self, kind: str, value: str) -> None:
+        """Only after the user's yes to exactly this."""
+        self.boundary.widen(kind, str(Path(value).expanduser()) if kind == "folder" else value)
+
+    # -- sending
+
+    async def ready(self, cmd_id: str) -> str:
+        """Right before it goes out: "" when it may, else why not."""
+        line = self.line(cmd_id)
+        if line is None:
+            return ""
+        if line.asked:
+            # The user took a while. Look again: a yes is for what was there.
+            if line.seen is not None:
+                line.seen = await self.look(line.id, line.item)
+            if not self.approvals.use(line.id, self._print(line)):
+                return "changed"
+        elif self.reasons(line):
+            return "not_approved"  # nothing reaches here without a yes; if it does, it stops
+        return ""
+
+    def started(self, cmd_id: str) -> bool:
+        """Write down that it may happen from now on. False: that could not
+        be saved, so it must not be sent."""
+        line = self.line(cmd_id)
+        if line is None or line.row is None:
+            return True
+        extra = {"approved": True, "by": line.by} if line.asked else {}
+        try:
+            self.journal.mark(line.row, j.RUNNING, **extra)
+        except Exception as exc:  # noqa: BLE001
+            log.error("undo journal: %s", type(exc).__name__)
+            return False
+        line.state = j.RUNNING
+        return True
+
+    def settle(self, cmd_id: str, reply: Any, nothing: bool = False) -> str | None:
+        """Save how it ended. `nothing`: a refusal that surely did nothing.
+        Returns the saved state, None for a line without a row."""
+        line = self.line(cmd_id)
+        if line is None or line.row is None or line.state != j.RUNNING:
+            return None
+        state, found = j.UNKNOWN, {}
+        error = ""
+        if isinstance(reply, dict):
+            error = str(reply.get("error") or "")
+            state, found = self._result(line.row, reply)
+            if state is None:
+                state = j.DONE if reply.get("ok") is True else j.FAILED if nothing else j.UNKNOWN
+        self._mark(line, state, found, error)
+        if state == j.UNKNOWN:
+            self.late[line.row] = None
+        return state
+
+    def _result(self, row: str, reply: dict) -> tuple[str | None, dict]:
+        """How it ended, and what to save with it: the new value and, for an
+        app it opened, which process that is."""
+        said = reply.get("undo")
+        if not isinstance(said, dict) or said.get("id") != row:
+            return None, {}
+        if reply.get("ok") is True and said.get("outcome") == "failed":
+            return j.UNKNOWN, {}  # it says two things
+        state = {"done": j.DONE, "failed": j.FAILED}.get(said.get("outcome"), j.UNKNOWN)
+        try:
+            action = self.journal.get(row)
+        except Exception as exc:  # noqa: BLE001 - it was sent: how it ended must still be said
+            log.error("undo journal: %s", type(exc).__name__)
+            return state, {}
+        if action.klass != j.UNDOABLE:
+            return state, {}
+        found, after = {}, said.get("after")
+        if isinstance(after, bool) or _text(after, MAX_VALUE):
+            found["after"] = after
+        if state == j.DONE and after is True and action.data.get("restore") == "app":
+            if app := launched(action.data.get("target"), said.get("target")):
+                found["target"] = app
+        return state, found
+
+    def _mark(self, line: Line, state: str, found: dict | None = None, error: str = "") -> None:
+        data: dict[str, Any] = dict(found or {})
+        if error.startswith((AX_FOCUS_FAILED, SECURE_FIELD)) and state == j.FAILED:
+            data["again"] = True  # the brain asks and sends it as a new row
+        try:
+            self.journal.mark(line.row, state, **data)
+            line.state = state
+        except Exception as exc:  # noqa: BLE001 - it stays open: "unclear", settled later
+            log.error("undo journal: %s", type(exc).__name__)
+
+    def late_result(self, reply: dict) -> None:
+        """A result that came after a stop or a time-out: the only change it
+        makes is from "unknown" to what the app says happened."""
+        said = reply.get("undo")
+        row = said.get("id") if isinstance(said, dict) else None
+        if not isinstance(row, str) or row not in self.late or self.journal is None:
+            return
+        state, found = self._result(row, reply)
+        if state in (j.DONE, j.FAILED):
+            del self.late[row]
+            with suppress(Exception):
+                self.journal.mark(row, state, **(found if state == j.DONE else {}))
+
+    def finish(self) -> None:
+        """The line is over. One that never went out changed nothing."""
+        line, self.now = self.now, None
+        self._tell(self.orig)
+        if line is not None:
+            self._tell(line.cmd)
+            if line.row is not None and line.state == j.PREPARED:
+                self._mark(line, j.FAILED)
+
+    # -- putting it back
+
+    def engine(self) -> UndoEngine:
+        return UndoEngine(self.journal, {"ui": self, "file": FileActions(self.journal, []), "task": TaskHandler()})
+
+    async def _restore(self, action: j.Action, expect: Any, value: Any) -> dict:
+        d, rid = action.data, uuid.uuid4().hex
+        reply = await self.s.request(
+            "undo:" + rid, "undo.restore", RESTORE_S,
+            id=rid, target=d["target"], kind=d["restore"], expect=expect, value=value,
+        )  # fmt: skip
+        return reply if isinstance(reply, dict) else {}
+
+    async def undo(self, action: j.Action) -> None:
+        """The engine's handler for screen changes."""
+        d = action.data
+        what = d.get("label") or d.get("app") or "It"
+        if "after" not in d or "target" not in d:
+            raise Conflict(f"{what}: its new value isn't known, so it was left as it is.")
+        if d["restore"] == "toggle" and d["after"] == d["before"] or d["after"] == d["before"]:
+            return  # it changed nothing
+        reply = await self._restore(action, d["after"], d["before"])
+        now = reply.get("now")
+        match reply.get("outcome"):
+            case "undone":
+                return
+            case "conflict":
+                raise Conflict(f"{what} changed since.", d["after"], now)
+            case "gone":
+                raise Conflict(f"{what} isn't there any more.", d["after"], None)
+            case "failed" if now is not None and now == d["after"]:
+                raise Conflict(f"{what} would not change back.", d["after"], now)
+        raise RuntimeError("The app didn't say what happened.")
+
+    def touches(self, action: j.Action) -> list[tuple]:
+        """The control it changed; for an app opened, everything in that app."""
+        t = action.data.get("target")
+        if not isinstance(t, dict):
+            return []  # not known: older changes stay
+        app = ("ui", t.get("bundle") or t.get("app") or "")
+        if action.data.get("restore") == "app":
+            return [app]
+        return [(*app, t.get("window", ""), t.get("path", ""), t.get("identifier", ""), t.get("label", ""))]
+
+    async def check(self, action: j.Action) -> str | tuple[str, dict]:
+        """What is really there, after a crash or a silence. Asks the app to
+        put the old value where the old value must already be, so it can
+        change nothing."""
+        d = action.data
+        if "target" not in d or "before" not in d:
+            return j.UNKNOWN
+        if d.get("restore") == "app":
+            if d["target"].get("pid") is None:
+                return j.UNKNOWN  # nobody knows which copy it opened
+            reply = await self._restore(action, True, True)
+            if reply.get("outcome") == "undone":
+                return j.DONE  # that very process still runs
+            return j.FAILED if reply.get("outcome") == "gone" and reply.get("now") is False else j.UNKNOWN
+        if d.get("restore") not in ("text", "toggle", "choice"):
+            return j.UNKNOWN
+        reply = await self._restore(action, d["before"], d["before"])
+        now = reply.get("now")
+        if reply.get("outcome") == "undone":
+            return j.FAILED  # the old value is there: it did not happen, or it was put back
+        if reply.get("outcome") != "conflict" or not isinstance(now, (str, bool)):
+            return j.UNKNOWN
+        if "after" in d:
+            return j.DONE if now == d["after"] else j.UNKNOWN
+        text = d.get("text")
+        ours = (
+            isinstance(now, bool)
+            if d["restore"] == "toggle"
+            else bool(text) and isinstance(now, str) and (now == text or now.replace(text, "", 1) == d["before"])
+        )
+        return (j.DONE, {"after": now}) if ours else j.UNKNOWN
+
+    async def run(self, scope: str, task: str | None = None) -> str:
+        """undo.request: stop what runs, undo, report. Uses no AI. Returns
+        the sentence for the user."""
+        s, report = self.s, None
+        if self.journal is not None:
+            await s.label("Working")
+            try:
+                with acting():
+                    engine = self.engine()
+                    report = await (engine.undo_last() if scope == "last" and not task else engine.undo_task(task))
+            except AgentActing as exc:
+                await s.emit("error", code="busy_agent", message=str(exc))
+            finally:
+                await s.label("Listening")
+        if report is None:
+            await s.emit("undo.report", task=task or "none", undone=0, stopped=False, rows=[])
+            return "There is nothing of mine to undo."
+        rows = [{k: v for k, v in r.__dict__.items() if v is not None and v != ""} for r in report.rows]
+        await s.emit("undo.report", task=report.task, undone=report.undone, stopped=report.stopped, rows=rows)
+        await self.show(report.task)
+        return self.said(report)
+
+    @staticmethod
+    def said(report) -> str:
+        n = report.undone
+        text = f"Undid {n} change{'' if n == 1 else 's'}. " if n else ""
+        left = [r for r in report.rows if r.outcome != j.UNDONE]
+        final = sum(r.outcome == NOT_POSSIBLE for r in left)
+        if len(left) == 1:
+            text += left[0].reason or "One change could not be put back."
+        elif left:
+            text += f"{len(left)} were left as they are" + (f", {final} because they can't be undone" if final else "")
+            text += f". The newest: {left[0].reason}" if left[0].reason else "."
+        return text.strip() or "There is nothing left to undo there."
+
+    async def too_old(self) -> bool:
+        """A spoken "undo" long after the last change probably means
+        something else: say what it would undo, and ask."""
+        action = self.journal.last_change() if self.journal is not None else None
+        if action is None or action.klass != j.UNDOABLE or time.time() - action.created < OLD_S:
+            return False
+        key = uuid.uuid4().hex
+        when = time.strftime("%d %b, %H:%M", time.localtime(action.created))
+        yes = await self.s.request(
+            key,
+            "confirm.request",
+            60,
+            confirm_id=key,
+            cmd_id=None,
+            summary=f"Undo this from {when}? {receipt.describe(action)}",
+            countdown_s=60,
+            action_class=j.UNDOABLE,
+        )
+        return yes is not True
+
+    def newest_is_in(self, app: str) -> bool:
+        action = self.journal.last_undoable() if self.journal is not None else None
+        return action is not None and bool(app) and str(action.data.get("app", "")).casefold() == app.casefold()
+
+    async def demo(self) -> None:
+        """demo.start: each step as a sentence, then the receipt and the undo."""
+        from ..undo.demo import demo
+
+        s = self.s
+        if self.journal is None:
+            raise RuntimeError("the undo history can't be saved")
+        task = None
+        async for step, detail in demo(self.journal):
+            match step:
+                case "made":
+                    await s.emit("say", text="Here is a sample folder with 12 mixed files.")
+                case "plan":
+                    await s.emit("say", text=str(detail))
+                case "moved":
+                    await s.emit("say", text=f"Moved {detail} files. Now I undo everything.")
+                case "receipt":
+                    task = detail.task
+                case "undone":
+                    n, exact = detail["undone"], detail["exact"]
+                    await s.emit("undo.report", task=task or "none", undone=n, stopped=not exact, rows=[])
+                    await self.show(task)
+                    end = "Every file is back exactly as it was." if exact else "Not everything went back."
+                    await s.emit("say", text=f"Undid {n} changes. {end}")
+
+    def keep(self, task: str) -> None:
+        if self.journal is not None:
+            self.engine().keep(task)

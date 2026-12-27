@@ -36,6 +36,7 @@ from ..typed_text import remember as remember_typed
 from ..typed_text import scrub as scrub_typed
 from ..elements import ElementStore
 from ..types import Frame
+from ..undo import phrases
 
 # The task path: the safety gate's rules, the planner loop, the speech and
 # model HTTP clients, image decoding. A session answers session.created
@@ -70,6 +71,38 @@ TASK_PATH = frozenset(
     }
 )
 _task_path_loaded = False
+
+
+class NoUndo:
+    """A session without undo: everything runs as it did before."""
+
+    wanted = on = direct = False
+    journal = None
+
+    async def recorded(self, run, request, **_):
+        return await run()
+
+    def counted(self, decider, _spec):
+        return decider
+
+    def count(self, *_):
+        pass
+
+    def late_result(self, _reply):
+        pass
+
+    def keep(self, _task):
+        raise ValueError("undo needs the capability undo")
+
+    async def show(self, _task):
+        raise ValueError("undo needs the capability undo")
+
+
+def _task_name(d) -> str:
+    task = d["task"]
+    if not isinstance(task, str) or not task:
+        raise ValueError("invalid task")
+    return task
 
 
 def load_task_modules() -> None:
@@ -112,7 +145,9 @@ HEADER = struct.Struct(">BdI")
 # Session.emit scrubs these events whole, and these fields of any other
 # event; everything else (computer.commands, say, transcripts, frames) goes
 # to the client as it is.
-_SCRUBBED_KINDS = frozenset({"error", "task.updated", "computer.label.updated", "live.state"})
+_SCRUBBED_KINDS = frozenset(
+    {"error", "task.updated", "computer.label.updated", "live.state", "receipt.show", "undo.recover"}
+)
 _SCRUBBED_FIELDS = frozenset({"error", "status", "task", "log"})
 OVERLAY_CHARS = 40  # the app's overlay label (CompanionNotice.limit)
 ACTION_TIMES_KEPT = 200
@@ -390,7 +425,7 @@ MAX_TALK_S = 120
 
 
 class Session:
-    def __init__(self, cfg, ws=None, task_ids=None, defer_task_path=False):
+    def __init__(self, cfg, ws=None, task_ids=None, defer_task_path=False, undo=None):
         # defer_task_path: the brain's WebSocket sessions (Hub), whose create
         # loads the task path once it answered. Any other session loads it now.
         if not defer_task_path:
@@ -478,6 +513,13 @@ class Session:
         # Live start attempts so far: a late stop of an older Live reports its
         # end only when no newer attempt came since (live_stop, public #1374).
         self.live_starts = 0
+        # Undo and receipts (server/undoing.py), for a client with capability
+        # `undo`. `undo`: the brain's one journal (undo/service.py).
+        self.undo_service = undo
+        self.undo = NoUndo()
+        self.greeting = None
+        self.end_status = None  # how the last planned run ended (RunResult.status)
+        self.undo_job = None  # an undo in progress is self.job too
         # Set from session.create: the app the client aims input at, if any.
         self.target_app = None
         # What the client's frames show: "screen" (the whole display, the
@@ -556,7 +598,7 @@ class Session:
 
             self.telemetry = Telemetry(cfg.runs_dir, self.clock, session_id=self.id)
 
-    async def emit(self, kind, **data):
+    async def emit(self, kind, /, **data):
         if self.ws is not None:
             # Errors, task records, the status label and live state: no key
             # reaches the client. Only those: computer.commands carries the
@@ -621,7 +663,7 @@ class Session:
             if brain is not None:
                 brain.cfg.max_seconds += loop.time() - asked_at  # this task's brain only
 
-    async def request(self, key, kind, timeout, **data):
+    async def request(self, key, kind, timeout, /, **data):
         future = self.pending[key] = asyncio.get_running_loop().create_future()
         try:
             await self.emit(kind, **data)
@@ -725,6 +767,11 @@ class Session:
                 self.require_key(self.cfg.provider)
             except MissingKey as exc:
                 startup["missing_key_env"] = exc.env
+        if "undo" in self.capabilities and self.undo_service is not None and not self.local:
+            from .undoing import SessionUndo
+
+            self.undo = SessionUndo(self, self.undo_service)
+            await self.undo.start()
         await self.emit(
             "session.created",
             **startup,
@@ -744,12 +791,16 @@ class Session:
             **({"routines": True} if "routines" in self.capabilities else {}),
             **({"drive_ask": True} if "drive.ask" in self.capabilities else {}),
             **({"target_switch": True} if "target.switch" in self.capabilities else {}),
+            **({"undo": True} if self.undo.wanted else {}),
             **({"owner_proof": self.owner_proof} if self.owner_proof else {}),
         )
         await self.emit("computer.label.updated", label=self.status)
         # Answered: the app starts its screen capture now, and the task path
         # loads meanwhile, before this session reads its next message.
         load_task_modules()
+        if self.undo.wanted:
+            # Its own task: it asks the app what it sees, and this one has to read the answers.
+            self.greeting = asyncio.create_task(self.undo.greet())
         # Nothing warms here (start_warming). The app checks the companies
         # session.created names against the ones the user accepted, and closes
         # the session when one is new: a model server connection now would
@@ -1205,13 +1256,32 @@ class Session:
                     current = getattr(self, "cmd_id", None)
                     if current is not None and isinstance(r, dict) and r.get("cmd_id") == current:
                         self.resolve(current, r)
+                    if isinstance(r, dict):
+                        self.undo.late_result(r)
             case "confirm.reply":
                 if d["confirm_id"] != getattr(self, "cmd_id", None):
+                    if self.undo.wanted and d["confirm_id"] in self.pending:
+                        # Anything but a click or a key counts as voice.
+                        by = d.get("by")
+                        self.undo.confirm_by[d["confirm_id"]] = by if by in ("click", "key") else "voice"
                     self.resolve(d["confirm_id"], d["approved"] is True)
             case "drive.reply":
                 # Only the one open Drive ask: a stray or replayed reply answers nothing.
                 if self.drive_open is not None and d["request_id"] == self.drive_open:
                     self.resolve(self.drive_open, d["approved"] is True)
+            case "undo.prepared" | "undo.restored":
+                self.resolve("undo:" + str(d["id"]), d)
+            case "undo.request":
+                scope, task = d["scope"], d.get("task")
+                if scope not in ("last", "task") or not isinstance(task, (str, type(None))):
+                    raise ValueError("invalid undo request")
+                await self.start_undo(scope, task)
+            case "undo.keep":
+                self.undo.keep(_task_name(d))
+            case "receipt.get":
+                await self.undo.show(_task_name(d))
+            case "demo.start":
+                await self.start_demo()
             case "computer.input.nack":
                 await self.stop()
                 if d.get("scope") == "escape":
@@ -1374,6 +1444,7 @@ class Session:
         sink = WireSink(self, scripted=planning and scripted(spec), provider=model.name if model else spec)
         sync_held(sink.held, self.state.get("held", []))
         guide = self.mode == "guide"
+        decision = self.undo.counted(decision, decider or cfg.decider)
         b = SessionBrain(
             provider=model or get_provider(spec, cfg),
             decider=decision,
@@ -1401,6 +1472,7 @@ class Session:
                 guide=guide,
                 platform=self.platform,
                 app_client=not self.local,
+                files=planning and model is None and self.undo.on,
                 background=self.mode == "background",
                 private_drive=self.mode == "drive" and self.capture_mode == "app" and bool(self.target_app),
                 # Drawing is a client feature: only a client that says it
@@ -1508,6 +1580,8 @@ class Session:
         delegation and MCP clients are still refused (they watch or poll the
         task they asked for), and so are instant commands and routines (they
         run as themselves, now or never)."""
+        if user and key is None and provider is None and self.undo.wanted and (said := phrases.match(text)):
+            return await self.undo_words(said, text, mode, decider)
         if (
             user
             and key is None
@@ -1572,7 +1646,7 @@ class Session:
         self.current = t.id
         if not routine and user and self.private_capture and "routines" in self.capabilities and not b.cfg.guide:
             b.recording = Recording(t.title, self.target_app)
-        self.job = asyncio.create_task(self.plan(b, t, routine))
+        self.job = self.recorded_job(lambda: self.plan(b, t, routine), text, user=user, key=str(t.id))
         return self.describe(t)
 
     async def start_list(self, listed, mode=None, provider=None, decider=None, user=False):
@@ -1848,6 +1922,7 @@ class Session:
         """`logged`: task_start is already in the run log (an instant open
         that goes on as a planner task, run_instant)."""
         candidate = None
+        self.end_status = None
         try:
             if not logged:
                 self._log_task_start(t.id)
@@ -1881,6 +1956,7 @@ class Session:
                     await self.end_drive_grant(b)
                 if result.status == "done":
                     await self.front_after_open_only(b, result)
+            self.end_status = result.status
             if self.list is not None and any(e[0] == t.id for e in self.list[1]):
                 self.ends[t.id] = result.status  # read by list_status
             if b.cfg.guide:
@@ -2203,7 +2279,9 @@ class Session:
         self.stopped.discard(t.id)
         self.asked.discard(t.id)
         self.current = t.id
-        self.job = asyncio.create_task(self.run_instant(t, intent, decider))
+        self.job = self.recorded_job(
+            lambda: self.run_instant(t, intent, decider), text, user=user, direct=user, key=str(t.id)
+        )
         return self.describe(t)
 
     async def pointer_px(self, frame):
@@ -2370,6 +2448,7 @@ class Session:
                 self._log_instant(intent.kind, status, b.timings if b else ())
         if handoff is not None:
             # The same task goes on, planned (instant_fallback); plan() ends it.
+            self.undo.direct = False  # its lines are the model's from here on
             await self.plan(handoff, t, logged=True)
             return
         self.tasks.done(t.id)
@@ -2590,7 +2669,7 @@ class Session:
                 return [self.held_message()]
             await self.fresh()
             try:
-                return await self.brain().raw(lines)
+                return await self.undo.recorded(lambda: self.brain().raw(lines), "Live", user=False, show=False)
             finally:
                 await self.label("Listening")
 
@@ -2632,8 +2711,90 @@ class Session:
                     await self.emit("error", code="insert", message="Insert did not run")
                 await self.label("Listening")
 
-        self.job = asyncio.create_task(run())
+        self.job = self.recorded_job(run, "Insert the answer", user=True, direct=True)
         return self.job
+
+    def recorded_job(self, run, request, *, user, direct=False, key=None):
+        """The session job for `run`, with its journal entry and receipt for
+        a client with undo (server/undoing.py)."""
+        if not self.undo.wanted:
+            return asyncio.create_task(run())
+        return asyncio.create_task(self.undo.recorded(run, request, user=user, direct=direct, key=key))
+
+    async def start_undo(self, scope, task=None, *, ask_if_old=False, say=False):
+        """Undo without AI. A running task is stopped first: what it did so
+        far is undone with it. A second request while one runs is dropped."""
+        if not self.undo.wanted:
+            raise ValueError("undo needs the capability undo")
+        if self.undo_job is not None and not self.undo_job.done():
+            await self.emit("error", code="undo_busy", message="Still undoing. One moment.")
+            return None
+        if self.job is not None and not self.job.done() or self.acting or self.list_job is not None:
+            await self.stop()
+
+        async def run():
+            try:
+                if ask_if_old and await self.undo.too_old():
+                    text = "Nothing was undone."
+                else:
+                    text = await self.undo.run(scope, task)
+                if say:
+                    await self.emit("say", text=text)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # the journal knows what is open; the next undo or start settles it
+                log(f"undo failed: {error_text(exc)}")
+                await self.emit("error", code="undo", message=f"Undo stopped: {error_text(exc)}"[:300])
+            finally:
+                await self.label("Listening")
+
+        self.job = self.undo_job = asyncio.create_task(run())
+        return self.job
+
+    async def undo_words(self, said, text, mode=None, decider=None):
+        """ "undo", "undo everything", "show receipt" ... said or typed."""
+        if said.what == "receipt":
+            task = self.undo.journal.newest_task() if self.undo.journal is not None else None
+            if task is None:
+                await self.emit("say", text="There is no receipt yet.")
+            else:
+                await self.undo.show(task)
+            return None
+        if said.what == "app":
+            front = self.target_app or self.state.get("frontmost_app")
+            app = said.app or (front if isinstance(front, str) else "")
+            if not self.undo.newest_is_in(app):
+                # Not ours: the user means the app's own undo, Cmd or Ctrl+Z.
+                if said.app and app.casefold() != str(front or "").casefold():
+                    await self.emit("say", text=f"I changed nothing in {app}. Bring it to the front to undo there.")
+                    return None
+                self.idle()
+                self.validate_mode(mode or self.mode)
+                intent = instant.match("undo", now=self.clock.now(), platform=self.platform, app=front)
+                return self.start_instant(text, intent, mode, decider, user=True)
+        await self.start_undo("task" if said.what == "task" else "last", ask_if_old=True, say=True)
+        return None
+
+    async def start_demo(self):
+        """The one-minute demo (undo/demo.py): its own sample folder, no AI,
+        no network, no permissions."""
+        if not self.undo.wanted:
+            raise ValueError("the demo needs the capability undo")
+        self.idle()
+
+        async def run():
+            try:
+                await self.label("Working")
+                await self.undo.demo()
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                log(f"demo failed: {error_text(exc)}")
+                await self.emit("error", code="demo", message=f"The demo stopped: {error_text(exc)}"[:300])
+            finally:
+                await self.label("Listening")
+
+        self.job = asyncio.create_task(run())
 
     async def stop(self, notify=True, wait=None):
         """: at most that many seconds for the cancelled jobs (brain
@@ -2717,6 +2878,10 @@ class Session:
             if self.capture:
                 cleanup.callback(self.capture.stop)
             cleanup.push_async_callback(self.live_stop, notify=False)
+            if self.greeting and not self.greeting.done():
+                self.greeting.cancel()
+                with suppress(asyncio.CancelledError):
+                    await self.greeting
             if self.warming and not self.warming.done():
                 self.warming.cancel()  # a half-started app-server is closed by shared_client
                 with suppress(asyncio.CancelledError):
@@ -2803,7 +2968,7 @@ class Session:
                     await self.fresh()
                     return await self.brain().raw(args["lines"])
 
-                self.job = asyncio.create_task(act())
+                self.job = self.recorded_job(act, "Direct commands from another program", user=False)
                 try:
                     return await self.job
                 except asyncio.CancelledError:

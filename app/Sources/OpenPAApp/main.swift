@@ -105,6 +105,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             self.show("disclosure")
         }
 
+        state.receipts.show = { [weak self] in self?.receiptPanel.show() }
+        state.receipts.hide = { [weak self] in self?.receiptPanel.hide() }
         state.runOnboarding = { [weak self] in self?.rerunOnboarding() }
         // Drive: an ask closes the box and gives the keyboard back (AppState.returnFocus)
         // to the last app other than Open PA that became active.
@@ -416,12 +418,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             }
             m.addItem(.separator())
         }
+        UndoMenu.items(state.receipts, target: self, showReceipt: #selector(showReceipt), undoLast: #selector(undoLast),
+                       undoEverything: #selector(undoEverything), demo: #selector(startUndoDemo)).forEach(m.addItem)
         let settings = NSMenuItem(title: "Settings…", action: #selector(openSettingsWindow), keyEquivalent: ",")
         settings.target = self
         m.addItem(settings)
         m.addItem(withTitle: "Quit Open PA", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         return m
     }
+
+    lazy var receiptPanel = ReceiptPanel(state.receipts)
+    @objc func showReceipt() { receiptPanel.show(key: true) }
+    @objc func undoLast() { state.receipts.undoLast(); receiptPanel.show() }
+    @objc func undoEverything() { state.receipts.undoEverything(); receiptPanel.show() }
+    @objc func startUndoDemo() { state.receipts.startDemo() }
 
     @objc func openSettingsWindow() { show("settings") }
 

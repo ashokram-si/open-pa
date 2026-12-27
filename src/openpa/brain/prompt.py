@@ -251,6 +251,18 @@ def _guide_prompt(platform: str, draw: bool = True) -> str:
     return prompt.replace("things on their Mac", f"things on their {PLATFORM_NAMES[platform]} computer")
 
 
+FILE_PROMPT = """
+
+Files: these lines work directly on files, with no clicking. Paths are always quoted and start with ~/ or are full paths:
+mkdir "~/Downloads/New folder"
+move "~/Downloads/a.pdf" "~/Downloads/New folder/a.pdf"
+rename "~/Downloads/a.pdf" "b.pdf"
+copy "~/Downloads/a.pdf" "~/Downloads/a copy.pdf"
+trash "~/Downloads/a.pdf"
+tidy "~/Downloads" by type   (sorts the files of one folder into folders by type or by month; use it for "tidy", "sort", "clean up")
+They work only in folders the user named, never overwrite, and can be undone. There is no way to read, list or permanently delete files: use what the user or the screen says. After the last one works, write done."""
+
+
 def system_prompt(
     space: str = "pixels",
     *,
@@ -262,6 +274,7 @@ def system_prompt(
     app_client: bool = False,
     draw: bool = True,
     draw_visible: bool = False,
+    files: bool = False,
 ) -> str:
     """The planner prompt in the coordinate space the model writes.
 
@@ -280,6 +293,7 @@ def system_prompt(
     the v1 Guide prompt and no drawing section.
     draw_visible: the drawings are in the screenshots (capability
     `draw.visible`): the prompt says which marks are the model's own.
+    files: the brain runs file commands for this client (capability `undo`).
     """
     platform = resolve_platform(platform)
     prompt = _guide_prompt(platform, draw) if guide else _platform_prompt(platform)
@@ -298,7 +312,14 @@ def system_prompt(
         el = (GUIDE_ELEMENT_PROMPT + (DRAW_ELEMENT_PROMPT if draw else "")) if elements else ""
         return prompt + el + seen + _language_hint(language)
     el = (ELEMENT_PROMPT + (DRAW_ELEMENT_PROMPT if draw else "")) if elements else ""
-    return prompt + el + (POINT_PROMPT if pointer else "") + seen + _language_hint(language)
+    return (
+        prompt
+        + el
+        + (POINT_PROMPT if pointer else "")
+        + (FILE_PROMPT if files else "")
+        + seen
+        + _language_hint(language)
+    )
 
 
 def build_context(

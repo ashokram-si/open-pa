@@ -1,0 +1,128 @@
+"""The brain's one journal: opened, checked, expired and set aside here.
+
+It is opened when the first app that supports undo connects, so a brain that
+serves only older clients writes nothing new.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import re
+import sqlite3
+import threading
+import time
+from pathlib import Path
+
+from ..datadir import UNDO_FILE as FILE_NAME
+from ..private_dir import ensure_private_dir
+from ..redact import MAX_SCAN, redact_value
+from ..typed_text import holds_secret
+from .journal import Journal, JournalTampered
+
+LOCK_NAME = "undo.lock"
+log = logging.getLogger("openpa.undo")
+
+# "password: hunter2", "my PIN is 1234": a value the key shapes do not know.
+SAID_SECRET = re.compile(
+    r"\b(?:passwords?|passcode|passphrase|pin|cvv|cvc|secret|recovery code|one.time code|otp)\b\s*(?:is\b|=|:)\s*\S",
+    re.I,
+)
+
+
+def is_secret(text: str) -> bool:
+    """`text` must never reach the disk."""
+    if holds_secret(text) or SAID_SECRET.search(text):
+        return True
+    # Pieces overlap, so a key across a cut is seen whole in one of them.
+    step = MAX_SCAN - 4096
+    return any(
+        redact_value(piece) != piece for piece in (text[i : i + MAX_SCAN] for i in range(0, max(len(text), 1), step))
+    )
+
+
+class UndoService:
+    def __init__(self, data_dir: str | os.PathLike | None):
+        self.folder = Path(data_dir or "~/.openpa").expanduser()
+        self.journal: Journal | None = None
+        self.notice = ""  # told to the user once: the history was set aside, or can't be kept
+        self.active: set[str] = set()  # tasks running now, never "cut off"
+        self._opened = False
+        self._lock = threading.Lock()
+        self._held: int | None = None
+
+    def open(self) -> Journal | None:
+        """The journal, opened on the first call. None: it can't be kept, and
+        every change asks first. Never raises. Call it off the event loop."""
+        with self._lock:
+            if not self._opened:
+                self._opened = True
+                try:
+                    self._open()
+                except Exception as exc:  # noqa: BLE001 - no journal is a state the gate handles
+                    log.error("undo journal: %s", type(exc).__name__)
+                    self.journal = None
+                    self.notice = (
+                        f"The undo history can't be saved ({type(exc).__name__}), so nothing can be undone. "
+                        "Every change asks you first."
+                    )
+            return self.journal
+
+    def _open(self) -> None:
+        ensure_private_dir(self.folder, str(self.folder))
+        self._held = _try_hold(self.folder / LOCK_NAME)
+        path = self.folder / FILE_NAME
+        journal = None
+        try:
+            journal = Journal(path, is_secret)
+            journal.verify()
+            journal.expire()
+        except (JournalTampered, sqlite3.DatabaseError, ValueError, KeyError) as exc:
+            if isinstance(exc, sqlite3.OperationalError) and not isinstance(exc, JournalTampered):
+                raise  # locked, full or read-only: the history itself is fine
+            if journal is not None:
+                journal.close()
+            aside = self._set_aside(path)
+            self.notice = (
+                "The undo history was changed or damaged outside Open PA, so it isn't used. "
+                f"It was kept as {aside.name} in {self.folder}. Earlier tasks can't be undone."
+            )
+            journal = Journal(path, is_secret)
+        self.journal = journal
+
+    def _set_aside(self, path: Path) -> Path:
+        aside = path.with_name(f"undo-damaged-{time.strftime('%Y%m%d-%H%M%S')}-{time.time_ns() % 1000:03d}.sqlite")
+        for end in ("", "-wal", "-shm"):
+            part = path.with_name(path.name + end)
+            if part.exists():
+                os.replace(part, aside.with_name(aside.name + end))
+        return aside
+
+    @property
+    def recovers(self) -> bool:
+        """Only one brain at a time may call another run's tasks cut off."""
+        return self._held is not None
+
+    def take_notice(self) -> str:
+        text, self.notice = self.notice, ""
+        return text
+
+    def close(self) -> None:
+        with self._lock:
+            if self.journal is not None:
+                self.journal.close()
+                self.journal = None
+            if self._held is not None:
+                os.close(self._held)
+                self._held = None
+            self._opened = False
+
+
+def _try_hold(path: Path) -> int | None:
+    from ..safety.acting import _try_lock
+
+    fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
+    if _try_lock(fd):
+        return fd
+    os.close(fd)
+    return None

@@ -131,11 +131,21 @@ def _rules(verb: str, args: Mapping[str, Any], facts: Facts) -> str:
     if verb in LOOK:
         return NO_EFFECT
     if verb == "open":
+        text = str(args.get("text", "")).strip()
+        if re.match(r"https?://", text, re.I):
+            # Shows a page, as pressing a link does. Its words count as a label.
+            return FINAL if FINAL_WORDS.search(re.sub(r"[_%+-]", " ", text)) else NO_EFFECT
+        if args.get("folder"):  # the brain looked: it is a folder, not a program
+            return NO_EFFECT
         return {True: NO_EFFECT, False: UNDOABLE}.get(facts.was_running, UNSURE)
     if verb in ("type", "el_type"):
         return stricter(_edit(facts), _return(facts) if re.search(r"[\r\n]", str(args.get("text", ""))) else NO_EFFECT)
     if verb == "press":
         return _keys(args, facts)
+    if verb == "hold" and str(args.get("key") or "mouse") != "mouse":
+        key = str(args["key"]).lower()
+        # Shift or Cmd alone does nothing; the key pressed with it is checked with it.
+        return NO_EFFECT if key in MODS else _keys({"keys": [key]}, facts)
     if verb in ("click", "double", "el_press"):
         if verb != "el_press" and args.get("button", "left") == "right":
             return NO_EFFECT  # a context menu; choosing from it is its own action

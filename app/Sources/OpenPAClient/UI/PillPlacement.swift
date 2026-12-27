@@ -49,8 +49,10 @@ enum PillPlacement {
         guard area.width > 0, area.height > 0 else { return CGPoint(x: v.midX, y: v.midY) }
         let hw = size.width / 2, hh = size.height / 2
         let x = size.width >= area.width ? area.maxX - hw : min(max(c.x, area.minX + hw), area.maxX - hw)
-        var y = c.y + drop
-        if y + hh > area.maxY { y = c.y - drop }
+        // A card taller than the pill hangs from where the pill would start.
+        let hang = drop + max(0, hh - defaultSize.height / 2)
+        var y = c.y + hang
+        if y + hh > area.maxY { y = c.y - hang }
         y = size.height >= area.height ? area.minY + hh : min(max(y, area.minY + hh), area.maxY - hh)
         return CGPoint(x: x, y: y)
     }

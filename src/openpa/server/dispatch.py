@@ -22,6 +22,7 @@ from ..clock import ActionTiming
 from ..commands import (
     COORD_VERBS,
     ELEMENT_REF_VERBS,
+    FILE_VERBS,
     GUIDE_VERBS,
     MAX_ACT_LINES,
     MUTATING,
@@ -36,7 +37,9 @@ from ..elements import _clean_text
 from ..platforms import resolve_platform
 from ..act.keys import normalize_key
 from ..safety.gate import MODIFIER_KEYS, SafetyGate, _unside
+from ..undo.journal import UNDOABLE, UNKNOWN
 from ..tasks.routines import Recording
+from . import file_commands
 
 
 def target(cmd, frame):
@@ -188,6 +191,23 @@ class WireGate(SafetyGate):
     def mouse_held(self, held=()):
         return super().mouse_held(set(held) | self.reported_held())
 
+    @property
+    def undo(self):
+        """The session's undo (server/undoing.py), or None where it is off."""
+        undo = getattr(self.s, "undo", None)
+        return undo if undo is not None and undo.on else None
+
+    async def risk(self, cmd, frame, context, under="", targets=()):
+        undo = self.undo
+        if undo is not None and undo.may_wait(cmd, targets):
+            # Worth holding the hosted question back: once the app has read
+            # the old value, a line that can be put back needs no opinion.
+            # The rules, denies and floors around this still apply.
+            t0 = time.perf_counter()
+            if await undo.class_of(cmd) == UNDOABLE:
+                return 0.0, (time.perf_counter() - t0) * 1000, "can be undone"
+        return await super().risk(cmd, frame, context, under, targets)
+
     asked_cmd = None  # the last command the user was asked about
 
     async def ask(self, cmd, verdict):
@@ -220,13 +240,19 @@ class WireGate(SafetyGate):
                 cmd_id=s.cmd_id,
                 summary=what + (" (held: " + ", ".join(sorted(self.held)) + ")" if self.held else ""),
                 countdown_s=60,
+                **(self.undo.fields(cmd, s.cmd_id) if self.undo else {}),
             )
         await s.label("Working")
+        if self.undo:
+            by = self.undo.confirm_by.pop(key, None)
+            return approved is True and await self.undo.approve(s.cmd_id, by)
         return approved is True
 
     async def finalize(self, cmd, v):
         v = self.in_order_verdict(cmd, v)
         s = self.s
+        if self.undo:
+            v = self.undo.tighten(s.cmd_id, v)
         await s.emit(
             "computer.safety.finished",
             cmd_id=s.cmd_id,
@@ -423,41 +449,9 @@ class WireSink(Executor):
             return ExecResult(cmd, error="stale_target")
         if cmd.verb == "inspect":
             await s.emit("ink.draw", shape="rect", params=cmd.args, color="#4285ff", ttl_ms=1200)
-        item = dict(
-            cmd_id=s.cmd_id,
-            line=cmd.raw,  # a bare domain is its link already (as_sent)
-            seq=frame.seq,
-            frame_seq=frame.seq,
-            mode=mode,
-        )
-        if self.drive_task is not None:
-            item["task_id"] = self.drive_task[0]  # the app runs a Drive line only for the task it allowed
-        if point := target(cmd, frame):
-            item["target"] = point
-        if cmd.verb == "open" and s.mode == "background" and getattr(s, "activate_open", False):
-            # The final step of a task that is only opening an app
-            # (Session.run_instant): bring it forward once (docs/PROTOCOL.md).
-            item["activate"] = True
-        if cmd.verb == "copy":
-            # The picture is cut from the frame the model looked at, so it is
-            # exactly what it asked for and nothing the client did not send.
-            image = crop_png(frame, cmd.args)
-            if image is None:
-                return ExecResult(cmd, error="bad_command: nothing to copy in that region")
-            item["image"] = image
-        if cmd.verb in ELEMENT_REF_VERBS:
-            if cmd.args.get("table") is None:
-                return ExecResult(cmd, error="no element table")
-            # The client resolves #N in this table and re-reads the element.
-            item["element"] = dict(table=cmd.args["table"], n=cmd.args["el"])
-            if cmd.args.get("ax_only"):
-                # The line took the gate's fast path: no click or keys at the
-                # element's centre if AX focus fails (ax_focus_failed).
-                item["ax_only"] = True
-        if cmd.args.get("confirmed"):
-            # The user said yes to this line: the client types into a
-            # password field only then.
-            item["confirmed"] = True
+        item = self.item(cmd, frame)
+        if isinstance(item, ExecResult):
+            return item
         decided = s.clock.now()
         await s.label("Working")
         if self.stopping():
@@ -467,8 +461,30 @@ class WireSink(Executor):
             # A hold can arrive during the gate, confirmation or label. Even
             # after recovery this line still belongs to its pre-hold frame.
             return ExecResult(cmd, error=s.held_message())
+        undo = s.undo if getattr(s, "undo", None) is not None and s.undo.on else None
+        if undo is not None:
+            if why := await undo.ready(s.cmd_id):
+                # What the user said yes to is not what is there now.
+                return ExecResult(cmd, error="stale_target" if why == "changed" else f"denied: {why}")
+            if self.stopping():
+                return ExecResult(cmd, error=STOPPED_BEFORE_SEND)
+            if not undo.started(s.cmd_id):
+                return ExecResult(cmd, error="undo_history: this action could not be saved, so it was not done")
+            if (line := undo.line(s.cmd_id)) is not None and line.row is not None:
+                item["journal_id"] = line.row
         s.sent_cmd_id = s.cmd_id
-        reply = await s.request(s.cmd_id, "computer.commands", 30, cmds=[item])
+        try:
+            reply = await s.request(s.cmd_id, "computer.commands", 30, cmds=[item])
+        except BaseException:
+            if undo is not None:
+                undo.settle(s.cmd_id, None)  # it may have run
+            raise
+        if undo is not None:
+            code = reply.get("error") if isinstance(reply, dict) else None
+            nothing = isinstance(code, str) and self.did_nothing(code, cmd)
+            state = undo.settle(s.cmd_id, reply, nothing)
+            if state == UNKNOWN and not (isinstance(reply, dict) and reply.get("ok") is True) and not nothing:
+                return ExecResult(cmd, error=NO_ACKNOWLEDGEMENT)  # never tried again on a guess
         if reply is None:
             # Sent, and the app never answered: it may have run. The planner is
             # told that, not "it failed", so it checks the screen instead of
@@ -531,6 +547,54 @@ class WireSink(Executor):
             self.opened(result)
         return result
 
+    def did_nothing(self, error, cmd):
+        """A refusal the client gives before it touches anything."""
+        code = error_code(error)
+        if code == "stale_target" and in_parts(cmd):
+            return False  # part of it may have gone out before the place changed
+        return code in REFUSED_FIRST or bool(posted_nothing(error, cmd, self.s))
+
+    def item(self, cmd, frame, image=True):
+        """The line as the client gets it (WireCommand), or an ExecResult that
+        says why it can't be built. `image=False`: only to look at the target."""
+        s, mode = self.s, self.item_mode()
+        item = dict(
+            cmd_id=s.cmd_id,
+            line=cmd.raw,  # a bare domain is its link already (as_sent)
+            seq=frame.seq,
+            frame_seq=frame.seq,
+            mode=mode,
+        )
+        if self.drive_task is not None:
+            item["task_id"] = self.drive_task[0]  # the app runs a Drive line only for the task it allowed
+        if point := target(cmd, frame):
+            item["target"] = point
+        if cmd.verb == "open" and s.mode == "background" and getattr(s, "activate_open", False):
+            # The final step of a task that is only opening an app
+            # (Session.run_instant): bring it forward once (docs/PROTOCOL.md).
+            item["activate"] = True
+        if cmd.verb == "copy" and image:
+            # The picture is cut from the frame the model looked at, so it is
+            # exactly what it asked for and nothing the client did not send.
+            image = crop_png(frame, cmd.args)
+            if image is None:
+                return ExecResult(cmd, error="bad_command: nothing to copy in that region")
+            item["image"] = image
+        if cmd.verb in ELEMENT_REF_VERBS:
+            if cmd.args.get("table") is None:
+                return ExecResult(cmd, error="no element table")
+            # The client resolves #N in this table and re-reads the element.
+            item["element"] = dict(table=cmd.args["table"], n=cmd.args["el"])
+            if cmd.args.get("ax_only"):
+                # The line took the gate's fast path: no click or keys at the
+                # element's centre if AX focus fails (ax_focus_failed).
+                item["ax_only"] = True
+        if cmd.args.get("confirmed"):
+            # The user said yes to this line: the client types into a
+            # password field only then.
+            item["confirmed"] = True
+        return item
+
 
 # Client refusals the planner can work around. Nothing was posted for any of
 # them, so another turn is safe. A safety denial, a failed post or anything
@@ -538,6 +602,13 @@ class WireSink(Executor):
 # the real pointer and keyboard are in play, but DRIVE_RECOVERABLE.
 # What a client's `observed.open` may say an `open` opened (docs/PROTOCOL.md).
 OPEN_KINDS = frozenset({"app", "folder", "url", "draft"})
+
+# Refusals the client gives before it posts anything (docs/PROTOCOL.md): the
+# undo history says "nothing changed" only for these.
+REFUSED_FIRST = frozenset({
+    "stale_target", "secure_field", "ax_focus_failed", "mode_unavailable", "dry_run_only", "guide_mode",
+    "bad_command", "open_not_found", "off_target_app", "open_scheme_refused", "open_invalid_url",
+})  # fmt: skip
 
 RECOVERY_HINTS = {
     "no_target_app": 'no app is receiving input yet. Write open "App name" for the app you need, or click '
@@ -1280,6 +1351,48 @@ class SessionBrain(Brain):
 
     async def _start_retry(self, cmd, frame) -> None:
         await self._start_cmd(cmd, frame)
+        undo = getattr(self.executor.s, "undo", None)
+        if undo is not None and undo.on:  # a send of its own, with its own journal row
+            undo.finish()
+            await undo.prepare(self, cmd, frame)
+
+    async def before_gate(self, cmd, frame) -> None:
+        undo = getattr(self.executor.s, "undo", None)
+        if undo is not None and undo.on and isinstance(self.executor, WireSink):
+            await undo.prepare(self, cmd, frame)
+
+    def sending(self, images: int) -> None:
+        undo = getattr(self.executor.s, "undo", None)
+        if undo is not None and isinstance(self.executor, WireSink):
+            undo.count("provider", self.executor.provider, images)
+
+    async def _file_command(self, cmd, timing, frame, assessment) -> None:
+        """mkdir, move, rename, copy, trash, tidy: run here, not by the app."""
+        if assessment is not None:
+            assessment.cancel()
+        s = self.executor.s
+        await self._start_cmd(cmd, frame)
+        await s.label("Working")
+        ran, text = await file_commands.run(self, cmd)
+        await s.emit("computer.safety.finished", cmd_id=s.cmd_id, withdrawn=True)
+        timing.dispatched_t = self.clock.now()
+        timing.extra.update(verdict="allow", cmd_id=s.cmd_id)
+        line = file_commands.feedback(cmd, ran, text)
+        self.confirmed.append(line)
+        self.feedback.append(line)
+        if ran:
+            self._ran_action = True
+            self._recoveries = 0
+        else:
+            timing.extra["error"] = "file_refused"
+            self._done_summary = None  # a `done` planned before this refusal is not true
+            self._refused_turn = True
+            self.interrupt("command rejected")
+            self._recoveries += 1
+            if self._recoveries >= MAX_RECOVERIES:
+                self.killswitch.trigger(line[:300])
+        self._finish_timing(timing)
+        await self.report(timing)
 
     async def _dispatch(self, cmd, timing, frame, assessment=None, plan=None):
         if await self.asks_drive_first(cmd, timing, frame, assessment):
@@ -1305,12 +1418,20 @@ class SessionBrain(Brain):
             return  # Drive: a name not found never turns into a web page or a download
         if not s.local:
             sync_held(self.executor.held, s.state.get("held", []))
+        if cmd.verb in FILE_VERBS:
+            return await self._file_command(cmd, timing, frame, assessment)
         preview = await self._start_cmd(cmd, frame)
+        undo = getattr(s, "undo", None)
+        undo = undo if undo is not None and undo.on else None
+        if undo is not None:
+            undo.orig = cmd
         try:
             # The risk check already read the planner's line; from here on
             # the line is what the client runs (a bare domain as its link).
             await super()._dispatch(as_sent(cmd, self.link_front()), timing, frame, assessment, plan)
         finally:
+            if undo is not None:
+                undo.finish()
             if preview and s.sent_cmd_id != s.cmd_id:
                 # It showed where it would act but never went out (blocked,
                 # declined, stale target, repeat guard, stopped): the client

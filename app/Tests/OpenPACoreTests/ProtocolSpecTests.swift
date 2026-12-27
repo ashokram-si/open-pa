@@ -59,6 +59,21 @@ import Testing
         "LiveTranscript": { _ = try JSONDecoder().decode(LiveTranscript.self, from: $0) },
         "LiveActivity": { _ = try JSONDecoder().decode(LiveActivity.self, from: $0) },
         "AXQuery": { _ = try JSONDecoder().decode(AXQuery.self, from: $0) },
+        "UndoTarget": { _ = try JSONDecoder().decode(UndoTarget.self, from: $0) },
+        "UndoFacts": { _ = try JSONDecoder().decode(UndoFacts.self, from: $0) },
+        "UndoOutcome": { _ = try JSONDecoder().decode(UndoOutcome.self, from: $0) },
+        "UndoPrepare": { _ = try JSONDecoder().decode(UndoPrepare.self, from: $0) },
+        "UndoPrepared": { _ = try JSONDecoder().decode(UndoPrepared.self, from: $0) },
+        "UndoRestore": { _ = try JSONDecoder().decode(UndoRestore.self, from: $0) },
+        "UndoRestored": { _ = try JSONDecoder().decode(UndoRestored.self, from: $0) },
+        "UndoRequest": { _ = try JSONDecoder().decode(UndoRequest.self, from: $0) },
+        "UndoTaskRef": { _ = try JSONDecoder().decode(UndoTaskRef.self, from: $0) },
+        "UndoReportRow": { _ = try JSONDecoder().decode(UndoReportRow.self, from: $0) },
+        "UndoReport": { _ = try JSONDecoder().decode(UndoReport.self, from: $0) },
+        "ReceiptLine": { _ = try JSONDecoder().decode(ReceiptLine.self, from: $0) },
+        "Receipt": { _ = try JSONDecoder().decode(Receipt.self, from: $0) },
+        "ReceiptShow": { _ = try JSONDecoder().decode(ReceiptShow.self, from: $0) },
+        "UndoRecover": { _ = try JSONDecoder().decode(UndoRecover.self, from: $0) },
     ]
 
     @Test func everySpecExampleDecodesIntoItsSwiftType() throws {

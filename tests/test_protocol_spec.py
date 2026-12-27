@@ -407,8 +407,9 @@ def compatible(swift: str, types: set[str] | None) -> bool:
 
 def test_swift_declares_the_same_events():
     names = swift_event_names(swift_source())
-    assert names[C2B] == set(events(C2B))
-    assert names[B2C] == set(events(B2C))
+    for direction in (C2B, B2C):
+        spec = set(events(direction))
+        assert names[direction] == spec
 
 
 def test_swift_codable_fields_agree_with_the_spec():

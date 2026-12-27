@@ -91,8 +91,8 @@ class UndoEngine:
 
     async def undo_last(self) -> Report | None:
         """Undo the newest change, or say that it can't be undone."""
-        task = self.journal.last_task()
-        return await self._undo(task, 1) if task else None
+        newest = self.journal.last_change()
+        return await self._undo(newest.task, 1) if newest else None
 
     async def undo_task(self, task: str | None = None) -> Report | None:
         task = task or self.journal.last_task()
@@ -175,11 +175,14 @@ class UndoEngine:
             state = real
         return action if state == action.state else self.journal.mark(action.id, state, **found)
 
-    async def recover(self) -> dict[str, list[Action]]:
-        """Run once at start. Returns the interrupted tasks and their actions,
-        so the user can choose to undo or keep each one."""
+    async def recover(self, skip: Callable[[str], bool] = lambda _task: False) -> dict[str, list[Action]]:
+        """Run at start. Returns the interrupted tasks and their actions, so
+        the user can choose to undo or keep each one. `skip`: tasks that are
+        running right now."""
         tasks: dict[str, list[Action]] = {}
         for action in self.journal.unfinished():
+            if skip(action.task):
+                continue
             await self.settle(action)
             tasks.setdefault(action.task, [])
         return {t: self.journal.task(t) for t in tasks}

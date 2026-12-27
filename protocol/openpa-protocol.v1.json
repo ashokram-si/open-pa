@@ -23,7 +23,7 @@
   },
   "x-modes": ["dry-run", "background", "drive", "guide"],
   "x-default-mode": "dry-run",
-  "x-capabilities": ["ax.query", "ax.elements", "live", "voice.out", "draw", "draw.visible", "routines", "say.stream", "drive.ask", "target.switch", "activity.log"],
+  "x-capabilities": ["ax.query", "ax.elements", "live", "voice.out", "draw", "draw.visible", "routines", "say.stream", "drive.ask", "target.switch", "activity.log", "undo"],
   "x-client-errors": ["stale_target", "no_frame_mapping", "no_target_app", "off_target_window", "off_target_element", "file_window_unreachable", "element_disabled", "background_focus", "bad_command", "draw_limit", "draw_secure_field", "draw_paused", "secure_field"],
   "x-observed-via": ["ax-press", "ax-focus", "ax-insert", "ax-value", "ax-confirm", "pid-events", "hid-events", "dry-run", "noop", "overlay"],
   "x-draw": {
@@ -74,9 +74,11 @@
           "session.create", "input.text.append", "input.audio.end", "computer.command.results", "computer.input.nack",
           "task.activate", "task.dismiss", "task.finish", "confirm.reply", "drive.reply", "client.state", "media.frame.meta",
           "live.start", "live.stop", "ax.result", "ax.elements", "memory.set", "answer.insert", "draw.event", "routines.set",
+          "undo.prepared", "undo.restored", "undo.request", "undo.keep", "receipt.get", "demo.start",
           "session.created", "computer.label.updated", "computer.commands", "computer.safety.started",
           "computer.safety.finished", "confirm.request", "drive.request", "drive.answered", "drive.task", "ink.draw", "say", "say.partial", "task.updated", "clock.report", "model.call", "error",
-          "live.state", "live.transcript", "live.activity", "ax.query"
+          "live.state", "live.transcript", "live.activity", "ax.query",
+          "undo.prepare", "undo.restore", "undo.report", "undo.recover", "receipt.show"
         ]},
         "id": {"type": "string", "minLength": 1, "maxLength": 128},
         "session": {"type": ["string", "null"], "maxLength": 128},
@@ -102,6 +104,16 @@
         {"if": {"properties": {"type": {"const": "routines.set"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/RoutinesSet"}}}},
         {"if": {"properties": {"type": {"const": "answer.insert"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/AnswerInsert"}}}},
         {"if": {"properties": {"type": {"const": "draw.event"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/DrawEvent"}}}},
+        {"if": {"properties": {"type": {"const": "undo.prepared"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/UndoPrepared"}}}},
+        {"if": {"properties": {"type": {"const": "undo.restored"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/UndoRestored"}}}},
+        {"if": {"properties": {"type": {"const": "undo.request"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/UndoRequest"}}}},
+        {"if": {"properties": {"type": {"enum": ["undo.keep", "receipt.get"]}}}, "then": {"properties": {"data": {"$ref": "#/$defs/UndoTaskRef"}}}},
+        {"if": {"properties": {"type": {"const": "demo.start"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/Empty"}}}},
+        {"if": {"properties": {"type": {"const": "undo.prepare"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/UndoPrepare"}}}},
+        {"if": {"properties": {"type": {"const": "undo.restore"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/UndoRestore"}}}},
+        {"if": {"properties": {"type": {"const": "undo.report"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/UndoReport"}}}},
+        {"if": {"properties": {"type": {"const": "undo.recover"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/UndoRecover"}}}},
+        {"if": {"properties": {"type": {"const": "receipt.show"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/ReceiptShow"}}}},
         {"if": {"properties": {"type": {"const": "session.created"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/SessionCreated"}}}},
         {"if": {"properties": {"type": {"const": "computer.label.updated"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/LabelUpdated"}}}},
         {"if": {"properties": {"type": {"const": "computer.commands"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/Commands"}}}},
@@ -128,7 +140,7 @@
       "required": ["type", "id", "session", "ts", "data"]
     },
     "Empty": {
-      "x-events": ["input.audio.end", "live.stop"], "x-direction": "client-to-brain",
+      "x-events": ["input.audio.end", "live.stop", "demo.start"], "x-direction": "client-to-brain",
       "type": "object", "additionalProperties": false, "properties": {},
       "examples": [{}]
     },
@@ -259,7 +271,8 @@
         "ok": {"type": "boolean"},
         "at": {"type": "number", "description": "Client clock (the session ts clock) when the OS event was posted."},
         "error": {"type": "string"},
-        "observed": {"type": "object"}
+        "observed": {"type": "object"},
+        "undo": {"$ref": "#/$defs/UndoOutcome", "description": "Only for a line that came with a journal_id."}
       },
       "examples": [{"cmd_id": "0002", "ok": false, "at": 2.5, "error": "stale_target"}]
     },
@@ -289,8 +302,12 @@
     "ConfirmReply": {
       "x-events": ["confirm.reply"], "x-direction": "client-to-brain", "x-swift": "ConfirmReply",
       "type": "object", "required": ["confirm_id", "approved"], "additionalProperties": false,
-      "properties": {"confirm_id": {"type": "string"}, "approved": {"type": "boolean"}},
-      "examples": [{"confirm_id": "0004", "approved": false}]
+      "properties": {
+        "confirm_id": {"type": "string"},
+        "approved": {"type": "boolean"},
+        "by": {"enum": ["click", "key", "voice"], "description": "How the user answered (capability undo). A yes to an action_class not_undoable counts only by click or key: a voice can come from a video. A yes without it is taken as voice."}
+      },
+      "examples": [{"confirm_id": "0004", "approved": false}, {"confirm_id": "0004", "approved": true, "by": "click"}]
     },
     "ClientState": {
       "x-events": ["client.state"], "x-direction": "client-to-brain", "x-swift": "ClientState",
@@ -401,6 +418,7 @@
         "routines": {"type": "boolean", "description": "The brain accepts routines.set from this client."},
         "drive_ask": {"type": "boolean", "description": "Only to a client whose capabilities include drive.ask: in Background the brain may send drive.request when a step needs Drive. Absent from older brains."},
         "target_switch": {"type": "boolean", "description": "Only to a client whose capabilities include target.switch: in Background with a target app on screen capture, an open of another app may move the target (observed.retargeted). Absent from older brains."},
+        "undo": {"type": "boolean", "description": "Only to a client whose capabilities include undo: the brain sends the undo and receipt messages and keeps a journal. Absent from older brains."},
         "voice_local": {"type": "boolean", "description": "speech-to-text runs on this Mac (whisper-local); Live is refused"},
         "screen_local": {"type": "boolean", "description": "Outside Live, no frame or app text leaves this computer: the planner, the safety check and the pointer model run on it, and so does every one an MCP caller may pick. Absent from older brains."},
         "owner_proof": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "Only to the session that proved the owner token: hex HMAC-SHA256(owner token, \"openpa owner brain\\n\" + owner_nonce). The app sends nothing else until it checks."}
@@ -446,6 +464,7 @@
                       "type": "boolean"},
         "activate": {"description": "Only with a Background `open` of a plain app or folder name that is the whole task (an instant open, or the final open of a planner task that only opened apps or folders): bring that app or folder forward (never a link or mail draft; ignored in dry-run and Guide). The brain counts the task done only when a fresh client.state names it in front. A client that cannot activate ignores it.",
                      "type": "boolean"},
+        "journal_id": {"type": "string", "description": "Only to a client with capability undo: the id of this action's undo.prepare. The result then carries undo."},
         "image": {"description": "Only with a `copy X Y W H` line: that region of frame `frame_seq`, cut by the brain, for the client to put on the clipboard.",
                   "type": "object", "required": ["png"], "additionalProperties": false,
                   "properties": {"png": {"type": "string", "description": "base64 PNG"}, "width": {"type": "integer", "minimum": 1}, "height": {"type": "integer", "minimum": 1}}}
@@ -506,9 +525,148 @@
         "confirm_id": {"type": "string"},
         "cmd_id": {"type": ["string", "null"]},
         "summary": {"type": "string"},
-        "countdown_s": {"type": "number"}
+        "countdown_s": {"type": "number"},
+        "action_class": {"$ref": "#/$defs/ActionClass", "description": "Only to a client with capability undo, as are the three below: the class the brain's fixed rules gave this action. not_undoable needs a click or a key."},
+        "action": {"type": "string", "description": "The exact action."},
+        "target": {"type": "string", "description": "What it acts on."},
+        "content": {"type": "string", "description": "What it types or opens; \"(hidden)\" for a secret."}
       },
-      "examples": [{"confirm_id": "0004", "cmd_id": "0004", "summary": "press return (send)", "countdown_s": 60}]
+      "examples": [{"confirm_id": "0004", "cmd_id": "0004", "summary": "press return (send)", "countdown_s": 60},
+                   {"confirm_id": "0005", "cmd_id": "0005", "summary": "press \"Send\"", "countdown_s": 60, "action_class": "not_undoable", "action": "press \"Send\"", "target": "Send in Mail", "content": ""}]
+    },
+    "ActionClass": {"enum": ["no_effect", "undoable", "not_undoable", "unknown"]},
+    "UndoValue": {"type": ["string", "boolean", "null"], "description": "A field's text, true or false for a checkbox or an app, or the chosen item's name."},
+    "RestoreValue": {"type": ["string", "boolean"], "description": "Never null: a client refuses to restore an unknown value."},
+    "UndoTarget": {
+      "x-swift": "UndoTarget", "x-direction": "client-to-brain",
+      "description": "Which control (or app) a change was made to, as the app read it. The brain sends it back unchanged in undo.restore. Restoring needs every part to match.",
+      "type": "object", "required": ["app", "bundle", "window", "role", "label", "identifier", "path"], "additionalProperties": false,
+      "properties": {
+        "app": {"type": "string"}, "bundle": {"type": "string"},
+        "pid": {"type": ["integer", "null"]},
+        "started": {"type": ["number", "null"], "description": "Process start time, seconds since 1970."},
+        "window": {"type": "string"}, "role": {"type": "string"}, "label": {"type": "string"},
+        "identifier": {"type": "string", "description": "For an app: its path on disk."},
+        "path": {"type": "string", "description": "Position in the control tree."}
+      }
+    },
+    "UndoFacts": {
+      "x-swift": "UndoFacts", "x-direction": "client-to-brain",
+      "description": "What the app read about the target. Feeds the brain's fixed classes. A password field has no label.",
+      "type": "object", "required": ["role", "label", "password", "rich", "search", "editor"], "additionalProperties": false,
+      "properties": {
+        "role": {"type": "string"}, "label": {"type": "string"}, "password": {"type": "boolean"}, "rich": {"type": "boolean"},
+        "search": {"type": "boolean"}, "editor": {"type": "boolean"},
+        "was_running": {"type": ["boolean", "null"], "description": "For open: the app was running already. Null: not known."}
+      }
+    },
+    "UndoOutcome": {
+      "x-swift": "UndoOutcome", "x-direction": "client-to-brain",
+      "description": "What really happened to a line with a journal_id. failed: nothing changed. unknown: it may have; the brain never retries it.",
+      "type": "object", "required": ["id", "outcome"], "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string"}, "after": {"$ref": "#/$defs/UndoValue"}, "outcome": {"enum": ["done", "failed", "unknown"]},
+        "target": {"anyOf": [{"$ref": "#/$defs/UndoTarget"}, {"type": "null"}], "description": "Only for an app the line opened: the target of undo.prepared again, now with pid and started. Everything else must be the same, or the brain ignores it."}
+      },
+      "examples": [{"id": "9f2d", "after": true, "outcome": "done", "target": {"app": "Notes", "bundle": "com.apple.Notes", "pid": 12, "started": 1798351420.5, "window": "", "role": "AXApplication", "label": "", "identifier": "/System/Applications/Notes.app", "path": ""}}, {"id": "9f2c", "after": "Hi Ana", "outcome": "done"}]
+    },
+    "UndoPrepare": {
+      "x-events": ["undo.prepare"], "x-direction": "brain-to-client", "x-swift": "UndoPrepare",
+      "description": "Before an action that may change something: read the old value. Changes nothing. Answer within 300 ms, or the action counts as not restorable. Sent a second time with the same id after the user answered a confirm.request, to check that what they approved is still what is there.",
+      "type": "object", "required": ["id", "cmd"], "additionalProperties": false,
+      "properties": {"id": {"type": "string"}, "cmd": {"$ref": "#/$defs/WireCommand"}},
+      "examples": [{"id": "9f2c", "cmd": {"cmd_id": "c_1", "line": "type #2 \"Hi Ana\"", "element": {"table": "t1", "n": 2}}}]
+    },
+    "UndoPrepared": {
+      "x-events": ["undo.prepared"], "x-direction": "client-to-brain", "x-swift": "UndoPrepared",
+      "description": "restorable: the old value was read and can be put back exactly. False for a password field, rich text and values over 100,000 characters. A password field sends no value, no length and no label.",
+      "type": "object", "required": ["id", "restorable"], "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string"}, "restorable": {"type": "boolean"}, "reason": {"type": ["string", "null"], "maxLength": 200},
+        "before": {"$ref": "#/$defs/UndoValue"},
+        "target": {"anyOf": [{"$ref": "#/$defs/UndoTarget"}, {"type": "null"}]},
+        "facts": {"anyOf": [{"$ref": "#/$defs/UndoFacts"}, {"type": "null"}]}
+      },
+      "examples": [{"id": "9f2c", "restorable": false, "reason": "password", "before": null, "target": null, "facts": {"role": "AXTextField", "label": "", "password": true, "rich": false, "search": false, "editor": false, "was_running": null}}]
+    },
+    "UndoRestore": {
+      "x-events": ["undo.restore"], "x-direction": "brain-to-client", "x-swift": "UndoRestore",
+      "description": "Put value back, only if the target is still the same and its value equals expect. For app, value false: quit normally, never by force. With expect equal to value it only checks: nothing is written.",
+      "type": "object", "required": ["id", "target", "kind", "expect", "value"], "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string"}, "target": {"$ref": "#/$defs/UndoTarget"}, "kind": {"enum": ["text", "toggle", "choice", "app"]},
+        "expect": {"$ref": "#/$defs/RestoreValue"}, "value": {"$ref": "#/$defs/RestoreValue"}
+      },
+      "examples": [{"id": "r_1", "target": {"app": "Notes", "bundle": "com.apple.Notes", "pid": 12, "started": 1.5, "window": "Note", "role": "AXTextField", "label": "Title", "identifier": "", "path": "0.1"}, "kind": "text", "expect": "Hi Ana", "value": ""}]
+    },
+    "UndoRestored": {
+      "x-events": ["undo.restored"], "x-direction": "client-to-brain", "x-swift": "UndoRestored",
+      "description": "conflict: the value changed since, now is what is there. gone: the target is not there any more. failed: it was not put back.",
+      "type": "object", "required": ["id", "outcome"], "additionalProperties": false,
+      "properties": {"id": {"type": "string"}, "outcome": {"enum": ["undone", "conflict", "gone", "failed"]}, "now": {"$ref": "#/$defs/UndoValue"}},
+      "examples": [{"id": "r_1", "outcome": "conflict", "now": "Hi Bob"}]
+    },
+    "UndoRequest": {
+      "x-events": ["undo.request"], "x-direction": "client-to-brain", "x-swift": "UndoRequest",
+      "description": "last: the newest action that can be undone. task: every action of that task, newest first; without task, the last one that has something to undo. Stops a running task first. Uses no AI.",
+      "type": "object", "required": ["scope"], "additionalProperties": false,
+      "properties": {"scope": {"enum": ["last", "task"]}, "task": {"type": ["string", "null"]}},
+      "examples": [{"scope": "last"}, {"scope": "task", "task": "3"}]
+    },
+    "UndoTaskRef": {
+      "x-events": ["undo.keep", "receipt.get"], "x-direction": "client-to-brain", "x-swift": "UndoTaskRef",
+      "description": "undo.keep: leave a cut-off task as it is. receipt.get: answered with receipt.show.",
+      "type": "object", "required": ["task"], "additionalProperties": false,
+      "properties": {"task": {"type": "string"}},
+      "examples": [{"task": "3"}]
+    },
+    "UndoReportRow": {
+      "x-swift": "UndoReportRow", "x-direction": "brain-to-client",
+      "description": "not_possible: it can't be undone. conflict: it changed since; ours is what Open PA left there, now is what is there.",
+      "type": "object", "required": ["action", "kind", "outcome"], "additionalProperties": false,
+      "properties": {
+        "action": {"type": "string"}, "kind": {"type": "string"}, "outcome": {"enum": ["undone", "conflict", "not_possible", "unknown"]},
+        "reason": {"type": "string"}, "ours": {}, "now": {}
+      }
+    },
+    "UndoReport": {
+      "x-events": ["undo.report"], "x-direction": "brain-to-client", "x-swift": "UndoReport",
+      "description": "The end of an undo, also when there was nothing to undo (task \"none\", no rows). stopped: something was left as it is; its row says why.",
+      "type": "object", "required": ["task", "undone", "stopped", "rows"], "additionalProperties": false,
+      "properties": {
+        "task": {"type": "string", "minLength": 1}, "undone": {"type": "integer", "minimum": 0}, "stopped": {"type": "boolean"},
+        "rows": {"type": "array", "items": {"$ref": "#/$defs/UndoReportRow"}}
+      },
+      "examples": [{"task": "3", "undone": 0, "stopped": true, "rows": [{"action": "9f2c", "kind": "ui.type", "outcome": "conflict", "reason": "Title changed since.", "ours": "Hi Ana", "now": "Hi Bob"}]}]
+    },
+    "ReceiptLine": {
+      "x-swift": "ReceiptLine", "x-direction": "brain-to-client",
+      "type": "object", "required": ["text", "state", "can_undo", "approved"], "additionalProperties": false,
+      "properties": {"text": {"type": "string"}, "state": {"enum": ["done", "undone", "not done", "unclear"]}, "can_undo": {"type": "boolean"}, "approved": {"type": "boolean"}}
+    },
+    "Receipt": {
+      "x-swift": "Receipt", "x-direction": "brain-to-client",
+      "description": "One task, built from the journal, never from what the AI says it did. sent: what left the computer, by kind; null when the task was cut off and nobody counted. Never holds typed text.",
+      "type": "object", "required": ["task", "request", "outcome", "provider", "local", "sent", "started", "lines", "can_undo"], "additionalProperties": false,
+      "properties": {
+        "task": {"type": "string"}, "request": {"type": "string"}, "outcome": {"type": "string", "description": "finished, stopped, failed, interrupted or still running."}, "provider": {"type": "string"}, "local": {"type": "boolean"},
+        "sent": {"type": ["object", "null"], "additionalProperties": {"type": "integer", "minimum": 0}},
+        "started": {"type": "number", "description": "When the task began, seconds since 1970."}, "lines": {"type": "array", "items": {"$ref": "#/$defs/ReceiptLine"}}, "can_undo": {"type": "integer", "minimum": 0}
+      }
+    },
+    "ReceiptShow": {
+      "x-events": ["receipt.show"], "x-direction": "brain-to-client", "x-swift": "ReceiptShow",
+      "description": "When a task ends, after an undo, and as the answer to receipt.get.",
+      "type": "object", "required": ["receipt"], "additionalProperties": false,
+      "properties": {"receipt": {"$ref": "#/$defs/Receipt"}},
+      "examples": [{"receipt": {"task": "3", "request": "Fill in the title", "outcome": "finished", "provider": "Ollama", "local": true, "sent": {"requests": 2, "screenshots": 2}, "started": 1.5, "lines": [{"text": "Typed 6 characters into Title in Notes", "state": "done", "can_undo": true, "approved": false}], "can_undo": 1}}]
+    },
+    "UndoRecover": {
+      "x-events": ["undo.recover"], "x-direction": "brain-to-client", "x-swift": "UndoRecover",
+      "description": "After session.created, when a task was cut off by a crash or a quit: its receipts as they really stand. The user answers with undo.request (scope task) or undo.keep.",
+      "type": "object", "required": ["tasks"], "additionalProperties": false,
+      "properties": {"tasks": {"type": "array", "items": {"$ref": "#/$defs/Receipt"}}},
+      "examples": [{"tasks": []}]
     },
     "InkDraw": {
       "x-events": ["ink.draw"], "x-direction": "brain-to-client", "x-swift": "InkDraw",
