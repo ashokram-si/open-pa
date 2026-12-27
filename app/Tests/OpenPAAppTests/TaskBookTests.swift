@@ -161,6 +161,8 @@ private func step(_ id: String, _ line: String) -> Step {
     ("my password is blue horse staple sign in", "horse"),
     ("Type my password, Hunter 2.", "Hunter"),
     ("My pin is 40 417 and open mail", "417"),
+    ("Time my passcode 7139.", "7139"),
+    ("Answer my PIN 44, 12", "12"),
     ("Pay with card, 411, 1111, 1111, 1111.", "11"),
     ("My card number is 411, 11, 11, 11, one, one, one, one, one, one, one.", "one"),
     ("use \("gh" + "p_" + String(repeating: "Zq7", count: 12))", "Zq7Zq7"),
@@ -176,7 +178,9 @@ func historyKeepsNoSaidSecret(title: String, secret: String) throws {
 }
 
 @Test(arguments: ["open the password settings", "call 555 0100", "order 1234567890123", "pin the tab", "type my password into the box",
-                  "reset my password on that site", "pay with the card ending in 4417", "open card number 12"])
+                  "reset my password on that site", "pay with the card ending in 4417", "open card number 12",
+                  "change my password every 90 days", "reset my password 3 times", "remind me my password expired yesterday",
+                  "find my password manager", "pin the 2026 budget", "the pin 12 on the map", "email my password policy to the team"])
 func historyKeepsOrdinaryRequests(title: String) {
     let kept = TaskRecord(id: "1", title: title, state: "done", started: Date(timeIntervalSince1970: 0), mode: "background").persisted
     #expect(kept.title == title && !kept.titleIsRedacted)
