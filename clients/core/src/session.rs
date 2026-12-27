@@ -40,8 +40,8 @@ pub struct ClientConfig {
     /// the owner proof and fails unless the brain proves the same token, so
     /// nothing is captured for a program that only holds the port.
     pub owner_token: Option<String>,
-    /// Black out password manager windows in every frame (on by default;
-    /// `--show-password-managers` turns it off).
+    /// Black out the windows of apps never touched in every frame. Always on
+    /// in a real client; tests turn it off.
     pub hide_password_managers: bool,
     /// Offer the brain to undo: an app that shows receipts and asks the user.
     /// Used only with `owner_token`: old values go to, and are put back for,
@@ -404,6 +404,24 @@ impl<T: Transport> Client<T> {
         self.cfg.scope.binding()
     }
 
+    /// The process is on the list of apps Open PA never touches.
+    fn never_touch(&self, target: Option<TargetBinding>) -> bool {
+        target.is_some_and(|t| self.b.probe.never_touch(t.pid))
+    }
+
+    /// The target's controls; none for an app on that list.
+    fn read_tree(
+        &mut self,
+        target: TargetBinding,
+        region: [f64; 4],
+        frame: [u32; 2],
+    ) -> Result<Vec<privacy::AxNode>, String> {
+        if self.never_touch(Some(target)) {
+            return Ok(Vec::new());
+        }
+        self.b.ax.tree(target, region, frame)
+    }
+
     /// Send `session.create` and wait for `session.created`.
     pub fn start(&mut self, timeout: Duration) -> Result<SessionCreated, String> {
         let mut modes = vec![Mode::DryRun];
@@ -619,7 +637,7 @@ impl<T: Transport> Client<T> {
     }
 
     fn send_table(&mut self, target: TargetBinding, seq: u32, region: [f64; 4], size: [u32; 2]) -> Result<(), String> {
-        let tree = self.b.ax.tree(target, region, size)?;
+        let tree = self.read_tree(target, region, size)?;
         // The read can block too: after a stop, nothing it read is sent.
         self.poll_user()?;
         if self.stopped || self.away {
@@ -770,7 +788,7 @@ impl<T: Transport> Client<T> {
                 // Only the bound target's elements; without one, nothing (no other app is read).
                 let (elements, frame) = match (self.binding(), self.frames.back().map(|(_, m)| *m)) {
                     (Some(target), Some(m)) => {
-                        let tree = self.b.ax.tree(target, m.region, m.frame)?;
+                        let tree = self.read_tree(target, m.region, m.frame)?;
                         (privacy::element_table(&tree, target, m.frame).0, Some(m.frame))
                     }
                     _ => (Vec::new(), None),
@@ -881,6 +899,9 @@ impl<T: Transport> Client<T> {
         else {
             return undoing::refused(id, "not_supported");
         };
+        if self.never_touch(Some(target)) {
+            return undoing::refused(id, "not_supported");
+        }
         let subject = self.undo_subject(c, &line);
         let mut out = None;
         self.b
@@ -941,7 +962,8 @@ impl<T: Transport> Client<T> {
             outcome: undo::Restored::Failed,
             now: None,
         };
-        if self.stopped || self.away {
+        // Put on the list since the action: not even an undo touches it.
+        if self.stopped || self.away || r.target.pid.is_some_and(|pid| self.b.probe.never_touch(pid)) {
             return Ok(failed);
         }
         let mut monitor = self.monitor.take();
@@ -979,6 +1001,8 @@ impl<T: Transport> Client<T> {
                 ev::UNDO_REQUEST,
                 &request(undo::UndoScope::Task, Some(t.clone()), false),
             ),
+            UndoAsk::Asked(t) => self.send(ev::UNDO_REQUEST, &request(undo::UndoScope::Task, Some(t.clone()), true)),
+            UndoAsk::Preview => self.send(ev::UNDO_PREVIEW, &json!({})),
             UndoAsk::Keep(t) => self.send(ev::UNDO_KEEP, &task(t)),
             UndoAsk::Receipt(t) => self.send(ev::RECEIPT_GET, &task(t)),
             UndoAsk::Demo => self.send(ev::DEMO_START, &json!({})),
@@ -1330,6 +1354,10 @@ impl<T: Transport> Client<T> {
         }
         let target = self.binding();
         safety::check_mode(self.cfg.mode, c.mode, self.cfg.drive_consent, target.is_some())?;
+        // An app on the list of apps never touched. Letting go still works.
+        if self.cfg.mode != Mode::DryRun && !matches!(line, Line::Release { .. }) && self.never_touch(target) {
+            return Err(privacy::NEVER_TOUCH.into());
+        }
         if plan::needs_mapping(&line) {
             self.note_layout();
             if c.frame_seq
@@ -1472,7 +1500,7 @@ impl<T: Transport> Client<T> {
                 None => return true,
             },
         };
-        match self.b.ax.tree(target, m.region, m.frame) {
+        match self.read_tree(target, m.region, m.frame) {
             Ok(tree) => privacy::types_into_secure(&tree, target, clicked),
             Err(e) => {
                 self.log
@@ -1594,20 +1622,13 @@ impl<T: Transport> Client<T> {
         }
     }
 
-    /// `open "name"`: no input events. A session with a target app opens only
-    /// that app (`Notepad` is `notepad.exe`). Dry-run plans it; the clients
-    /// have no launcher yet, so acting says so instead of acknowledging it.
+    /// `open "name"`: this client has no launcher yet (OPA-oth-4). It says so in
+    /// every mode, a dry run too: a plan it can't carry out would mislead.
     fn open(&self, name: &str) -> Result<Value, String> {
-        let app = |s: &str| s.trim().to_lowercase().trim_end_matches(".exe").to_string();
-        if let CaptureScope::Private { name: target, .. } = &self.cfg.scope
-            && app(name) != app(target)
-        {
-            return Err("off_target_app".into());
+        if privacy::is_never_touch(name, "") {
+            return Err(privacy::NEVER_TOUCH.into());
         }
-        if self.cfg.mode == Mode::DryRun {
-            return Ok(json!({ "via": "dry-run", "planned": ["open"] }));
-        }
-        Err("bad_command: this client cannot open apps or folders yet".into())
+        Err("open_unsupported".into())
     }
 
     fn run_element(&mut self, c: &WireCommand, line: &Line) -> Result<Value, String> {
@@ -1624,7 +1645,7 @@ impl<T: Transport> Client<T> {
         let el = table.iter().find(|e| e.n == Some(n)).cloned().ok_or("stale_target")?;
         // Re-read: the element must still be there with the same role, name and frame.
         let m = self.frames.back().map(|(_, m)| *m).ok_or("no_frame_mapping")?;
-        let tree = self.b.ax.tree(target, m.region, m.frame)?;
+        let tree = self.read_tree(target, m.region, m.frame)?;
         let (now, _) = privacy::element_table(&tree, target, m.frame);
         let same = |e: &AxElement| {
             e.role == el.role

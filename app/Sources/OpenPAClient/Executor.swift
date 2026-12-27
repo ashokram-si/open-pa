@@ -187,14 +187,58 @@ public final class Executor {
     /// to it though another app is in front. Replaceable in tests.
     public var commandBoxHasKeyboard: () -> Bool = { CommandBoxKeyboard.shared.held }
 
+    // MARK: - Apps never touched
+
+    /// The app is on the list of apps Open PA never touches; nothing was done.
+    public static let neverTouch = "never_touch"
+    /// A process on that list (`PasswordManagers`). Replaceable in tests.
+    public var neverTouched: (pid_t) -> Bool = { ElementReader.isVault(NSRunningApplication(processIdentifier: $0)) }
+    /// The process that owns the window on top at a global point. Replaceable in tests.
+    public lazy var windowOwnerAt: (CGPoint) -> pid_t? = { [unowned self] p in self.topOwnerNow(p) }
+    /// The menu bar is the front app's, but its window is the system's.
+    static let menuBarHeight: CGFloat = 40
+    /// The top of the display a point is on.
+    var displayTop: (CGPoint) -> CGFloat? = { p in
+        var id = CGDirectDisplayID(), n: UInt32 = 0
+        return CGGetDisplaysWithPoint(p, 1, &id, &n) == .success && n > 0 ? CGDisplayBounds(id).minY : nil
+    }
+
+    /// System input that would land in an app on the list: a press, drag or
+    /// scroll on its window or its menu bar, or a key while it is in front.
+    func touchesListedApp(_ planned: [OSEvent], keysTo pid: pid_t?) -> Bool {
+        var known: [pid_t: Bool] = [:]
+        func listed(_ p: pid_t?) -> Bool {
+            guard let p else { return false }
+            if let k = known[p] { return k }
+            let is_ = neverTouched(p)
+            known[p] = is_
+            return is_
+        }
+        return planned.contains { e in
+            switch e.kind {
+            case .mouseDown, .mouseDrag, .scroll, .mouseUp:
+                let at = e.x.flatMap { x in e.y.map { CGPoint(x: x, y: $0) } }
+                if at == nil, e.kind == .mouseUp { return false }  // letting go always works
+                let p = at ?? { let q = pointerLocation(); return CGPoint(x: q.x, y: q.y) }()
+                if listed(windowOwnerAt(p)) { return true }
+                guard let top = displayTop(p), p.y < top + Self.menuBarHeight else { return false }
+                return listed(frontmostPID())
+            case .keyDown, .unicode: return listed(pid ?? frontmostPID())
+            default: return false
+            }
+        }
+    }
+
     /// Open PA's own window is the frontmost one at a global point. Replaceable in tests.
-    public lazy var ownWindowAt: (CGPoint) -> Bool = { [unowned self] p in
+    public lazy var ownWindowAt: (CGPoint) -> Bool = { [unowned self] p in self.topOwnerNow(p) == self.ownPID }
+
+    private func topOwnerNow(_ p: CGPoint) -> pid_t? {
         guard let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
-            return false
+            return nil
         }
         let own = OwnWindows.snapshot()
         return Self.topOwner(info, at: p, own: self.ownPID, ownClickThrough: own.clickThrough, ownTakingClicks: own.takingClicks,
-                             pointer: self.pointerLocation()) == self.ownPID
+                             pointer: self.pointerLocation())
     }
 
     /// The pid owning the frontmost window at `p` (Quartz global points), with
@@ -441,6 +485,11 @@ public final class Executor {
         if cmd.element != nil {  // only executeElement acts on table ids
             return ExecOutcome(ok: false, error: "bad_command: element commands need an element table", via: "none")
         }
+        // An app on the list: refused before anything is brought forward or asked.
+        if mode == .background || mode == .drive, targetApp != nil && cmd.isMutating || Self.goesToFocusedField(cmd),
+           let pid = undoPID(at: nil), neverTouched(pid) {
+            return ExecOutcome(ok: false, error: Self.neverTouch, via: "none")
+        }
         if !confirmed, mode == .background || mode == .drive, Self.goesToFocusedField(cmd), typesIntoSecureField() {
             return Self.secureFieldRefusal
         }
@@ -467,7 +516,7 @@ public final class Executor {
         // or animates (real-119: "Dark" clicked again and again, the value
         // never changed). Not with a key or button held (a modified pick).
         if mode == .drive || mode == .background, case .click(_, _, let button, let count) = cmd,
-           button == .left, count == 1, held.isEmpty, let p = cursor, let item = openMenuItemAt(p), menuItemInTarget(item) {
+           button == .left, count == 1, held.isEmpty, let p = cursor, let item = openMenuItemAt(p), menuItemInTarget(item), !neverTouched(item.pid) {
             unanswered = false
             let pressed = pressMenuItem(item)
             if unanswered { return ExecOutcome(ok: false, error: Self.noAnswer, via: "ax", postedAt: clock.now(), cursor: cursor) }
@@ -567,6 +616,19 @@ public final class Executor {
                 return ExecOutcome(ok: false, error: "stale_target", via: "none", observed: ["detail": why],
                                    planned: planned, cursor: cursor)
             }
+            if touchesListedApp(planned, keysTo: keyPID) {
+                return ExecOutcome(ok: false, error: Self.neverTouch, via: "none", planned: planned, cursor: cursor)
+            }
+            if keyGuard == nil {
+                // An app on the list can come forward while a long text is typed.
+                var checked = frontmostPID()
+                keyGuard = { [unowned self] in
+                    let front = self.frontmostPID()
+                    guard front != checked else { return true }
+                    checked = front
+                    return !(front.map(self.neverTouched) ?? false)
+                }
+            }
             let t = clock.now()
             do {
                 try postAll(planned, to: .system, keysTo: keysTo, beforeKey: keyGuard)
@@ -645,6 +707,7 @@ public final class Executor {
             return ExecOutcome(ok: true, via: "noop", postedAt: clock.now(), planned: planned)
         case .inspect:
             guard let p = cursor, let pid = targetPID(at: p) else { return fail("no_target_app") }
+            if neverTouched(pid) { return fail(Self.neverTouch) }
             let node = AXNode.application(pid: pid).element(at: p)
             return ExecOutcome(ok: true, via: "ax-read", postedAt: clock.now(), observed: node?.summary ?? [:], planned: planned, cursor: cursor)
         default:
@@ -657,6 +720,7 @@ public final class Executor {
             return ExecOutcome(ok: false, error: "stale_target", via: "none",
                                observed: ["detail": "the events would go to Open PA itself; nothing was posted"])
         }
+        if neverTouched(pid) { return fail(Self.neverTouch) }
         if !held.isEmpty && lastPID != pid {
             releaseAll()
             return fail("target_changed")
@@ -1493,6 +1557,23 @@ public final class Executor {
         return Bundle(url: url)?.bundleIdentifier?.lowercased() == t
     }
 
+    /// The app that would open, or that would show the link or the folder, is
+    /// Open PA itself or on the list of apps it never touches.
+    func opensListedApp(_ target: OpenTarget) -> Bool {
+        let app: URL?
+        switch target {
+        case .app(let path): app = URL(fileURLWithPath: path)
+        case .link(let url, let browser): app = browser ?? defaultHandler(url)
+        case .folder: return PasswordManagers.matches(bundleID: "com.apple.finder", appName: "Finder", title: nil)
+        }
+        guard let app else { return false }
+        if case .app = target, app.standardizedFileURL == Bundle.main.bundleURL.standardizedFileURL { return true }
+        let bundle = Bundle(url: app)
+        let names = [app.deletingPathExtension().lastPathComponent] + ["CFBundleDisplayName", "CFBundleName"]
+            .compactMap { bundle?.object(forInfoDictionaryKey: $0) as? String }
+        return names.contains { PasswordManagers.matches(bundleID: bundle?.bundleIdentifier, appName: $0, title: nil) }
+    }
+
     /// `open "name"`: no input events. Dry-run resolves and reports only.
     /// Background opens without bringing anything forward; drive brings it
     /// forward. A session with a target app opens only that app. Drive
@@ -1535,6 +1616,7 @@ public final class Executor {
             kind = "folder"
             if targetApp != nil { return fail("off_target_app") }
         }
+        if opensListedApp(target) { return fail(Self.neverTouch) }
         if mode == .dryRun {
             return ExecOutcome(ok: true, via: "dry-run", postedAt: clock.now(), observed: ["open": kind])
         }
@@ -1671,6 +1753,7 @@ public final class Executor {
             pid = readIn.pid
         }
         guard expected.pid == pid, node.pid == pid else { return fail("off_target_element") }
+        if neverTouched(pid) { return fail(Self.neverTouch) }
         let now = ElementReader.snapshot(node)
         if let why = ElementCheck.changed(expected, now) { return fail("stale_target", why) }
         guard let now else { return fail("stale_target", "element gone") }

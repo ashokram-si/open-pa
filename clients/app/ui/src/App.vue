@@ -4,6 +4,7 @@ import { api as realApi, asAppError, type Api } from './api'
 import icon from './assets/icon.png'
 import BrainLine from './components/BrainLine.vue'
 import HistoryView from './components/HistoryView.vue'
+import NewVersion from './components/NewVersion.vue'
 import ModeSwitch from './components/ModeSwitch.vue'
 import AiNext from './components/AiNext.vue'
 import OnboardingView from './components/OnboardingView.vue'
@@ -13,6 +14,7 @@ import ShareView from './components/ShareView.vue'
 import VoicePicker from './components/VoicePicker.vue'
 import { active, activeLine } from './ai'
 import { format, langFromLocale, setLang, t } from './i18n'
+import { question } from './undo/words'
 import { emptyAi, type AiView, type BrainStatus, type HistoryEntry, type ModeName, type SettingsView, type TaskInfo } from './types'
 
 // The API is injectable so the tests run without Tauri.
@@ -52,7 +54,11 @@ const input = ref<HTMLInputElement | null>(null)
 const card = ref<HTMLElement | null>(null)
 const latest = computed(() => tasks.value[tasks.value.length - 1] ?? null)
 /** The latest words were cut or unsure: they wait for Enter. */
+/** The undo shortcut, only when it works on this computer. */
+const undoKeys = computed(() => (view.value?.undo_hotkey.state === 'global' ? view.value.undo_display : ''))
 const waiting = computed(() => !!latest.value?.heard && latest.value.heard.status !== 'run')
+/** "Undo that?" still shows; after a few seconds its button goes too. */
+const asking = ref(false)
 const tail = computed(() => latest.value?.lines.slice(-6).join('\n') ?? '')
 // The waveform while the microphone is open. The level is sampled every 50 ms;
 // every frame eases towards it (fast up, slower down) and a wave travels
@@ -203,9 +209,24 @@ function watchSize() {
 
 /** Puts the heard words in the box. Enter runs them, never this. */
 function editHeard(task: TaskInfo) {
-  text.value = task.heard!.text
+  text.value = task.heard!.heard ?? task.heard!.text
   fixing.value = task.id
   focusInput()
+}
+
+/** The button beside "Undo that?". What is typed is not part of the answer. */
+async function answerHeard(task: TaskInfo) {
+  if (submitting.value) return
+  submitting.value = true
+  error.value = null
+  try {
+    await props.api.ask(task.heard!.text, mode.value, targetApp.value, task.id, true)
+  } catch (e) {
+    const err = asAppError(e)
+    fail('error.' + err.code, err.detail)
+  } finally {
+    submitting.value = false
+  }
 }
 
 function upsert(task: TaskInfo) {
@@ -219,7 +240,7 @@ function upsert(task: TaskInfo) {
   }
   if (task.state !== 'running') void props.api.aiView() // today's counts
   // Nothing ran: the words wait in the box, unless something is typed there.
-  if (task.state !== 'running' && task.heard && task.heard.status !== 'run' && !text.value.trim()) {
+  if (task.state !== 'running' && task.heard && task.heard.status !== 'run' && !task.heard.heard && !text.value.trim()) {
     page.value = 'home'
     editHeard(task)
   }
@@ -311,7 +332,8 @@ watch([mode, scope, appName], () => {
 onMounted(async () => {
   watchSize()
   window.addEventListener('focus', focusInput)
-  unlisten.push(await props.api.onTask(upsert), await props.api.onBrain((s) => (brain.value = s)), await props.api.onSummon(focusInput), await props.api.onAi(setAi))
+  unlisten.push(await props.api.onTask(upsert), await props.api.onBrain((s) => (brain.value = s)), await props.api.onSummon(focusInput), await props.api.onAi(setAi),
+    await props.api.onOverlay((m) => (asking.value = !!m.question)))
   // The webview's language is the OS display language (also on Windows).
   const boot = await props.api.boot(navigator.language)
   setLang(boot.lang ?? langFromLocale(navigator.language))
@@ -380,6 +402,7 @@ onBeforeUnmount(() => {
         </button>
       </form>
       <p v-if="listening && silent" class="error" role="status" data-testid="silent">{{ t('voice.silent') }}</p>
+      <NewVersion :api="props.api" :on="view?.settings.tell_new_version ?? false" />
 
       <OnboardingView
         v-if="onboarding && view"
@@ -402,6 +425,9 @@ onBeforeUnmount(() => {
             <ModeSwitch v-model="mode" :modes="modes" :gated="gated" />
             <button v-if="mode !== 'drive' && !text.trim()" type="button" class="chip" data-testid="live-voice"
               :title="t('bar.live_status')" :disabled="submitting" @click="mic(true)">{{ t('bar.live') }}</button>
+            <button type="button" class="chip" data-testid="undo-button" :title="t('bar.undo.title')" @click="props.api.undoShow()">
+              {{ t('bar.undo') }}<span v-if="undoKeys" class="chip-k"> {{ undoKeys }}</span>
+            </button>
             <button type="button" class="chip" data-nav="history" @click="page = 'history'">{{ t('nav.history') }}</button>
           </div>
           <ScopePicker v-if="!listening" v-model:scope="scope" v-model:app="appName" :api="props.api" />
@@ -411,7 +437,7 @@ onBeforeUnmount(() => {
           </p>
           <section v-if="latest" class="task reply" :data-state="latest.state">
             <div class="row">
-              <span class="reply-title">{{ latest.heard ? format('heard.said', { text: latest.heard.text }) : latest.text || t('bar.voice_task') }}</span>
+              <span class="reply-title">{{ latest.heard ? format('heard.said', { text: latest.heard.heard ?? latest.heard.text }) : latest.text || t('bar.voice_task') }}</span>
               <button v-if="latest.heard && fixing !== latest.id" type="button" class="chip" data-testid="heard-edit"
                 :title="t('heard.edit_title')" @click="editHeard(latest)">{{ t('heard.edit') }}</button>
               <span v-if="!waiting" :class="'state-' + latest.state">{{ t('tasks.state.' + latest.state) }}</span>
@@ -424,7 +450,11 @@ onBeforeUnmount(() => {
               {{ t('tasks.paused') }}
               <button type="button" class="chip" data-testid="continue-task" @click="props.api.continueTask(latest.id)">{{ t('tasks.continue') }}</button>
             </p>
-            <p v-if="waiting" class="error" role="alert" data-testid="heard-note">{{ t('heard.' + latest.heard!.status) }}</p>
+            <p v-if="waiting && latest.heard!.heard" role="status" data-testid="heard-ask">
+              {{ format('heard.nothing_ran', { question: question(latest.heard!.text) }) }}
+              <button v-if="asking" type="button" class="chip" data-testid="heard-yes" :disabled="submitting" @click="answerHeard(latest)">{{ t('heard.yes') }}</button>
+            </p>
+            <p v-else-if="waiting" class="error" role="alert" data-testid="heard-note">{{ t('heard.' + latest.heard!.status) }}</p>
             <p v-else-if="fixing === latest.id" role="status">{{ t('heard.fixing') }}</p>
             <p v-else-if="correction !== undefined && previous === undefined" role="status">{{ t('bar.steer') }}</p>
             <p v-if="previous !== undefined" role="status">

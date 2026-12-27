@@ -269,7 +269,8 @@ extension UndoApps where Node == AXNode {
                  running: { executor.runningPID($0) },
                  nameAt: { URL(fileURLWithPath: $0).deletingPathExtension().lastPathComponent },
                  bundleAt: { Bundle(path: $0)?.bundleIdentifier ?? "" },
-                 quit: { NSRunningApplication(processIdentifier: $0)?.terminate() ?? false })
+                 quit: { NSRunningApplication(processIdentifier: $0)?.terminate() ?? false },
+                 neverTouched: { executor.neverTouched($0) })
     }
 }
 
@@ -285,7 +286,7 @@ extension UndoDesk where Node == AXNode {
     static func subject(_ c: Command, element: AXNode?, point: CGPoint?, executor: Executor) -> Reader.Subject {
         switch c {
         case .type, .press:
-            guard let pid = executor.undoPID(at: nil) else { return .keys({ nil }) }
+            guard let pid = executor.undoPID(at: nil), !executor.neverTouched(pid) else { return .keys({ nil }) }
             let last = executor.lastFocused.flatMap { $0.pid == pid ? $0 : nil }
             // Background types into the last field it focused when the app reports no text field.
             let fallback = executor.mode == .background ? last : nil
@@ -297,7 +298,7 @@ extension UndoDesk where Node == AXNode {
         case .pressElement: return .press({ element?.undoOwn })
         case .typeElement: return .field({ element?.undoOwn })
         case .click(_, _, .left, 1):
-            guard let p = point, let pid = executor.undoPID(at: p) else { return .press({ nil }) }
+            guard let p = point, let pid = executor.undoPID(at: p), !executor.neverTouched(pid) else { return .press({ nil }) }
             return .press({
                 let app = AXNode.application(pid: pid)
                 AXUIElementSetMessagingTimeout(app.element, 0.1)

@@ -11,7 +11,7 @@ import Testing
         let t = tag ?? "v" + version
         var s = #"{"status":"\#(status)","current":"0.2.0","version":"\#(version)","tag":"\#(t)","#
             + #""notes_url":"https://github.com/o/openpa/releases/tag/\#(t)","releases_url":"https://github.com/o/openpa/releases","#
-            + #""asset":{"name":"OpenPA-macOS.dmg","size":123,"sha256":"\#(sha)","team_id":null,"publisher":null}"#
+            + #""asset":{"name":"OpenPA.dmg","size":123,"sha256":"\#(sha)","team_id":null,"publisher":null}"#
         if let path { s += #","path":"\#(path)""# }
         return Data((s + extra + "}").utf8)
     }
@@ -74,9 +74,9 @@ import Testing
         }
         #expect(o.version == "0.3.0" && o.tag == "v0.3.0" && o.asset.size == 123 && o.asset.teamID == nil)
         #expect(o.releasesURL?.absoluteString == "https://github.com/o/openpa/releases")
-        let d = UpdateCheck.parse(Self.json("downloaded", path: "/p/Updates/OpenPA-macOS.dmg"), current: "0.2.0")
+        let d = UpdateCheck.parse(Self.json("downloaded", path: "/p/Updates/OpenPA.dmg"), current: "0.2.0")
         guard case .downloaded(let o2) = d else { Issue.record("expected downloaded"); return }
-        #expect(o2.path == "/p/Updates/OpenPA-macOS.dmg")
+        #expect(o2.path == "/p/Updates/OpenPA.dmg")
     }
 
     @Test func parsesOtherStatuses() {

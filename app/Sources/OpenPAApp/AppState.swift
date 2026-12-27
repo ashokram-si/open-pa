@@ -221,11 +221,13 @@ final class AppState: ObservableObject {
     @Published var followCursor: Bool { didSet { defaults.set(followCursor, forKey: "followCursor"); overlay.model.followPointer = followCursor } }
     @Published var speed: Double { didSet { defaults.set(speed, forKey: "speed") } }
     @Published var letModelSeeOpenPA: Bool { didSet { defaults.set(letModelSeeOpenPA, forKey: "seeOpenPA") } }
-    /// Settings > Privacy: black out password manager windows in every frame (on by default).
-    @Published var hidePasswordManagers: Bool {
+    /// Settings > Privacy: the apps the user added to the ones Open PA never
+    /// touches. It counts at once, also for a task that runs.
+    @Published var neverTouch: [PasswordManagers.App] {
         didSet {
-            defaults.set(hidePasswordManagers, forKey: "hidePasswordManagers")
-            captureChanged(oldValue != hidePasswordManagers)
+            PasswordManagers.others = neverTouch
+            PasswordManagers.save(neverTouch, defaults)
+            captureChanged(oldValue != neverTouch)
         }
     }
     /// Drawings (Settings > General): the model may draw on screen, sees its
@@ -355,6 +357,22 @@ final class AppState: ObservableObject {
     /// Off by default: until it is on, or the user clicks "Check for Updates...",
     /// Open PA makes no update request. It only tells; it never downloads by itself.
     @Published var updateDaily: Bool { didSet { defaults.set(updateDaily, forKey: "updateDailyCheck") } }
+    /// Settings > Startup: say when there is a new version. Off until the user
+    /// turns it on (NewVersionWatch); then only a link is shown.
+    @Published var tellNewVersion: Bool {
+        didSet {
+            defaults.set(tellNewVersion, forKey: "tellNewVersion")
+            tellNewVersionChanged()
+        }
+    }
+    @Published var newVersion: NewVersion?
+    var tellNewVersionChanged: () -> Void = {}
+    /// The version the user put away with Later.
+    var newVersionSeen: String? { defaults.string(forKey: "newVersionSeen") }
+    func newVersionLater() {
+        defaults.set(newVersion?.version, forKey: "newVersionSeen")
+        newVersion = nil
+    }
     /// Set by the update controller: one line in the popover when the daily check found a release.
     @Published var updateNote: String?
     /// Told after each brain start (updates: two failures in a row offer the previous version).
@@ -695,7 +713,9 @@ final class AppState: ObservableObject {
         followCursor = d.object(forKey: "followCursor") as? Bool ?? true
         speed = d.object(forKey: "speed") as? Double ?? 0.5
         letModelSeeOpenPA = d.bool(forKey: "seeOpenPA")
-        hidePasswordManagers = d.object(forKey: "hidePasswordManagers") as? Bool ?? true
+        let listed = PasswordManagers.load(d)
+        PasswordManagers.others = listed
+        neverTouch = listed
         drawingOn = d.object(forKey: "drawingOn") as? Bool ?? true
         drawingsVisible = d.object(forKey: "drawingsVisible") as? Bool ?? true
         cursorSpeed = Theme.Buddy.Speed(rawValue: d.string(forKey: "cursorSpeed") ?? "") ?? .normal
@@ -707,6 +727,7 @@ final class AppState: ObservableObject {
         liveProvider = LiveProviders.forApp(d.string(forKey: "liveProvider"))
         autoStartBrain = d.object(forKey: "autoStartBrain") as? Bool ?? true
         updateDaily = d.bool(forKey: "updateDailyCheck")  // off unless turned on
+        tellNewVersion = d.bool(forKey: "tellNewVersion")  // off unless turned on
         voiceLocal = d.bool(forKey: "voiceLocal")
         voiceLanguage = d.string(forKey: "voiceLanguage") ?? ""
         // Answers are written on screen; speaking them is opt-in (off until turned on).
@@ -872,6 +893,7 @@ final class AppState: ObservableObject {
         let own = ProcessInfo.processInfo.processIdentifier
         let names = NSWorkspace.shared.runningApplications
             .filter { $0.activationPolicy == .regular && $0.processIdentifier != own }
+            .filter { !PasswordManagers.matches(bundleID: $0.bundleIdentifier, appName: $0.localizedName, title: nil) }
             .compactMap(\.localizedName)
         return Array(Set(names)).sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
     }
@@ -1204,7 +1226,6 @@ final class AppState: ObservableObject {
         cfg.captureEnabled = disclosureAccepted
         cfg.pointerTolerance = pointerTolerance
         cfg.capture.includeOwnWindows = letModelSeeOpenPA
-        cfg.capture.hidePasswordManagers = hidePasswordManagers
         cfg.drawingsVisible = drawingsVisible
         cfg.speakLive = liveVoice
         cfg.speech = speechSettings

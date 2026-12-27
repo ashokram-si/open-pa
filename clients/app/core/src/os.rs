@@ -120,6 +120,7 @@ impl BackendFactory for OsFactory {
                     .map(|s| s.to_string_lossy().into_owned())
             });
             if let Some(name) = name
+                && !openpa_client_core::privacy::is_never_touch(&name, "")
                 && !out.iter().any(|a| a.pid == pid)
             {
                 out.push(AppEntry { name, pid });

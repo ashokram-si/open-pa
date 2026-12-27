@@ -93,6 +93,7 @@ pub(crate) struct App {
     /// The popover's mode and app, for the talk key.
     pub(crate) context: Mutex<(String, Option<String>)>,
     pub(crate) hotkey: Mutex<HotkeySupport>,
+    pub(crate) undo_hotkey: Mutex<HotkeySupport>,
     pub(crate) cancel_install: Mutex<Option<Arc<AtomicBool>>>,
     pub(crate) flow: Mutex<Option<Flow>>,
     /// The open confirmation and since when it shows.
@@ -129,7 +130,7 @@ impl EventSink for Sink {
             self.settle();
         }
         // Words nobody is sure of wait in the bar for Enter.
-        if task.waits_for_words() && task.state == openpa_app_core::bridge::TaskState::Stopped {
+        if task.waits_for_words() && !task.asks_quietly() && task.state == openpa_app_core::bridge::TaskState::Stopped {
             let app = self.app.clone();
             let _ = self.app.run_on_main_thread(move || show_popover(&app));
         }
@@ -166,16 +167,23 @@ impl EventSink for Sink {
         if !m.visible {
             let _ = w.hide();
         } else if !open {
-            // Top right, over the user's app, without taking the keyboard.
-            if let Ok(Some(mon)) = w.primary_monitor() {
-                let k = mon.scale_factor();
-                let (p, size) = (mon.position(), mon.size());
-                let x = p.x + size.width as i32 - (RECEIPT_WIDTH * k) as i32;
-                let _ = w.set_position(tauri::PhysicalPosition::new(x, p.y));
-            }
-            let _ = w.set_focusable(false);
+            show_receipt_quietly(&w);
+        }
+    }
+
+    fn pointer(&self) -> Option<([f64; 4], [f64; 2])> {
+        let at = self.app.cursor_position().ok()?;
+        let screen = self.app.monitor_from_point(at.x, at.y).ok()??;
+        let (p, size) = (screen.position(), screen.size());
+        let (x, y, w, h) = (p.x as f64, p.y as f64, size.width as f64, size.height as f64);
+        Some(([x, y, w, h], [(at.x - x) / w, (at.y - y) / h]))
+    }
+
+    /// The undo shortcut: the card, with the keyboard on it.
+    fn receipt_asks(&self) {
+        if let Some(w) = self.app.get_webview_window(RECEIPT) {
             let _ = w.show();
-            let _ = w.set_focusable(true);
+            let _ = w.set_focus();
         }
     }
 
@@ -213,6 +221,19 @@ impl EventSink for Sink {
     }
 }
 
+/// Top right, over the user's app, without taking the keyboard.
+fn show_receipt_quietly(w: &tauri::WebviewWindow) {
+    if let Ok(Some(mon)) = w.primary_monitor() {
+        let k = mon.scale_factor();
+        let (p, size) = (mon.position(), mon.size());
+        let x = p.x + size.width as i32 - (RECEIPT_WIDTH * k) as i32;
+        let _ = w.set_position(tauri::PhysicalPosition::new(x, p.y));
+    }
+    let _ = w.set_focusable(false);
+    let _ = w.show();
+    let _ = w.set_focusable(true);
+}
+
 fn hide(app: &AppHandle, label: &str) {
     if let Some(w) = app.get_webview_window(label) {
         let _ = w.hide();
@@ -223,7 +244,7 @@ fn hide(app: &AppHandle, label: &str) {
 /// captured monitor) and the confirm pill while a confirmation is open.
 fn apply_overlay_windows(app: &AppHandle, m: &OverlayModel) {
     if let Some(w) = app.get_webview_window(OVERLAY) {
-        if m.state == CompanionState::Idle && m.drawings.is_empty() {
+        if m.state == CompanionState::Idle && m.drawings.is_empty() && m.question.is_none() {
             let _ = w.hide();
         } else {
             if let Some([x, y, width, height]) = m.display {
@@ -372,15 +393,49 @@ fn receipts_model(app: State<'_, Arc<App>>) -> ReceiptsModel {
     app.bridge.receipts()
 }
 
-/// The receipt window's buttons: last, all, interrupted, keep, demo, stop, close.
+/// The receipt window's buttons: last, all, asked (the yes to the undo
+/// shortcut), interrupted, keep, demo, stop, close.
 #[tauri::command]
-fn receipt_action(app: State<'_, Arc<App>>, action: String) -> Result<(), AppError> {
+fn receipt_action(window: tauri::WebviewWindow, app: State<'_, Arc<App>>, action: String) -> Result<(), AppError> {
     match action.as_str() {
+        "asked" => {
+            app.bridge.undo("asked")?;
+            // Out and in again without the keyboard: it goes back to the user's app.
+            let _ = window.hide();
+            show_receipt_quietly(&window);
+        }
         "stop" => app.bridge.stop_undo(),
         "close" => app.bridge.show_receipt(false),
         a => return app.bridge.undo(a),
     }
     Ok(())
+}
+
+/// The Undo button in the main window: the same as the undo shortcut. It
+/// shows what the last task changed and undoes nothing.
+#[tauri::command]
+fn undo_show(app: State<'_, Arc<App>>) {
+    app.bridge.press_undo_shortcut();
+}
+
+/// "Save as file": the shown receipt goes to the Downloads folder; its name.
+/// Not Documents, which Windows may copy to OneDrive. The page can't choose
+/// the text, the name or the folder.
+#[tauri::command]
+fn receipt_save(handle: AppHandle, app: State<'_, Arc<App>>) -> Result<String, AppError> {
+    let failed = |detail: String| AppError {
+        code: "not_saved",
+        detail: Some(detail),
+    };
+    if app.fake {
+        return Err(failed("a test run saves nothing".into()));
+    }
+    let receipt = app.bridge.receipts().receipt.ok_or(AppError {
+        code: "no_receipt",
+        detail: None,
+    })?;
+    let dir = handle.path().download_dir().map_err(|e| failed(e.to_string()))?;
+    openpa_app_core::receipts::save(&receipt, &dir).map_err(failed)
 }
 
 /// From the popover: show the receipt, or start the demo. Undoing stays with
@@ -687,8 +742,10 @@ fn main() {
             overlay_model,
             receipts_model,
             receipt_action,
+            receipt_save,
             fit_card,
             undo_open,
+            undo_show,
             extra::settings_get,
             extra::settings_set,
             extra::accept_consent,
@@ -702,6 +759,7 @@ fn main() {
             extra::history_list,
             extra::history_clear,
             extra::notes,
+            extra::new_version,
             extra::permissions_check,
             extra::onboarding,
             extra::fit_popover,
@@ -767,6 +825,7 @@ fn main() {
                 mic_label,
                 context: Mutex::new(("dry-run".into(), None)),
                 hotkey: Mutex::new(HotkeySupport::Global),
+                undo_hotkey: Mutex::new(HotkeySupport::Off),
                 cancel_install: Mutex::new(None),
                 flow: Mutex::new(None),
                 asked: Mutex::new(None),
@@ -780,7 +839,6 @@ fn main() {
                 tauri::WebviewWindowBuilder::from_config(&handle, &config)?.build()?;
             }
             state.bridge.set_drive_consent(state.settings.get().drive_consent);
-            extra::register_talk(&handle, &state);
 
             let open = MenuItem::with_id(&handle, "open", i18n::t(lang, "tray.open"), true, None::<&str>)?;
             let quit_item = MenuItem::with_id(&handle, "quit", i18n::t(lang, "tray.quit"), true, None::<&str>)?;
@@ -795,6 +853,7 @@ fn main() {
             )?;
             undo.update(&state.bridge.receipts());
             tauri_app.manage(undo);
+            extra::register_shortcuts(&handle, &state);
             let mut tray = TrayIconBuilder::new()
                 .tooltip(i18n::t(lang, "tray.tooltip"))
                 .menu(&menu)
@@ -871,6 +930,13 @@ fn main() {
                 if let Some(w) = tauri_app.get_webview_window(label) {
                     let hide = w.clone();
                     w.on_window_event(move |e| {
+                        // The user went on elsewhere: what the card asked is over.
+                        if label == RECEIPT
+                            && matches!(e, WindowEvent::Focused(false))
+                            && let Some(app) = hide.try_state::<Arc<App>>()
+                        {
+                            app.bridge.receipt_left();
+                        }
                         if let WindowEvent::CloseRequested { api, .. } = e {
                             api.prevent_close();
                             let _ = hide.hide();

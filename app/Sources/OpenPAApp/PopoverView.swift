@@ -46,6 +46,9 @@ struct PopoverView: View {
             if let note = state.talkMovedNote ?? state.shortcutNote {
                 shortcutNotice(note, dismissable: state.talkMovedNote != nil).padding(.horizontal, 14).padding(.top, 6)
             }
+            if let found = state.newVersion {
+                newVersionNotice(found).padding(.horizontal, 14).padding(.top, 6)
+            }
             if let note = state.updateNote {
                 updateNotice(note).padding(.horizontal, 14).padding(.top, 6)
             }
@@ -227,6 +230,18 @@ struct PopoverView: View {
                 Button("Change") { openShortcuts() }.buttonStyle(LinkButton())
             }
         }
+    }
+
+    /// There is a newer version: its page, and nothing else.
+    func newVersionNotice(_ found: NewVersion) -> some View {
+        HStack(alignment: .top, spacing: 6) {
+            Image(systemName: "sparkles").font(.system(size: 10)).foregroundStyle(P.sky)
+            Text("Open PA \(found.version) is out.").font(T.caption).foregroundStyle(P.ink2)
+            Spacer(minLength: 0)
+            Link("See what's new", destination: found.page).font(T.caption)
+            Button("Later") { state.newVersionLater() }.buttonStyle(LinkButton())
+        }
+        .accessibilityElement(children: .contain)
     }
 
     /// The opt-in daily check found a newer release: it only tells, the user downloads.

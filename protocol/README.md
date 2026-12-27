@@ -92,7 +92,8 @@ keyboard on it. A second, different key (Return) or a click then sends
 `undo.request` with `scope: "task"`, that receipt's `task` and `ask_old: true`.
 Return counts only after 0.7 s and when it is not a held key; pressing the
 shortcut again, or typing anything else, never confirms. Esc closes.
-The Mac default is Control+Shift+Command+Z.
+The Mac default is Control+Shift+Command+Z, the Windows one
+Ctrl+Alt+Shift+Backspace (Ctrl+Alt with a letter is AltGr, which types).
 
 **A spoken undo always asks** with `confirm.request`, naming the newest change,
 also when speech to text is sure: it writes an undo for other sentences too.
@@ -133,7 +134,10 @@ with `confidence` (0 to 1, the least sure word), `clipped` (the recording was
 cut), `alternatives` (what other recognizers on the computer wrote for the same
 recording) and `pointer` (where it was as the keys came up). A recording goes as
 audio frames, then `input.audio.end` with the same `pointer` and `clipped`.
-The brain treats both the same way.
+The brain treats both the same way. When a recording might be an undo and the
+brain is not sure, it also asks a second speech model already on the computer.
+That model only decides which question is shown. The undo waits for a click or a
+key either way.
 
 A client that advertises `speech.heard` in `session.create` gets that event
 for each push to talk. `run`: the task starts, and the text can be shown.

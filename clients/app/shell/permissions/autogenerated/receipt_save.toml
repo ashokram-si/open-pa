@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-receipt-save"
+description = "Enables the receipt_save command without any pre-configured scope."
+commands.allow = ["receipt_save"]
+
+[[permission]]
+identifier = "deny-receipt-save"
+description = "Denies the receipt_save command without any pre-configured scope."
+commands.deny = ["receipt_save"]

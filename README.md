@@ -52,6 +52,7 @@ Your key goes in Mac Keychain or Windows Credential Manager. Your voice is turne
 
 - **Some things can't be undone.** A sent email is sent. That is why it asks.
 - **It won't overwrite newer work.** If you changed a file after Open PA did, undo stops and shows you both versions.
+- **On Windows it can't open apps yet.** Open the app yourself and choose it in Open PA. It works inside that app.
 - **AI makes mistakes.** Web pages and emails can also try to trick it. Limits on each task reduce the damage, but no assistant can rule it out.
 
 And by choice: no phone app, no remote control, no tracking, no Open PA account.

@@ -142,11 +142,36 @@ fn valid_key(k: &str) -> bool {
 /// The default talk shortcut.
 pub const DEFAULT_TALK: &str = "ctrl+space";
 
+/// The default undo shortcut. Four keys, so nobody presses it by accident, and
+/// no letter: with one, Ctrl+Alt is AltGr, which types (Shift+AltGr+Z is Ż on
+/// a Polish keyboard). Win shortcuts belong to Windows.
+pub const DEFAULT_UNDO: &str = "ctrl+alt+shift+backspace";
+
+/// Why this can't be the undo shortcut (`talk`: the other one), if it can't.
+/// Empty is off.
+pub fn undo_problem(text: &str, talk: &str) -> Option<&'static str> {
+    if text.is_empty() {
+        return None;
+    }
+    let Some(s) = Shortcut::parse(text) else {
+        return Some("unknown undo shortcut");
+    };
+    if Shortcut::parse(talk).is_some_and(|t| t == s) {
+        return Some("The talk shortcut is the same. Choose another.");
+    }
+    if !(s.ctrl || s.alt || s.meta) {
+        return Some("Use Ctrl or Alt with it: Shift alone is typing.");
+    }
+    s.conflict()
+}
+
 /// Is the shortcut registered with the OS?
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "state", rename_all = "kebab-case")]
 pub enum HotkeySupport {
     Global,
+    /// Turned off.
+    Off,
     /// Registering failed (another program owns it, or the OS refused).
     Failed {
         detail: String,
@@ -194,5 +219,27 @@ mod tests {
     #[test]
     fn the_default_is_usable() {
         assert_eq!(Shortcut::parse(DEFAULT_TALK).unwrap().conflict(), None);
+        assert_eq!(undo_problem(DEFAULT_UNDO, DEFAULT_TALK), None);
+        assert_eq!(Shortcut::parse(DEFAULT_UNDO).unwrap().text(), DEFAULT_UNDO);
+        assert_eq!(
+            Shortcut::parse(DEFAULT_UNDO).unwrap().accelerator(),
+            "Ctrl+Alt+Shift+Backspace"
+        );
+    }
+
+    #[test]
+    fn the_undo_shortcut_can_be_off_but_never_a_key_people_type() {
+        assert_eq!(undo_problem("", DEFAULT_TALK), None);
+        for bad in [
+            "ctrl+z",
+            "shift+a",
+            "shift+enter",
+            "enter",
+            "ctrl+space",
+            "Ctrl + Space",
+            "banana",
+        ] {
+            assert!(undo_problem(bad, DEFAULT_TALK).is_some(), "{bad}");
+        }
     }
 }

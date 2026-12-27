@@ -79,17 +79,15 @@ def test_a_new_mac_runtime_must_be_looked_at(monkeypatch):
 def test_both_installers_one_command_the_same_result(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("SOURCE_DATE_EPOCH", "1760000000")
     (tmp_path / "OpenPA.dmg").write_bytes(b"mac")
-    (tmp_path / "Open PA_0.3.1_x64-setup.exe").write_bytes(b"windows")
-    (tmp_path / "build.log").write_text("not a release file")
+    (tmp_path / "OpenPA-Setup-x64.exe").write_bytes(b"windows")
     assert rp.main([str(tmp_path)]) == 0
     first = {n: (tmp_path / n).read_bytes() for n in (rp.SBOM, rp.SUMS)}
     assert rp.main([str(tmp_path)]) == 0
     assert first == {n: (tmp_path / n).read_bytes() for n in first} and b"\r" not in first[rp.SUMS]
     lines = dict(reversed(x.split("  ", 1)) for x in first[rp.SUMS].decode().splitlines())
-    assert set(lines) == {"OpenPA.dmg", "Open PA_0.3.1_x64-setup.exe", rp.SBOM}
+    assert set(lines) == {"OpenPA.dmg", "OpenPA-Setup-x64.exe", rp.SBOM}
     assert lines["OpenPA.dmg"] == hashlib.sha256(b"mac").hexdigest()
-    sums = load("sums", "clients/app/packaging/sums.py")
-    assert sums.check(tmp_path) == 0 and rp.main([str(tmp_path), "--check"]) == 0
+    assert rp.release_files.problems(tmp_path) == [] and rp.main([str(tmp_path), "--check"]) == 0
     (tmp_path / "OpenPA.dmg").write_bytes(b"changed")
     assert rp.main([str(tmp_path), "--check"]) == 1
 
@@ -98,8 +96,28 @@ def test_a_folder_without_an_installer_is_refused(tmp_path):
     assert rp.main([str(tmp_path)]) == 1 and not list(tmp_path.iterdir())
 
 
+def test_any_other_file_is_refused(tmp_path, capsys):
+    """The tray client's .msi, Tauri's own name, a log: nothing is written."""
+    (tmp_path / "OpenPA-Setup-x64.exe").write_bytes(b"x")
+    for name in ("OpenPA-0.3.1-x64.msi", "Open PA_0.3.1_x64-setup.exe", "build.log"):
+        (tmp_path / name).write_bytes(b"x")
+        assert rp.main([str(tmp_path)]) == 1 and name in capsys.readouterr().err
+        (tmp_path / name).unlink()
+    assert [p.name for p in tmp_path.iterdir()] == ["OpenPA-Setup-x64.exe"]
+
+
+def test_everything_names_the_same_two_installers():
+    dmg, exe = rp.release_files.INSTALLERS
+    for path in ("clients/app/packaging/build-windows.ps1", "clients/app/README.md", "docs/windows-test.md"):
+        assert exe in (ROOT / path).read_text(encoding="utf-8"), path
+    for path in ("scripts/build_dmg.sh", "docs/install-mac.md"):
+        assert dmg in (ROOT / path).read_text(encoding="utf-8"), path
+    for path in ("clients/windows/README.md", "clients/windows/packaging/build-msi.ps1"):
+        assert "is not published" in (ROOT / path).read_text(encoding="utf-8"), path
+
+
 def test_it_runs_isolated_as_the_windows_build_calls_it(tmp_path):
-    (tmp_path / "a.exe").write_bytes(b"x")
+    (tmp_path / "OpenPA-Setup-x64.exe").write_bytes(b"x")
     cmd = [sys.executable, "-I", str(ROOT / "scripts/release_parts.py"), str(tmp_path)]
     assert subprocess.run(cmd, capture_output=True).returncode == 0
     assert "release_parts.py" in (ROOT / "clients/app/packaging/build-windows.ps1").read_text()

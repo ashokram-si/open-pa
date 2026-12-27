@@ -472,6 +472,9 @@ LIVE_TOOL_STOP_WAIT_S = 2.0
 # fit in SHUTDOWN_GRACE_S (cli.py) with stop_sessions and the close handshake.
 SHUTDOWN_CLOSE_WAIT_S = 0.5
 
+# How long a second speech model on this computer may take to say whether it
+# heard an undo too. After that the user is asked, as without one.
+SECOND_OPINION_S = 4.0
 # Longest push to talk transcribed (24 kHz PCM16 in the buffer); also DeepSeek's cap.
 MAX_TALK_S = 120
 
@@ -659,6 +662,7 @@ class Session:
         self.displays = {}  # display id -> session.create display info (origin, size in points)
         self.last_scroll = None  # (brain clock, dx, dy) of the last scroll that ran: "again"
         self.request_pointer = None  # {x, y} global points sent with the current request
+        self.stood_in: str | None = None  # the local model that wrote the words when the chosen one could not
         self.telemetry = None  # also set by the bench for planner runs
         if getattr(cfg, "log_sessions", False):
             from ..telemetry import Telemetry
@@ -1102,10 +1106,32 @@ class Session:
                     f"using {spec} on this computer"
                 )
                 try:
-                    return await make_stt(spec, self.cfg).transcribe(pcm, 24000)
+                    text = await make_stt(spec, self.cfg).transcribe(pcm, 24000)
+                    self.stood_in = spec
+                    return text
                 except Exception:
                     tried.append(spec)
             raise exc from None
+
+    async def second_opinion(self, pcm: bytes) -> list[str]:
+        """What another speech model on this computer wrote for the same
+        recording, as the Mac app reports by itself (`alternatives`). Nothing
+        is sent or downloaded. No other model, a slow or failing one: none,
+        and the user is asked."""
+        wrote = (self.cfg.stt, self.stood_in)
+        spec = local_speech.downloaded(*filter(None, wrote), language=self.cfg.stt_language)
+        if spec is None:
+            return []
+        try:
+            async with asyncio.timeout(SECOND_OPINION_S):
+                text = await make_stt(spec, self.cfg).transcribe(pcm, 24000)
+        except Exception as exc:
+            log(f"push to talk: no second opinion from {spec} ({type(exc).__name__})")
+            text = ""
+        # One model is kept in memory: put this session's own back.
+        if own := next((s for s in reversed(wrote) if s and is_local(s)), None):
+            local_speech.preload(own)
+        return [text] if (text := clean_transcript(text)) else []
 
     async def heard(
         self, text: str, confidence: float | None = None, clipped: bool = False, also: tuple[str, ...] = ()
@@ -1136,6 +1162,7 @@ class Session:
     async def listen(self, pcm, early=None, transcript: str | None = None, clipped: bool = False, also=()):
         try:
             failure = None
+            self.stood_in = None
             text = transcript
             if text is None and early is not None:
                 # Started in the pause before release; None when they spoke
@@ -1163,7 +1190,12 @@ class Session:
             busy = any(job and not job.done() for job in (self.job, self.list_job))
             # An open Drive question gets the words as they are: "I do" is a yes there.
             just_done = self.tasks.finished_within(JUST_DONE_S)
-            if self.drive_open is None and (control := heard_text.control(text, busy, also, just_done)):
+            control = None if self.drive_open is not None else heard_text.control(text, busy, also, just_done)
+            if pcm and control and control.text.startswith("undo"):
+                doubtful = confidence is not None and confidence < heard_text.UNSURE
+                if (doubtful or not control.sure) and (also := await self.second_opinion(pcm)):
+                    control = heard_text.control(text, busy, also, just_done)
+            if control:
                 if not control.sure:
                     # To edit: the words of a recognizer that was not told to expect an undo.
                     other = next((t for t in also if not heard_text.heard_undo([t])), text)
@@ -2345,6 +2377,9 @@ class Session:
         "open_invalid_url": "check the link or mail address",
         "open_not_found": "no app or folder by that name",
         "off_target_app": "this session only acts in its target app",
+        "open_unsupported": "Open PA can't open apps, folders or links on Windows yet. Open the app yourself, choose "
+        "it in Open PA, then ask again",
+        "never_touch": "that app is on your list of apps Open PA never touches",
         "stale_target": "the screen changed; try again",
         "mode_unavailable": "that mode is not available",
         "guide_mode": "Guide mode never acts; switch to Background or Drive to run it",

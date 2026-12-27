@@ -951,20 +951,20 @@ fn a_failed_post_releases_and_so_do_release_all_and_exit() {
 }
 
 #[test]
-fn open_is_planned_in_dry_run_and_never_leaves_the_target() {
-    let open = |name: &str, mode: &str| json!([{"cmd_id": "c1", "line": format!("open \"{name}\""), "frame_seq": 1, "mode": mode}]);
-    let (mut c, mut brain, _) = session(Mode::DryRun, false);
-    let r = command(&mut brain, &mut c, open("Notepad", "dry-run"));
-    assert_eq!(r[0]["observed"], json!({"via": "dry-run", "planned": ["open"]}));
-    let (mut c, mut brain, h) = session(Mode::Background, true);
-    let r = command(&mut brain, &mut c, open("Notepad", "background"));
-    assert_eq!(r[0]["error"], json!("off_target_app"));
-    let r = command(&mut brain, &mut c, open("fixtureapp.exe", "background"));
-    assert_eq!(
-        r[0]["error"],
-        json!("bad_command: this client cannot open apps or folders yet")
-    );
-    assert!(h.posted.borrow().is_empty());
+fn open_says_that_it_is_not_possible_yet_in_every_mode() {
+    for (mode, word) in [(Mode::DryRun, "dry-run"), (Mode::Background, "background")] {
+        let (mut c, mut brain, h) = session(mode, mode != Mode::DryRun);
+        for name in ["Notepad", "fixtureapp.exe", "Downloads", "https://example.com"] {
+            let line = format!("open \"{name}\"");
+            let r = command(
+                &mut brain,
+                &mut c,
+                json!([{"cmd_id": "c1", "line": line, "frame_seq": 1, "mode": word}]),
+            );
+            assert_eq!(r[0]["error"], json!("open_unsupported"), "{word} {name}");
+        }
+        assert!(h.posted.borrow().is_empty());
+    }
 }
 
 #[test]
@@ -2008,4 +2008,49 @@ fn fifty_stops_with_a_frozen_brain_let_everything_go() {
         assert!(!h.posted.borrow().iter().any(|(_, e)| e.to_string() == "key_down a"));
     }
     drill_report("frozen brain", ms);
+}
+
+/// OPA-oth-8: nothing is done in an app on the list of apps never touched, its
+/// controls are not sent, and an undo leaves it alone too.
+#[test]
+fn an_app_on_the_never_touch_list_is_neither_read_nor_touched() {
+    let (mut c, mut brain, h) = session(Mode::Background, true);
+    *h.tree.borrow_mut() = vec![button("Pay", [10, 10, 80, 20], true)];
+    assert!(c.capture_once().unwrap());
+    brain.expect("media");
+    brain.expect("media.frame.meta");
+    assert_eq!(
+        brain.expect("ax.elements")["elements"].as_array().unwrap().len(),
+        1,
+        "not on the list yet"
+    );
+    h.listed.borrow_mut().push(APP.pid); // the user adds it while the task runs
+    let lines = [
+        "click 20 20",
+        "type \"hello\"",
+        "press cmd+a",
+        "press #1",
+        "scroll 20 20 0 -3",
+    ];
+    for (i, line) in lines.iter().enumerate() {
+        let r = command(
+            &mut brain,
+            &mut c,
+            json!([{"cmd_id": format!("c{i}"), "line": line, "frame_seq": 1, "confirmed": true,
+                    "element": {"table": "t1", "n": 1}}]),
+        );
+        assert_eq!(r[0]["error"], json!("never_touch"), "{line}: {r:?}");
+    }
+    assert!(h.posted.borrow().is_empty() && h.acted.borrow().is_empty());
+    let r = command(
+        &mut brain,
+        &mut c,
+        json!([{"cmd_id": "r", "line": "release all", "frame_seq": 1}]),
+    );
+    assert_eq!(r[0]["ok"], json!(true), "letting go always works");
+    h.ax_reads.borrow_mut().clear();
+    brain.say("ax.query", json!({"query_id": "q"}));
+    c.pump(T).unwrap();
+    assert_eq!(brain.expect("ax.result")["elements"], json!([]));
+    assert!(h.ax_reads.borrow().is_empty(), "it is not even read");
 }

@@ -1,6 +1,8 @@
 # Test on a real Windows PC
 
 The Windows app compiles and its tests pass, but it has never run on Windows.
+
+It works inside the app you choose. It can't open apps yet, so open the app before you ask.
 This list is what only a real PC can show. **Part 1 takes 15 minutes and is the
 part that matters.** Everything after it is optional; stop when you like.
 
@@ -52,8 +54,8 @@ make the installer yourself, once. It comes from nowhere else: nothing is publis
    pwsh clients/app/packaging/build-windows.ps1
    ```
 
-   It must end with `built (not signed, not published)` and a folder. In it are one
-   `.exe` and `SHA256SUMS`. If it stops, take a photo of the last lines.
+   It must end with `built (not signed, not published)` and a folder. In it are
+   `OpenPA-Setup-x64.exe`, `SHA256SUMS` and a list of parts. If it stops, take a photo of the last lines.
 6. **Look at Smart App Control.** Open Windows Security, App & browser control, Smart
    App Control, and write down On, Evaluation or Off. **Do not turn it off for this
    test.** With it on, Windows may block Open PA, all of it or only speech. That is a
@@ -64,7 +66,7 @@ make the installer yourself, once. It comes from nowhere else: nothing is publis
 
 | # | Do this | Expected |
 | --- | --- | --- |
-| 1 | Run the `.exe` installer and start Open PA from the Start menu | Windows warns about an unknown publisher. A tray icon and the bar appear. No console window flashes |
+| 1 | Run `OpenPA-Setup-x64.exe` and start Open PA from the Start menu | Windows warns about an unknown publisher. A tray icon and the bar appear. No console window flashes |
 | 2 | On the first page press **Tidy and undo** | It says "Made 7 folders and moved 12 files, 19 changes in all.", then that everything is back. A receipt appears at the edge of the screen. It asked for no key |
 | 3 | Go on. At OpenRouter paste your key, press **Check and save**, then **Allow**. Accept "What is sent" | "Key saved in Windows Credential Manager". Nothing was sent before you allowed it. The row says "In use" |
 | 4 | Pick **Background** and only your browser. Put another window half over it. Ask: `type Hello in the Title field` | Title gets the text. Your own window stays in front, your mouse does not move, no other window is touched |
@@ -143,3 +145,7 @@ The tests check these with stand-ins for Windows. Only a real PC proves them.
 | 48 | Make a long name, `A very long report name.txt`, in Documents. Ask to move it to the Recycle Bin, then undo | It comes back to the same place with the same name |
 | 49 | Ask the same for a file on a USB stick | Refused: that drive has no Recycle Bin. The file is still there and Windows asks nothing |
 | 50 | Download any `.exe` or Word file. Ask to copy it, then look at Properties of the copy | The copy still says it came from another computer (**Unblock**), as the original does |
+| 51 | Settings, Privacy: add Notepad to **Apps Open PA never touches**. Open Notepad, share the whole screen and ask what it sees; then pick Notepad as the only app and ask it to type | Notepad is black in the picture and nothing of its text is told. The app refuses at once, and Notepad stays empty. Take it off the list and it works again. A password manager is refused without being added |
+| 52 | On a receipt press **Save as file**, then **Save it**. Do it twice | First it says what the file will hold. Then the name of a text file in Downloads. The second is a new file, the first stays. Both open in Notepad and hold no key |
+| 53 | Ask: `open Notepad`, in Dry run and in Background | It says that Open PA can't open apps on Windows yet and what to do instead. Nothing opens |
+| 54 | After a task press **Undo...** in the window of Open PA. Then the shortcut named on it, from Notepad | Both show what the last task changed and undo nothing. Enter or a click there undoes it |

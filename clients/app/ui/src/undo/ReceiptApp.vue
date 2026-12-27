@@ -4,9 +4,10 @@ import { api as realApi, asAppError, type Api } from '../api'
 import { format, lang, langFromLocale, setLang, t } from '../i18n'
 import { emptyReceipts, type ReceiptAction, type ReceiptsModel } from '../types'
 import ReceiptLines from './ReceiptLines.vue'
+import SaveReceipt from './SaveReceipt.vue'
 import UndoResult from './UndoResult.vue'
 import { useFit } from './useFit'
-import { ai, announce, ending, isStamped, sent } from './words'
+import { age, ai, announce, askKey, askTitle, changes, ending, hint, isStamped, sent, staying } from './words'
 
 // The paper receipt: what changed, what can be undone, and the buttons. First
 // any task that was cut off, then the newest task.
@@ -19,6 +20,9 @@ let stop: (() => void) | undefined
 
 const cut = computed(() => model.value.interrupted[0] ?? null)
 const receipt = computed(() => model.value.receipt)
+/** The undo shortcut asks about this receipt. */
+const asks = computed(() => model.value.asking === 'shown' && !!receipt.value && !cut.value && !model.value.working)
+let tabbed = false
 const canUndo = computed(() => model.value.available && !model.value.working && (receipt.value?.can_undo ?? 0) > 0)
 const blocked = computed(() => (model.value.blocked ? t('undo.blocked.' + model.value.blocked) : null))
 const when = computed(() =>
@@ -29,6 +33,11 @@ const when = computed(() =>
 
 function update(m: ReceiptsModel) {
   if (m.rev < model.value.rev) return
+  if (m.asking === 'shown' && model.value.asking !== 'shown') {
+    // No button has the keyboard until Tab: a stray Enter or Space must not press one.
+    tabbed = false
+    ;(document.activeElement as HTMLElement | null)?.blur?.()
+  }
   model.value = m
   refused.value = null
   const now = announce(m)
@@ -38,10 +47,22 @@ async function act(action: ReceiptAction) {
   try {
     await props.api.receiptAction(action)
   } catch (e) {
+    if (action === 'asked' && asAppError(e).code === 'generic') return // too soon, or over: the card stays as it is
     refused.value = t(asAppError(e).code === 'busy' ? 'undo.problem.busy' : 'undo.problem.unavailable')
   }
 }
 function onKey(e: KeyboardEvent) {
+  if (asks.value) {
+    const what = askKey(e, tabbed)
+    if (what === 'pass') {
+      tabbed = true
+      return
+    }
+    e.preventDefault()
+    if (what === 'undo') void act('asked')
+    if (what === 'close') void act('close')
+    return
+  }
   if (e.key === 'Escape' && !model.value.working) void act('close')
 }
 onMounted(async () => {
@@ -97,6 +118,10 @@ onBeforeUnmount(() => {
             <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8" /></svg>
           </button>
         </header>
+        <template v-if="asks">
+          <h2 data-testid="asks"><mark>{{ askTitle(receipt!) }}</mark></h2>
+          <p class="soft">{{ age(receipt!.started) }}</p>
+        </template>
         <template v-if="receipt">
           <p class="strong">{{ receipt.request }}</p>
           <p v-if="ending(receipt)" class="soft">{{ ending(receipt) }}</p>
@@ -117,6 +142,16 @@ onBeforeUnmount(() => {
           <span class="strong grow">{{ t('undo.working.' + model.working) }}</span>
           <button type="button" data-action="stop" @click="act('stop')">{{ t('undo.stop') }}</button>
         </div>
+        <template v-else-if="asks">
+          <p v-if="staying(receipt!)" class="soft">{{ staying(receipt!) }}</p>
+          <div class="row">
+            <button v-if="canUndo" type="button" class="mark" data-action="asked" @click="act('asked')">
+              {{ format('undo.ask.yes', { changes: changes(receipt!.can_undo) }) }}
+            </button>
+            <button type="button" data-action="keep-it" @click="act('close')">{{ t(canUndo ? 'undo.ask.keep' : 'undo.ask.close') }}</button>
+          </div>
+          <p v-if="canUndo" class="soft" aria-hidden="true">{{ t('undo.ask.keys') }}</p>
+        </template>
         <template v-else-if="receipt && receipt.can_undo > 0">
           <div class="row">
             <button type="button" :class="{ mark: !blocked }" data-action="last" :disabled="!canUndo || !!blocked"
@@ -124,9 +159,11 @@ onBeforeUnmount(() => {
             <button type="button" :class="{ mark: !!blocked }" data-action="all" :disabled="!canUndo" @click="act('all')">{{ t('undo.all') }}</button>
           </div>
           <p v-if="blocked" id="blocked" class="soft">{{ blocked }}</p>
+          <p class="soft">{{ hint(model.keys) }}</p>
         </template>
         <!-- Its own row: it never covers words. Every line says it already. -->
         <p v-else-if="receipt && isStamped(receipt)" class="stamp" aria-hidden="true"><span>{{ t('receipt.stamp') }}</span></p>
+        <SaveReceipt v-if="receipt?.file && !model.working" :key="receipt.task" :api="props.api" :file="receipt.file" />
       </div>
     </section>
   </div>

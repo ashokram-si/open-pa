@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../src/App.vue'
 import type { Api } from '../src/api'
 import { lang, setLang } from '../src/i18n'
-import type { BrainStatus, TaskInfo } from '../src/types'
+import { emptyOverlay, type BrainStatus, type TaskInfo } from '../src/types'
 import { aiView, mockApi, route, view } from './fixtures'
 
 function fakeApi(over: Partial<Api> = {}) {
@@ -31,6 +31,21 @@ describe('App', () => {
     w.unmount()
   })
 
+  it('has an Undo button that names the shortcut, and only one that works', async () => {
+    const off = { undo_hotkey: { state: 'failed', detail: 'taken' } } as const
+    for (const [v, keys] of [[view(), true], [view(off as never), false]] as const) {
+      const { api } = fakeApi({ settingsGet: vi.fn(async () => v) })
+      const w = mount(App, { props: { api } })
+      await flushPromises()
+      const b = w.get('[data-testid="undo-button"]')
+      expect(b.text()).toContain('Undo')
+      expect(b.text().includes('Ctrl+Alt+Shift+Backspace')).toBe(keys)
+      await b.trigger('click')
+      expect(api.undoShow).toHaveBeenCalledTimes(1)
+      w.unmount()
+    }
+  })
+
   it.each(['cut', 'unsure'] as const)('waits with %s words in the box until Enter', async (status) => {
     const { api, emitTask } = fakeApi()
     const w = mount(App, { props: { api } })
@@ -49,6 +64,35 @@ describe('App', () => {
     await flushPromises()
     expect(api.ask).toHaveBeenCalledWith('send it to Mum', 'dry-run', null, 3, true)
     expect((box.element as HTMLInputElement).value).toBe('')
+    w.unmount()
+  })
+
+  it('asks about words that only sound like an undo without touching what is typed', async () => {
+    const { api, handlers } = mockApi({})
+    const w = mount(App, { props: { api } })
+    await flushPromises()
+    const heard = { text: 'undo that', status: 'unsure', heard: "I'll do that" }
+    const task = { id: 6, text: 'undo that', state: 'stopped', mode: 'dry-run', error: null, lines: [], heard }
+    const ask = (on: boolean) => handlers.overlay!({ ...emptyOverlay, rev: on ? 1 : 2, question: on ? { text: 'undo that', keys: null, at: null } : null } as never)
+    ask(true)
+    handlers.task!(task as never)
+    await flushPromises()
+    const box = w.get('input[type="text"]').element as HTMLInputElement
+    expect(box.value).toBe('') // not even an empty box is filled
+    expect(w.text()).toContain('Heard: “I\'ll do that”')
+    expect(w.get('[data-testid="heard-ask"]').text()).toContain('Undo that? Nothing ran.')
+    expect(api.ask).not.toHaveBeenCalled()
+    await w.get('input[type="text"]').setValue('half a sen')
+    await w.get('[data-testid="heard-yes"]').trigger('click')
+    await flushPromises()
+    expect(api.ask).toHaveBeenCalledWith('undo that', 'dry-run', null, 6, true)
+    expect(box.value).toBe('half a sen')
+    // The question went away: no button for an old one, but the words can be fixed.
+    ask(false)
+    await flushPromises()
+    expect(w.find('[data-testid="heard-yes"]').exists()).toBe(false)
+    await w.get('[data-testid="heard-edit"]').trigger('click')
+    expect(box.value).toBe("I'll do that")
     w.unmount()
   })
 

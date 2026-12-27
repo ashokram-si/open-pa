@@ -2,7 +2,8 @@
 
     python3 scripts/ci/release_files.py <dist-dir>
 
-A release carries only the files below. The check fails when the folder holds
+A release carries only the files below: one installer for each system, under
+these names. The .msi of the old tray client is not published. The check fails when the folder holds
 any other file or a subfolder, holds no installer, or SHA256SUMS does not
 list exactly the other files with their SHA-256, so nothing else (README
 images, logs, build leftovers) can reach a release.
@@ -14,7 +15,7 @@ import hashlib
 import sys
 from pathlib import Path
 
-INSTALLERS = ("OpenPA-macOS.dmg", "OpenPA-windows-x64.msi")
+INSTALLERS = ("OpenPA.dmg", "OpenPA-Setup-x64.exe")
 ALLOWED = frozenset(INSTALLERS + ("openpa.rb", "openpa-sbom.spdx.json", "SHA256SUMS"))
 
 

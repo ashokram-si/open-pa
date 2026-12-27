@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../src/App.vue'
 import type { Api } from '../src/api'
 import HistoryView from '../src/components/HistoryView.vue'
+import NewVersion from '../src/components/NewVersion.vue'
 import OnboardingView from '../src/components/OnboardingView.vue'
 import SettingsView from '../src/components/SettingsView.vue'
 import ShareView from '../src/components/ShareView.vue'
@@ -98,6 +99,19 @@ describe('SettingsView', () => {
     w.unmount()
   })
 
+  it('records, turns off and restores the undo shortcut, and never mixes it up with the talk one', async () => {
+    const { api } = mockApi()
+    const w = mount(SettingsView, { props: { api, view: view({ undo_hotkey: { state: 'failed', detail: 'in use' } }), ai: aiView(), brain: { state: 'connected' } } })
+    await w.get('[data-testid="record-undo"]').trigger('click')
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F9', ctrlKey: true }))
+    expect(api.settingsSet).toHaveBeenLastCalledWith({ undo_shortcut: 'ctrl+f9' })
+    await w.get('[data-testid="undo-off"]').trigger('click')
+    expect(api.settingsSet).toHaveBeenLastCalledWith({ undo_shortcut: '' })
+    expect(w.text()).toContain('This shortcut does not work: in use.')
+    const off = mount(SettingsView, { props: { api, view: view({ undo_hotkey: { state: 'off' }, undo_display: '' }), ai: aiView(), brain: { state: 'connected' } } })
+    expect(off.get('[data-testid="undo-key"]').text()).toBe('Off')
+    expect(off.find('[data-testid="undo-off"]').exists()).toBe(false)
+  })
   it('Esc cancels recording and changes nothing', async () => {
     const { api, w } = mountIt()
     await w.get('[data-testid="record"]').trigger('click')
@@ -190,6 +204,40 @@ describe('SettingsView', () => {
     await flushPromises()
     expect(api.notes).toHaveBeenCalledWith('add', 'Mail', 'Sign with Best')
     expect(w.get('[data-testid="notes"]').text()).toContain('Sign with Best')
+  })
+
+  it('apps never touched: the user adds and removes their own, never a password manager', async () => {
+    const { api, w } = mountIt({ listApps: vi.fn(async () => [{ name: 'Bank', pid: 1 }, { name: 'Mail', pid: 2 }]) }, view({}, { never_touch: ['Mail'] }))
+    await flushPromises()
+    expect(w.get('[data-testid="never-always"]').text()).toContain('Bitwarden')
+    expect(w.get('[data-testid="never-list"]').findAll('button')).toHaveLength(1)
+    expect(w.get('[data-testid="never-pick"]').findAll('option').map((o) => o.text())).toEqual(['Choose a running app', 'Bank'])
+    await w.get('[data-testid="never-pick"]').setValue('Bank')
+    await w.get('[data-testid="never-add"]').trigger('click')
+    expect(api.settingsSet).toHaveBeenCalledWith({ never_touch: ['Mail', 'Bank'] })
+    await w.get('[aria-label="Remove Mail from the list"]').trigger('click')
+    expect(api.settingsSet).toHaveBeenLastCalledWith({ never_touch: [] })
+  })
+
+  it('a new version: off by default, then one line with the address and Later', async () => {
+    const { api, w } = mountIt()
+    expect(w.get<HTMLInputElement>('[data-testid="tell-version"]').element.checked).toBe(false)
+    await w.get('[data-testid="tell-version"]').setValue(true)
+    expect(api.settingsSet).toHaveBeenCalledWith({ tell_new_version: true })
+
+    const found = { version: '0.4.0', url: 'https://github.com/ashokram-si/open-pa/releases/tag/v0.4.0' }
+    const { api: line } = mockApi({ newVersion: vi.fn(async () => found) })
+    const n = mount(NewVersion, { props: { api: line, on: false } })
+    await flushPromises()
+    expect(line.newVersion).not.toHaveBeenCalled()
+    await n.setProps({ on: true })
+    await flushPromises()
+    expect(n.get('[data-testid="new-version"]').text()).toContain('github.com/ashokram-si/open-pa/releases/tag/v0.4.0')
+    expect(n.find('a').exists()).toBe(false)
+    await n.get('[data-testid="version-later"]').trigger('click')
+    expect(line.settingsSet).toHaveBeenCalledWith({ version_seen: '0.4.0' })
+    expect(n.find('[data-testid="new-version"]').exists()).toBe(false)
+    n.unmount()
   })
 
   it('a refused setting shows the reason', async () => {

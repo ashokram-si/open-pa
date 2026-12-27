@@ -4,7 +4,8 @@
     python3 scripts/release_parts.py DIR           write DIR/openpa-sbom.spdx.json, then DIR/SHA256SUMS
     python3 scripts/release_parts.py DIR --check   write nothing; fail when either does not match
 
-DIR holds one or more installers (.dmg, .exe, .msi). The parts come from the
+DIR holds the installers of one or both systems, under their release names
+(scripts/ci/release_files.py), and nothing else. The parts come from the
 lock files and the pinned Python runtimes, so a Mac and a PC write the same
 list for the same commit. A lock file also names packages that only other
 systems use: the list can hold a part an installer leaves out, never the
@@ -27,12 +28,13 @@ from pathlib import Path
 from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent / "ci"))
 import dmg_brain as brain  # noqa: E402
+import release_files  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 SBOM = "openpa-sbom.spdx.json"
 SUMS = "SHA256SUMS"
-INSTALLERS = (".dmg", ".exe", ".msi")
 REPO = "https://github.com/ashokram-si/open-pa"
 NONE = "NOASSERTION"
 
@@ -245,8 +247,8 @@ def digest(path: Path) -> str:
 
 
 def sums(folder: Path) -> str:
-    """One line per installer and for the parts list, as sha256sum writes them."""
-    names = sorted(p.name for p in folder.iterdir() if p.is_file() and (p.suffix in INSTALLERS or p.name == SBOM))
+    """One line per file, as sha256sum writes them."""
+    names = sorted(p.name for p in folder.iterdir() if p.name != SUMS)
     return "".join(f"{digest(folder / n)}  {n}\n" for n in names)
 
 
@@ -257,8 +259,12 @@ def main(argv: list[str]) -> int:
         print(__doc__, file=sys.stderr)
         return 2
     folder = Path(rest[0])
-    if not any(p.suffix in INSTALLERS for p in folder.iterdir()):
-        print(f"error: no installer in {folder}", file=sys.stderr)
+    names = {p.name for p in folder.iterdir()}
+    if other := sorted(names - release_files.ALLOWED):
+        print(f"error: not a release file: {', '.join(other)}", file=sys.stderr)
+        return 1
+    if not names & set(release_files.INSTALLERS):
+        print(f"error: no installer in {folder}: {' or '.join(release_files.INSTALLERS)}", file=sys.stderr)
         return 1
     if check:
         for name, want in ((SBOM, sbom), (SUMS, lambda: sums(folder))):

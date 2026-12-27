@@ -223,7 +223,7 @@ extension ReceiptLine {
 
 extension Receipt {
     public init(from decoder: Decoder) throws {
-        let f = try StrictFields(decoder, only: ["task", "request", "outcome", "provider", "local", "sent", "started", "lines", "can_undo"])
+        let f = try StrictFields(decoder, only: ["task", "request", "outcome", "provider", "local", "sent", "started", "lines", "can_undo", "file"])
         task = try f.name("task")
         request = try f.need("request")
         outcome = try f.need("outcome")
@@ -233,6 +233,16 @@ extension Receipt {
         started = try f.need("started")
         lines = try f.need("lines")
         can_undo = try f.need("can_undo")
+        file = try f.maybe("file")
+    }
+}
+
+extension ReceiptFile {
+    public init(from decoder: Decoder) throws {
+        let f = try StrictFields(decoder, only: ["name", "text", "holds"])
+        name = try f.name("name")
+        text = try f.need("text")
+        holds = try f.need("holds")
     }
 }
 
