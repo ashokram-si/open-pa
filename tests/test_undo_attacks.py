@@ -188,3 +188,40 @@ def test_a_task_record_that_was_not_saved_does_not_claim_no_ai(monkeypatch, tmp_
         assert got["lines"] and got["local"] is False and "Nothing" not in got["provider"]
 
     run(monkeypatch, tmp_path, body)
+
+
+def test_a_hosted_voice_is_something_that_left(monkeypatch, tmp_path):
+    """The words were heard by a hosted speech service, then run without AI."""
+
+    async def body(a):
+        a.s.cfg.stt = "openai:gpt-4o-transcribe"
+
+        class Speech:
+            async def transcribe(self, _pcm, _rate):
+                return 'open Calculator'
+
+        monkeypatch.setattr("openpa.server.session.make_stt", lambda *_: Speech())
+        monkeypatch.setattr("openpa.server.session.heard_speech", lambda *_: True)
+        shown = a.until("receipt.show")
+        a.s.transcription = asyncio.create_task(a.s.listen(b"\0\0" * 24000))
+        got = (await shown)["receipt"]
+        assert got["lines"] and got["local"] is False and got["sent"].get("recordings") == 1
+
+    run(monkeypatch, tmp_path, body)
+
+
+def test_live_actions_do_not_say_nothing_left(monkeypatch, tmp_path):
+    async def body(a):
+        class Live:
+            class backend:
+                name = "openai-realtime:gpt-realtime"
+
+        a.s.live = Live
+        try:
+            await a.s.live_act(['type "hello"'])
+        finally:
+            a.s.live = None
+        got = await receipt_of(a, ui(a)[0].task)
+        assert got["lines"] and got["local"] is False
+
+    run(monkeypatch, tmp_path, body)

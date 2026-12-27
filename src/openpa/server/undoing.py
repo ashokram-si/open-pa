@@ -163,6 +163,8 @@ class SessionUndo:
         self.sent: dict[str, int] | None = None
         self.used: str | None = None  # the hosted or local model that was really asked
         self.remote = False
+        self.recordings = 0  # sent to a hosted speech service since the last task
+        self.voice: str | None = None  # that service
         self.confirm_by: dict[str, str] = {}  # how each open question was answered
 
     # -- the session
@@ -204,12 +206,25 @@ class SessionUndo:
         except Exception:  # noqa: BLE001 - unclear is not local
             return False
 
+    def heard(self) -> None:
+        """The user's voice goes to the configured speech service now. The next
+        task's receipt says so: that task is what they said."""
+        spec = self.s.cfg.stt
+        try:
+            local = egress.stt_is_local(spec, self.s.cfg)
+        except Exception:  # noqa: BLE001 - unclear is not local
+            local = False
+        if not local:
+            self.recordings, self.voice = self.recordings + 1, self.label(spec)
+
     def count(self, kind: str, spec: str, images: int) -> None:
         """A request went out. What stays on this computer isn't counted."""
         if self.sent is None:
             return
         if kind == "provider":
             self.used = self.label(spec)
+        if kind == "provider" and not egress._pointer_is_local(self.s.cfg):
+            self.remote = True  # another server gets the picture too
         if not self.is_local(kind, spec):
             self.remote = True
             self.used = self.used or self.label(spec)
@@ -221,15 +236,24 @@ class SessionUndo:
             return decider
         return Counted(decider, lambda images: self.count("decider", spec, images))
 
-    async def recorded(self, run, request: str, *, user: bool, direct=False, key: str | None = None, show=True):
+    async def recorded(self, run, request: str, *, user: bool, direct=False, key: str | None = None, show=True, live=None):
         """Run one task (`run()` is its coroutine) with its own journal entry
         and receipt. `user`: the words are the user's own. Anything else (a
-        model's or another program's request) names nothing for the limits."""
+        model's or another program's request) names nothing for the limits.
+        `live`: the Live provider that heard the user and wrote the lines."""
         if not self.wanted:
             return await run()
         s = self.s
         self.key = self._name(key)
         self.direct, self.sent, self.used, self.remote = direct, {"requests": 0, "screenshots": 0}, None, False
+        voice = None
+        if self.recordings:
+            self.sent["recordings"], self.remote, voice = self.recordings, True, self.voice
+            self.recordings = 0
+        if live is not None:
+            self.used, self.remote = self.label(live), not self.is_local("provider", live)
+            if self.remote:
+                self.sent["live sessions"] = 1
         self.approvals.cancel_all()
         front = s.target_app or s.state.get("frontmost_app")
         front = front if isinstance(front, str) and front.casefold() not in OURS else None
@@ -257,7 +281,7 @@ class SessionUndo:
             self.service.active.discard(name)
             if record is not None:
                 with suppress(Exception):
-                    record.end(outcome, sent, provider=self.used or "none", local=not self.remote)
+                    record.end(outcome, sent, provider=self.used or voice or "none", local=not self.remote)
                 if show:
                     # A question answered in Guide, or lines that changed nothing
                     # for another program, need no receipt on screen.

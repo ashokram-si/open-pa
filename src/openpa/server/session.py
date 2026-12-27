@@ -91,6 +91,9 @@ class NoUndo:
     def late_result(self, _reply):
         pass
 
+    def heard(self):
+        pass
+
     def keep(self, _task):
         raise ValueError("undo needs the capability undo")
 
@@ -983,7 +986,9 @@ class Session:
         error tells the app (`speech_fallback`), which can use Apple's
         on-device speech. Nothing is sent anywhere on the fallback path."""
         try:
-            return await self.speech().transcribe(pcm, 24000)
+            speech = self.speech()
+            self.undo.heard()
+            return await speech.transcribe(pcm, 24000)
         except AudioTooLong:
             raise
         except Exception as exc:
@@ -1011,6 +1016,7 @@ class Session:
             if text is None and early is not None:
                 # Started in the pause before release; None when they spoke
                 # again after it, or it failed: then transcribe it all.
+                self.undo.heard()
                 text = await early.take()
                 if text is not None and self.telemetry:
                     self.telemetry.event("stt_early", wait_ms=round(early.stats.wait_ms, 1))
@@ -2645,7 +2651,9 @@ class Session:
                 return [self.held_message()]
             await self.fresh()
             try:
-                return await self.undo.recorded(lambda: self.brain().raw(lines), "Live", user=False, show=False)
+                return await self.undo.recorded(
+                    lambda: self.brain().raw(lines), "Live", user=False, show=False, live=backend or "unknown"
+                )
             finally:
                 await self.label("Listening")
 
