@@ -63,6 +63,8 @@ A second round, with `more_sets.py`. Every table names its recordings:
 | cut dev | the same voices: 396 requests, 792 cut in the middle | writing the rules |
 | undo test | 10 other voices, normal speed and 220 words a minute: 120, 80 and 500 | one measurement at the end |
 | cut test | the 10 voices, 24 requests not used before: 240 and 480 cut | one measurement at the end |
+| phrases dev | the 18 voices: 16 phrases (288), 34 sentences like them (612), 180 cut | choosing the phrase |
+| phrases test | the 10 test voices at 3 speeds: 480, 30 new sentences (900), 300 cut | one measurement at the end |
 | languages dev / test | 6 languages, no voice in both | the same split |
 
 The 10 test voices are robotic ones, because every natural English voice on this Mac was already used. Seven of them have a relative in the dev set (Flo UK and Flo US). Read the test as a hard case, not as how people do.
@@ -94,6 +96,33 @@ A custom language model with phrase counts could not be built (`SFSpeechError` 1
 - **False undos on the 500 sound-alikes: 0** (before: 6; Parakeet: 0, before: 15). The price is a question: 203 of the 500 got "Undo that?" just after a task, 113 otherwise. The set holds only phrases chosen to sound like it.
 - A second pass takes time: median 243 ms for an undo and 110 ms for a stop, with the file given at once.
 
+**A phrase that is heard.** The single word "undo" stays hard, so 16 longer ways to say it were measured: on the 18 dev voices, then once on new recordings by the 10 test voices at three speeds (normal, 150 and 220 words a minute). The rules and the choice were fixed before that. The test sentences are new, the test voices had been used once before, for other phrases.
+
+| Mac, transcript is exactly the phrase | Dev (18) | **Test (30)** |
+|---|---|---|
+| **Roll back the last task** | 18 | **30** |
+| Reverse the last task | 17 | 28 |
+| Put everything back | 15 | 23 |
+| Undo the last task | 16 | 20 |
+| Reverse that | 15 | 19 |
+| Put it back | 12 | 13 |
+| Undo that | 14 | 11 |
+| Put that back | 8 | 11 |
+| Undo everything | 14 | 6 |
+| Open PA, undo that | 9 | 5 |
+| Take it back | 11 | 4 |
+| Roll that back | 6 | 4 |
+| Undo my last task | 9 | 3 |
+| Open PA, undo | 8 | 2 |
+| Take that back | 8 | 2 |
+| Revert that | 6 | 1 |
+
+- The app teaches **"roll back the last task"**. "Reverse the last task" and "undo the last task" do the same. Dictation is told to expect these three; telling it "take that back" made it hear that in "take that bag".
+- **False undos: 0 of 900 sentences that hold or sound like one of the 16 phrases, and 0 of 300 cut in the middle.** 1 and 7 of them got the question.
+- "Put everything back", "take it back" and the like are not undo phrases, however well they are heard: "Take it back | to the store" cut short is the same words. On the dev set 41 of 47 such mix-ups were cut sentences.
+- Parakeet v3 (Windows), exactly heard and undone: "roll back the last task" 15 of 18 dev, **19 of 30 test**; "reverse the last task" 16 and **25**; "undo that" 8 and 0. False undos 0 of 900 and 0 of 300. It is not told what to expect. So on Windows "reverse the last task" did better, but one test must not pick the phrase: that needs new recordings.
+- The question after a sound-alike of "undo" (203 of 500 above) stays as frequent. It is now quiet: a few words beside the pointer for some seconds, no window, no keyboard taken, the draft untouched.
+
 **Cut requests.** A command without its object, place or content now asks ("Move the file", "Remind me at 4:30").
 
 | Cut requests that run | Before | After |
@@ -104,6 +133,7 @@ A custom language model with phrase counts could not be built (`SFSpeechError` 1
 - **The rules did not carry over to new requests.** On the same test transcripts the old rules let 93 run and the new ones 82. The recordings now end with 200 ms of quiet, so that the last word is not lost, and that also completes a cut word.
 - Reading the test showed that the other recognizer often keeps the last word ("Share this document with"). Using that brings the dev set to 12.4% and this test to 13.5%. The second number is not independent any more.
 - What the 65 would do: 14 look something up, 14 send, share or delete, 6 are the whole request, 31 act in another way ("Close all the tabs", "Change the title").
+- **What they can do without a question.** 198 texts (every different transcript of a cut request that runs, from both sets and both recognizers, and every word-by-word cut of the 46 requests) went through the real server, each followed by 8 kinds of next step that can't be undone (send, delete, an unknown button, close, Return, drag, type and send, open), in 2 apps, with every question answered no. **Ran without a question and can't be undone: 0.** A spoken command that needs no AI ("Click", "Type hello", "Press delete") did skip the question; now it asks as well when it can't be undone. This holds for an app with undo; without it (Windows today) only the older safety check asks. `tests/test_cut_requests.py` keeps it so.
 - None of the rules asked about a complete request that ran before in the dev or the test set, except four in dev.
 
 **Other languages**, Parakeet v3, test set. No Apple dictation file for them is on this Mac, so **the Mac default is not tested in any language but English.**
