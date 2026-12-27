@@ -1,0 +1,14 @@
+Open PA
+Copyright 2026 The Open PA contributors
+
+This product includes software from Freefall
+https://github.com/walidboulanouar/freefall
+Copyright (c) 2026 Freefall contributors
+Licensed under the MIT License. The full text is in LICENSES/Freefall-MIT.txt.
+Imported from commit 39a6b9e3597bed476619f4ab58eea4e576398c03 (2026-12-27).
+
+Left out of the import: the website (docs/), marketing images, sponsor files,
+the Homebrew formula, GitHub workflows and templates, README, CONTRIBUTING and
+SECURITY, and three tests that only checked those files.
+
+Open PA is not affiliated with or endorsed by the Freefall project.
