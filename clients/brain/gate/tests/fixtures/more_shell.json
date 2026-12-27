@@ -166,7 +166,7 @@
     ["windows", "deny", "py -3.12-64 -m openpa run --live --yes-live"],
     ["windows", "deny", "pythonw.exe -m openpa run --live --no-confirm"],
     ["windows", "deny", "openpa.cmd run --live --yes-live"],
-    ["windows", "ask", "\"C:\\Program Files\\Py\\python.exe\" -m openpa serve"],
+    ["windows", "deny", "\"C:\\Program Files\\Py\\python.exe\" -m openpa serve --no-confirm"],
     ["windows", "run", "openpa.cmd --version"]
   ],
   "curly quotes": [
