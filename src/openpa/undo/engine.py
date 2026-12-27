@@ -91,8 +91,8 @@ class UndoEngine:
 
     async def undo_last(self) -> Report | None:
         """Undo the newest change, or say that it can't be undone."""
-        task = self.journal.last_task()
-        return await self._undo(task, 1) if task else None
+        newest = self.journal.last_change()
+        return await self._undo(newest.task, 1) if newest else None
 
     async def undo_task(self, task: str | None = None) -> Report | None:
         task = task or self.journal.last_task()

@@ -219,18 +219,26 @@ class Journal:
         return action.task if action else None
 
     def last_undoable(self) -> Action | None:
+        return self._newest((DONE,), {UNDOABLE})
+
+    def last_change(self) -> Action | None:
+        """The newest thing that happened, or may have, whether or not it can
+        be undone."""
+        return self._newest((DONE, RUNNING, UNKNOWN, UNDOING), {UNDOABLE, UNSURE, FINAL})
+
+    def _newest(self, states: tuple[str, ...], classes: set[str]) -> Action | None:
         # Newest event first, one action at a time: a month of rows must not
         # make "undo" slow.
         with self._lock:
             ids = self._db.execute(
-                "SELECT action FROM events e WHERE state=? AND seq="
+                f"SELECT action FROM events e WHERE state IN ({','.join('?' * len(states))}) AND seq="
                 " (SELECT MAX(seq) FROM events WHERE action=e.action)"
                 " ORDER BY (SELECT MIN(seq) FROM events WHERE action=e.action) DESC",
-                (DONE,),
+                states,
             )
             for (aid,) in ids:
                 action = self.get(aid)
-                if action.klass == UNDOABLE:
+                if action.klass in classes:
                     return action
         return None
 
