@@ -172,8 +172,11 @@ public enum Disclosure {
         let base = voiceLocal
             ? "Open PA sends your screen and the text of the app you are using to \(list(recipients)), while it is running. Your voice stays on this Mac."
             : "Open PA sends your screen, your voice and the text of the app you are using to \(list(recipients)), while it is running."
-        return memoryOn ? base + " " + memorySent : base
+        return base + " " + appText + (memoryOn ? " " + memorySent : "")
     }
+
+    /// What "the text of the app" is.
+    public static let appText = "That text is the names of buttons and what is in the fields you can see. Password fields are left out."
 
     static let voiceStays = "; your voice stays on this Mac"
 

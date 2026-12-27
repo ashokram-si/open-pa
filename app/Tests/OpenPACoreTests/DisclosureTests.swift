@@ -5,15 +5,15 @@ import Testing
 @Suite struct DisclosureTests {
     @Test func firstRunTextNamesTheProvider() {
         #expect(Disclosure.firstRun(recipients: ["OpenAI"])
-            == "Open PA sends your screen, your voice and the text of the app you are using to OpenAI, while it is running.")
+            == "Open PA sends your screen, your voice and the text of the app you are using to OpenAI, while it is running. " + Disclosure.appText)
         #expect(Disclosure.firstRun(recipients: ["OpenRouter", "Google", "OpenAI"])
-            == "Open PA sends your screen, your voice and the text of the app you are using to OpenRouter, Google and OpenAI, while it is running.")
+            == "Open PA sends your screen, your voice and the text of the app you are using to OpenRouter, Google and OpenAI, while it is running. " + Disclosure.appText)
         #expect(Disclosure.firstRun(recipients: []).contains("on this Mac only"))
     }
 
     @Test func voiceThatStaysOnTheMacIsNotListedAsSent() {
         #expect(Disclosure.firstRun(recipients: ["OpenAI"], voiceLocal: true)
-            == "Open PA sends your screen and the text of the app you are using to OpenAI, while it is running. Your voice stays on this Mac.")
+            == "Open PA sends your screen and the text of the app you are using to OpenAI, while it is running. Your voice stays on this Mac. " + Disclosure.appText)
         // Live is refused while voice stays local, so its company is not a recipient.
         #expect(Disclosure.recipients(planner: ["Anthropic"], live: "Google", voiceLocal: true) == ["Anthropic"])
         #expect(Disclosure.recipients(planner: ["Anthropic"], live: "Google") == ["Anthropic", "Google"])
@@ -29,7 +29,7 @@ import Testing
         let on = Disclosure.firstRun(recipients: ["OpenAI"], memoryOn: true)
         #expect(off == Disclosure.firstRun(recipients: ["OpenAI"]))  // unchanged when off
         #expect(!off.contains("Memory"))
-        #expect(on == off + " " + Disclosure.memorySent)
+        #expect(on == off + " " + Disclosure.appText + " " + Disclosure.memorySent)
         #expect(on.contains("recent tasks and stated preferences") && on.contains("~/.openpa"))
         // A model on this Mac: memory stays there too.
         let local = Disclosure.firstRun(recipients: [], memoryOn: true)
@@ -126,7 +126,7 @@ import Testing
         #expect(Disclosure.list(["A", "B"]) == "A and B")
         #expect(Disclosure.firstRun(recipients: ["OpenAI"], voiceLocal: true, memoryOn: true)
             == "Open PA sends your screen and the text of the app you are using to OpenAI, while it is running. Your voice stays on this Mac. "
-            + Disclosure.memorySent)
+            + Disclosure.appText + " " + Disclosure.memorySent)
     }
 
     @Test func aNewRecipientIsAskedForAndAnOldOneIsNot() {

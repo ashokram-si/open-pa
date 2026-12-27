@@ -196,6 +196,14 @@ public final class ClientSession {
     /// The app an AX read looks at, and a target's process by name. Tests
     /// swap them to see which process would have been read.
     var appForAX: (String?, ProcessIdentity?) -> NSRunningApplication? = { AXSearch.app(target: $0, bound: $1) }
+    /// The elements an `ax.query` answers with: on a shared screen only what
+    /// the last picture shows.
+    lazy var elementsForAX: (NSRunningApplication?, Mapping?, FrontView?) -> [AXElementInfo] = { [config] app, mapping, view in
+        if config.targetApp != nil { return AXSearch.elements(of: app, mapping: mapping).1 }
+        guard let mapping else { return [] }
+        return ElementReader.frontTable(of: app, mapping: mapping, view: view,
+                                        hidesPasswordManagers: config.capture.hidePasswordManagers, limit: 300).entries.map(\.info)
+    }
     var processByName: (String) -> pid_t? = { ScreenCapturer.targetProcess($0)?.processIdentifier }
     /// Private mode with no process bound yet (capture not started) or any
     /// more (it stopped): AX answers and state reports read no process at
@@ -496,7 +504,7 @@ public final class ClientSession {
                 self?.sendFrame(f)
             }
         }
-        c.onComing = { [weak self] n, m in DispatchQueue.main.async { self?.frameComing(n, mapping: m) } }
+        c.onComing = { [weak self] n, m, v in DispatchQueue.main.async { self?.frameComing(n, mapping: m, view: v) } }
         c.seq = max(c.seq, lastFrameSeq)
         return c
     }
@@ -951,11 +959,11 @@ public final class ClientSession {
             return
         }
         let t0 = Date()
-        let read = appForAX
+        let read = appForAX, list = elementsForAX, view = latestView
         axWork.async { [weak self] in
             let app = read(target, bound)
             // windows_only: the replan check wants window rects now, not the element walk.
-            let (name, els) = q.windows_only == true ? (app?.localizedName, []) : AXSearch.elements(of: app, mapping: mapping)
+            let (name, els) = q.windows_only == true ? (app?.localizedName, []) : (app?.localizedName, list(app, mapping, view))
             let wins = AXSearch.windowRects(of: app, mapping: mapping)
             let covers = AXSearch.coverRects(of: app, mapping: mapping)
             DispatchQueue.main.async {
@@ -1015,7 +1023,8 @@ public final class ClientSession {
         if frames.count > 64, let oldest = frames.keys.min() { frames[oldest] = nil }
         latest = f.mapping
         events.frame(f)
-        refreshElements(seq: f.seq, mapping: f.mapping, coming: f.coming)
+        latestView = f.view
+        refreshElements(seq: f.seq, mapping: f.mapping, coming: f.coming, view: f.view)
     }
 
     // MARK: element tables (ax.elements)
@@ -1034,11 +1043,11 @@ public final class ClientSession {
     }
     /// One read of the target app, or without one of the app in front. Runs on
     /// `axWork`. Replaceable in tests.
-    lazy var readTable: (Mapping, ProcessIdentity?) -> TableRead = { [config] mapping, bound in
+    lazy var readTable: (Mapping, ProcessIdentity?, FrontView?) -> TableRead = { [config] mapping, bound, view in
         let t0 = Date()
         let app = AXSearch.app(target: config.targetApp, bound: bound)
         let read = config.targetApp != nil ? ElementReader.table(of: app, mapping: mapping)
-            : ElementReader.frontTable(of: app, mapping: mapping, hidesPasswordManagers: config.capture.hidePasswordManagers)
+            : ElementReader.frontTable(of: app, mapping: mapping, view: view, hidesPasswordManagers: config.capture.hidePasswordManagers)
         return TableRead(entries: read.entries, truncated: read.truncated,
                          owner: app.flatMap { ProcessIdentity.of($0.processIdentifier) }, ms: Date().timeIntervalSince(t0) * 1000)
     }
@@ -1046,7 +1055,9 @@ public final class ClientSession {
     /// capture it began with (`ScreenCapturer.onComing`), `seq` its frame once
     /// that is out.
     private var reading: (coming: Int?, mapping: Mapping, seq: UInt32?, done: TableRead?)?
-    private var pendingElements: (seq: UInt32, mapping: Mapping)?
+    private var pendingElements: (seq: UInt32, mapping: Mapping, view: FrontView?)?
+    /// The screen as the newest frame was taken.
+    private var latestView: FrontView?
 
     /// The process the capture is bound to, and whether a table may be read
     /// at all: in Private mode never before there is one.
@@ -1055,10 +1066,10 @@ public final class ClientSession {
     /// A frame is being encoded: read the elements meanwhile, so the picture
     /// and the button list reach the brain together. The read starts after the
     /// frame's pixels were captured, as one started after sending it would.
-    func frameComing(_ coming: Int, mapping: Mapping) {
+    func frameComing(_ coming: Int, mapping: Mapping, view: FrontView? = nil) {
         guard readsElements, connection.isOpen, pendingElements == nil else { return }
         if let r = reading, r.done == nil { return }  // one read at a time
-        startRead(coming: coming, mapping: mapping, seq: nil)
+        startRead(coming: coming, mapping: mapping, seq: nil, view: view)
     }
 
     /// With each frame, send the element table read for it when it changed
@@ -1068,7 +1079,7 @@ public final class ClientSession {
     /// instance the capture is bound to); on a shared screen, those of the app
     /// in front that the picture shows. One read at a time; the newest frame
     /// waiting goes next.
-    func refreshElements(seq: UInt32, mapping: Mapping, coming: Int? = nil) {
+    func refreshElements(seq: UInt32, mapping: Mapping, coming: Int? = nil, view: FrontView? = nil) {
         guard readsElements else { return }
         if var r = reading {
             // Only the read that began with this very frame counts for it: an
@@ -1080,18 +1091,18 @@ public final class ClientSession {
                 return
             }
             if r.done == nil {
-                pendingElements = (seq, mapping)
+                pendingElements = (seq, mapping, view)
                 return
             }
         }
-        startRead(coming: nil, mapping: mapping, seq: seq)
+        startRead(coming: nil, mapping: mapping, seq: seq, view: view)
     }
 
-    private func startRead(coming: Int?, mapping: Mapping, seq: UInt32?) {
+    private func startRead(coming: Int?, mapping: Mapping, seq: UInt32?, view: FrontView?) {
         reading = (coming, mapping, seq, nil)
         let read = readTable, bound = capturer?.bound
         axWork.async { [weak self] in
-            let done = read(mapping, bound)
+            let done = read(mapping, bound, view)
             DispatchQueue.main.async { self?.finishRead(done) }
         }
     }
@@ -1114,7 +1125,7 @@ public final class ClientSession {
         }
         if let next = pendingElements {
             pendingElements = nil
-            refreshElements(seq: next.seq, mapping: next.mapping)
+            refreshElements(seq: next.seq, mapping: next.mapping, view: next.view)
         }
     }
 
