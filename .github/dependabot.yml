@@ -1,0 +1,38 @@
+# Weekly, grouped update pull requests. Each release waits 14 days first, so a
+# bad one is usually pulled before it reaches us. Every bump passes the full gate.
+# A Python bump also needs new hash locks (scripts/brain-lock*.txt): the tests
+# fail until a maintainer regenerates them with scripts/dmg_brain.py.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 14
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: pip
+    directories: ["/", "/scripts/ci"]
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 14
+    groups:
+      python:
+        patterns: ["*"]
+
+  - package-ecosystem: cargo
+    directory: /clients
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 14
+    groups:
+      rust:
+        patterns: ["*"]
