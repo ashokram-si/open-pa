@@ -1,6 +1,6 @@
 # Speech to text
 
-How the default speech to text was picked, and what Open PA does with what it hears. All of it ran on 27 December 2026 on one Mac (Apple M5 Pro, macOS 27.3.1) that was busy with other work. The recordings are made by macOS `say`, so they are cleaner and more regular than people. A real microphone in a real room is not measured here.
+How the default speech to text was picked, and what Open PA does with what it hears. All of it ran on 27 December 2026 on one Mac (Apple M5 Pro, macOS 27.3.1) that was busy with other work. **Every voice here is synthetic** (macOS `say`). No person was recorded and no microphone was used, so nothing here says how well people are heard.
 
 ## Choice
 
@@ -67,7 +67,7 @@ A second round, with `more_sets.py`. Every table names its recordings:
 | phrases test | the 10 test voices at 3 speeds: 480, 30 new sentences (900), 300 cut | one measurement at the end |
 | languages dev / test | 6 languages, no voice in both | the same split |
 
-The 10 test voices are robotic ones, because every natural English voice on this Mac was already used. Seven of them have a relative in the dev set (Flo UK and Flo US). Read the test as a hard case, not as how people do.
+The 10 test voices are robotic ones, because every natural-sounding English voice on this Mac was already used. Seven of them have a relative in the dev set (Flo UK and Flo US). Read the test as a hard case.
 
 **Why undo is missed.** The ending is right and "undo" is replaced by common words: "I'll do that", "I knew it". So the sound is there and the recognizer prefers ordinary English. On the undo dev set (108):
 
@@ -86,7 +86,7 @@ A custom language model with phrase counts could not be built (`SFSpeechError` 1
 
 | Mac, just after a task | n | Right | "Undo that?" | Text shown to fix | Runs as something else | Nothing |
 |---|---|---|---|---|---|---|
-| Undo, dev, 8 natural voices | 48 | 100% | 0 | 0 | 0 | 0 |
+| Undo, dev, 8 natural-sounding synthetic voices | 48 | 100% | 0 | 0 | 0 | 0 |
 | **Undo, test** | 120 | **30.8%** | 50.0% | 12.5% | 6.7% | 0 |
 | Undo, test, before this round | 120 | 20.8% | 42.5% | 26.7% | 8.3% | 1.7% |
 | Undo, test, Parakeet v3 (Windows) | 120 | 2.5% | 70.8% | 19.2% | 7.5% | 0 |
@@ -118,6 +118,7 @@ A custom language model with phrase counts could not be built (`SFSpeechError` 1
 | Revert that | 6 | 1 |
 
 - The app teaches **"roll back the last task"**. "Reverse the last task" and "undo the last task" do the same. Dictation is told to expect these three; telling it "take that back" made it hear that in "take that bag".
+- **All of these are synthetic voices.**
 - **False undos: 0 of 900 sentences that hold or sound like one of the 16 phrases, and 0 of 300 cut in the middle.** 1 and 7 of them got the question.
 - "Put everything back", "take it back" and the like are not undo phrases, however well they are heard: "Take it back | to the store" cut short is the same words. On the dev set 41 of 47 such mix-ups were cut sentences.
 - Parakeet v3 (Windows), exactly heard and undone: "roll back the last task" 15 of 18 dev, **19 of 30 test**; "reverse the last task" 16 and **25**; "undo that" 8 and 0. False undos 0 of 900 and 0 of 300. It is not told what to expect. So on Windows "reverse the last task" did better, but one test must not pick the phrase: that needs new recordings.
@@ -148,6 +149,8 @@ A custom language model with phrase counts could not be built (`SFSpeechError` 1
 | Dutch (one voice) | 1 / 2 | 3 | 0 | 6 |
 
 Before, no undo in these languages ran as one. Parakeet often writes nonsense for the robotic voices here ("Necessarily" for "Deshacer"), so these numbers say little about people. In any other language Open PA asks below 0.6 instead of 0.4; that is a cautious guess, not a measurement.
+
+**Secrets.** 9 sentences with made-up passwords, PINs and card numbers, 4 voices, both recognizers: a password came out as several words, a PIN as "40 417", a card number with commas or a digit missing. The rule that keeps such words out of files hid one word only; it now hides all of these. Not caught: "Tied my password Hunter too", where "type" itself was misheard.
 
 ## When it asks
 
