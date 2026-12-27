@@ -11,14 +11,17 @@ import Foundation
 /// tokens; the CLI keeps its own state. The status output is reduced to a
 /// category and thrown away (it can hold an email address or a masked key).
 /// The probes run at the same time, each with its own deadline.
+///
+/// The Claude CLI is not here: Open PA never starts it (OPA-ai-13).
+/// Anthropic lets only its own apps use a Claude plan, so Claude needs an
+/// Anthropic API key.
 public enum AgentCLI: String, CaseIterable, Sendable {
-    case codex, claude, antigravity
+    case codex, antigravity
 
     /// The executable's file name.
     public var binary: String {
         switch self {
         case .codex: return "codex"
-        case .claude: return "claude"
         case .antigravity: return "agy"
         }
     }
@@ -27,7 +30,6 @@ public enum AgentCLI: String, CaseIterable, Sendable {
     public var statusArguments: [String] {
         switch self {
         case .codex: return ["login", "status"]
-        case .claude: return ["auth", "status"]
         case .antigravity: return ["login", "--status"]
         }
     }
@@ -36,7 +38,6 @@ public enum AgentCLI: String, CaseIterable, Sendable {
     public var accountName: String {
         switch self {
         case .codex: return "ChatGPT"
-        case .claude: return "Claude"
         case .antigravity: return "Antigravity"
         }
     }
@@ -48,10 +49,6 @@ public enum AgentCLI: String, CaseIterable, Sendable {
     public var route: AgentRoute {
         switch self {
         case .codex: return .provider(ChatGPTPlan.providerName)
-        // Anthropic's terms do not let other apps route requests through a
-        // Claude Free, Pro, Max or Ultra plan, so a signed-in Claude Code
-        // leads to the Anthropic API key instead (docs/onboarding.md).
-        case .claude: return .manual("Anthropic")
         // No Antigravity route yet; Gemini with a key is the nearest one.
         case .antigravity: return .manual("Gemini")
         }
@@ -61,7 +58,6 @@ public enum AgentCLI: String, CaseIterable, Sendable {
     public var cardLine: String {
         switch self {
         case .codex: return "Your ChatGPT plan through the Codex CLI. No API key."
-        case .claude: return "Anthropic lets only its own apps use a Claude plan. Add an Anthropic API key instead."
         case .antigravity: return "Open PA cannot use Antigravity yet. A Gemini API key works today."
         }
     }
@@ -70,7 +66,6 @@ public enum AgentCLI: String, CaseIterable, Sendable {
     public var buttonTitle: String {
         switch self {
         case .codex: return "Use ChatGPT"
-        case .claude: return "Add Anthropic key"
         case .antigravity: return "Add Gemini key"
         }
     }
@@ -85,15 +80,6 @@ public enum AgentCLI: String, CaseIterable, Sendable {
             case .signedOut: return .signedOut
             default: return .unknown
             }
-        case .claude:
-            guard exitCode == 0 else { return .signedOut }
-            // `claude auth status` prints JSON with a boolean loggedIn. Only that is read.
-            guard let start = output.firstIndex(of: "{"), let end = output.lastIndex(of: "}"),
-                  let data = String(output[start...end]).data(using: .utf8),
-                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let loggedIn = obj["loggedIn"] as? Bool
-            else { return .unknown }
-            return loggedIn ? .signedIn : .signedOut
         case .antigravity:
             return exitCode == 0 ? .signedIn : .signedOut
         }
@@ -248,10 +234,6 @@ public enum AgentAccounts {
         return nil
     }
 
-    /// Environment variables a CLI keeps besides `ChatGPTPlan.childEnvironment`'s:
-    /// where it keeps its own settings. Never a key.
-    static let configVariables = ["CLAUDE_CONFIG_DIR"]
-
     /// The status of one CLI: find it, run its status command, classify.
     public static func check(_ cli: AgentCLI, env: [String: String], home: String, nvmBins: [String] = [],
                              timeout: TimeInterval = timeout,
@@ -259,8 +241,7 @@ public enum AgentAccounts {
         let explicit = cli.explicitVariable.flatMap { env[$0] }
         guard let exe = find(cli, path: env["PATH"], home: home, explicit: explicit, nvmBins: nvmBins, isTrusted: isTrusted)
         else { return .missing }
-        var child = ChatGPTPlan.childEnvironment(env, codex: exe, home: home, nvmBins: nvmBins)
-        for k in configVariables { if let v = env[k] { child[k] = v } }
+        let child = ChatGPTPlan.childEnvironment(env, codex: exe, home: home, nvmBins: nvmBins)
         guard let r = CLIProbe.run(exe, cli.statusArguments, environment: child, directory: home, timeout: timeout)
         else { return .timedOut }
         return cli.classify(exitCode: r.exitCode, output: r.output)

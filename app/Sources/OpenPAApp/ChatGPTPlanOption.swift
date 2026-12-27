@@ -236,9 +236,8 @@ extension AppState {
         return data
     }
 
-    /// Onboarding's agent page: run every agent CLI's own status command at
-    /// once (`codex login status`, `claude auth status`, `agy login --status`),
-    /// each with its own deadline. Only categories are kept; no credential
+    /// Onboarding's agent page: run each agent CLI's own status command at
+    /// once (`codex login status`, `agy login --status`; never Claude's), each with its own deadline. Only categories are kept; no credential
     /// file of any of them is opened. Codex's answer also updates the ChatGPT plan state.
     func checkAgentAccounts() {
         let env = ProcessInfo.processInfo.environment

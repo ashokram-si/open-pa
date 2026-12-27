@@ -39,36 +39,30 @@ import Testing
 
     @Test func signedInSignedOutAndMissing() throws {
         try fake("codex", #"[ "$1 $2" = "login status" ] && echo "Logged in using ChatGPT" && exit 0; exit 9"#)
-        try fake("claude", #"[ "$1 $2" = "auth status" ] || exit 9; echo '{"loggedIn": false, "authMethod": "none"}'"#)
         // agy missing: no file
         let found = detect()
         #expect(found[.codex] == .signedIn)
-        #expect(found[.claude] == .signedOut)
         #expect(found[.antigravity] == .missing)
         #expect(AgentAccounts.signedIn(found) == [.codex])
     }
 
     @Test func everyStatusCommandAndItsAnswer() throws {
         try fake("codex", #"echo "Logged in using an API key - sk-***"; exit 0"#)
-        try fake("claude", #"[ "$1 $2" = "auth status" ] || exit 9; echo '{"loggedIn": true, "subscriptionType": "max"}'"#)
         try fake("agy", #"[ "$1 $2" = "login --status" ] && exit 0; exit 1"#)
         let found = detect()
         #expect(found[.codex] == .apiKeyOnly)
-        #expect(found[.claude] == .signedIn)
         #expect(found[.antigravity] == .signedIn)
-        #expect(AgentAccounts.signedIn(found) == [.claude, .antigravity])
+        #expect(AgentAccounts.signedIn(found) == [.antigravity])
     }
 
     @Test func aHangingCLITimesOutAndDoesNotHoldUpTheOthers() throws {
-        try fake("codex", "exec sleep 30")
         // A child that keeps the output pipe open after its parent is stopped.
-        try fake("claude", "sleep 30 &\nwait")
+        try fake("codex", "sleep 30 &\nwait")
         try fake("agy", "exit 0")
         let start = Date()
         let found = detect(timeout: 2)
         let took = Date().timeIntervalSince(start)
         #expect(found[.codex] == .timedOut)
-        #expect(found[.claude] == .timedOut)
         #expect(found[.antigravity] == .signedIn)
         #expect(took < 5, "probes ran one after another or waited past the deadline: \(took) s")
     }
@@ -87,9 +81,9 @@ import Testing
 
     @Test func aTimeoutStopsTheWholeProcessGroup() throws {
         let pidFile = root + "/child.pid"
-        try fake("claude", "sleep 30 &\necho $! > \(pidFile)\nwait")
+        try fake("codex", "sleep 30 &\necho $! > \(pidFile)\nwait")
         var leader: pid_t = 0
-        let r = CLIProbe.run(bin + "/claude", [], environment: ["PATH": "/usr/bin:/bin"], directory: root, timeout: 1,
+        let r = CLIProbe.run(bin + "/codex", [], environment: ["PATH": "/usr/bin:/bin"], directory: root, timeout: 1,
                              onStart: { leader = $0 })
         #expect(r == nil)
         #expect(leader > 0 && getpgid(leader) == -1)  // the CLI itself is gone
@@ -118,9 +112,9 @@ import Testing
 
     @Test func theChildGetsNoKeysAndATrustedPath() throws {
         // Signed in only when no API key reached it and PATH has no relative folder.
-        try fake("claude", #"[ -z "$ANTHROPIC_API_KEY$OPENAI_API_KEY" ] || exit 3; case ":$PATH:" in *:.:*) exit 4;; esac; echo '{"loggedIn":true}'"#)
+        try fake("agy", #"[ -z "$ANTHROPIC_API_KEY$OPENAI_API_KEY" ] || exit 3; case ":$PATH:" in *:.:*) exit 4;; esac; exit 0"#)
         let found = detect(env: ["ANTHROPIC_API_KEY": "sk-test", "OPENAI_API_KEY": "sk-test", "PATH": ".:/usr/bin"])
-        #expect(found[.claude] == .signedIn)
+        #expect(found[.antigravity] == .signedIn)
     }
 
     @Test func untrustedOrRelativeCandidatesAreNeverRun() throws {
@@ -142,15 +136,20 @@ import Testing
     @Test func classifyKeepsOnlyACategory() {
         #expect(AgentCLI.codex.classify(exitCode: 0, output: "Logged in using ChatGPT") == .signedIn)
         #expect(AgentCLI.codex.classify(exitCode: 1, output: "Not logged in") == .signedOut)
-        #expect(AgentCLI.claude.classify(exitCode: 0, output: "warning\n{\"loggedIn\": true}\n") == .signedIn)
-        #expect(AgentCLI.claude.classify(exitCode: 0, output: "not json") == .unknown)
-        #expect(AgentCLI.claude.classify(exitCode: 1, output: "{\"loggedIn\": true}") == .signedOut)
         #expect(AgentCLI.antigravity.classify(exitCode: 2, output: "") == .signedOut)
     }
 
-    @Test func claudeLeadsToAnAPIKeyNotItsPlan() {
-        // Anthropic does not let other apps route requests through a Claude plan.
-        #expect(AgentCLI.claude.route == .manual("Anthropic"))
+    /// OPA-ai-13: on hold until Anthropic confirms it, so not even its status command.
+    @Test func theClaudeCLIIsNeverStarted() throws {
+        let ran = root + "/claude-ran"
+        try fake("claude", "touch \(ran)")
+        try fake("codex", "echo 'Logged in using ChatGPT'")
+        #expect(detect()[.codex] == .signedIn)
+        #expect(!FileManager.default.fileExists(atPath: ran))
+        #expect(AgentCLI.allCases.allSatisfy { $0.binary != "claude" })
+    }
+
+    @Test func everyCardLeadsToARealProvider() {
         #expect(AgentCLI.codex.route == .provider(ChatGPTPlan.providerName))
         #expect(AgentCLI.antigravity.route == .manual("Gemini"))
         for cli in AgentCLI.allCases {

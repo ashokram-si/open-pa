@@ -48,11 +48,11 @@ enum OnboardingRender {
 
     static let shots: [Shot] = [
         Shot(name: "1-agent", step: .agent) { s in
-            s.agentAccounts = accounts([.codex, .claude, .antigravity])
+            s.agentAccounts = accounts([.codex, .antigravity])
             s.chatgptSignIn = .chatgpt
         },
         Shot(name: "1-agent-chatgpt", step: .agent) { s in
-            s.agentAccounts = accounts([.codex, .claude])
+            s.agentAccounts = accounts([.codex])
             s.chatgptSignIn = .chatgpt
             s.provider = ChatGPTPlan.providerName
             s.model = "default"
