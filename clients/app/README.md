@@ -64,7 +64,8 @@ pwsh clients/app/packaging/build-windows.ps1          # the installer, in packag
 The first command lists what the PC needs: Python 3.13, Rust, Node.js, Microsoft's C++
 tools with the Windows SDK (`rc.exe`; `llvm-rc` alone is not enough, the linker needs
 the SDK's libraries), the Visual C++ runtime and 15 GB. PowerShell 7 runs it. The
-result is one unsigned `.exe` and its `SHA256SUMS`.
+result is one unsigned `OpenPA-Setup-x64.exe`, the only Windows installer a release
+carries, with `SHA256SUMS` and the parts list.
 
 The brain's Python comes from python.org with a pinned SHA-256, its packages from the
 hash-locked list. numpy is tried and then left out ([why](../../THIRD_PARTY_NOTICES.md#microsofts-visual-c-runtime-on-windows)).

@@ -116,6 +116,9 @@ particular apps, Windows versions and display configurations.
 
 ## Packaging
 
+This `.msi` is not published. The Windows app is: `clients/app/packaging/build-windows.ps1`
+builds `OpenPA-Setup-x64.exe`, the one Windows installer a release carries.
+
 `packaging/build-msi.ps1` builds `OpenPA-<version>-x64.msi` (WiX 5, pinned):
 the release client in `bin\` (added to PATH), the python.org Windows
 embeddable Python in `brain\python\` (version and SHA-256 pinned in the

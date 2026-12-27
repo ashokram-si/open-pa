@@ -52,8 +52,8 @@ make the installer yourself, once. It comes from nowhere else: nothing is publis
    pwsh clients/app/packaging/build-windows.ps1
    ```
 
-   It must end with `built (not signed, not published)` and a folder. In it are one
-   `.exe` and `SHA256SUMS`. If it stops, take a photo of the last lines.
+   It must end with `built (not signed, not published)` and a folder. In it are
+   `OpenPA-Setup-x64.exe`, `SHA256SUMS` and a list of parts. If it stops, take a photo of the last lines.
 6. **Look at Smart App Control.** Open Windows Security, App & browser control, Smart
    App Control, and write down On, Evaluation or Off. **Do not turn it off for this
    test.** With it on, Windows may block Open PA, all of it or only speech. That is a
@@ -64,7 +64,7 @@ make the installer yourself, once. It comes from nowhere else: nothing is publis
 
 | # | Do this | Expected |
 | --- | --- | --- |
-| 1 | Run the `.exe` installer and start Open PA from the Start menu | Windows warns about an unknown publisher. A tray icon and the bar appear. No console window flashes |
+| 1 | Run `OpenPA-Setup-x64.exe` and start Open PA from the Start menu | Windows warns about an unknown publisher. A tray icon and the bar appear. No console window flashes |
 | 2 | On the first page press **Tidy and undo** | It says "Made 7 folders and moved 12 files, 19 changes in all.", then that everything is back. A receipt appears at the edge of the screen. It asked for no key |
 | 3 | Go on. At OpenRouter paste your key, press **Check and save**, then **Allow**. Accept "What is sent" | "Key saved in Windows Credential Manager". Nothing was sent before you allowed it. The row says "In use" |
 | 4 | Pick **Background** and only your browser. Put another window half over it. Ask: `type Hello in the Title field` | Title gets the text. Your own window stays in front, your mouse does not move, no other window is touched |

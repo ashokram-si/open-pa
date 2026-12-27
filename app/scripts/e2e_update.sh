@@ -56,9 +56,9 @@ make_app() {  # make_app DIR VERSION
 # ------------------------------------------------------------------ fixtures
 make_app "$APP" 0.2.0
 make_app "$W/v3/OpenPA.app" 0.3.0
-/usr/bin/hdiutil create -quiet -volname "Open PA" -srcfolder "$W/v3" -format UDZO -ov "$W/OpenPA-macOS.dmg"
+/usr/bin/hdiutil create -quiet -volname "Open PA" -srcfolder "$W/v3" -format UDZO -ov "$W/OpenPA.dmg"
 "$PY" -I "$FAKE" keygen --private "$W/key.b64" --public "$W/keys.json"
-"$PY" -I "$FAKE" release --dir "$W/feed" --version 0.3.0 --asset "macos-arm64=$W/OpenPA-macOS.dmg" --key "$W/key.b64" >/dev/null
+"$PY" -I "$FAKE" release --dir "$W/feed" --version 0.3.0 --asset "macos-arm64=$W/OpenPA.dmg" --key "$W/key.b64" >/dev/null
 REL="$W/feed/v0.3.0"
 "$PY" -I "$FAKE" serve --dir "$W/feed" --port-file "$W/port" >"$W/server.log" 2>&1 &
 SERVER=$!
@@ -87,10 +87,10 @@ cp "$REL/openpa-update.json.sig" "$W/good.sig"
 refused "bad signature" "not signed by Open PA"
 cp "$W/good.sig" "$REL/openpa-update.json.sig"
 
-cp "$REL/OpenPA-macOS.dmg" "$W/good.dmg"
-printf 'X' | dd of="$REL/OpenPA-macOS.dmg" bs=1 seek=2000 conv=notrunc 2>/dev/null
+cp "$REL/OpenPA.dmg" "$W/good.dmg"
+printf 'X' | dd of="$REL/OpenPA.dmg" bs=1 seek=2000 conv=notrunc 2>/dev/null
 refused "bad hash" "SHA-256"
-cp "$W/good.dmg" "$REL/OpenPA-macOS.dmg"
+cp "$W/good.dmg" "$REL/OpenPA.dmg"
 
 /usr/bin/plutil -replace CFBundleShortVersionString -string 0.4.0 "$APP/Contents/Info.plist"
 if out=$(upd install --confirm download,restart); then die "downgrade installed: $out"; fi

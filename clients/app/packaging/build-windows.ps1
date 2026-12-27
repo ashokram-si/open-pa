@@ -1,7 +1,7 @@
 #requires -Version 7
 <#
 .SYNOPSIS
-  Build the Open PA installer for Windows: one .exe with its checksum.
+  Build the Open PA installer for Windows: OpenPA-Setup-x64.exe, with checksum and parts list.
 
 .DESCRIPTION
   First checks that this PC has everything (preflight.py) and stops with what
@@ -92,9 +92,10 @@ $Dist = Join-Path $Here "dist"
 if (Test-Path -LiteralPath $Dist) { Remove-Item -LiteralPath $Dist -Recurse -Force }
 $Files = @(Get-ChildItem -LiteralPath $Bundle -Recurse -File -Filter "*.exe" | ForEach-Object { $_.FullName })
 if ($Files.Count -ne 1) { throw "expected one installer, found $($Files.Count)" }
-& $HostPython -I (Join-Path $Here "sums.py") write $Dist @Files
-if ($LASTEXITCODE -ne 0) { throw "SHA256SUMS failed" }
-# The parts list, and SHA256SUMS again with it in: the same command as for the Mac app.
+New-Item -ItemType Directory -Path $Dist | Out-Null
+# The one name a release takes (scripts/ci/release_files.py), whatever Tauri calls it.
+Copy-Item -LiteralPath $Files[0] -Destination (Join-Path $Dist "OpenPA-Setup-x64.exe")
+# SHA256SUMS and the parts list: the same command as for the Mac app.
 & $HostPython -I (Join-Path $Root "scripts\release_parts.py") $Dist
 if ($LASTEXITCODE -ne 0) { throw "the parts list failed" }
 Write-Host "built (not signed, not published): $Dist"

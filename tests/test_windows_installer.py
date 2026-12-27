@@ -104,7 +104,7 @@ def test_a_folder_with_a_space_does_not_break_the_build():
 def test_one_installer_with_its_checksum_and_nothing_goes_out():
     assert CONF["bundle"]["targets"] == ["nsis"]
     assert CONF["bundle"]["windows"]["nsis"]["installMode"] == "currentUser"  # no administrator needed
-    assert "if ($Files.Count -ne 1)" in BUILD and '"sums.py") write $Dist' in BUILD
+    assert "if ($Files.Count -ne 1)" in BUILD and "OpenPA-Setup-x64.exe" in BUILD
     assert "check_msi.py" in BUILD and "imports" in BUILD
     assert not re.search(r"\b(gh|curl|scp|Invoke-WebRequest|Invoke-RestMethod|signtool)\b", BUILD)
 
