@@ -17,6 +17,8 @@ steps for that first run are in [docs/windows-test.md](../../docs/windows-test.m
 
 ## What it may do
 
+- It works inside the one app you choose. It can't open apps, folders or links yet,
+  so open the app first. If you ask for it anyway, it says so.
 - It talks only to the brain on this computer (loopback). The pages make no
   network calls and can only use the commands in `shell/capabilities/`.
 - Nothing is captured or recorded for a task before you accept who receives it.

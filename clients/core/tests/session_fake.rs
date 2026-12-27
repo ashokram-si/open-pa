@@ -935,20 +935,20 @@ fn a_failed_post_releases_and_so_do_release_all_and_exit() {
 }
 
 #[test]
-fn open_is_planned_in_dry_run_and_never_leaves_the_target() {
-    let open = |name: &str, mode: &str| json!([{"cmd_id": "c1", "line": format!("open \"{name}\""), "frame_seq": 1, "mode": mode}]);
-    let (mut c, mut brain, _) = session(Mode::DryRun, false);
-    let r = command(&mut brain, &mut c, open("Notepad", "dry-run"));
-    assert_eq!(r[0]["observed"], json!({"via": "dry-run", "planned": ["open"]}));
-    let (mut c, mut brain, h) = session(Mode::Background, true);
-    let r = command(&mut brain, &mut c, open("Notepad", "background"));
-    assert_eq!(r[0]["error"], json!("off_target_app"));
-    let r = command(&mut brain, &mut c, open("fixtureapp.exe", "background"));
-    assert_eq!(
-        r[0]["error"],
-        json!("bad_command: this client cannot open apps or folders yet")
-    );
-    assert!(h.posted.borrow().is_empty());
+fn open_says_that_it_is_not_possible_yet_in_every_mode() {
+    for (mode, word) in [(Mode::DryRun, "dry-run"), (Mode::Background, "background")] {
+        let (mut c, mut brain, h) = session(mode, mode != Mode::DryRun);
+        for name in ["Notepad", "fixtureapp.exe", "Downloads", "https://example.com"] {
+            let line = format!("open \"{name}\"");
+            let r = command(
+                &mut brain,
+                &mut c,
+                json!([{"cmd_id": "c1", "line": line, "frame_seq": 1, "mode": word}]),
+            );
+            assert_eq!(r[0]["error"], json!("open_unsupported"), "{word} {name}");
+        }
+        assert!(h.posted.borrow().is_empty());
+    }
 }
 
 #[test]

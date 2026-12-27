@@ -703,7 +703,7 @@ OPEN_KINDS = frozenset({"app", "folder", "url", "draft"})
 REFUSED_FIRST = frozenset({
     "stale_target", "secure_field", "ax_focus_failed", "mode_unavailable", "dry_run_only", "guide_mode",
     "bad_command", "open_not_found", "off_target_app", "open_scheme_refused", "open_invalid_url",
-    "never_touch",
+    "never_touch", "open_unsupported",
 })  # fmt: skip
 
 # The app stands on the list of apps Open PA never touches (Settings, Privacy).
@@ -718,6 +718,9 @@ RECOVERY_HINTS = {
     "in an app that is already open.",
     "off_target_app": "this session is limited to one app, so another app or a folder cannot be opened. Do the "
     "task inside the shared app, or tell the user with say what you need them to share.",
+    # Windows: the app has no launcher yet.
+    "open_unsupported": "apps, folders and links cannot be opened on Windows yet. Do the task inside the app you "
+    "see, or tell the user with say which app to open and choose first.",
     # Mac, Background mode: a click in a Chrome or Electron page that found
     # nothing with a press action; nothing was posted.
     "background_web_click": "the page did not take that click: in this browser a Background click works only on a "

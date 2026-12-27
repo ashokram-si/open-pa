@@ -219,8 +219,7 @@ def test_recoverable_table_and_prompts():
     assert "cmd+space opens Spotlight" in system_prompt(platform="macos")
     app = system_prompt(platform="macos", app_client=True)
     assert "Spotlight (cmd+space)" in app and "cmd+tab switches apps" not in app
-    for platform in ("windows", "linux"):
-        assert system_prompt(platform=platform, app_client=True) == system_prompt(platform=platform)
+    assert system_prompt(platform="linux", app_client=True) == system_prompt(platform="linux")
     assert system_prompt(platform="macos", app_client=True, guide=True) == system_prompt(platform="macos", guide=True)
 
 
@@ -455,3 +454,12 @@ def test_an_opened_apps_name_never_changes_the_shared_app_or_the_excluded_apps(m
     opened = [r for r in results if r.command.verb == "open"]
     assert len(opened) == 1 and opened[0].error is None
     assert opened[0].opened_app == ("Other" if mode == "drive" else None)
+
+
+def test_the_windows_planner_is_told_that_it_can_not_open_apps():
+    from openpa.brain.prompt import system_prompt
+
+    said = system_prompt("pixels", platform="windows", app_client=True)
+    assert "can't open or switch to another app" in said and "open Start" not in said and "alt+tab" not in said
+    assert "open Start" in system_prompt("pixels", platform="windows"), "the command line still can"
+    assert "open_unsupported" in REFUSED_FIRST and "on Windows yet" in recoverable("open_unsupported", "background")

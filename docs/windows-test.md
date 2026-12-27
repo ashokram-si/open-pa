@@ -1,6 +1,8 @@
 # Test on a real Windows PC
 
 The Windows app compiles and its tests pass, but it has never run on Windows.
+
+It works inside the app you choose. It can't open apps yet, so open the app before you ask.
 This list is what only a real PC can show. **Part 1 takes 15 minutes and is the
 part that matters.** Everything after it is optional; stop when you like.
 
@@ -145,3 +147,4 @@ The tests check these with stand-ins for Windows. Only a real PC proves them.
 | 50 | Download any `.exe` or Word file. Ask to copy it, then look at Properties of the copy | The copy still says it came from another computer (**Unblock**), as the original does |
 | 51 | Settings, Privacy: add Notepad to **Apps Open PA never touches**. Open Notepad, share the whole screen and ask what it sees; then pick Notepad as the only app and ask it to type | Notepad is black in the picture and nothing of its text is told. The app refuses at once, and Notepad stays empty. Take it off the list and it works again. A password manager is refused without being added |
 | 52 | On a receipt press **Save as file**, then **Save it**. Do it twice | First it says what the file will hold. Then the name of a text file in Downloads. The second is a new file, the first stays. Both open in Notepad and hold no key |
+| 53 | Ask: `open Notepad`, in Dry run and in Background | It says that Open PA can't open apps on Windows yet and what to do instead. Nothing opens |
