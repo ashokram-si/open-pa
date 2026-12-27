@@ -1,7 +1,9 @@
 """Ordinary photo names are not card numbers (OPA-undo-time-names)."""
 
 import asyncio
+import itertools
 import time
+import uuid
 from functools import partial
 from pathlib import Path
 
@@ -124,3 +126,29 @@ def test_times_from_2001_to_2033_only():
     those that start with 1 have 15 digits (UATP) or 16, 18 or 19 (GPN)."""
     assert time.gmtime(1_000_000_000_000 / 1000).tm_year == 2001
     assert time.gmtime(1_999_999_999_999 / 1000).tm_year == 2033
+
+
+def test_a_random_id_that_looks_like_a_card_number_changes_nothing(monkeypatch, tmp_path, home):  # noqa: F811
+    """About one random id in 540 does. No id goes through the secret check."""
+    as_brain_host(monkeypatch, "macos")
+    n = itertools.count()
+
+    def unlucky():
+        return uuid.UUID(
+            f"{HEAD}{TAIL}{'a' * 12}{'abcdef'[(k := next(n)) // 36 % 6]}{'abcdef'[k // 6 % 6]}{'abcdef'[k % 6]}a"
+        )
+
+    monkeypatch.setattr(uuid, "uuid4", unlucky)
+    assert is_secret(uuid.uuid4().hex)
+
+    async def body():
+        async with app(monkeypatch, tmp_path / "data") as a:
+            before = tree(home)
+            lines = ['move "~/Downloads/b.jpg" "~/Downloads/p.jpg"', 'copy "~/Downloads/c.jpg" "~/Downloads/d.jpg"']
+            got = await a.ask("Sort my Downloads folder", [lines, ['type "Plan"', 'done "ok"']])
+            assert got["can_undo"] == 3, got["lines"]
+            rows = a.journal.task(got["task"])
+            assert all(HEAD in x.id and "withheld" not in x.data for x in rows)
+            assert (await undo(a, "task"))["undone"] == 3 and tree(home) == before
+
+    asyncio.run(body())
