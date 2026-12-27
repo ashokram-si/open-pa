@@ -1383,7 +1383,7 @@ import Testing
     @Test func confirmationCountsDownPausesOnHoverAndTimesOutToNo() {
         let m = BuddyModel()
         var answer: Bool?
-        m.onConfirm = { _, ok in answer = ok }
+        m.onConfirm = { _, ok, _ in answer = ok }
         m.requestConfirm(id: "c1", summary: "Press Search", countdown: 3)
         let start = m.confirm!.start
         #expect(abs(m.confirm!.remaining(at: start + 1) - 2) < 0.01)
@@ -1412,7 +1412,7 @@ import Testing
         m.clock = { t }
         m.injectedReason = { nil }  // no input from Open PA in this test
         var answers: [(String, Bool)] = []
-        m.onConfirm = { id, ok in answers.append((id, ok)) }
+        m.onConfirm = { id, ok, _ in answers.append((id, ok)) }
         m.requestConfirm(id: "c1", summary: "Press Send", countdown: 10)
         m.showError("Brain disconnected")
         #expect(m.confirm == nil)

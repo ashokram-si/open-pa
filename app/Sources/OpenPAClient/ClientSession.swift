@@ -395,8 +395,8 @@ public final class ClientSession {
         connection.connect()
         overlay?.model.onStop = { [weak self] in self?.userStop() }
         overlay?.model.onLog = { [weak self] line in self?.events.log(line) }
-        overlay?.model.onConfirm = { [weak self] id, ok in
-            self?.send(EventType.confirmReply, ConfirmReply(confirmID: id, approved: ok))
+        overlay?.model.onConfirm = { [weak self] id, ok, source in
+            self?.send(EventType.confirmReply, ConfirmReply(confirmID: id, approved: ok, by: source.wire))
         }
         overlay?.drawing.store.onEvent = { [weak self] e in
             guard let self, !self.stopped else { return }
@@ -811,6 +811,8 @@ public final class ClientSession {
             events.error(e)
             return
         }
+        // The answer to the open question, not a new task.
+        if overlay?.model.hearConfirm(text) == true { return }
         events.log("push to talk: transcribed with Apple's on-device speech (\(e.message))")
         if saidOnDeviceNotice {
             overlay?.model.transcript(text)
@@ -1299,13 +1301,16 @@ public final class ClientSession {
             }
         case EventType.liveTranscript:
             if let t = try? env.payload(LiveTranscript.self) {
+                if t.role == "user", t.final == true { overlay?.model.hearConfirm(t.text) }
                 if t.role == "user" { overlay?.model.transcript(t.text) } else { overlay?.model.say(t.text) }
                 events.liveTranscript(t)
             }
         case EventType.liveActivity:
             if let a = try? env.payload(LiveActivity.self) {
                 if a.interrupted == true { voice?.flush() }
-                if a.who == "user", a.active, !busy { overlay?.model.set(state: .listening) }
+                // Not while a question is open: leaving Waiting answers it no,
+                // and what they are saying may be the answer.
+                if a.who == "user", a.active, !busy, overlay?.model.confirm == nil { overlay?.model.set(state: .listening) }
                 events.liveActivity(a)
             }
         case EventType.clockReport:
@@ -1453,7 +1458,8 @@ public final class ClientSession {
     func confirm(_ r: ConfirmRequest) {
         if let o = overlay {
             o.model.requestConfirm(id: r.confirm_id, summary: r.summary,
-                                   countdown: Self.confirmWait(requested: r.countdown_s, limit: confirmCountdown))
+                                   countdown: Self.confirmWait(requested: r.countdown_s, limit: confirmCountdown),
+                                   ask: BuddyModel.ConfirmAsk(r))
         } else {
             let ok = config.autoConfirm ?? false
             events.log("confirmation \(public: ok ? "approved" : "denied") by --confirm policy")
