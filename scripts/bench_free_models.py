@@ -250,7 +250,7 @@ def read_key(path: Path) -> str:
         name, _, value = line.strip().removeprefix("export ").partition("=")
         if name.strip() == "OPENROUTER_API_KEY":
             key = value.strip().strip("'\"")
-            os.environ["OPENROUTER_API_KEY"] = key  # so freefall.redact masks it in any error text
+            os.environ["OPENROUTER_API_KEY"] = key  # so openpa.redact masks it in any error text
             return key
     raise SystemExit(f"no OPENROUTER_API_KEY in {path}")
 
