@@ -15,7 +15,7 @@ from undo_fake_app import app
 
 from brain_host import as_brain_host
 from openpa import mcp, server
-from openpa.server import tool_calls
+from openpa.server import tool_calls, undoing
 from ws_test_server import socket_dir
 
 WROTE = ['done "ok"']
@@ -160,6 +160,80 @@ def test_a_no_moves_nothing(monkeypatch, tmp_path, folder):
         a.yes = False
         said = await c.ok("act", lines=[f'tidy "{folder}" by type'])
         assert "the user said no" in str(said) and tree(folder) == before
+
+    run(monkeypatch, tmp_path, body)
+
+
+# -- a file command always needs a click: a rule, not luck
+
+
+async def files_run(a, c, how, lines):
+    """The lines by themselves, or as the plan of a whole task."""
+    if how == "act":
+        return await c.ok("act", lines=lines)
+    a.plan([lines, WROTE])
+    started = await c.ok("run_task", text="sort some files")
+    await a.look()
+    return await c.finished(started["task_id"])
+
+
+HOWS = pytest.mark.parametrize("how", ["act", "run_task"])
+
+
+@HOWS
+def test_a_folder_named_before_gives_another_program_nothing(monkeypatch, tmp_path, folder, how):
+    async def body(a, c):
+        real = undoing.Boundary.from_request
+
+        def named(*args, **kw):  # whatever way the folder got inside the limits
+            boundary = real(*args, **kw)
+            boundary.widen("folder", str(folder))
+            return boundary
+
+        monkeypatch.setattr(undoing.Boundary, "from_request", named)
+        await files_run(a, c, how, [f'mkdir "{folder}/New"', f'move "{folder}/a.pdf" "{folder}/New/a.pdf"',
+                                    f'rename "{folder}/b.pdf" "bb.pdf"', f'copy "{folder}/bb.pdf" "{folder}/New/b.pdf"'])  # fmt: skip
+        assert [d["action"] for d in a.confirms] == ["Create a folder", "Move", "Rename", "Copy"]
+
+    run(monkeypatch, tmp_path, body)
+
+
+@HOWS
+@pytest.mark.parametrize("mode", ["background", "drive"])
+def test_a_file_command_asks_in_every_mode_that_acts(monkeypatch, tmp_path, folder, how, mode):
+    async def body(a, c):
+        await files_run(a, c, how, [f'mkdir "{folder}/A"', f'mkdir "{folder}/A/B"', f'trash "{folder}/a.pdf"'])
+        assert len(a.confirms) == 3
+
+    run(monkeypatch, tmp_path, body, mode=mode, drive_consent=True)
+
+
+@HOWS
+def test_a_file_command_asks_with_confirmations_off(monkeypatch, tmp_path, folder, how):
+    async def body(a, c):
+        assert a.s.confirmations is False
+        await files_run(a, c, how, [f'mkdir "{folder}/A"', f'mkdir "{folder}/A/B"'])
+        assert len(a.confirms) == 2
+
+    run(monkeypatch, tmp_path, body, confirmations=False)
+
+
+@HOWS
+def test_a_voice_never_moves_a_file_for_another_program(monkeypatch, tmp_path, folder, how):
+    async def body(a, c):
+        before = tree(folder)
+        a.by = "voice"
+        await files_run(a, c, how, [f'move "{folder}/a.pdf" "{folder}/z.pdf"'])
+        assert len(a.confirms) == 1 and tree(folder) == before
+
+    run(monkeypatch, tmp_path, body)
+
+
+def test_the_users_own_file_commands_ask_no_more_than_before(monkeypatch, tmp_path, folder):
+    async def body(a, c):
+        monkeypatch.setenv("HOME", str(tmp_path))
+        await a.ask("move a.pdf in my Downloads folder", [[f'move "{folder}/a.pdf" "{folder}/z.pdf"'], WROTE])
+        assert not a.confirms and "z.pdf" in tree(folder)
 
     run(monkeypatch, tmp_path, body)
 

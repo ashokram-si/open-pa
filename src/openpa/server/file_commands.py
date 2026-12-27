@@ -16,7 +16,7 @@ from pathlib import Path
 from ..commands import quote
 from ..undo import journal as j
 from ..undo import tidy
-from ..undo.approval import fingerprint
+from ..undo.approval import HANDS, fingerprint
 from ..undo.files import ELSEWHERE, FileActions, Refused, identity
 from ..undo.osfile import elsewhere
 from ..undo.receipt import one_line
@@ -93,13 +93,16 @@ async def run(brain, cmd) -> tuple[bool, str]:
         there = _state(paths) if todo is None else _plan_print(tidy.plan(todo.folder, args["by"]))
         return fingerprint([verb, args], paths, args.get("to", ""), there)
 
+    # A rule, not a result of the limits: another program's file command always
+    # asks, whatever folder was named or allowed, the mode, or the settings.
+    other = brain.outside_task
     by = None
-    if ask or todo is not None:
+    if other or ask or todo is not None:
         shown = await asyncio.to_thread(now)
         summary = todo.as_text() if todo else f"{ACTION[verb]}: {' to '.join(_short(p) for p in paths)}"
         if verb == "rename":
             summary += f" to {args['to']}"
-        by = await _ask(brain, undo, verb, args, summary, ask, shown, paths, now)
+        by = await _ask(brain, undo, verb, args, summary, ask, shown, paths, now, by_hand=other)
         if by is None:
             brain.killswitch.trigger("not done: the user did not say yes")
             return False, "the user said no"
@@ -112,8 +115,9 @@ async def run(brain, cmd) -> tuple[bool, str]:
     return await _work(brain, undo, actions, verb, args, todo)
 
 
-async def _ask(brain, undo, verb, args, summary, why, shown, paths, now) -> str | None:
-    """The user's yes to exactly this, still true when it returns."""
+async def _ask(brain, undo, verb, args, summary, why, shown, paths, now, by_hand=False) -> str | None:
+    """The user's yes to exactly this, still true when it returns.
+    `by_hand`: only a click or a key counts, never a voice."""
     s, key = brain.executor.s, uuid.uuid4().hex
     names = [args["to"]] if verb == "rename" else []
     plan = [summary] if verb == "tidy" else []
@@ -134,6 +138,9 @@ async def _ask(brain, undo, verb, args, summary, why, shown, paths, now) -> str 
     )
     await s.label("Working")
     by = undo.confirm_by.pop(key, None) or "voice"
+    if yes is True and by_hand and by not in HANDS:
+        await s.emit("error", code="needs_click", message="Please click the button. A spoken yes is not enough here.")
+        return None
     if yes is not True or not undo.approvals.grant(key, shown, j.UNDOABLE, by):
         return None
     if not undo.approvals.use(key, await asyncio.to_thread(now)):
