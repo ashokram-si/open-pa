@@ -53,7 +53,7 @@ Write-Host "1/4 client (release)"
 # and the cargo registry (which holds the user name); map both to neutral names.
 # The C runtime is linked in (crt-static): a clean Windows has no Visual C++
 # runtime, and the v0.2.0 client, which needed VCRUNTIME140.dll, could not
-# start there. GitHub's runners and most PCs have it installed, so only the import check
+# start there. A build PC has it, so only the import check
 # below catches that.
 $CargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME ".cargo" }
 $PreviousRustFlags = $env:RUSTFLAGS

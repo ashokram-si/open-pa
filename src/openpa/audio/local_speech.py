@@ -57,7 +57,7 @@ NO_RUNTIME = (
 TYPING = "You can type your request."
 # Windows (public pages of Microsoft; read before changing): the engine's DLLs
 # need Microsoft's Visual C++ runtime, which Open PA does not ship because only
-# licensed Visual Studio users may pass it on. Most PCs have it already.
+# licensed Visual Studio users may pass it on.
 VC_RUNTIME_URL = "https://aka.ms/vc14/vc_redist.x64.exe"
 # state (what `openpa speech-model status` says) -> the user's words.
 LOAD_PROBLEMS = {

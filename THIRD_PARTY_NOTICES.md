@@ -111,7 +111,7 @@ Both apps' brains ship it, with the same pinned versions (`local-stt` in `pyproj
 
 ### Microsoft's Visual C++ runtime on Windows
 
-The speech engine needs `msvcp140.dll` and `msvcp140_1.dll`. Open PA does not add them to its installer. Microsoft allows [passing these files on](https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files) only to licensed Visual Studio users, unmodified and under the Visual Studio licence terms. Most PCs already have them; on one that doesn't, the app names Microsoft's own [download](https://aka.ms/vc14/vc_redist.x64.exe).
+The speech engine needs `msvcp140.dll` and `msvcp140_1.dll`. Open PA does not add them to its installer. Microsoft allows [passing these files on](https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files) only to licensed Visual Studio users, unmodified and under the Visual Studio licence terms. On a PC without them the app names Microsoft's own [download](https://aka.ms/vc14/vc_redist.x64.exe).
 
 Two packages made by others already carry Microsoft files, unchanged by us: the embeddable Python from python.org has `vcruntime140.dll` and `vcruntime140_1.dll` (the terms are in its `LICENSE.txt`), and numpy's Windows wheel has a renamed copy of `msvcp140.dll`, which its own licence file does not mention.
 
