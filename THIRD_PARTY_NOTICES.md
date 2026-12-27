@@ -15,6 +15,15 @@ Open PA started from these files, then renamed and changed them. The git history
 
 Comments such as "public #831" refer to issues and pull requests in the Freefall repository, not in Open PA's.
 
+## Freefall pull requests #1706 and #1979
+
+- Source: https://github.com/walidboulanouar/freefall/pull/1706 by sathvik3115 and https://github.com/walidboulanouar/freefall/pull/1979 by sricharan1710, not merged there
+- Copyright: Copyright (c) 2026 their authors and the Freefall contributors
+- Licence: MIT, the same text as [LICENSES/Freefall-MIT.txt](LICENSES/Freefall-MIT.txt)
+- Used in: `clients/app/` (the Windows desktop app), `clients/core/src/ui.rs` and `clients/core/tests/ui_fake.rs`
+
+Smaller parts of them are in `clients/core/src/runner.rs`, `clients/core/src/session.rs`, `src/openpa/cli.py` and `src/openpa/providers/chatgpt.py`.
+
 ## Voice-control-agent (a fork of Freefall)
 
 - Source: https://github.com/aievolutionpl/Voice-control-agent, file `src/freefall/act/windows.py`
@@ -38,6 +47,15 @@ Comments such as "public #831" refer to issues and pull requests in the Freefall
 
 Freefall ported this part to Python and changed it. Open PA uses it only when a user connects their own Dexter server.
 
+## NOCA
+
+- Source: https://github.com/NVIDIA/NOCA, `agent/src/noca_agent/mcp_authorization_store.py` and `executor.py`, commit `0807956d52a0da2664259973ceb5d1e9122dd00f`
+- Copyright: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+- Licence: Apache-2.0, full text in [LICENSES/NOCA-Apache-2.0.txt](LICENSES/NOCA-Apache-2.0.txt)
+- Used in: `src/openpa/undo/approval.py` (an approval tied to one exact action) and `src/openpa/undo/classify.py` (unknown actions count as changing something), both rewritten for Open PA
+
 ## Packages fetched at build time
 
-Python packages are pinned in `scripts/brain-lock.txt` and `scripts/brain-lock-windows.txt`, and Rust crates in `clients/Cargo.lock`. They are not copied into this repository. Each keeps its own licence.
+Python packages are pinned in `scripts/brain-lock.txt` and `scripts/brain-lock-windows.txt`, Rust crates in `clients/Cargo.lock` and `clients/app/shell/Cargo.lock`, and npm packages in `clients/app/ui/package-lock.json`. They are not copied into this repository. Each keeps its own licence.
+
+The Windows app ships their licence texts in `APP_LICENCES.txt`, which `scripts/app_licences.py` collects when the app is built. A few packages include no licence file; `LICENSES/no-text.txt` lists them, and the build adds the text of the licence each one names.

@@ -1,0 +1,13 @@
+# Packages in the desktop app whose archive has no licence file. Each names its
+# licence in its package details, so scripts/app_licences.py adds that licence's
+# text. Format: package | file in LICENSES/standard | whose copyright, as the
+# package or its repository says.
+alloc-stdlib | BSD-3-Clause-Dropbox.txt | Daniel Reiter Horn; same repository as alloc-no-stdlib, whose licence is used here
+dasp_sample | MIT.txt | mitchmindtree and the dasp contributors
+dyn-clonable | MIT.txt | Jacob Brown
+dyn-clonable-impl | MIT.txt | Jacob Brown
+selectors | MPL-2.0.txt | The Servo Project Developers
+tts | MIT.txt | Nolan Darilek
+webview2-com | MIT.txt | the webview2-com authors; the package names none
+webview2-com-macros | MIT.txt | the webview2-com authors; the package names none
+webview2-com-sys | MIT.txt | the webview2-com authors; the package names none
