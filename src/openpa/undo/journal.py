@@ -104,12 +104,22 @@ def _on_a_loop() -> bool:
     return True
 
 
-class Journal:
-    """`is_secret(text)` says whether a string must never reach the disk."""
+PATHS = {"src", "dst", "part", "roots"}  # of a file action: where a file or folder is
 
-    def __init__(self, path: str | Path, is_secret: Callable[[str], bool] | None = None):
+
+class Journal:
+    """`is_secret(text)` says whether a string must never reach the disk, and
+    `is_secret_path(text)` the same for where a file or folder is."""
+
+    def __init__(
+        self,
+        path: str | Path,
+        is_secret: Callable[[str], bool] | None = None,
+        is_secret_path: Callable[[str], bool] | None = None,
+    ):
         self.path = Path(path)
         self._is_secret = is_secret or (lambda _s: False)
+        self._is_secret_path = is_secret_path or self._is_secret
         self._lock = threading.RLock()
         self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         # Made before SQLite opens it, so it is never readable by others. The
@@ -144,7 +154,7 @@ class Journal:
         `action_id`: a fresh id the caller already gave out for it."""
         if klass not in CLASSES:
             raise ValueError(f"unknown class {klass!r}")
-        body = {"kind": kind, "klass": klass, **self._clean(data)}
+        body = {"kind": kind, "klass": klass, **self._clean(data, kind)}
         if body.get("withheld") and klass == UNDOABLE:
             body["klass"] = UNSURE  # the old value was not saved, so it can't come back
         aid = action_id or uuid.uuid4().hex
@@ -152,14 +162,16 @@ class Journal:
         return self.get(aid)
 
     def mark(self, action_id: str, state: str, **data: Any) -> Action:
-        self._append(action_id, None, state, self._clean(data))
+        kind = self.get(action_id).kind if PATHS & data.keys() else ""
+        self._append(action_id, None, state, self._clean(data, kind))
         return self.get(action_id)
 
-    def _clean(self, data: dict[str, Any]) -> dict[str, Any]:
+    def _clean(self, data: dict[str, Any], kind: str) -> dict[str, Any]:
         """Drop any field that holds a secret and name it in `withheld`."""
         kept, withheld = {}, []
         for key, value in data.items():
-            if any(self._is_secret(s) for s in _strings(value)):
+            path = key in PATHS and kind.startswith("file.")
+            if any((self._is_secret_path if path else self._is_secret)(s) for s in _strings(value)):
                 withheld.append(key)
             else:
                 kept[key] = value

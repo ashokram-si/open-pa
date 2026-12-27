@@ -96,6 +96,17 @@ def kind_of(value: str, hint: str = "text") -> str:
     return hint if hint in KINDS else "text"
 
 
+# A time in milliseconds, 2001 to 2033, as many apps name photos. No card has
+# 13 digits starting with 1: those that start with 1 have 15 or more.
+_TIME_NAME = re.compile(r"1\d{12}")
+
+
+def _is_card(digits: str, file_name: bool) -> bool:
+    if file_name and _TIME_NAME.fullmatch(digits):
+        return False
+    return kind_of(digits) == "card number"
+
+
 def _luhn(digits: str) -> bool:
     total = 0
     for i, ch in enumerate(reversed(digits)):
@@ -165,14 +176,15 @@ def _line(m: re.Match[str]) -> str:
     return f"{verb}{el} {placeholder(value)}{tail}"
 
 
-def hide_secrets(text: str) -> str:
+def hide_secrets(text: str, *, file_name: bool = False) -> str:
     """`text` without card numbers and what follows "password is": for what
-    is written down and may hold the user's own words."""
+    is written down and may hold the user's own words. `file_name`: it is the
+    path of a file, where a time in milliseconds is not a card number."""
     text = _SAID_SECRET.sub(lambda m: f"{m.group(1) or m.group(2)}[hidden]", text)
     text = _ENTER_SECRET.sub(r"\1[hidden]", text)
     text = _SAID_NUMBER.sub(r"\1[hidden]", text)
     text = _SAID_CARD.sub(r"\1[hidden]", text)
-    return _DIGITS.sub(lambda m: "[hidden]" if kind_of(m.group(0)) == "card number" else m.group(0), text)
+    return _DIGITS.sub(lambda m: "[hidden]" if _is_card(m.group(0), file_name) else m.group(0), text)
 
 
 def scrub(text: Any) -> Any:
@@ -223,7 +235,7 @@ def scrub_obj(obj: Any, keep: frozenset[str] = frozenset()) -> Any:
     return obj
 
 
-def holds_secret(text: str) -> bool:
+def holds_secret(text: str, *, file_name: bool = False) -> bool:
     """`text` holds a password, credential or card value this brain typed, or
     a card number. For what must never be saved (undo/service.py)."""
     if not text:
@@ -232,4 +244,4 @@ def holds_secret(text: str) -> bool:
         known = [v for v, k in _values.items() if k in ("password", "credential", "payment", "card number")]
     if any(len(v) >= MIN_VALUE_CHARS and v in text for v in known):
         return True
-    return any(kind_of(m) == "card number" for m in _DIGITS.findall(text))
+    return any(_is_card(m, file_name) for m in _DIGITS.findall(text))
