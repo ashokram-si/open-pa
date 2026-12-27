@@ -54,6 +54,40 @@ def test_a_yes_to_one_program_is_no_yes_to_another_that_takes_its_name(monkeypat
     run(monkeypatch, tmp_path, body)
 
 
+def test_no_step_runs_while_a_question_of_its_own_is_open(monkeypatch, tmp_path, folder):
+    """In Drive a click is a real click: it could land on the question."""
+
+    async def body(a, c):
+        await c.ok("act", lines=[f'mkdir "{folder}/New"'])
+        asked = a.until("confirm.request")
+        a.on_confirm = lambda _d: True
+        undoing = asyncio.create_task(c.raw("undo"))
+        card = await asked
+        out = await c.raw("act", lines=["click 50 40", 'type "y"'])
+        lines = a.lines()
+        await a.answer(card, False)
+        await undoing
+        assert not lines, out
+
+    run(monkeypatch, tmp_path, body, mode="drive", drive_consent=True)
+
+
+def test_no_step_runs_while_the_user_is_asked_about_another_program(monkeypatch, tmp_path):
+    async def body(a, c):
+        asked = a.until("confirm.request")
+        a.on_confirm = lambda _d: True
+        async with caller("helper") as other:
+            entering = asyncio.create_task(other.raw("act", lines=["wait 1"]))
+            card = await asked
+            out = await c.raw("act", lines=["click 50 40"])
+            lines = a.lines()
+            await a.answer(card, False)
+            await entering
+        assert not lines, out
+
+    run(monkeypatch, tmp_path, body, mode="drive", drive_consent=True)
+
+
 def test_the_users_own_later_work_is_never_in_its_undo(monkeypatch, tmp_path):
     """The user starts its task again from the list; what the user's own words did stays."""
 

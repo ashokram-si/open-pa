@@ -168,6 +168,9 @@ class ToolDoor:
             check_mode(args.get("mode"), s.mode)
             args = {"text": args["text"], "mode": args.get("mode"), "outside": True}
         await self.enter(op, client, proof)
+        if op in ("act", "run_task") and self._one.locked():
+            # A real click could land on that question (both apps refuse it too).
+            raise ValueError("busy: Open PA is asking the user something. Wait for their answer.")
         match op:
             case "observe":
                 seen = await s.call("observe")
