@@ -99,6 +99,9 @@ impl BackendFactory for OsFactory {
         let mut out: Vec<AppEntry> = Vec::new();
         for (_, w) in probe::windows() {
             let pid = w.owner.pid;
+            if pid == std::process::id() {
+                continue; // never our own windows (winlist::not_ours)
+            }
             let name = probe::image_path(pid).and_then(|p| {
                 std::path::Path::new(&p)
                     .file_stem()

@@ -501,6 +501,13 @@ fn refusal(name: &str) -> Option<String> {
 
 /// The most windows a no-match report lists.
 const MAX_CONSIDERED: usize = 40;
+/// The windows of other programs. Open PA is never the app to work in: the
+/// agent could press the approval and undo buttons in our own windows.
+pub fn not_ours(raws: &[RawWindow]) -> Vec<RawWindow> {
+    let me = std::process::id();
+    raws.iter().filter(|w| owner(w).0 != me).cloned().collect()
+}
+
 /// The most characters of a window title a no-match report shows.
 const MAX_TITLE: usize = 60;
 
@@ -519,6 +526,7 @@ pub fn find_target_in(
     if let Some(refused) = refusal(name) {
         return Err(refused);
     }
+    let raws = &not_ours(raws);
     find_target(&window_infos(raws, start_time), name, image).map_err(|missing| {
         let lines = considered(raws, start_time, image, title);
         if lines.is_empty() {
@@ -938,6 +946,27 @@ mod tests {
             }
             .to_string(),
         )
+    }
+
+    #[test]
+    fn our_own_windows_are_never_the_app_to_work_in() {
+        let mut raws = store_desktop();
+        let own = std::process::id();
+        raws.push(RawWindow {
+            hwnd: 77,
+            pid: own,
+            visible: true,
+            bounds: [0, 0, 640, 400],
+            ..Default::default()
+        });
+        let start = |pid: u32| Some(pid as u64 * 10);
+        let image = |pid: u32| match pid {
+            p if p == own => Some(r"C:\Program Files\Open PA\openpa.exe".to_string()),
+            p => store_image(p),
+        };
+        assert!(find_target(&window_infos(&raws, &start), "openpa.exe", &image).is_ok());
+        assert!(find_target_in(&raws, "openpa.exe", &start, &image, &|_| String::new()).is_err());
+        assert_eq!(not_ours(&raws).len(), raws.len() - 1);
     }
 
     #[test]
