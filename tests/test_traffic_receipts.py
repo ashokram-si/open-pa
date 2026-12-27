@@ -89,12 +89,7 @@ def test_a_request_sent_again_is_counted_again(monkeypatch, tmp_path, net):
 
 @pytest.mark.parametrize(
     "model",
-    [
-        "gemini:gemini-2.5-flash",
-        pytest.param(
-            "gemini-computer-use:gemini-3-flash-preview", marks=pytest.mark.xfail(strict=True, reason="OPA-sec-47")
-        ),
-    ],
+    ["gemini:gemini-2.5-flash", "gemini-computer-use:gemini-3-flash-preview"],
 )
 def test_a_request_the_adapter_sends_again_is_counted_again(monkeypatch, tmp_path, net, model):
     """Gemini refuses a thinking setting, and the adapter asks again by itself."""

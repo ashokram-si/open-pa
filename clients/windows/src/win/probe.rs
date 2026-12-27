@@ -65,6 +65,33 @@ pub fn start_time(pid: u32) -> Option<u64> {
     (t != 0).then_some(t)
 }
 
+/// The program at the brain's end of our connection, as its pid and start time
+/// (a pid alone is used again). None for a process we may not look at.
+pub fn far_end((me, far): (std::net::SocketAddr, std::net::SocketAddr)) -> Option<String> {
+    use windows::Win32::NetworkManagement::IpHelper::{GetExtendedTcpTable, TCP_TABLE_OWNER_PID_CONNECTIONS};
+    const AF_INET: u32 = 2;
+    let mut words: Vec<u32> = Vec::new();
+    // The table can grow between two calls, so ask again with the new size.
+    for _ in 0..5 {
+        let mut size = (words.len() * 4) as u32;
+        let buffer = (size > 0).then(|| words.as_mut_ptr().cast::<c_void>());
+        // SAFETY: `size` is the size in bytes of the buffer, which is aligned
+        // for the table's u32 fields; without a buffer only the size is written.
+        let r = unsafe { GetExtendedTcpTable(buffer, &mut size, false, AF_INET, TCP_TABLE_OWNER_PID_CONNECTIONS, 0) };
+        if r == 0 && buffer.is_some() {
+            let rows: Vec<[u32; 6]> = words[1..]
+                .chunks_exact(6)
+                .take(words[0] as usize)
+                .map(|c| c.try_into().expect("six fields"))
+                .collect();
+            let pid = winlist::far_end_pid(&rows, me, far)?;
+            return Some(format!("pid {pid} at {}", start_time(pid)?));
+        }
+        words.resize((size as usize).div_ceil(4) + 6 * 16, 0);
+    }
+    None
+}
+
 /// [`start_time`] remembered per pid for one read (a tree has thousands of
 /// nodes from a handful of processes).
 pub fn memo_start_time() -> impl Fn(u32) -> Option<u64> {

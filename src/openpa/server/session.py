@@ -10,7 +10,7 @@ import time
 import unicodedata
 import uuid
 from collections import deque
-from contextlib import AsyncExitStack, contextmanager, suppress
+from contextlib import AsyncExitStack, asynccontextmanager, contextmanager, suppress
 from dataclasses import asdict, replace
 from io import BytesIO
 from pathlib import Path
@@ -605,7 +605,7 @@ class Session:
         self.capabilities = set()
         # The Drive ask (drive.request): the one open request id, how it was
         # answered (voice or text, when the brain heard it), the request
-        # counter, and the running task's deadline (the ask's wait is added).
+        # counter, and the running task's deadline (user_wait stops it).
         self.drive_open = None
         self.drive_by = {}
         self.drive_serial = 0
@@ -690,6 +690,34 @@ class Session:
         if value != self.status:
             self.status = value
             await self.emit("computer.label.updated", label=value)
+
+    @asynccontextmanager
+    async def task_clock(self):
+        """The running task's time limit, which user_wait can stop."""
+        async with asyncio.timeout(self.cfg.max_seconds) as self.task_deadline:
+            try:
+                yield
+            finally:
+                self.task_deadline = None
+
+    @contextmanager
+    def user_wait(self, brain):
+        """While a question is open the wait is the user's: the task's time
+        limit (the session's and the brain's own turn clock) stops, and goes
+        on with what was left after it. Each question keeps its own limit."""
+        loop = asyncio.get_running_loop()
+        deadline, left = self.task_deadline, None
+        if deadline is not None and not deadline.expired() and deadline.when() is not None:
+            left = max(0.0, deadline.when() - loop.time())
+            deadline.reschedule(None)
+        asked_at = loop.time()
+        try:
+            yield
+        finally:
+            if left is not None and not deadline.expired():
+                deadline.reschedule(loop.time() + left)
+            if brain is not None:
+                brain.cfg.max_seconds += loop.time() - asked_at  # this task's brain only
 
     async def request(self, key, kind, timeout, /, **data):
         future = self.pending[key] = asyncio.get_running_loop().create_future()
@@ -2123,8 +2151,7 @@ class Session:
                 self._log_task_start(t.id)
             await self.publish_tasks()
             await self.label("Thinking")
-            async with asyncio.timeout(self.cfg.max_seconds) as deadline:
-                self.task_deadline = deadline  # a Drive ask's wait is added to it
+            async with self.task_clock():
                 await self.fresh(allow_held=True)
                 self.planning = b
                 try:
@@ -2150,7 +2177,6 @@ class Session:
                             result = await b.run(routine.request)
                 finally:
                     self.planning = None
-                    self.task_deadline = None
                     self.last_planned = (t.id, b)  # also when stopped: what it sent was sent
                     await self.end_drive_grant(b)
                 if result.status == "done":
@@ -2522,7 +2548,7 @@ class Session:
         not_front = None  # why an opened app is not shown in front
         try:
             self._log_task_start(t.id, instant=intent.kind)
-            async with asyncio.timeout(self.cfg.max_seconds):
+            async with self.task_clock():
                 await self.fresh(allow_held=True)
                 b = self.brain(decider=decider, model=NoModel(), outside=t.id in self.tool.tasks)
                 # Frames held by the app: the newest is from before the hold.

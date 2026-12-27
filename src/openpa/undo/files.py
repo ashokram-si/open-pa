@@ -135,6 +135,8 @@ class FileActions:
         ident = identity(src)
         if ident is None:
             raise Refused(f"{src.name} isn't there.")
+        if not osfile.own_name(src):
+            raise Refused(f"{src.name} is another name for a file. Use the name shown in its folder.")
         if ident["kind"] == "other":
             raise Refused(f"{src.name} isn't a normal file.")
         return src, ident
@@ -234,6 +236,8 @@ class FileActions:
         src, before = self._source(source)
         if osfile.online_only(src):
             raise Refused(f"{src.name} is only in the cloud, so I couldn't bring it back.")
+        if not osfile.has_bin(src):
+            raise Refused(f"The drive of {src.name} has no Recycle Bin, so I couldn't bring it back.")
 
         def act():
             _still(src, before)
@@ -265,7 +269,13 @@ class FileActions:
             now = identity(dst)
             if not same(d.get("after"), now):
                 raise Conflict(f"{dst.name} changed since it was copied.", d.get("after"), now)
-            _to_trash(dst, now)
+            if osfile.has_bin(dst):
+                _to_trash(dst, now)
+                return
+            src = self._inside(d["src"], roots["src"])
+            if not same(d["before"], identity(src)) or not osfile.same_bytes(src, dst):
+                raise Conflict(f"{src.name} changed, so its copy is the only one left.", d["before"], identity(src))
+            os.unlink(dst)  # every byte of it is still in the original
             return
         # Move, rename and trash all go back to where they came from.
         src = self._inside(d["src"], roots["src"])

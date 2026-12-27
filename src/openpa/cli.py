@@ -1735,6 +1735,26 @@ def cmd_bench(args) -> int:
     return 0
 
 
+def cmd_key_check(args) -> int:
+    """One JSON line for an app that is about to save a pasted key: the same
+    free check as `providers.check`. The key comes from this command's own
+    environment, never from its arguments, and nothing is saved here."""
+    from . import key_check, route_settings
+
+    cfg = _config_from_args(args)
+    settings = route_settings.open_settings(cfg)
+    try:
+        if args.address:
+            address = route_settings.checked(args.id, "base_url", args.address)
+            settings.rows[args.id] = {**settings.rows.get(args.id, {}), "base_url": address}
+        c = asyncio.run(key_check.check(args.id, cfg, settings))
+        said = {"status": c.status, "message": c.message[:300]}
+    except ValueError as exc:
+        said = {"status": "unknown", "message": str(exc)[:300]}
+    print(json.dumps(said))
+    return 0
+
+
 # ---------------------------------------------------------------------- models
 def _print_any(text: str) -> None:
     """print, also where the output's code page lacks a character (Windows,
@@ -1973,6 +1993,12 @@ def build_parser() -> argparse.ArgumentParser:
     serve.set_defaults(func=cmd_serve)
     demo = sub.add_parser("demo-undo", help="tidy a sample folder, then undo everything (no AI, no network, no login)")
     demo.set_defaults(func=cmd_demo_undo)
+    from .route_settings import KINDS
+
+    key = sub.add_parser("key-check", help="ask an AI service whether its key works (sends no screen, costs nothing)")
+    key.add_argument("id", choices=[k for k in KINDS if k not in ("codex", "ollama")])
+    key.add_argument("--address", help="for a service with its own address: the one to check, not saved")
+    key.set_defaults(func=cmd_key_check)
     speech = sub.add_parser("speech-model", help="on-device speech-to-text: download, check or remove the model")
     speech.add_argument("action", choices=["install", "status", "remove"])
     speech.add_argument(
@@ -2421,7 +2447,8 @@ def cmd_serve(args):
 
 def cmd_speech_model(args):
     """Short lines OpenPA.app reads. status: "unavailable" (wrong Python), or
-    "needs-runtime" if the local-stt extra is missing, then "<spec>
+    "needs-runtime" if the local-stt extra is missing, or on Windows a state of
+    local_speech.LOAD_PROBLEMS when it cannot be loaded, then "<spec>
     ready|missing" per model. install: "progress 0.42" lines, then "ready"
     or "error <why>". The local-stt extra ships with the brain; nothing here
     installs Python packages."""
@@ -2446,6 +2473,9 @@ def cmd_speech_model(args):
             return 0
         if not runtime:
             print("needs-runtime", flush=True)
+        elif state := local_speech.load_problem()[0]:
+            runtime = False
+            print(state, flush=True)
         for spec in local_speech.MODELS:
             print(spec, "ready" if runtime and local_speech.installed(spec) else "missing", flush=True)
         return 0
@@ -2468,6 +2498,8 @@ def cmd_speech_model(args):
             raise local_speech.LocalSpeechError(local_speech.UNSUPPORTED)
         if not runtime:
             raise local_speech.LocalSpeechError(local_speech.NO_RUNTIME)
+        if why := local_speech.load_problem()[1]:
+            raise local_speech.LocalSpeechError(why)
         local_speech.install(args.model, progress)
     except local_speech.LocalSpeechError as exc:
         print(f"error {exc}", flush=True)

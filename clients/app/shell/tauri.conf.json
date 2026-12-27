@@ -54,10 +54,29 @@
         "height": 200,
         "resizable": false,
         "decorations": false,
+        "transparent": true,
+        "shadow": false,
         "visible": false,
         "skipTaskbar": true,
         "alwaysOnTop": true,
         "focus": true
+      },
+      {
+        "label": "receipt",
+        "create": false,
+        "title": "Receipt",
+        "url": "receipt.html",
+        "width": 372,
+        "height": 300,
+        "resizable": false,
+        "decorations": false,
+        "transparent": true,
+        "shadow": false,
+        "visible": false,
+        "skipTaskbar": true,
+        "alwaysOnTop": true,
+        "contentProtected": true,
+        "focus": false
       }
     ],
     "security": {

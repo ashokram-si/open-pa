@@ -11,6 +11,9 @@
 
 use serde::Serialize;
 
+use crate::protocol::SpeechHeard;
+use crate::protocol::undo::{ActionClass, By, Receipt, UndoReport};
+
 /// A drawing in display-local points.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "shape", rename_all = "lowercase")]
@@ -67,6 +70,28 @@ pub enum UiEvent {
         confirm_id: String,
         summary: String,
         countdown_s: f64,
+        /// The exact action, from a brain that keeps the journal.
+        exact: Option<Exact>,
+    },
+    /// What push to talk heard. Unless its status is `run`, nothing runs.
+    Heard {
+        heard: SpeechHeard,
+    },
+    /// Something to know before the task goes on: its AI may run out halfway.
+    Notice {
+        message: String,
+    },
+    /// What a finished task changed.
+    Receipt {
+        receipt: Receipt,
+    },
+    /// How an undo went.
+    UndoReport {
+        report: UndoReport,
+    },
+    /// Tasks a crash cut off.
+    UndoRecover {
+        tasks: Vec<Receipt>,
     },
     /// The confirmation is over: `answered`, `timeout` or `stopped`.
     ConfirmClosed {
@@ -97,11 +122,21 @@ pub enum UiEvent {
 
 pub type UiObserver = Box<dyn FnMut(UiEvent)>;
 
+/// What a yes covers, shown as it is. `content` of a secret says `(hidden)`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Exact {
+    pub class: ActionClass,
+    pub action: String,
+    pub target: String,
+    pub content: String,
+}
+
 /// The user's answer to a `Confirm`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ConfirmAnswer {
     pub confirm_id: String,
     pub approved: bool,
+    pub by: By,
 }
 
 /// Drains the answers given since the last call.
@@ -112,7 +147,11 @@ pub type AnswerSource = Box<dyn FnMut() -> Vec<ConfirmAnswer>>;
 #[derive(Debug, Clone, PartialEq)]
 pub enum AudioMsg {
     Chunk(Vec<u8>),
-    End,
+    End {
+        /// The recording was cut (the time limit, or the microphone went
+        /// away): the brain asks before it acts on the words.
+        clipped: bool,
+    },
 }
 
 /// Drains the audio produced since the last call.

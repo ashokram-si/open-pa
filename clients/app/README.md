@@ -4,7 +4,8 @@ A Tauri 2 tray app: an ask bar, push to talk, a click-through overlay with the
 agent's pointer and drawings, a confirm pill, settings and a first-run guide.
 Based on Freefall PR #1706 by sathvik3115 and PR #1979 by sricharan1710 (MIT).
 
-**Status: compiles for Windows and macOS; never run on a real Windows PC.**
+**Status: compiles for Windows and macOS; never run on a real Windows PC.** The
+steps for that first run are in [docs/windows-test.md](../../docs/windows-test.md).
 
 | Folder | What it holds |
 | --- | --- |

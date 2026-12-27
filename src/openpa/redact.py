@@ -326,7 +326,14 @@ class RedactingStream(io.TextIOBase):
         self._stream = stream
 
     def write(self, s: str) -> int:
-        self._stream.write(redact_value(s) if s else s)
+        out = redact_value(s) if s else s
+        try:
+            self._stream.write(out)
+        except UnicodeEncodeError:
+            # A redirected Windows stream may use a code page that lacks a
+            # character (a model id, an app name): escape it, keep the rest.
+            enc = self._stream.encoding
+            self._stream.write(out.encode(enc, errors="backslashreplace").decode(enc))
         return len(s)
 
     def flush(self) -> None:

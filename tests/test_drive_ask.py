@@ -341,6 +341,45 @@ def test_the_wait_for_an_answer_does_not_count_against_the_time_limit(monkeypatc
     asyncio.run(run())
 
 
+def test_the_wait_for_a_confirmation_does_not_count_against_the_time_limit(monkeypatch):
+    as_brain_host(monkeypatch, "macos")
+    planner(monkeypatch, [[DELETE], ['done "ok"']], [])
+
+    async def run():
+        async with client("background", **ASKS) as (ws, s):
+            w = started(s, ws)
+            s.cfg.max_seconds = 4.0
+            await consent(ws)
+            await send(ws, "input.text.append", text="delete the file")
+            confirm = await w.until("confirm.request")
+            assert confirm["countdown_s"] == 60  # the question's own limit stays
+            await asyncio.sleep(4.5)  # past the task's own limit
+            assert s.task_deadline.when() is None and not w.commands()
+            await send(ws, "confirm.reply", confirm_id=confirm["confirm_id"], approved=True)
+            await ack(ws, await w.command())
+            await ack(ws, await w.command())
+            await w.until("task.updated", state="done")
+            assert not [f for f in w.frames if f["type"] == "error"]
+
+    asyncio.run(run())
+
+
+def test_the_time_limit_goes_on_after_the_answer(monkeypatch):
+    async def run():
+        async with client("background", **ASKS) as (_ws, s):
+            s.cfg.max_seconds = 0.3
+            loop = asyncio.get_running_loop()
+            with pytest.raises(TimeoutError):
+                async with s.task_clock():
+                    with s.user_wait(None):
+                        await asyncio.sleep(0.5)
+                    answered = loop.time()
+                    await asyncio.sleep(5)
+            assert loop.time() - answered < 1 and s.task_deadline is None
+
+    asyncio.run(run())
+
+
 def test_a_risky_line_after_a_yes_still_asks_for_itself(monkeypatch):
     as_brain_host(monkeypatch, "macos")
     planner(monkeypatch, [[SHORTCUT], [DELETE], ['done "ok"']], [])

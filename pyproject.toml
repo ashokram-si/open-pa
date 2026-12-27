@@ -96,6 +96,10 @@ local-stt = [
   "coloredlogs==15.0.1; python_version >= '3.12' and python_version < '3.14'",
   "humanfriendly==10.1; python_version >= '3.12' and python_version < '3.14'",
   "packaging==26.4; python_version >= '3.12' and python_version < '3.14'",
+  # humanfriendly asks for it on Windows; the brain never imports it and the
+  # Windows build leaves it out. Not 3.8 to 5.0.5: all released within hours on
+  # 25 and 26 December 2026.
+  "pyreadline3==3.5.4; sys_platform == 'win32' and python_version >= '3.12' and python_version < '3.14'",
 ]
 # coverage: the local gate's coverage floor (make ci-python); no dependencies of its own.
 dev = ["pytest==9.2.0", "iniconfig==2.3.1", "packaging==26.4", "pluggy==1.7.0", "pygments==2.21.0",

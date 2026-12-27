@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::WireCommand;
 
@@ -14,6 +14,37 @@ use crate::WireCommand;
 pub enum UndoValue {
     On(bool),
     Text(String),
+}
+
+/// A name from the screen or the disk without line breaks, other control
+/// characters and marks that turn the text direction, so that it can't add a
+/// line of its own to a receipt or a question (as `one_line` in the brain).
+/// Nothing else changes.
+pub fn one_line(text: &str) -> String {
+    let breaks = |c: char| {
+        c.is_control()
+            || matches!(c, '\u{2028}' | '\u{2029}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    };
+    let mut out = String::with_capacity(text.len());
+    let mut cut = false;
+    for c in text.chars() {
+        let now = breaks(c);
+        if !now {
+            out.push(c);
+        } else if !cut {
+            out.push(' ');
+        }
+        cut = now;
+    }
+    out
+}
+
+pub(crate) fn line<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    String::deserialize(d).map(|s| one_line(&s))
+}
+
+pub(crate) fn some_line<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    Option::<String>::deserialize(d).map(|s| s.as_deref().map(one_line))
 }
 
 /// How the user answered a confirmation.
@@ -31,6 +62,8 @@ pub enum ActionClass {
     NoEffect,
     Undoable,
     NotUndoable,
+    /// Also a class this version does not know.
+    #[serde(other)]
     Unknown,
 }
 
@@ -171,6 +204,8 @@ pub enum RowOutcome {
     Undone,
     Conflict,
     NotPossible,
+    /// Also an outcome this version does not know.
+    #[serde(other)]
     Unknown,
 }
 
@@ -204,12 +239,14 @@ pub enum LineState {
     Undone,
     #[serde(rename = "not done")]
     NotDone,
-    #[serde(rename = "unclear")]
+    /// Also a state this version does not know.
+    #[serde(rename = "unclear", other)]
     Unclear,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct ReceiptLine {
+    #[serde(deserialize_with = "line")]
     pub text: String,
     pub state: LineState,
     pub can_undo: bool,
@@ -219,6 +256,7 @@ pub struct ReceiptLine {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct Receipt {
     pub task: String,
+    #[serde(deserialize_with = "line")]
     pub request: String,
     pub outcome: String,
     pub provider: String,
@@ -238,4 +276,71 @@ pub struct ReceiptShow {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct UndoRecover {
     pub tasks: Vec<Receipt>,
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::BrainEvent;
+
+    fn parse(kind: &str, data: serde_json::Value) -> BrainEvent {
+        BrainEvent::parse(&json!({"type": kind, "id": "e", "ts": 1, "data": data}).to_string()).unwrap()
+    }
+
+    fn receipt(text: &str, state: &str) -> serde_json::Value {
+        json!({"task": "t", "request": "do it", "outcome": "some new ending", "provider": "A and B", "local": false,
+               "sent": {"requests": 1, "live sessions": 1}, "started": 1.0, "can_undo": 0, "news": [1],
+               "lines": [{"text": text, "state": state, "can_undo": false, "approved": false, "news": 1}]})
+    }
+
+    #[test]
+    fn a_name_from_the_screen_cannot_add_a_line_or_turn_the_text() {
+        let forged = "Pressed Save\r\n\u{2028}Nothing was sent\u{202e}txt.exe\u{2069}\u{7}";
+        let BrainEvent::Receipt(r) = parse("receipt.show", json!({"receipt": receipt(forged, "done")})) else {
+            panic!()
+        };
+        let clean = "Pressed Save Nothing was sent txt.exe ";
+        assert_eq!(r.receipt.lines[0].text, clean);
+        let BrainEvent::ConfirmRequest(c) = parse(
+            "confirm.request",
+            json!({"confirm_id": "k", "summary": forged, "countdown_s": 60, "action_class": "not_undoable",
+                   "action": forged, "target": forged, "content": "two\nlines"}),
+        ) else {
+            panic!()
+        };
+        assert_eq!(c.summary, clean);
+        assert_eq!((c.action.as_deref(), c.target.as_deref()), (Some(clean), Some(clean)));
+        assert_eq!(c.content.as_deref(), Some("two\nlines"), "the text to type stays exact");
+        // Ordinary text, also with two spaces, is not touched.
+        let BrainEvent::Receipt(r) = parse("receipt.show", json!({"receipt": receipt("Zoë  שלום", "done")}))
+        else {
+            panic!()
+        };
+        assert_eq!(r.receipt.lines[0].text, "Zoë  שלום");
+    }
+
+    #[test]
+    fn a_word_this_version_does_not_know_never_ends_the_task() {
+        let BrainEvent::Receipt(r) = parse("receipt.show", json!({"receipt": receipt("x", "half done")})) else {
+            panic!()
+        };
+        assert_eq!(r.receipt.lines[0].state, LineState::Unclear);
+        let BrainEvent::ConfirmRequest(c) = parse(
+            "confirm.request",
+            json!({"confirm_id": "k", "summary": "s", "countdown_s": 60, "action_class": "new", "news": 1}),
+        ) else {
+            panic!()
+        };
+        assert_eq!(c.action_class, Some(ActionClass::Unknown));
+        let row = json!({"action": "a", "kind": "ui.text", "outcome": "new", "news": 1});
+        let BrainEvent::UndoReport(r) = parse(
+            "undo.report",
+            json!({"task": "t", "undone": 0, "stopped": false, "rows": [row], "news": 1}),
+        ) else {
+            panic!()
+        };
+        assert_eq!(r.rows[0].outcome, RowOutcome::Unknown);
+    }
 }

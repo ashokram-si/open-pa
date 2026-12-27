@@ -87,6 +87,9 @@ public enum BrainLaunch {
         return mac.map { String(format: "%02x", $0) }.joined()
     }
 
+    public static let otherBrainRefusedNote = "Open PA did not start this brain and you did not allow it, so nothing "
+        + "was sent to it. Try again to answer once more."
+
     /// What the app says when another program holds the port of the brain it
     /// would start. That program gets no session.
     public static func foreignListenerNote(url: String) -> String {

@@ -52,3 +52,14 @@ import Testing
         #expect(resolve("~someone") == nil)
     }
 }
+
+/// A look at such a folder connects to the computer it names (OPA-sec-61).
+@Test func openNeverLooksAtAnotherComputer() {
+    var looked: [String] = []
+    for name in ["/net/files.example.com/a", "/Network/Servers/x", "/System/Volumes/Data/net/x", "//files.example.com/a", "/NET/x"] {
+        let t = OpenTarget.resolve(name, home: "/Homes/me", isFolder: { looked.append($0); return true }, list: { _ in [] })
+        #expect(t == nil, "\(name)")
+    }
+    #expect(looked.isEmpty)
+    #expect(OpenTarget.resolve("/Homes/me/net", home: "/Homes/me", isFolder: { _ in true }, list: { _ in [] }) == .folder(path: "/Homes/me/net"))
+}

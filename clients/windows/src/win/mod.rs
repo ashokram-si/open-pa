@@ -4,9 +4,12 @@
 pub mod ax;
 pub mod capture;
 pub mod input;
+pub mod job;
 pub mod jpeg;
 pub mod monitor;
 pub mod probe;
+pub mod single;
+pub mod undo;
 
 use openpa_client_core::backend::Backends;
 use openpa_client_core::privacy::TargetBinding;
