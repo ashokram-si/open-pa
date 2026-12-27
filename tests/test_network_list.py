@@ -1,5 +1,6 @@
 """docs/network.md lists every host the app or the brain names (X04)."""
 
+import json
 import re
 from pathlib import Path
 
@@ -14,13 +15,28 @@ NOT_CONTACTED = {
     "src/openpa/server/session.py": {"www.youtube.com"},
     "src/openpa/brain/loop.py": {"www.youtube.com"},
     "src/openpa/safety/gate.py": {"e.x"},
+    # Shell lines the gate refuses, and addresses the link check refuses.
+    "clients/brain/gate/src/deny.rs": None,
+    "clients/brain/lines/src/links.rs": None,
+    # Private addresses in tests and in a help text.
+    "clients/core/src/transport.rs": {"10.0.0.2", "8.8.8.8"},
+    "clients/core/src/disclosure.rs": {"gpu-box.lan"},
+    "clients/app/core/src/bridge.rs": {"10.0.0.2"},
+    "clients/windows/src/keys.rs": {"github.com"},
 }
+# The programs of the Windows app. Its build scripts run on our own computer.
+WINDOWS = ("**/src/**/*.rs", "app/ui/src/**/*.ts", "app/ui/src/**/*.vue", "app/shell/tauri.conf.json")
 HOST = re.compile(r"(?:https?|wss?)://([a-z0-9-]+(?:\.[a-z0-9-]+)+)", re.I)
-OWN = re.compile(r"127\.0\.0\.1|.*\.?example(\.\w+)?|www\.w3\.org|www\.apple\.com", re.I)
+OWN = re.compile(
+    r"127\.0\.0\.1|ipc\.localhost|schema\.tauri\.app|.*\.?example(\.\w+)?|www\.w3\.org|www\.apple\.com", re.I
+)
 
 
 def named():
-    for p in (*(ROOT / "src/openpa").rglob("*.py"), *(ROOT / "app/Sources").rglob("*.swift")):
+    windows = {p for g in WINDOWS for p in (ROOT / "clients").glob(g)}
+    windows = {p for p in windows if not {"target", "node_modules"} & set(p.parts)}
+    assert len(windows) > 50
+    for p in (*(ROOT / "src/openpa").rglob("*.py"), *(ROOT / "app/Sources").rglob("*.swift"), *windows):
         rel = p.relative_to(ROOT).as_posix()
         skip = NOT_CONTACTED.get(rel, set())
         if skip is None:
@@ -40,3 +56,9 @@ def test_the_update_hosts_are_listed_and_off():
     listed = (ROOT / "docs/network.md").read_text(encoding="utf-8")
     assert all(f"`{h}`" in listed for h in update.GITHUB_HOSTS)
     assert update.UPDATES_ENABLED is False
+
+
+def test_what_the_windows_installer_downloads_is_listed():
+    conf = json.loads((ROOT / "clients/app/shell/tauri.conf.json").read_text(encoding="utf-8"))
+    assert conf["bundle"]["windows"]["webviewInstallMode"] == {"type": "downloadBootstrapper"}
+    assert "WebView2" in (ROOT / "docs/network.md").read_text(encoding="utf-8")
