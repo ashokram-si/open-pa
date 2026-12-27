@@ -197,8 +197,8 @@ and `openpa-windows` both work by name in a new terminal (public #1105).
   runs locally with msitools: `python3 scripts/ci/check_msi.py tables <msi>`.
 - **No Visual C++ runtime needed.** The client links the C runtime in
   (`+crt-static`): a clean Windows has no Visual C++ runtime, and the
-  v0.2.0 client needed `VCRUNTIME140.dll`. Most PCs have that runtime,
-  so the build checks the client's imports (`check_msi.py imports`) instead.
+  v0.2.0 client needed `VCRUNTIME140.dll`. A build PC
+  has that runtime, so the build checks the client's imports (`check_msi.py imports`) instead.
 - **Install check.** Run
   `packaging/check-msi.ps1` as administrator on a throwaway Windows machine
   after the build. It installs the

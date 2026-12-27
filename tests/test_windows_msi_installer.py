@@ -148,7 +148,7 @@ def test_the_build_pins_the_ui_extension_and_passes_the_license():
     assert '$UiExt = "WixToolset.UI.wixext/$WixVersion"' in SCRIPT
     assert "& $Wix extension add $UiExt" in SCRIPT and "-ext $UiExt" in SCRIPT
     assert '-d "LicenseRtf=$LicenseRtf"' in SCRIPT
-    assert "{\\rtf1\\ansi" in SCRIPT and ".Replace('{', '\\{').Replace('}', '\\}')" in SCRIPT
+    assert "$PackageTool licence $LicenseRtf" in SCRIPT  # tests/test_windows_package.py
 
 
 def test_no_new_program_ships_for_the_start_menu():

@@ -2514,6 +2514,10 @@ def cmd_mcp(args):
     run(args.http, alone=args.without_app)
 
 
+# clients/app/core/src/brain.rs knows this number.
+BLOCKED_EXIT = 5
+
+
 def main(argv: list[str] | None = None) -> int:
     from .redact import install_output_redaction
 
@@ -2526,6 +2530,21 @@ def main(argv: list[str] | None = None) -> int:
     except ConfigError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
+    except ImportError as exc:
+        # A file of ours that Windows refuses to load: a person needs the
+        # reason, not a traceback. The Windows app shows this line.
+        if sys.platform != "win32":
+            raise
+        from .audio.local_speech import refused_file
+
+        if not (name := refused_file(exc)):
+            raise
+        print(
+            f"error: Windows blocked a part of Open PA ({name}): Smart App Control, or a rule of your organisation. "
+            "Open PA can't start without it and does not get around that. Nothing was sent.",
+            file=sys.stderr,
+        )
+        return BLOCKED_EXIT
 
 
 if __name__ == "__main__":
