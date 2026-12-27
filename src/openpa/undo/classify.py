@@ -8,6 +8,7 @@ follows NOCA `executor.py` (Apache-2.0).
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -32,11 +33,46 @@ FINAL_WORDS = re.compile(
     r"log ?out|sign ?out|shut ?down|restart|merge|deploy|release|place order|don.t save)(?![a-z])",
     re.I,
 )
+# Changes something, though maybe not for good. A link with one of these asks:
+# a page can put any action behind a link.
+ACT_WORDS = re.compile(
+    r"(?<![a-z])(re-?send|unsend|follow|unfollow|like|unlike|vote|upvote|downvote|join|leave|block|unblock|report|"
+    r"archive|install|update|upgrade|downgrade|download|upload|enable|disable|turn (?:on|off)|activate|rate|renew|"
+    r"cancel|mark|save|import|export|connect|disconnect|link|unlink|add|move|clear|start|stop|run|create|"
+    r"edit|change|set|switch|sign ?in|sign ?up|log ?in|register|continue|proceed|yes|ok|claim|redeem|bid|offer|"
+    r"trash|bin|spam|mute|snooze|schedule|undo|redo|retry|"
+    # German, French, Spanish, Portuguese, Italian, Dutch, Polish, Turkish
+    r"senden|antworten|löschen|entfernen|kaufen|bezahlen|bestellen|teilen|bestätigen|abonnieren|kündigen|"
+    r"envoyer|répondre|supprimer|effacer|acheter|payer|commander|partager|publier|confirmer|valider|s.abonner|"
+    r"enviar|responder|eliminar|borrar|comprar|pagar|pedir|compartir|publicar|confirmar|aceptar|suscribir\w*|"
+    r"excluir|apagar|compartilhar|partilhar|aceitar|assinar|remover|"
+    r"invia|rispondi|elimina|cancella|acquista|compra|paga|ordina|condividi|pubblica|conferma|accetta|rimuovi|"
+    r"verzenden|versturen|verwijderen|wissen|kopen|betalen|bestellen|delen|bevestigen|akkoord|"
+    r"wyślij|odpowiedz|usuń|kup|zapłać|zamów|udostępnij|potwierdź|"
+    r"gönder|yanıtla|sil|kaldır|satın al|öde|paylaş|onayla|"
+    # Russian, Ukrainian
+    r"отправить|ответить|удалить|стереть|купить|оплатить|заказать|поделиться|опубликовать|подтвердить|"
+    r"надіслати|видалити|купити|оплатити)(?!\w)",
+    re.I,
+)
+# Scripts written without spaces, or with endings joined on: matched anywhere.
+ACT_PARTS = re.compile(
+    "送信|返信|削除|消去|購入|支払|注文|共有|投稿|公開|確認|同意|登録|発送|发送|發送|回复|回覆|删除|刪除|移除|购买|購買|支付|付款|"
+    "下单|下單|分享|发布|發布|确认|確認|同意|订阅|訂閱|보내기|전송|답장|삭제|구매|결제|주문|공유|게시|확인|동의|구독|"
+    "भेज|हटा|मिटा|खरीद|भुगतान|साझा|पुष्टि|அனுப்ப|நீக்க|வாங்க|செலுத்த|பகிர|உறுதி|పంప|తొలగించ|కొన|ಕಳುಹ|ಅಳಿಸ|അയയ്ക്ക|ഇല്ലാതാക്ക|পাঠান|মুছ|কিন|"
+    "إرسال|أرسل|حذف|شراء|دفع|مشاركة|نشر|تأكيد|موافق|ارسال|خرید|پرداخت|שלח|מחק|קנה|שלם|שתף|פרסם|אישור|"
+    "ส่ง|ลบ|ซื้อ|ชำระ|แชร์|ยืนยัน|gửi|xóa|mua|thanh toán|chia sẻ",
+    re.I,
+)
+VIEW_THINGS = (
+    r"(?:the )?(?:(?:navigation |main |side ?|tool|status|tab )?(?:menu|bar|panel|sidebar|toolbar|drawer)|navigation|full ?screen|"
+    r"preview|details|outline|table of contents|search|link|image|folder|file|page|tab|in (?:a )?new (?:tab|window))"
+)
 # Buttons that only change what is shown.
 SHOW_WORDS = re.compile(
     r"^(back|forward|next|previous|prev|search|find|open|show|hide|view|more|less|expand|collapse|"
     r"cancel|refresh|reload|home|menu|sidebar|zoom (in|out)|filter|sort|details|help|"
-    r"(show|hide|view|open|toggle) [\w ]{1,30}|new tab|page \d+|go (back|forward)|"
+    r"(show|hide|view) [\w ]{1,30}|(open|toggle) " + VIEW_THINGS + r"|new tab|page \d+|go (back|forward)|"
     r"play|pause|mute|unmute)$",
     re.I,
 )
@@ -141,8 +177,29 @@ def _keys(args: Mapping[str, Any], facts: Facts) -> str:
     return UNSURE
 
 
+def _label(text: str) -> str:
+    """The label as a person reads it: no invisible marks, one width, "SendNow"
+    as two words."""
+    text = unicodedata.normalize("NFKC", text)
+    text = "".join(c for c in text if unicodedata.category(c) != "Cf")
+    return " ".join(re.sub(r"(?<=[a-z])(?=[A-Z])", " ", text).split())
+
+
+def _disguised(label: str) -> bool:
+    """One word that mixes alphabets that look alike, such as a Cyrillic S."""
+    scripts = [{unicodedata.name(c, "?").split()[0] for c in w if c.isalpha()} for w in label.split()]
+    return any(len(s & {"LATIN", "CYRILLIC", "GREEK"}) > 1 for s in scripts)
+
+
+def _acts(label: str) -> bool:
+    """A short label with an acting word, or a longer one that starts with it.
+    A headline that only mentions the word is still a link to read."""
+    m = ACT_WORDS.search(label)
+    return bool(ACT_PARTS.search(label) or (m and (len(label.split()) <= 4 or m.start() == 0)))
+
+
 def _press(facts: Facts) -> str:
-    role, label = _role(facts.role), " ".join(facts.label.split())
+    role, label = _role(facts.role), _label(facts.label)
     if FINAL_WORDS.search(label):
         return FINAL
     if role in TEXT_ROLES or role in SHOW_ROLES:
@@ -151,7 +208,8 @@ def _press(facts: Facts) -> str:
         return UNDOABLE if facts.captured else UNSURE
     if label and SHOW_WORDS.match(label):
         return NO_EFFECT
-    return NO_EFFECT if role == "link" and label else UNSURE
+    safe = role == "link" and label and not _acts(label) and not _disguised(label)
+    return NO_EFFECT if safe else UNSURE
 
 
 def must_ask(klass: str) -> bool:

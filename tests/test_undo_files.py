@@ -1,9 +1,11 @@
 import asyncio
 import os
 import random
+import shutil
 import subprocess
 import sys
 import uuid
+from pathlib import Path
 
 import pytest
 
@@ -14,6 +16,17 @@ from openpa.undo import files as f
 SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src")
 # Tests share the real Trash, so parallel runs need their own names.
 TAG = uuid.uuid4().hex[:8]
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _leave_the_real_trash_clean():
+    """Even when a test fails. Only names that carry this run's own tag."""
+    yield
+    if sys.platform == "darwin":
+        import pwd
+
+        for left in (Path(pwd.getpwuid(os.getuid()).pw_dir) / ".Trash").glob(f"*{TAG}*"):
+            shutil.rmtree(left) if left.is_dir() else left.unlink()
 desktop = pytest.mark.skipif(sys.platform not in ("darwin", "win32"), reason="needs a Trash")
 
 

@@ -11,7 +11,7 @@ publish.workspace = true
 name = "openpa-windows"
 path = "src/main.rs"
 
-# Win32 test target for the end-to-end test on windows-latest: a window with
+# Win32 test target for the end-to-end test on Windows: a window with
 # a text field, a password field and a button. On other OSes it only says so.
 [[bin]]
 name = "openpa-fixture"

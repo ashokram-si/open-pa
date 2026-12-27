@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..open_sites import SITES
+from ..tlds import TLDS
 
 EMAIL = re.compile(r"[\w.+'-]+@[\w-]+(?:\.[\w-]+)+")
 PHONE = re.compile(r"(?<![\w.])\+?\d(?:[\s().-]?\d){6,14}(?![\w])")
@@ -21,7 +22,8 @@ HANDLE = re.compile(r"(?<![\w@/.])@(?!\d)[\w.]{2,30}")
 DATE = re.compile(r"(?<!\d)(?:\d{4}([-/.])\d{1,2}\1\d{1,2}|\d{1,2}([-/.])\d{1,2}\2\d{2,4})(?!\d)|(?<!\d)\d{1,2}:\d{2}(?::\d{2})?(?!\d)")
 SITE = re.compile(
     r"(?:https?://|www\.)[^\s<>\"')]+"
-    r"|(?<![\w@.-])(?:[a-z0-9-]+\.)+(?:com|org|net|io|dev|app|ai|co|me|info|biz|xyz|gov|edu|in|uk|de|fr|eu|us|ly|gg|tv|ru|cn|top|site|online|shop)(?::\d+)?(?:/[^\s<>\"')]*)?(?![\w-])",
+    r"|(?<![\w@.-])(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?(?:/[^\s<>\"')]*)?(?![\w.])"
+    r"|(?<![\w@.-])(?:[\w-]+\.)+(?:xn--[\w-]+|[^\W\d_]{2,63})(?::\d+)?(?:/[^\s<>\"')]*)?(?![\w-])",
     re.I,
 )
 # Names people say for an app in place of its full name.
@@ -38,12 +40,15 @@ APP_WORDS = {
 }
 SEARCH_WORDS = {"search", "find", "look", "google", "online", "web", "website", "internet"}
 SEARCH_SITES = {"google.com", "bing.com", "duckduckgo.com"}
+# Endings that are far more often a file than a website, unless a path follows.
+FILE_ENDINGS = {"py", "md", "rs", "sh", "pl", "ps", "zip", "mov", "cc", "so"}
 KNOWN_FOLDERS = ("Desktop", "Documents", "Downloads", "Pictures", "Movies", "Videos", "Music")
 
 
 def plain(text: str) -> str:
     """Same letters, same text: folds width, case and invisible marks."""
     text = unicodedata.normalize("NFKC", text)
+    text = re.sub("[\u3002\uff61]", ".", text)  # browsers read these as a dot
     return "".join(c for c in text if unicodedata.category(c) != "Cf").casefold()
 
 
@@ -82,6 +87,18 @@ def _host(site: str) -> str:
     return host.lower().removeprefix("www.").rstrip(".")
 
 
+def sites(text: str) -> list[str]:
+    """Every website or address on the internet named in `text`."""
+    out = []
+    for found in SITE.findall(EMAIL.sub(" ", text)):
+        host = _host(found)
+        end = host.rsplit(".", 1)[-1]
+        named = re.match(r"https?://|www\.", found, re.I) or end.isdigit() or end.startswith("xn--")
+        if named or (end in TLDS and (end not in FILE_ENDINGS or "/" in found)) or not end.isascii():
+            out.append(host)
+    return out
+
+
 @dataclass
 class Boundary:
     apps: set[str] = field(default_factory=set)
@@ -112,7 +129,7 @@ class Boundary:
             folders=folders,
             people={plain(p) for rx in (EMAIL, HANDLE) for p in rx.findall(text)}
             | {_digits(p) for p in PHONE.findall(request)},
-            sites={_host(s) for s in SITE.findall(EMAIL.sub(" ", text))},
+            sites=set(sites(text)),
             words=frozenset(re.findall(r"\w{3,}", text)),
             said=padded,
         )
@@ -152,9 +169,8 @@ class Boundary:
             if _digits(found) not in self.people:
                 found = found.strip()
                 out[_digits(found)] = ("person", found, f"You didn't mention the number {found}.")
-        for site in SITE.findall(EMAIL.sub(" ", clean)):
-            host = _host(site)
-            if host and not self._site_ok(host):
+        for host in sites(clean):
+            if not self._site_ok(host):
                 out[host] = ("site", host, f"You didn't mention {host}.")
         return list(out.values())
 

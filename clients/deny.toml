@@ -1,4 +1,4 @@
-# cargo-deny policy for the Rust clients (make ci-deps, CI job "security").
+# cargo-deny policy for the Rust clients (make ci-deps).
 # Advisories: any RustSec advisory, unmaintained or yanked crate fails.
 # Licenses: permissive only. Sources: crates.io only, no git dependencies.
 

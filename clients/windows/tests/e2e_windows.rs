@@ -1,4 +1,4 @@
-//! End to end on a real Windows desktop (the windows-latest runner): the real
+//! End to end on a real Windows desktop (a PC or a virtual machine): the real
 //! backends against the Win32 fixture app and the real brain with a scripted
 //! fake model. Private mode, background mode: the client reads the fixture's
 //! UI Automation tree, the scripted planner types into the Name field and
@@ -6,7 +6,7 @@
 //! Also: a full-screen frame, and the hooks seeing Esc twice.
 //!
 //! These inject input and capture the screen, so they only run when
-//! OPENPA_WINDOWS_E2E=1 (CI sets it); elsewhere they return at once. With
+//! OPENPA_WINDOWS_E2E=1 (set it yourself); elsewhere they return at once. With
 //! it set, the Private-mode test needs OPENPA_PYTHON pointing at a Python
 //! with the brain installed, and fails without it rather than skipping.
 #![cfg(windows)]
@@ -66,7 +66,7 @@ fn lines(child: &mut Child) -> Receiver<String> {
 
 /// The real brain with the scripted fake model, reading its replies from `script`.
 /// Only called once `enabled()`: with OPENPA_WINDOWS_E2E=1 a missing
-/// OPENPA_PYTHON fails the test, so a CI step without it cannot pass by
+/// OPENPA_PYTHON fails the test, so a run without it cannot pass by
 /// skipping.
 fn brain(script: &PathBuf) -> (Proc, String) {
     let python = std::env::var("OPENPA_PYTHON")
