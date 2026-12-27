@@ -802,3 +802,34 @@ def test_a_pointer_on_another_server_counts_only_when_asked(monkeypatch, tmp_pat
         assert "pointer.example.com" in got[1]["provider"]
 
     run(monkeypatch, tmp_path, body)
+
+
+@pytest.mark.parametrize("moved", ["reported", "read", "both", "nothing"])
+def test_either_check_stops_a_yes_after_the_focus_moved(monkeypatch, tmp_path, moved):
+    """Two checks guard a yes to a key: the app's focus report, and a new read
+    for undo. One of them is enough, and neither gets in the way."""
+
+    async def body(a):
+        a.facts = {"role": "AXButton", "label": "Send"}
+        a.focus = "Send"
+        await a.state(ax_focus={"role": "AXButton", "title": "Send"})
+
+        async def the_focus_moves(d):
+            if len(a.confirms) == 1:
+                if moved in ("read", "both"):
+                    a.facts, a.focus = {"role": "AXButton", "label": "Delete account"}, "Delete account"
+                if moved in ("reported", "both"):
+                    await a.state(ax_focus={"role": "AXButton", "title": "Delete account"})
+            await a.answer(d, len(a.confirms) == 1)
+            return True
+
+        a.on_confirm = the_focus_moves
+        got = await a.ask("send it", [["press space"], WROTE], timeout=10)
+        assert a.confirms[0]["action_class"] == j.FINAL
+        states = [x["state"] for x in got["lines"]]
+        if moved == "nothing":
+            assert a.lines() == ["press space"] and states == ["done"] and len(a.confirms) == 1
+        else:
+            assert a.lines() == [] and "done" not in states and got["can_undo"] == 0
+
+    run(monkeypatch, tmp_path, body)
