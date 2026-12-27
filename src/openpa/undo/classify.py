@@ -243,8 +243,8 @@ def _press(facts: Facts) -> str:
 
 
 def presses(verb: str, args: Mapping[str, Any], facts: Facts) -> bool:
-    """This line presses a control, with the mouse or a key."""
-    if verb == "el_press":
+    """This line presses a control, with the mouse or a key, or drops something on it."""
+    if verb in ("el_press", "drag") or verb in ("hold", "release") and str(args.get("key") or "mouse") in MOUSE:
         return True
     if verb in ("click", "double"):
         return args.get("button", "left") != "right"

@@ -41,7 +41,7 @@ log = logging.getLogger("openpa.undo")
 
 CAPABILITY = "undo"
 # Verbs that reach the client and can change something.
-CHANGES = {"click", "double", "drag", "type", "press", "hold", "open", "copy", "el_press", "el_type"}
+CHANGES = {"click", "double", "drag", "type", "press", "hold", "open", "copy", "el_press", "el_type", "release"}
 PREPARE_S = 0.3  # no answer by then: the old value counts as not saved
 RESTORE_S = 8.0  # an app may take a few seconds to quit
 MAX_VALUE = 100_000
@@ -179,6 +179,7 @@ class SessionUndo:
         self.boundary = Boundary()
         self.direct = False  # the user's own words are the command itself
         self.now: Line | None = None
+        self._at: tuple[int, int] | None = None  # where the pointer is, when that is known
         self.orig = None  # the planner's own Command object behind `now`
         self.late: dict[str, None] = {}  # rows left unknown by a stop: a late result may still say
         self._classes: dict[int, tuple[Any, asyncio.Future]] = {}
@@ -444,7 +445,8 @@ class SessionUndo:
     async def prepare(self, brain, cmd, frame) -> None:
         """Read the old value, fix the class and write the intent down."""
         self.now = None
-        if not self.on or cmd.verb not in CHANGES:
+        stays = self._stays(brain, cmd)
+        if not self.on or cmd.verb not in CHANGES or stays:
             self._tell(cmd, self.orig)
             return
         line = Line(cmd, self.s.cmd_id)
@@ -464,6 +466,24 @@ class SessionUndo:
             self.now = line
         finally:
             self._tell(cmd, self.orig)
+
+    def _stays(self, brain, cmd) -> bool:
+        """Follow the pointer. True for a release that drops nothing: no
+        button is down, or it went down on this same spot, and the yes to
+        that covers it."""
+        a = cmd.args
+        if cmd.verb == "release":
+            down = brain._held_at
+            if a.get("key") not in MOUSE or (down is None and not brain.gate.mouse_held()):
+                return True
+            return down is not None and down == self._at
+        if "x2" in a:
+            self._at = (a["x2"], a["y2"])
+        elif "x" in a and cmd.verb in ("move", "click", "double", "scroll"):
+            self._at = (a["x"], a["y"])
+        elif cmd.verb.startswith("el_"):
+            self._at = None
+        return False
 
     @staticmethod
     def _args(cmd, gate) -> dict:
@@ -517,7 +537,7 @@ class SessionUndo:
         line.hand = needs_hand(line.klass, cmd.verb, args, facts)
         if line.hand and line.klass == j.UNSURE:
             line.why = NOT_KNOWN_BUTTON
-            line.strange = unread(facts.label)
+            line.strange = cmd.verb not in ("drag", "hold", "release") and unread(facts.label)
         if cmd.verb in ("type", "el_type", "open"):
             line.content = cmd.args.get("text", "")
             line.secret = facts.password or self.service_secret(line.content)
