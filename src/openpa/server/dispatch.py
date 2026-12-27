@@ -353,7 +353,7 @@ def question_task(task: str) -> bool:
 
 # How a quiet run's held say lines end (SessionBrain._show_needed): an ask
 # shows its lines; a blocker its last one; a done only when no action ran.
-QUIET_BLOCKED = frozenset({"stuck", "max_turns", "timeout", "error"})
+QUIET_BLOCKED = frozenset({"stuck", "max_turns", "timeout", "paused", "error"})
 
 
 class WireSink(Executor):

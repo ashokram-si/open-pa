@@ -264,7 +264,7 @@ def clean_key(value: str | None) -> str:
 
 @dataclass
 class Config:
-    provider: str = "openrouter:anthropic/claude-haiku-5.5"  # model_picks.json best overall
+    provider: str = "openrouter:free"  # the user's own free key (free_models.json); the app starts with `routes:`
     decider: str = "openai:gpt-6-luna"
     dry_run: bool = True
 
@@ -331,7 +331,9 @@ class Config:
     dexter_allow_cleartext: bool = False
 
     # voice
-    stt: str = "openai:gpt-4o-mini-transcribe"  # "whisper-local" keeps the audio on this Mac
+    # On this computer unless the user names a hosted service. The Mac app
+    # passes "system" (Apple's engine, on the Mac).
+    stt: str = "parakeet:v3"
     # Spoken language as an ISO 639-1 code ("es", "fr", "pt-BR" -> "pt"); ""
     # = detect. Sent to the transcription call and named in the planner prompt.
     stt_language: str = ""
@@ -405,6 +407,12 @@ class Config:
         url = self.base_url_unchecked(vendor)
         if url:
             check_base_url(vendor, url)
+            if vendor == "ollama" and not _is_loopback(urlsplit(url).hostname):
+                # "Ollama" means this computer everywhere in the app.
+                raise ValueError(
+                    "Ollama's address must be on this computer. For an Ollama somewhere else, add it as its own "
+                    "provider: Settings > Models > Ollama on another computer (or openai-compatible with its base URL)"
+                )
         return url
 
     def base_url_unchecked(self, vendor: str) -> str:
@@ -636,10 +644,12 @@ def load_config(
     path: str | Path | None = None,
     overrides: dict[str, Any] | None = None,
     app_provider: str | None = None,
+    app_stt: str | None = None,
 ) -> Config:
     """Built-in defaults, then the config files, the environment and
     `overrides`. `app_provider` is the planner the app chose (`serve
-    --app-provider`): see `_app_provider`."""
+    --app-provider`): see `_app_provider`. `app_stt` is the app's speech-to-text
+    (`--app-stt`): used unless the user named one."""
     cfg = Config()
     named: set[str] = set()
     paths = [Path(path).expanduser()] if path is not None else CONFIG_PATHS
@@ -683,6 +693,9 @@ def load_config(
     if app_provider and not (overrides or {}).get("provider"):
         _app_provider(cfg, app_provider, "provider" in named)
         named.add("provider")
+    if app_stt and "stt" not in named:
+        cfg.stt = app_stt
+        named.add("stt")
     cfg.named = frozenset(named)
     # Check the effective value so a valid override can replace a TOML nan or inf.
     for f in fields(cfg):

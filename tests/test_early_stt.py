@@ -227,7 +227,7 @@ def test_push_to_talk_that_continues_after_a_pause_is_transcribed_in_full(monkey
             s.cfg.stt_early = "on"
             seq = 1
             total = 0
-            for chunk in (voiced(500), quiet(300), voiced(400)):
+            for chunk in (voiced(500), quiet(300), voiced(400), quiet(100)):
                 total += len(chunk)
                 for i in range(0, len(chunk), 960):
                     await ws.send(HEADER.pack(2, 0, seq) + chunk[i : i + 960])

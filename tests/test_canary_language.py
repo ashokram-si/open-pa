@@ -1,7 +1,9 @@
 """Use the configured language for each utterance, including on a warm model."""
 
 import asyncio
+import math
 import sys
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -21,7 +23,9 @@ def runtime(monkeypatch):
     wave = numpy.frombuffer.return_value.astype.return_value.__truediv__.return_value
     wave.__len__.return_value = len(PCM) // 2
     asr = MagicMock()
-    asr.load_model.return_value.recognize.return_value = "test"
+    model = asr.load_model.return_value
+    model.with_timestamps.return_value = model
+    model.recognize.return_value = SimpleNamespace(text=" test ", logprobs=[-0.1, -0.5])
     monkeypatch.setitem(sys.modules, "numpy", numpy)
     monkeypatch.setitem(sys.modules, "onnx_asr", asr)
     monkeypatch.setitem(sys.modules, "onnxruntime", MagicMock())
@@ -40,7 +44,8 @@ def recognize(spec, code):
     "code,expected", [("fr-FR", "fr"), ("ES", "es"), ("de_DE", "de"), ("auto", "en"), ("ja", "en")]
 )
 def test_canary_uses_supported_language_or_system_default(runtime, code, expected):
-    assert recognize(CANARY, code) == "test"
+    said = recognize(CANARY, code)
+    assert said == "test" and abs(said.confidence - math.exp(-0.5)) < 1e-9  # its least sure word
     assert runtime.load_model.return_value.recognize.call_args.kwargs["language"] == expected
 
 

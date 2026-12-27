@@ -12,6 +12,10 @@ from ._http import _safe_error_text
 from .base import Frame, Message, ProviderError, StreamTiming, parse_retry_after
 
 
+# What an error event after HTTP 200 would have been as a status.
+STREAM_ERRORS = {"rate_limit_exceeded": 429, "server_error": 500}
+
+
 def image_part(frame: Frame):
     data = base64.b64encode(frame.jpeg).decode("ascii")
     return {"type": "input_image", "image_url": "data:image/jpeg;base64," + data}
@@ -31,12 +35,14 @@ def inputs(messages, images):
 class OpenAIResponses:
     supports_images = True
     supports_audio_in = False
+    on_request = None
 
     def __init__(self, model="gpt-6-luna", *, api_key=None, base_url="https://api.openai.com/v1"):
         self.model = model
         self.name = f"openai:{model}"
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
+        self.timing = StreamTiming()
 
     async def stream(self, messages: list[Message], *, images=(), tools=(), max_tokens=800):
         self.timing = StreamTiming()
@@ -58,6 +64,8 @@ class OpenAIResponses:
         request = c.build_request(
             "POST", f"{self.base_url}/responses", headers={"Authorization": f"Bearer {key}"}, json=body
         )
+        if self.on_request is not None:
+            self.on_request()
         try:
             response = await c.send(request, stream=True)
         except httpx.HTTPError as exc:
@@ -119,7 +127,9 @@ class OpenAIResponses:
                     "response.incomplete",
                     "response.refusal.done",
                 ):
-                    raise ProviderError(f"OpenAI Responses: {kind}" + _event_reason(event))
+                    reason = _event_reason(event)
+                    status = next((s for code, s in STREAM_ERRORS.items() if code in reason), None)
+                    raise ProviderError(f"OpenAI Responses: {kind}{reason}", status=status)
             if not saw_event:
                 kind = response.headers.get("content-type", "").split(";")[0] or "no content type"
                 raise ProviderError(f"{host} sent no stream events (reply type {kind})")

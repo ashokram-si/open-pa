@@ -333,7 +333,7 @@ import Testing
         #expect(b.process?.processIdentifier == first, "same settings, same brain")
         #expect(go(BrainLaunch.Voice(local: false, language: "es")) == .started)
         #expect(b.process?.processIdentifier != first, "a voice change restarts the brain")
-        #expect(b.args == ["--stt-language", "es"])
+        #expect(b.args == ["--app-stt", "system", "--stt-language", "es"])
         b.stop()
     }
 

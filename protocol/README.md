@@ -89,6 +89,28 @@ the brain then never sends it again.
 `needs_click` (a spoken yes was not enough), `changed` (files changed while the
 user was asked), `undo_busy`, `undo` and `demo`.
 
+## Speech
+
+An app can turn a push to talk into text itself (Open PA for Mac does) or send
+the sound. Its own text goes in `input.text.append` with `spoken: true`, and
+with `confidence` (0 to 1, the least sure word), `clipped` (the recording was
+cut) and `pointer` (where it was as the keys came up). A recording goes as
+audio frames, then `input.audio.end` with the same `pointer` and `clipped`.
+The brain treats both the same way.
+
+A client that advertises `speech.heard` in `session.create` gets that event
+for each push to talk. `run`: the task starts, and the text can be shown.
+`cut` (the sentence stops in the middle) and `unsure` (a word the recognizer
+was not sure of, or one that only sounds like an undo): nothing runs until the
+user edits or confirms the text. A client without it gets an `error` that asks
+to say it again. "Stop" is never questioned.
+
+`input.text.append` with `corrects: true` replaces the last spoken request: the
+brain stops the task it started, if that still runs, and does the new one.
+
+An empty audio frame on the audio channel only says that the user began to
+talk, so the brain can get its model ready. It carries no sound.
+
 ## Saved routines
 
 A client that owns local routines advertises `routines` in `session.create`.
@@ -116,3 +138,37 @@ can serve as the fresh observation. If no fresh screen arrives, replay stops. An
 unresolved step on a fresh screen passes the original request and progress to
 the configured planner. A denial, a stop or an uncertain acknowledgment ends
 the run. Guide never acts. Clients without this capability keep the ordinary task flow.
+
+## AI providers
+
+The messages for the apps' AI settings screen. They are in the schema under
+`x-events-pending` instead of `x-events`: the brain has them, the clients do
+not yet. When a client adds them, move them to `x-events`, the `Envelope` enum
+and its dispatch in the same change, so every spec test covers them.
+
+The brain uses the user's list when it is started with `--provider routes:`
+(`session.created.provider` is then `routes:`). With any other provider the
+list can be edited but is not used, and its limits do not apply.
+
+| Client sends | Brain answers |
+|---|---|
+| `providers.list` | `providers.state` |
+| `providers.set` (`id` with settings, or `order`) | `providers.state` |
+| `providers.consent` (`id`, `receiver`, `accept`) | `providers.state` |
+| `providers.check` (`id`) | `providers.checked`, then `providers.state` |
+| `ollama.pull` (`model`, `agreed_gb`), `ollama.cancel` | `ollama.progress` |
+
+- Only the app that started the brain may send them (its owner token). Anyone
+  else, and any wrong value, gets `error` with code `providers`.
+- No message holds a key, in either direction. The app keeps keys in the
+  Keychain and gives them to the brain in its environment, one for every
+  provider the user turned on; `has_key` says whether one arrived.
+- `receiver` names who gets the screen. The user must read it before a yes,
+  and the app sends it back unchanged. When it changes (another address,
+  another Gemini tier) the old yes no longer counts.
+- A paid provider needs `usd_per_day` and a price. `price_from: null` means
+  the user must enter `usd_in` and `usd_out`.
+- `error` with code `paused`: the task's AI ran out or failed after the task
+  had started. What it did is kept for 48 hours. Send `task.activate` with the
+  same task, or the same request again, to go on.
+- `providers.notice` needs the `providers` capability in `session.create`.

@@ -82,6 +82,9 @@ pub mod ev {
     pub const UNDO_REPORT: &str = "undo.report";
     pub const UNDO_RECOVER: &str = "undo.recover";
     pub const RECEIPT_SHOW: &str = "receipt.show";
+    /// What push to talk heard, and whether it runs. Sent only to clients
+    /// with the `speech.heard` capability.
+    pub const SPEECH_HEARD: &str = "speech.heard";
 }
 
 pub const CLIENT_TO_BRAIN: [&str; 26] = [
@@ -112,7 +115,7 @@ pub const CLIENT_TO_BRAIN: [&str; 26] = [
     ev::RECEIPT_GET,
     ev::DEMO_START,
 ];
-pub const BRAIN_TO_CLIENT: [&str; 25] = [
+pub const BRAIN_TO_CLIENT: [&str; 26] = [
     ev::SESSION_CREATED,
     ev::LABEL_UPDATED,
     ev::COMMANDS,
@@ -138,6 +141,7 @@ pub const BRAIN_TO_CLIENT: [&str; 25] = [
     ev::UNDO_REPORT,
     ev::UNDO_RECOVER,
     ev::RECEIPT_SHOW,
+    ev::SPEECH_HEARD,
 ];
 
 /// Capabilities this skeleton implements. `live` and `voice.out` come later.

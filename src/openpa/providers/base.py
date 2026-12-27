@@ -19,6 +19,9 @@ Adapter conventions (all providers, including the OpenAI ones):
   position in the reply and the attempt it belongs to. The brain then runs
   each line once (`brain/stream_guard.py`). Plain `str` deltas are taken as
   they come.
+- An adapter that sends requests has `on_request = None` on its class and
+  calls it, when set, right before each request it sends, retries included.
+  It counts requests and may refuse one by raising (providers/routed.py).
 """
 
 from __future__ import annotations
@@ -73,11 +76,20 @@ class ProviderError(RuntimeError):
         self.retry_after = retry_after
 
 
+class RouteUnavailable(ProviderError):
+    """No provider may take this turn (providers/routed.py). Nothing was sent
+    for it. `paused`: the task had already done something, which is kept."""
+
+    def __init__(self, message: str, *, paused: bool):
+        super().__init__(message)
+        self.paused = paused
+
+
 # A model blip: the server was busy or failed, or the connection did. Planning
 # the same turn once more usually works (fix for "a single network error ends
 # the task"). Anything else (a refused key, a bad request, a missing model) is
 # not retried.
-BLIP_STATUS = frozenset({429, 500, 502, 503, 504})
+BLIP_STATUS = frozenset({429, 500, 502, 503, 504, 529})  # 529: Anthropic is overloaded
 BLIP_WAIT_S = 1.0
 BLIP_MAX_WAIT_S = 5.0
 _HTTP_STATUS = re.compile(r"\bHTTP (\d{3})\b")

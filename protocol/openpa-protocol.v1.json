@@ -23,7 +23,7 @@
   },
   "x-modes": ["dry-run", "background", "drive", "guide"],
   "x-default-mode": "dry-run",
-  "x-capabilities": ["ax.query", "ax.elements", "live", "voice.out", "draw", "draw.visible", "routines", "say.stream", "drive.ask", "target.switch", "activity.log", "undo"],
+  "x-capabilities": ["ax.query", "ax.elements", "live", "voice.out", "draw", "draw.visible", "routines", "say.stream", "drive.ask", "target.switch", "activity.log", "undo", "providers"],
   "x-client-errors": ["stale_target", "no_frame_mapping", "no_target_app", "off_target_window", "off_target_element", "file_window_unreachable", "element_disabled", "background_focus", "bad_command", "draw_limit", "draw_secure_field", "draw_paused", "secure_field"],
   "x-observed-via": ["ax-press", "ax-focus", "ax-insert", "ax-value", "ax-confirm", "pid-events", "hid-events", "dry-run", "noop", "overlay"],
   "x-draw": {
@@ -78,7 +78,7 @@
           "session.created", "computer.label.updated", "computer.commands", "computer.safety.started",
           "computer.safety.finished", "confirm.request", "drive.request", "drive.answered", "drive.task", "ink.draw", "say", "say.partial", "task.updated", "clock.report", "model.call", "error",
           "live.state", "live.transcript", "live.activity", "ax.query",
-          "undo.prepare", "undo.restore", "undo.report", "undo.recover", "receipt.show"
+          "undo.prepare", "undo.restore", "undo.report", "undo.recover", "receipt.show", "speech.heard"
         ]},
         "id": {"type": "string", "minLength": 1, "maxLength": 128},
         "session": {"type": ["string", "null"], "maxLength": 128},
@@ -88,7 +88,7 @@
       "allOf": [
         {"if": {"properties": {"type": {"const": "session.create"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/SessionCreate"}}}},
         {"if": {"properties": {"type": {"const": "input.text.append"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/InputTextAppend"}}}},
-        {"if": {"properties": {"type": {"const": "input.audio.end"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/Empty"}}}},
+        {"if": {"properties": {"type": {"const": "input.audio.end"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/InputAudioEnd"}}}},
         {"if": {"properties": {"type": {"const": "computer.command.results"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/CommandResults"}}}},
         {"if": {"properties": {"type": {"const": "computer.input.nack"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/InputNack"}}}},
         {"if": {"properties": {"type": {"enum": ["task.activate", "task.dismiss", "task.finish"]}}}, "then": {"properties": {"data": {"$ref": "#/$defs/TaskAction"}}}},
@@ -128,6 +128,7 @@
         {"if": {"properties": {"type": {"const": "task.updated"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/TaskUpdated"}}}},
         {"if": {"properties": {"type": {"const": "clock.report"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/ClockReport"}}}},
         {"if": {"properties": {"type": {"const": "model.call"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/ModelCall"}}}},
+        {"if": {"properties": {"type": {"const": "speech.heard"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/SpeechHeard"}}}},
         {"if": {"properties": {"type": {"const": "error"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/Error"}}}},
         {"if": {"properties": {"type": {"const": "live.state"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/LiveState"}}}},
         {"if": {"properties": {"type": {"const": "live.transcript"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/LiveTranscript"}}}},
@@ -140,9 +141,18 @@
       "required": ["type", "id", "session", "ts", "data"]
     },
     "Empty": {
-      "x-events": ["input.audio.end", "live.stop", "demo.start"], "x-direction": "client-to-brain",
+      "x-events": ["live.stop", "demo.start"], "x-direction": "client-to-brain",
       "type": "object", "additionalProperties": false, "properties": {},
       "examples": [{}]
+    },
+    "InputAudioEnd": {
+      "x-events": ["input.audio.end"], "x-direction": "client-to-brain",
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "pointer": {"type": "object", "description": "The pointer in global points when the talk keys came up.", "required": ["x", "y"], "additionalProperties": false, "properties": {"x": {"type": "number"}, "y": {"type": "number"}}},
+        "clipped": {"type": "boolean", "description": "The recording was cut: the microphone changed or went away. The brain asks before it acts on the words."}
+      },
+      "examples": [{}, {"pointer": {"x": 10, "y": 20}, "clipped": true}]
     },
     "Rect": {"type": "array", "items": {"type": "integer"}, "minItems": 4, "maxItems": 4},
     "Size": {"type": "array", "items": {"type": "integer", "minimum": 0}, "minItems": 2, "maxItems": 2},
@@ -193,9 +203,13 @@
         "text": {"type": "string"},
         "routine_only": {"type": "boolean", "description": "Explicit Run button. Reject if the named routine is absent. Never treat the name as a new planner prompt."},
         "replay": {"type": "boolean", "description": "true: a History replay. The title may be model text, so the task starts with origin model and is never remembered. Absent or false: typed by the user."},
-        "spoken": {"type": "boolean", "description": "true: the app transcribed a push to talk on device after the brain answered error speech_fallback. Handled like the brain's own transcript: noise tags dropped, a stop word stops, the pointer from input.audio.end is kept. Never with replay or routine_only."}
+        "spoken": {"type": "boolean", "description": "true: the app transcribed a push to talk on this computer. Handled like the brain's own transcript: noise tags dropped, a stop word stops, an unsure or cut short one is asked about (speech.heard). Never with replay or routine_only."},
+        "confidence": {"type": "number", "minimum": 0, "maximum": 1, "description": "With spoken: how sure the recognizer was of its least sure word. Absent when it does not say."},
+        "clipped": {"type": "boolean", "description": "With spoken: the voice was still at full strength when the talk keys came up."},
+        "pointer": {"type": "object", "description": "With spoken: the pointer in global points when the talk keys came up.", "required": ["x", "y"], "additionalProperties": false, "properties": {"x": {"type": "number"}, "y": {"type": "number"}}},
+        "corrects": {"type": "boolean", "description": "true: the user edited the last heard text. The task those words started is stopped first. Never with spoken, replay or routine_only."}
       },
-      "examples": [{"text": "show me a dry run"}, {"text": "show me a dry run", "replay": true}, {"text": "run weekly report", "routine_only": true}, {"text": "open safari", "spoken": true}]
+      "examples": [{"text": "show me a dry run"}, {"text": "show me a dry run", "replay": true}, {"text": "run weekly report", "routine_only": true}, {"text": "open safari", "spoken": true, "confidence": 0.9, "clipped": false, "pointer": {"x": 10, "y": 20}}, {"text": "open safari", "corrects": true}]
     },
     "RoutineStep": {
       "description": "Resolve a role and label in the live table. A type step uses a one-based word in the original request, never an arbitrary command or a field value. A plan step hands off to the normal planner.",
@@ -741,6 +755,13 @@
       "properties": {"code": {"type": "string"}, "message": {"type": "string"}, "speech_fallback": {"type": "boolean"}},
       "examples": [{"code": "dry_run_only", "message": "a scripted model plans in dry-run only"}, {"code": "audio", "message": "No key for OpenAI speech. See Settings.", "speech_fallback": true}]
     },
+    "SpeechHeard": {
+      "x-events": ["speech.heard"], "x-direction": "brain-to-client", "x-swift": "SpeechHeard",
+      "description": "Only to a client whose capabilities include speech.heard: what push to talk heard. run: the request starts. cut or unsure: nothing runs; the app shows the text to edit, and sends it with corrects.",
+      "type": "object", "required": ["text", "status"], "additionalProperties": false,
+      "properties": {"text": {"type": "string"}, "status": {"enum": ["run", "cut", "unsure"]}},
+      "examples": [{"text": "send an email to", "status": "cut"}, {"text": "undo that", "status": "unsure"}]
+    },
     "LiveState": {
       "x-events": ["live.state"], "x-direction": "brain-to-client", "x-swift": "LiveState",
       "type": "object", "required": ["on"], "additionalProperties": false,
@@ -775,6 +796,106 @@
         "windows_only": {"type": "boolean", "description": "True: answer with windows, covers and frame only, no element walk."}
       },
       "examples": [{"query_id": "ax_1"}, {"query_id": "ax_2", "windows_only": true}]
+    },
+    "ProvidersList": {
+      "x-events-pending": ["providers.list"],
+      "x-direction": "client-to-brain",
+      "description": "Ask for providers.state. All providers.* and ollama.* messages are only taken from the app that started the brain (its owner token).",
+      "type": "object",
+      "required": [],
+      "additionalProperties": false,
+      "properties": {},
+      "examples": [{}]
+    },
+    "ProvidersSet": {
+      "x-events-pending": ["providers.set"],
+      "x-direction": "client-to-brain",
+      "description": "Change one provider (id and any setting; null clears it) or the order (all or the first ids). A new model or address forgets the price the user entered. Answered with providers.state, or error code providers. There is no key here: keys stay in the Keychain and reach the brain in its environment.",
+      "type": "object",
+      "required": [],
+      "additionalProperties": false,
+      "properties": {"id": {"type": "string", "maxLength": 32}, "order": {"type": "array", "items": {"type": "string", "maxLength": 32}, "maxItems": 32, "uniqueItems": true}, "enabled": {"type": "boolean"}, "model": {"type": ["string", "null"], "maxLength": 200}, "usd_per_day": {"type": ["number", "null"], "exclusiveMinimum": 0, "maximum": 10000}, "usd_in": {"type": ["number", "null"], "minimum": 0, "maximum": 10000}, "usd_out": {"type": ["number", "null"], "minimum": 0, "maximum": 10000}, "base_url": {"type": ["string", "null"], "maxLength": 500}, "tier": {"enum": ["free", "paid", null]}, "region_ok": {"type": ["boolean", "null"]}, "vision": {"type": ["boolean", "null"]}},
+      "examples": [{"id": "anthropic", "enabled": true, "usd_per_day": 1}, {"order": ["codex", "openrouter"]}]
+    },
+    "ProvidersConsent": {
+      "x-events-pending": ["providers.consent"],
+      "x-direction": "client-to-brain",
+      "description": "The user read who receives the screen (receiver, exactly as in providers.state) and said yes, or takes it back (accept false).",
+      "type": "object",
+      "required": ["id", "accept"],
+      "additionalProperties": false,
+      "properties": {"id": {"type": "string", "maxLength": 32}, "receiver": {"type": "string", "maxLength": 300}, "accept": {"type": "boolean"}},
+      "examples": [{"id": "openrouter", "receiver": "OpenRouter", "accept": true}, {"id": "openrouter", "accept": false}]
+    },
+    "ProvidersCheck": {
+      "x-events-pending": ["providers.check"],
+      "x-direction": "client-to-brain",
+      "description": "Check a provider's key, the Codex sign-in, a server, or what Ollama has. Sends nothing from the screen. Answered with providers.checked, then providers.state.",
+      "type": "object",
+      "required": ["id"],
+      "additionalProperties": false,
+      "properties": {"id": {"type": "string", "maxLength": 32}},
+      "examples": [{"id": "openrouter"}]
+    },
+    "OllamaPull": {
+      "x-events-pending": ["ollama.pull"],
+      "x-direction": "client-to-brain",
+      "description": "Download a suggested model. agreed_gb: the size the user saw and agreed to; without it, or below the real size, nothing starts.",
+      "type": "object",
+      "required": ["model", "agreed_gb"],
+      "additionalProperties": false,
+      "properties": {"model": {"type": "string", "maxLength": 200}, "agreed_gb": {"type": "number", "minimum": 0}},
+      "examples": [{"model": "qwen3-vl:4b-instruct", "agreed_gb": 3.3}]
+    },
+    "OllamaCancel": {
+      "x-events-pending": ["ollama.cancel"],
+      "x-direction": "client-to-brain",
+      "description": "Stop the download. The next one goes on from there.",
+      "type": "object",
+      "required": [],
+      "additionalProperties": false,
+      "properties": {},
+      "examples": [{}]
+    },
+    "ProvidersState": {
+      "x-events-pending": ["providers.state"],
+      "x-direction": "brain-to-client",
+      "description": "The user's providers in their order, all that this brain knows. active: this brain asks this list (started with --provider routes:). Never holds a key.",
+      "type": "object",
+      "required": ["active", "routes", "usual_requests", "spending_unknown"],
+      "additionalProperties": false,
+      "properties": {"active": {"type": "boolean"}, "routes": {"type": "array", "items": {"type": "object", "required": ["id", "receiver", "kind", "enabled", "ready", "status", "accepted", "leaves_computer", "model", "vision", "needs_key", "has_key", "requests_today", "requests_per_day", "usd_today", "usd_per_day", "usd_in", "usd_out", "price_from", "base_url", "tier", "region_ok", "warning"], "additionalProperties": false, "properties": {"id": {"type": "string", "maxLength": 32}, "receiver": {"type": "string", "maxLength": 300, "description": "Who gets the screen. Show it, and send it back as it is in providers.consent."}, "kind": {"enum": ["local", "signed_in", "free", "paid"]}, "enabled": {"type": "boolean"}, "ready": {"type": "boolean"}, "status": {"type": "string", "maxLength": 300, "description": "ready, off, or in plain words what is missing."}, "accepted": {"type": "boolean"}, "leaves_computer": {"type": "boolean"}, "model": {"type": "string", "maxLength": 200}, "vision": {"type": "boolean"}, "needs_key": {"type": "boolean"}, "has_key": {"type": "boolean"}, "requests_today": {"type": "integer", "minimum": 0}, "requests_per_day": {"type": ["integer", "null"], "minimum": 0}, "usd_today": {"type": "number", "minimum": 0}, "usd_per_day": {"type": ["number", "null"], "minimum": 0}, "usd_in": {"type": ["number", "null"], "minimum": 0, "description": "Dollars per million tokens."}, "usd_out": {"type": ["number", "null"], "minimum": 0}, "price_from": {"enum": ["user", "list", null], "description": "null: unknown, so a paid provider is not used."}, "base_url": {"type": ["string", "null"], "maxLength": 500}, "tier": {"enum": ["free", "paid", null]}, "region_ok": {"type": "boolean"}, "warning": {"type": "string", "maxLength": 500, "description": "Show it whenever it is not empty."}}}}, "usual_requests": {"type": "integer", "minimum": 1, "description": "Requests a task usually takes on this computer."}, "spending_unknown": {"type": "boolean", "description": "Today's usage file was damaged: paid providers wait until tomorrow (UTC)."}},
+      "examples": [{"active": true, "routes": [{"id": "openrouter", "receiver": "OpenRouter", "kind": "free", "enabled": true, "ready": false, "status": "you haven't allowed it yet", "accepted": false, "leaves_computer": true, "model": "free", "vision": true, "needs_key": true, "has_key": true, "requests_today": 3, "requests_per_day": 50, "usd_today": 0, "usd_per_day": null, "usd_in": null, "usd_out": null, "price_from": null, "base_url": null, "tier": null, "region_ok": false, "warning": "Free models are often busy or slow."}], "usual_requests": 6, "spending_unknown": false}]
+    },
+    "ProvidersChecked": {
+      "x-events-pending": ["providers.checked"],
+      "x-direction": "brain-to-client",
+      "description": "The answer to providers.check in plain words. models, suggested and memory_gb only for ollama.",
+      "type": "object",
+      "required": ["id", "status", "message"],
+      "additionalProperties": false,
+      "properties": {"id": {"type": "string", "maxLength": 32}, "status": {"enum": ["ok", "missing", "invalid", "no_credit", "used_up", "busy", "offline", "unknown"]}, "message": {"type": "string", "maxLength": 300}, "memory_gb": {"type": "number", "minimum": 0}, "models": {"type": "array", "items": {"type": "object", "required": ["name", "size_gb", "vision", "fits"], "additionalProperties": false, "properties": {"name": {"type": "string", "maxLength": 200}, "size_gb": {"type": "number"}, "vision": {"type": "boolean"}, "fits": {"type": "boolean"}}}}, "suggested": {"type": ["object", "null"], "required": ["name", "size_gb", "installed"], "additionalProperties": false, "properties": {"name": {"type": "string", "maxLength": 200}, "size_gb": {"type": "number"}, "installed": {"type": "boolean"}}}},
+      "examples": [{"id": "openrouter", "status": "ok", "message": "The key works. 47 of 50 free requests are left today."}]
+    },
+    "ProvidersNotice": {
+      "x-events-pending": ["providers.notice"],
+      "x-direction": "brain-to-client",
+      "description": "Only to clients whose session.create capabilities include providers. Before a task: its AI may run out halfway. The task starts anyway.",
+      "type": "object",
+      "required": ["code", "message"],
+      "additionalProperties": false,
+      "properties": {"code": {"enum": ["may_run_out"]}, "message": {"type": "string", "maxLength": 300}},
+      "examples": [{"code": "may_run_out", "message": "OpenRouter has 2 free requests left today. A task usually takes 6."}]
+    },
+    "OllamaProgress": {
+      "x-events-pending": ["ollama.progress"],
+      "x-direction": "brain-to-client",
+      "description": "A download's progress. share: 0 to 1, null when not known.",
+      "type": "object",
+      "required": ["model", "state", "doing", "share"],
+      "additionalProperties": false,
+      "properties": {"model": {"type": "string", "maxLength": 200}, "state": {"enum": ["downloading", "done", "failed", "cancelled"]}, "doing": {"type": "string", "maxLength": 300}, "share": {"type": ["number", "null"], "minimum": 0, "maximum": 1}},
+      "examples": [{"model": "qwen3-vl:4b-instruct", "state": "downloading", "doing": "pulling manifest", "share": null}]
     }
   }
 }

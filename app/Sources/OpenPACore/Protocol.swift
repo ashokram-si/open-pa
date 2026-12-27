@@ -41,6 +41,7 @@ public enum EventType {
     public static let liveTranscript = "live.transcript"
     public static let liveActivity = "live.activity"
     public static let axQuery = "ax.query"
+    public static let speechHeard = "speech.heard"
     public static let sessionCreated = "session.created"
     public static let labelUpdated = "computer.label.updated"
     public static let commands = "computer.commands"
@@ -190,7 +191,7 @@ public struct LocalSpeechModel: Equatable, Sendable, Identifiable {
 
     public static let all: [LocalSpeechModel] = [
         .init(id: "parakeet:v3", name: "Parakeet v3", size: "670 MB",
-              note: "Recommended. Accurate and quick, 25 European languages."),
+              note: "Accurate and quick, 25 European languages. Uses about 1.3 GB of memory."),
         .init(id: "canary:180m-flash", name: "Canary 180M Flash", size: "580 MB",
               note: "Fastest, but misses more words. English, French, German or Spanish. Uses your Mac's language by default."),
         .init(id: "whisper:small", name: "Whisper Small", size: "250 MB",
@@ -199,7 +200,7 @@ public struct LocalSpeechModel: Equatable, Sendable, Identifiable {
               note: "Accurate, 99 languages. Slow without a recent Mac: about 10 s a sentence on Intel. Uses up to 4 GB of memory."),
     ]
 
-    /// The saved choice, or nil (cloud) when it names no model here.
+    /// The saved choice, or nil when it names no model here.
     public static func named(_ id: String?) -> LocalSpeechModel? { all.first { $0.id == id } }
 
     /// `speech-model status` lines: "<spec> ready" or "<spec> missing".
@@ -416,13 +417,37 @@ public struct InputTextAppend: Codable, Equatable, Sendable {
     public var text: String
     public var replay: Bool?
     public var routine_only: Bool? = nil
-    /// The app's on-device transcript of a push to talk the brain could not
-    /// transcribe: handled as speech (docs/PROTOCOL.md).
+    /// The app's own transcript of a push to talk: handled as speech
+    /// (protocol/README.md). The next three go only with it.
     public var spoken: Bool? = nil
-    public init(text: String, replay: Bool? = nil, spoken: Bool? = nil) {
+    /// How sure the recognizer was of its least sure word, 0...1.
+    public var confidence: Double? = nil
+    /// The voice was cut off: still loud at the release, or the microphone went away.
+    public var clipped: Bool? = nil
+    public var pointer: ClientState.Point? = nil
+    /// The user edited what was heard: the task those words started stops first.
+    public var corrects: Bool? = nil
+    public init(text: String, replay: Bool? = nil, spoken: Bool? = nil, confidence: Double? = nil, clipped: Bool? = nil,
+                pointer: ClientState.Point? = nil, corrects: Bool? = nil) {
         self.text = text
         self.replay = replay
         self.spoken = spoken
+        self.confidence = confidence
+        self.clipped = clipped
+        self.pointer = pointer
+        self.corrects = corrects
+    }
+}
+
+/// What push to talk heard. `run`: the request starts. `cut` and `unsure`:
+/// nothing runs until the user fixes or confirms the text.
+public struct SpeechHeard: Codable, Equatable, Sendable {
+    public enum Status: String, Codable, Sendable { case run, cut, unsure }
+    public var text: String
+    public var status: Status
+    public init(text: String, status: Status) {
+        self.text = text
+        self.status = status
     }
 }
 
@@ -1103,14 +1128,12 @@ public enum OpenPA {
     /// listen-only tap can tell agent input from user input. Same as the Python core.
     public static let eventTag: Int64 = 0x05C7_D1FE
     public static let defaultBrainURL = "ws://127.0.0.1:8765/v1/session"
-    /// Open PA speaks back: spoken replies and Live's voice. Off in v0.4.0:
-    /// answers are written on screen only. With it off the client never
-    /// claims voice.out, never asks Live for its voice, and makes no speaker
-    /// (no SystemSpeech, OpenAISpeech or VoicePlayer).
-    public static let voiceOutput = false
+    /// Live's own voice is off: it is the hosted model's audio, and the app
+    /// speaks with this Mac's voices only (`SystemSpeech`). Live answers in text.
+    public static let liveVoiceOutput = false
     /// `focus.bundle`: every `ax_focus` names the app it was read in.
     /// `undo`: the old value is read before a change and can be put back.
-    public static let capabilities = ["ax.query", "ax.elements", "live", "focus.bundle", "undo"] + (voiceOutput ? ["voice.out"] : [])
+    public static let capabilities = ["ax.query", "ax.elements", "live", "focus.bundle", "undo"] + (liveVoiceOutput ? ["voice.out"] : [])
     /// Instant commands that need no model or key (src/openpa/instant.py).
     public static let instantExamples = ["scroll down", "next tab", "zoom in", "open Safari", "again"]
 }

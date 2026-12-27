@@ -1,0 +1,30 @@
+{
+  "about": "US dollars per million tokens, for the estimate behind the daily spending limit. Output includes thinking. A model that is not here has no known price, so it is not used until the user enters one.",
+  "checked": "2026-12-27",
+  "sources": {
+    "anthropic": "https://platform.claude.com/docs/en/about-claude/pricing",
+    "openai": "https://developers.openai.com/api/docs/pricing",
+    "gemini": "https://aistudio.google.com/docs/pricing"
+  },
+  "prices": {
+    "anthropic": {
+      "claude-haiku-5-5": [0.10, 0.50],
+      "claude-haiku-4-5": [1.00, 5.00],
+      "claude-sonnet-5-6": [2.00, 10.00],
+      "claude-opus-5-6": [4.00, 20.00]
+    },
+    "openai": {
+      "gpt-6-luna": [0.10, 0.50],
+      "gpt-6.1-terra": [1.00, 5.00],
+      "gpt-6.2-sol": [2.00, 10.00]
+    },
+    "gemini": {
+      "gemini-3.1-flash-lite": [0.25, 1.50],
+      "gemini-3.5-flash-lite": [0.30, 2.50],
+      "gemini-3.8-flash": [1.50, 7.50],
+      "gemini-4-hydrogen": [1.50, 7.50],
+      "gemini-4-neon": [3.00, 15.00],
+      "gemini-4-carbon": [4.00, 20.00]
+    }
+  }
+}

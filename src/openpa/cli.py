@@ -100,7 +100,7 @@ def _config_from_args(args) -> Config:
         "runs_dir": getattr(args, "runs_dir", None),
         "pointer": getattr(args, "pointer", None),
     }
-    extra = {"app_provider": args.app_provider} if getattr(args, "app_provider", None) else {}
+    extra = {k: v for k in ("app_provider", "app_stt") if (v := getattr(args, k, None))}
     cfg = load_config(getattr(args, "config", None), overrides, **extra)
     from .audio.languages import normalize_language
 
@@ -124,6 +124,7 @@ def _key_vendor(spec: str) -> str | None:
         "heuristic",
         "none",
         "fake",
+        "routes",  # the user's list: each provider says itself when its key is missing
         "off",  # push to talk turned off (audio/stt.py OffSTT)
         "nemotron",
         "ollama",
@@ -131,6 +132,7 @@ def _key_vendor(spec: str) -> str | None:
         "vllm",
         "openai-compatible",
         "whisper-local",
+        "system",
         "chatgpt",
         "codex",
         "parakeet",
@@ -776,10 +778,16 @@ def voice_check(cfg: Config, probe=None) -> tuple[str, str | None]:
             "or Settings > Voice, or set stt to choose a hosted one)",
             None,
         )
+    if vendor == local_speech.SYSTEM:
+        return f"{cfg.stt}, the app transcribes on {THIS_COMPUTER}: no audio is sent anywhere{lang}", None
     if local_speech.is_local(cfg.stt):
         # Built-in on-device model: check the runtime and the weights, nothing is sent.
         issue = local_speech.problem(cfg.stt)
         status = "ready" if issue is None else "not ready"
+        if issue and "stt" not in cfg.named:
+            # The default nobody asked for yet: typing works, and the apps bring
+            # their own dictation, so this is a note and not a thing to fix.
+            return f"{cfg.stt}, audio stays on this device: {status}{lang}. {issue}", None
         return f"{cfg.stt}, audio stays on this device: {status}{lang}", issue
     if vendor != LOCAL_VENDOR:
         try:
@@ -1018,6 +1026,7 @@ async def _run_async(args, cfg: Config) -> int:
     from .decide import get_decider
     from .providers import get_provider
     from .providers._http import aclose_all
+    from .providers.routed import session_config
     from .safety import KillSwitch, SafetyGate, terminal_confirm
     from .safety.acting import held
     from .tasks import Task, TaskStore, queue
@@ -1030,6 +1039,7 @@ async def _run_async(args, cfg: Config) -> int:
     mode = "LIVE" if live else "dry-run (nothing is injected)"
     out(f"openpa {__version__} | mode={mode} | session {tele.session_id}")
 
+    cfg = session_config(cfg)
     provider = get_provider(cfg.provider, cfg)
     for note in cfg.kept_local:
         out(f"note: {note}")
@@ -1736,7 +1746,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     r = sub.add_parser("run", help="run the agent loop")
     common(r)
-    r.add_argument("--provider", help="vendor:model, e.g. openrouter:anthropic/claude-haiku-5.5")
+    r.add_argument("--provider", help="vendor:model, e.g. openrouter:free, or routes: for your own list")
     r.add_argument(
         "--decider",
         help="local | openai:gpt-6-luna | gemini-decision[:gemini-decision-2] | structured:<provider> | jev | nemotron",
@@ -1836,6 +1846,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--app-provider",
         metavar="SPEC",
         help="the app's model choice: used unless the config file or the environment sets provider",
+    )
+    serve.add_argument(
+        "--app-stt",
+        metavar="SPEC",
+        help="the app's speech-to-text choice: used unless the config file or the environment sets stt",
     )
     serve.add_argument("--stt-language", metavar="CODE", help=STT_LANGUAGE_HELP)
     serve.add_argument("--runs-dir", help="write a JSONL timing log per app session here (local only)")
@@ -2014,30 +2029,19 @@ def _notes_json(args, cfg, store) -> int:
     return 0 if out["ok"] else 1
 
 
-# Speech-to-text a planner's own key can pay for, used by an app-started
-# brain when the configured one (OpenAI by default) has no key.
-PLANNER_STT = {"deepseek": "deepseek:asr", "gemini": "gemini:gemini-3.5-flash-lite"}
-
-
 def serve_notes(cfg: Config) -> list[str]:
     """Adjust cfg for an unattended brain and say what changed, in plain words."""
     notes = list(cfg.kept_local)  # public #1220, applied by load_config
     if not _vendor_has_key(cfg, cfg.decider):
         notes.append(f"safety checker {cfg.decider} has no key, using the offline 'local' checker")
         cfg.decider = "local"
-    own_stt = PLANNER_STT.get(_key_vendor(cfg.provider) or "")
-    if own_stt and not _vendor_has_key(cfg, cfg.stt) and _vendor_has_key(cfg, cfg.provider):
-        # Only the planner's own company: it already gets the screen, so
-        # voice never goes to a company the app did not name.
-        notes.append(f"speech-to-text {cfg.stt} has no key, using {own_stt}")
-        cfg.stt = own_stt
     if not _vendor_has_key(cfg, cfg.stt):
         # As the checker above: a speech-to-text without its key is never
         # reported in session.created as a company the app must name (public
         # #1250), and push to talk says to pick a speech model instead.
         notes.append(
             f"speech-to-text {cfg.stt} has no key, so push to talk is off until you pick a speech model "
-            "on this computer or give it its key"
+            "on this computer or give it its key. No other company is used instead"
         )
         cfg.stt = "off"
     from_app = os.environ.get(APP_KEYS_ENV)
@@ -2312,8 +2316,8 @@ def cmd_speech_model(args):
         for spec in local_speech.MODELS:
             print(spec, "ready" if runtime and local_speech.installed(spec) else "missing", flush=True)
         return 0
-    # Cancel in the app is a SIGTERM: exit through the cleanup, which deletes
-    # the partial file.
+    # Cancel in the app is a SIGTERM: exit through the cleanup, which keeps
+    # what was downloaded so far for the next try.
     if threading.current_thread() is threading.main_thread():
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     shown = -1
@@ -2324,6 +2328,8 @@ def cmd_speech_model(args):
             shown = int(p * 100)
             print(f"progress {p:.2f}", flush=True)
 
+    model = local_speech.MODELS[args.model]
+    print(f"{args.model}: {model.size / 1e6:.0f} MB, licence {model.licence}", file=sys.stderr, flush=True)
     try:
         if not local_speech.python_supported():
             raise local_speech.LocalSpeechError(local_speech.UNSUPPORTED)
