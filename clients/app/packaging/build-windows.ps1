@@ -65,7 +65,7 @@ if ($NoBrain) {
 
 Write-Host "4/6 installer"
 # No build-machine paths in the program, as build-msi.ps1. The encoded form
-# keeps a folder with a space in its name, such as C:\Users\Jo Smith, whole.
+# keeps a folder with a space in its name whole.
 $CargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME ".cargo" }
 $Target = Join-Path $Here "out\target"
 $Before = @{ Flags = $env:CARGO_ENCODED_RUSTFLAGS; Target = $env:CARGO_TARGET_DIR }
