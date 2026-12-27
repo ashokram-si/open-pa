@@ -193,11 +193,12 @@
         "replay": {"type": "boolean", "description": "true: a History replay. The title may be model text, so the task starts with origin model and is never remembered. Absent or false: typed by the user."},
         "spoken": {"type": "boolean", "description": "true: the app transcribed a push to talk on this computer. Handled like the brain's own transcript: noise tags dropped, a stop word stops, an unsure or cut short one is asked about (speech.heard). Never with replay or routine_only."},
         "confidence": {"type": "number", "minimum": 0, "maximum": 1, "description": "With spoken: how sure the recognizer was of its least sure word. Absent when it does not say."},
+        "alternatives": {"type": "array", "maxItems": 4, "items": {"type": "string"}, "description": "With spoken: what other recognizers on this computer wrote for the same recording. Only used to tell an undo or a stop from words that sound like one."},
         "clipped": {"type": "boolean", "description": "With spoken: the voice was still at full strength when the talk keys came up."},
         "pointer": {"type": "object", "description": "With spoken: the pointer in global points when the talk keys came up.", "required": ["x", "y"], "additionalProperties": false, "properties": {"x": {"type": "number"}, "y": {"type": "number"}}},
         "corrects": {"type": "boolean", "description": "true: the user edited the last heard text. The task those words started is stopped first. Never with spoken, replay or routine_only."}
       },
-      "examples": [{"text": "show me a dry run"}, {"text": "show me a dry run", "replay": true}, {"text": "run weekly report", "routine_only": true}, {"text": "open safari", "spoken": true, "confidence": 0.9, "clipped": false, "pointer": {"x": 10, "y": 20}}, {"text": "open safari", "corrects": true}]
+      "examples": [{"text": "show me a dry run"}, {"text": "show me a dry run", "replay": true}, {"text": "run weekly report", "routine_only": true}, {"text": "open safari", "spoken": true, "confidence": 0.9, "alternatives": ["open sapphire"], "clipped": false, "pointer": {"x": 10, "y": 20}}, {"text": "open safari", "corrects": true}]
     },
     "RoutineStep": {
       "description": "Resolve a role and label in the live table. A type step uses a one-based word in the original request, never an arbitrary command or a field value. A plan step hands off to the normal planner.",
@@ -601,8 +602,8 @@
       "x-events": ["speech.heard"], "x-direction": "brain-to-client", "x-swift": "SpeechHeard",
       "description": "Only to a client whose capabilities include speech.heard: what push to talk heard. run: the request starts. cut or unsure: nothing runs; the app shows the text to edit, and sends it with corrects.",
       "type": "object", "required": ["text", "status"], "additionalProperties": false,
-      "properties": {"text": {"type": "string"}, "status": {"enum": ["run", "cut", "unsure"]}},
-      "examples": [{"text": "send an email to", "status": "cut"}, {"text": "undo that", "status": "unsure"}]
+      "properties": {"text": {"type": "string"}, "status": {"enum": ["run", "cut", "unsure"]}, "heard": {"type": "string", "description": "With unsure: the recognizer's own words, when text is what they probably meant. The app asks (Undo that?) and Return sends text."}},
+      "examples": [{"text": "send an email to", "status": "cut"}, {"text": "undo that", "status": "unsure", "heard": "I'll do that"}]
     },
     "LiveState": {
       "x-events": ["live.state"], "x-direction": "brain-to-client", "x-swift": "LiveState",

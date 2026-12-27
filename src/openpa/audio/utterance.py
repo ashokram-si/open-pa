@@ -163,6 +163,16 @@ _STOP_WORDS = {
     "cancela",
     "basta",
     "parar",
+    "cancelar",
+    # Italian, Dutch
+    "fermati",
+    "fermo",
+    "annulla",
+    "annullare",
+    "smettila",
+    "hou op",
+    "annuleren",
+    "annuleer",
     # German
     "stopp",
     "abbrechen",

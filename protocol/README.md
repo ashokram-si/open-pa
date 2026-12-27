@@ -66,7 +66,8 @@ on one side and not here fails the tests.
 An app can turn a push to talk into text itself (Open PA for Mac does) or send
 the sound. Its own text goes in `input.text.append` with `spoken: true`, and
 with `confidence` (0 to 1, the least sure word), `clipped` (the recording was
-cut) and `pointer` (where it was as the keys came up). A recording goes as
+cut), `alternatives` (what other recognizers on the computer wrote for the same
+recording) and `pointer` (where it was as the keys came up). A recording goes as
 audio frames, then `input.audio.end` with the same `pointer` and `clipped`.
 The brain treats both the same way.
 
@@ -74,7 +75,8 @@ A client that advertises `speech.heard` in `session.create` gets that event
 for each push to talk. `run`: the task starts, and the text can be shown.
 `cut` (the sentence stops in the middle) and `unsure` (a word the recognizer
 was not sure of, or one that only sounds like an undo): nothing runs until the
-user edits or confirms the text. A client without it gets an `error` that asks
+user edits or confirms the text. With `heard`, `text` is what those words
+probably meant: ask "Undo that?" and send `text` on Return. A client without it gets an `error` that asks
 to say it again. "Stop" is never questioned.
 
 `input.text.append` with `corrects: true` replaces the last spoken request: the

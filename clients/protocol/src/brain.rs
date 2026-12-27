@@ -93,6 +93,9 @@ pub struct InputTextAppend {
     /// With `spoken`: the voice was still at full strength at the release.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clipped: Option<bool>,
+    /// With `spoken`: what other recognizers on this computer wrote for the same recording.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alternatives: Option<Vec<String>>,
     /// With `spoken`: the pointer in global points at the release.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pointer: Option<Map<String, Value>>,

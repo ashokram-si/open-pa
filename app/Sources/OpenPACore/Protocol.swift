@@ -407,16 +407,19 @@ public struct InputTextAppend: Codable, Equatable, Sendable {
     public var confidence: Double? = nil
     /// The voice was cut off: still loud at the release, or the microphone went away.
     public var clipped: Bool? = nil
+    /// What other recognizers on this Mac wrote for the same recording.
+    public var alternatives: [String]? = nil
     public var pointer: ClientState.Point? = nil
     /// The user edited what was heard: the task those words started stops first.
     public var corrects: Bool? = nil
     public init(text: String, replay: Bool? = nil, spoken: Bool? = nil, confidence: Double? = nil, clipped: Bool? = nil,
-                pointer: ClientState.Point? = nil, corrects: Bool? = nil) {
+                alternatives: [String]? = nil, pointer: ClientState.Point? = nil, corrects: Bool? = nil) {
         self.text = text
         self.replay = replay
         self.spoken = spoken
         self.confidence = confidence
         self.clipped = clipped
+        self.alternatives = alternatives
         self.pointer = pointer
         self.corrects = corrects
     }
@@ -428,9 +431,13 @@ public struct SpeechHeard: Codable, Equatable, Sendable {
     public enum Status: String, Codable, Sendable { case run, cut, unsure }
     public var text: String
     public var status: Status
-    public init(text: String, status: Status) {
+    /// The recognizer's own words when `text` is what they probably meant:
+    /// the app asks "Undo that?" and Return says yes.
+    public var heard: String?
+    public init(text: String, status: Status, heard: String? = nil) {
         self.text = text
         self.status = status
+        self.heard = heard
     }
 }
 

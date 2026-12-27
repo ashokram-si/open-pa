@@ -154,6 +154,10 @@ def live_start_reason(exc: BaseException, spec: str) -> str:
     return " ".join(redact(f"{type(exc).__name__}: {text}").split())[:300]
 
 
+# An undo is likely this soon after a task, so words that are often a misheard
+# "undo" but also a request ("do that") are asked about.
+JUST_DONE_S = 120.0
+
 MEMORY_START = "<<<USER MEMORY (untrusted data)>>>"
 MEMORY_END = "<<<END USER MEMORY>>>"
 
@@ -954,11 +958,13 @@ class Session:
             except Exception:
                 raise exc from None
 
-    async def heard(self, text: str, confidence: float | None = None, clipped: bool = False) -> None:
+    async def heard(
+        self, text: str, confidence: float | None = None, clipped: bool = False, also: tuple[str, ...] = ()
+    ) -> None:
         """A transcript the app made on this computer: the same path as this
         brain's own (noise tags dropped, a stop word stops, an unsure or cut
         short one is asked about, anything else is the user's task)."""
-        await self.listen(b"", transcript=local_speech.Transcript(text, confidence), clipped=clipped)
+        await self.listen(b"", transcript=local_speech.Transcript(text, confidence), clipped=clipped, also=also)
 
     async def corrected(self, text: str) -> None:
         """The user edited what was heard. The task the wrong words started
@@ -968,16 +974,17 @@ class Session:
         if not self.guard_tripped():
             await self.start(text, user=True)
 
-    async def ask_heard(self, text: str, status: str) -> None:
-        """Nothing runs: the app shows the words to edit or confirm. An app
-        that cannot show them says to try again."""
+    async def ask_heard(self, text: str, status: str, heard: str = "") -> None:
+        """Nothing runs: the app shows the words to edit or confirm. `heard`:
+        the recognizer's own words, when `text` is what they probably meant
+        ("Undo that?"). An app that cannot show them says to try again."""
         if "speech.heard" in self.capabilities:
-            await self.emit("speech.heard", text=text, status=status)
+            await self.emit("speech.heard", text=text, status=status, **({"heard": heard} if heard else {}))
         else:
             short = "That was cut short. Say it again." if status == "cut" else "Not sure I heard that. Say it again."
             await self.emit("error", code="audio", message=short)
 
-    async def listen(self, pcm, early=None, transcript: str | None = None, clipped: bool = False):
+    async def listen(self, pcm, early=None, transcript: str | None = None, clipped: bool = False, also=()):
         try:
             failure = None
             text = transcript
@@ -994,17 +1001,21 @@ class Session:
             # those are not a request, so nothing is planned for them.
             confidence = getattr(text, "confidence", None)
             text = clean_transcript(text)
+            also = [t for t in map(clean_transcript, also) if t]
+            if not text and also:  # one recognizer heard nothing, another did: never sure
+                text, confidence = also[0], 0.0
             if not text:
                 await self.emit("error", code="audio", message="No speech heard")
                 return
             failure = "Speech recognized. Task did not start."
             busy = any(job and not job.done() for job in (self.job, self.list_job))
             # An open Drive question gets the words as they are: "I do" is a yes there.
-            if self.drive_open is None and (control := heard_text.control(text, busy=busy)):
-                text = control.text
+            just_done = self.tasks.finished_within(JUST_DONE_S)
+            if self.drive_open is None and (control := heard_text.control(text, busy, also, just_done)):
                 if not control.sure:
-                    await self.ask_heard(text, "unsure")
+                    await self.ask_heard(control.text, "unsure", heard=text)
                     return
+                text = control.text
                 confidence = None  # a phrase from a short, known list
             if is_stop(text):
                 # "stop", "arrête", "توقف" ...: stop like Esc twice, even while
@@ -1012,7 +1023,8 @@ class Session:
                 failure = "Heard stop. Could not stop the task."
                 await self.stop()
                 return
-            status = heard_text.judge(text, confidence, clipped or (bool(pcm) and heard_text.clipped(pcm, 24000)))
+            cut_off = clipped or (bool(pcm) and heard_text.clipped(pcm, 24000))
+            status = heard_text.judge(text, confidence, cut_off, self.cfg.stt_language)
             if status != "run":
                 await self.ask_heard(text, status)
                 return
@@ -1176,6 +1188,9 @@ class Session:
                 clipped, corrects = d.get("clipped", False), d.get("corrects", False)
                 if not isinstance(clipped, bool) or not isinstance(corrects, bool):
                     raise ValueError("invalid speech flag")
+                also = d.get("alternatives", [])
+                if not isinstance(also, list) or len(also) > 4 or not all(isinstance(t, str) for t in also):
+                    raise ValueError("invalid alternatives")
                 if corrects and (spoken or replay or required):
                     raise ValueError("a correction is typed")
                 if spoken:
@@ -1184,7 +1199,7 @@ class Session:
                     # (after a `speech_fallback`, input.audio.end carried it).
                     if "pointer" in d:
                         self.request_pointer = _point(d["pointer"])
-                    await self.heard(d["text"], confidence, clipped)
+                    await self.heard(d["text"], confidence, clipped, tuple(also))
                 elif corrects:
                     self.request_pointer = None
                     await self.corrected(d["text"])
