@@ -79,6 +79,7 @@ def _text(value: Any, most: int = 1000) -> bool:
     return isinstance(value, str) and len(value) <= most
 
 
+FACTS = ("role", "label", "password", "rich", "search", "editor", "was_running")
 NAMES = ("app", "bundle", "window", "role", "label", "identifier", "path")
 
 
@@ -118,6 +119,7 @@ def checked(d: Any) -> dict | None:
             return None
         if not isinstance(facts.get("was_running"), (bool, type(None))):
             return None
+        facts = {k: facts.get(k) for k in FACTS}  # a newer app may say more
     if target is not None and not _target(target):
         return None
     if not isinstance(before, (str, bool, type(None))) or (isinstance(before, str) and len(before) > MAX_VALUE):

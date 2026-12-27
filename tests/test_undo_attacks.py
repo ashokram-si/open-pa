@@ -379,3 +379,13 @@ def test_a_choice_made_with_a_key_goes_back_as_a_choice(monkeypatch, tmp_path, k
         assert a.restores[-1]["kind"] == "choice"
 
     run(monkeypatch, tmp_path, body)
+
+
+@pytest.mark.parametrize("extra", [{"captured": True}, {"nonsense": 1}])
+def test_unknown_facts_do_not_break_the_task(monkeypatch, tmp_path, extra):
+    async def body(a):
+        a.facts = extra
+        got = await a.ask("write it", [['type "one"'], WROTE])
+        assert got["outcome"] == "finished"
+
+    run(monkeypatch, tmp_path, body)
