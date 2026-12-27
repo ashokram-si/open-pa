@@ -30,9 +30,10 @@ onMounted(() => {
     <p role="status">{{ answer?.message ?? (checking ? t('ai.ollama.looking') : t('ai.ollama.unchecked')) }}</p>
     <div v-if="answer?.models?.length" class="radios" role="radiogroup" :aria-label="t('ai.model')">
       <label v-for="m in answer.models" :key="m.name">
-        <input type="radio" name="ollama-model" :value="m.name" :checked="route.model === m.name" @change="api.aiSet({ id: 'ollama', model: m.name })" />
+        <input type="radio" name="ollama-model" :value="m.name" :checked="route.model === m.name" :disabled="!m.vision" @change="api.aiSet({ id: 'ollama', model: m.name })" />
         {{ m.name }} <small class="muted">{{ details(m) }}</small>
       </label>
+      <p v-if="answer.models.some((m) => !m.vision)" class="muted">{{ t('ai.ollama.blind.note') }}</p>
     </div>
     <small v-if="answer && answer.status !== 'ok'" class="muted selectable">{{ t('ai.ollama.get') }}</small>
     <template v-if="offer">

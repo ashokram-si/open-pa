@@ -403,6 +403,7 @@
   "ai.ollama.get": "Haal Ollama op ollama.com/download. Installeer en open het en druk daarna op Opnieuw controleren.",
   "ai.ollama.big": "te groot voor het geheugen van deze computer",
   "ai.ollama.blind": "kan geen beelden zien",
+  "ai.ollama.blind.note": "Open PA werkt met een beeld van je scherm, dus een model dat geen beelden kan zien, kun je niet gebruiken. Kies er een die dat wel kan, zoals qwen3-vl.",
   "ai.ollama.offer": "{name} downloaden ({gb})",
   "ai.ollama.ask": "{name} downloaden? Het is {gb} en blijft op deze computer tot je het in Ollama verwijdert.",
   "ai.ollama.yes": "{gb} downloaden",

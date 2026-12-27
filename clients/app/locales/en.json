@@ -403,6 +403,7 @@
   "ai.ollama.get": "Get Ollama at ollama.com/download. Install it, open it, then press Check again.",
   "ai.ollama.big": "too big for this computer's memory",
   "ai.ollama.blind": "can't see pictures",
+  "ai.ollama.blind.note": "Open PA works from a picture of your screen, so a model that can't see pictures can't be used. Pick one that can, such as qwen3-vl.",
   "ai.ollama.offer": "Download {name} ({gb})",
   "ai.ollama.ask": "Download {name}? It is {gb} and stays on this computer until you delete it in Ollama.",
   "ai.ollama.yes": "Download {gb}",
