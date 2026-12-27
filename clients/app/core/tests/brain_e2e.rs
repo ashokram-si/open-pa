@@ -786,7 +786,7 @@ fn a_sound_alike_asks_quietly_and_goes_away() {
     std::thread::sleep(QUESTION_STAYS + Duration::from_millis(500));
     assert_eq!(b.overlay().question, None);
     // The words can still be fixed afterwards, by typing them.
-    let next = b.correct_heard("open the settings", "dry-run", None, id).unwrap();
+    let next = b.correct_heard("read the settings aloud", "dry-run", None, id).unwrap();
     assert_eq!(finished(&b, next).state, TaskState::Done);
 
     // The undo shortcut is an answer too: the question goes at once.
@@ -799,7 +799,7 @@ fn a_sound_alike_asks_quietly_and_goes_away() {
     // A new task leaves none behind.
     let (_brain, b, id) = spoken(&py, "I'll do that", &said(1.5), false);
     finished(&b, id);
-    let next = b.correct_heard("open the settings", "dry-run", None, id).unwrap();
+    let next = b.correct_heard("read the settings aloud", "dry-run", None, id).unwrap();
     assert_eq!(b.overlay().question, None);
     finished(&b, next);
 }
