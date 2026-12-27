@@ -85,7 +85,6 @@ class Line:
     where: str = ""
     to: str = ""  # who gets it, from the app's own fields
     which: str = ""  # another control fits the request as well
-    called: str = ""  # the name both go by
     outside: list[tuple[str, str, str]] = field(default_factory=list)
     print_: str = ""
     asked: bool = False
@@ -710,9 +709,8 @@ class SessionUndo:
             el = which.at(table, a["x"], a["y"]) if "x" in a else None
         elif table is not None:
             el = table.get(a.get("el")) or el
-        name = element_name(el) if isinstance(el, dict) else ""
-        if name and name.casefold() not in self.told_which:
-            line.which, line.called = which.unsure_which(table, el, self.request), name.casefold()
+        why = which.unsure_which(table, el, self.request) if isinstance(el, dict) else ""
+        line.which = "" if why in self.told_which else why
 
     @staticmethod
     def service_secret(text: str) -> bool:
@@ -861,8 +859,8 @@ class SessionUndo:
             await self.s.emit("error", code="needs_click", message=message)
             return False
         line.by = by or "voice"
-        if line.which:  # one answer is enough for the others in this task
-            self.told_which.add(line.called)
+        if line.which:  # this one is not asked about again in this task; the other one is
+            self.told_which.add(line.which)
         for kind, value, _ in line.outside:
             if kind != "folder":  # a yes to show a folder is not one to change what is in it
                 self.widen(kind, value)

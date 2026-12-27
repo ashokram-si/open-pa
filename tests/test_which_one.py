@@ -148,6 +148,17 @@ def test_two_that_fit_are_asked_about_and_only_once(monkeypatch, tmp_path):
     run(monkeypatch, tmp_path, body)
 
 
+def test_a_yes_for_one_is_none_for_the_other(monkeypatch, tmp_path):
+    async def body(a):
+        switch(a)
+        await show(a, *two())
+        await a.ask("Turn on Wi-Fi alerts", [[SEND], ["click 30 74"], OK])
+        assert len(a.confirms) == 2
+        assert 'next to "Work"' in a.confirms[0]["action"] and 'next to "Home"' in a.confirms[1]["action"]
+
+    run(monkeypatch, tmp_path, body)
+
+
 def test_a_no_presses_neither(monkeypatch, tmp_path):
     async def body(a):
         switch(a)
