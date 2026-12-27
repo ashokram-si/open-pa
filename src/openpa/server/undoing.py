@@ -697,8 +697,8 @@ class SessionUndo:
         what = receipt.one_line(d.get("label") or d.get("app") or "It")
         if "after" not in d or "target" not in d:
             raise Conflict(f"{what}: its new value isn't known, so it was left as it is.")
-        if d["restore"] == "toggle" and d["after"] == d["before"] or d["after"] == d["before"]:
-            return  # it changed nothing
+        # Also when both values are equal: then the app only looks. It may have
+        # shown the change after it said there was none.
         reply = await self._restore(action, d["after"], d["before"])
         now = reply.get("now")
         match reply.get("outcome"):

@@ -279,3 +279,22 @@ def test_a_change_without_a_known_new_value_is_not_called_undoable(monkeypatch, 
         assert got["can_undo"] == 0
 
     run(monkeypatch, tmp_path, body)
+
+
+def test_undone_is_never_said_without_looking(monkeypatch, tmp_path):
+    """The app read the new value too early, so it looked unchanged."""
+
+    async def body(a):
+        async def early(c):
+            before = a.fields["Title"]
+            a.run(c)
+            await a.look()
+            await a.result(c, after=before)
+            return True
+
+        a.on_command = early
+        await a.ask("write it", [['type "one"'], WROTE])
+        report = await undo(a)
+        assert a.fields["Title"] == "one" and report["undone"] == 0 and report["rows"][0]["outcome"] == "conflict"
+
+    run(monkeypatch, tmp_path, body)
