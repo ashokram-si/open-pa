@@ -199,6 +199,7 @@ class WireGate(SafetyGate):
 
         self.held = session.held
         self.line = session.typed_line
+        self._apps, self._keys = [], set()  # where the last outside line lands, for tool_guard.unsure
         self.outside = False  # another program's lines (tool_guard.py)
         self._landed: dict[int, dict] = {}  # what `assess` was told, for `finalize`
 
@@ -246,7 +247,9 @@ class WireGate(SafetyGate):
         keyboard = cmd.verb in tool_guard.KEY_VERBS
         target = (seen or {}).get("target") or {}
         apps, window = [], ""
-        if target:
+        if cmd.verb == "open":
+            apps = [(cmd.args["text"], text(target.get("bundle"))), (text(target.get("app")), "")]
+        elif target:
             apps, window = [(text(target.get("app")), text(target.get("bundle")))], text(target.get("window"))
         elif keyboard:
             # Where keys go: said by the app, else the app the session acts in.
@@ -263,6 +266,7 @@ class WireGate(SafetyGate):
             cmd, targets=plan.get("targets") or (), focus=plan.get("focus") or (), apps=apps, window=window,
             typed=self.typed_line, keys=keys, windows=self.platform == "windows",
         )  # fmt: skip
+        self._apps, self._keys = apps, keys
         return f"{tool_guard.WHO} {why}" if why else ""
 
     async def assess(self, cmd, frame=None, context="", **plan):
@@ -333,6 +337,10 @@ class WireGate(SafetyGate):
             line = self.undo.line(s.cmd_id) if self.undo else None
             if why := self.outside_refused(cmd, self._landed.pop(id(cmd), {}), line and line.seen):
                 v = Verdict("deny", why)
+            elif why := tool_guard.unsure(cmd, apps=self._apps, keys=self._keys):
+                v = Verdict(
+                    "confirm", "; ".join(filter(None, [v.reason, why])), v.risk, v.decision_ms, v.backend, force=True
+                )
         if self.undo:
             v = self.undo.tighten(s.cmd_id, v)
         await s.emit(
