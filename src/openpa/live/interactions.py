@@ -331,10 +331,31 @@ class GeminiInteractionsBackend:
                     return
                 batch = self._decode(raw)
             for ev in batch:
+                if ev.get("event_type") == "interaction.requires_reconnection":
+                    if self._closed or not await self._reconnect():
+                        yield LiveEvent("error", text="Gemini Live could not reconnect")
+                        yield LiveEvent("closed")
+                        return
+                    continue
                 for out in self._map(ev, sources):
                     yield out
                     if out.kind == "closed":
                         return
+
+    @staticmethod
+    def _args(raw: Any) -> dict[str, Any]:
+        """Tool arguments: an object, or its JSON text. Anything else is kept
+        under `_raw`, so the tool refuses it by name."""
+        if isinstance(raw, str):
+            if not raw.strip():
+                return {}
+            try:
+                raw = json.loads(raw)
+            except ValueError:
+                return {"_raw": raw}
+        if raw is None:
+            return {}
+        return raw if isinstance(raw, dict) else {"_raw": raw}
 
     def _map(self, ev: dict, sources: dict[str, str]) -> list[LiveEvent]:
         kind = ev.get("event_type", "")
@@ -342,29 +363,23 @@ class GeminiInteractionsBackend:
             data = ev.get("data")
             return [LiveEvent("audio_out", audio=base64.b64decode(data))] if data else []
         if kind == "function_call":
-            args = ev.get("arguments")
-            if isinstance(args, str):
-                try:
-                    args = json.loads(args)
-                except ValueError:
-                    args = {"_raw": args}
             return [
                 LiveEvent(
                     "tool_call",
                     call_id=str(ev.get("call_id") or ev.get("id") or ""),
                     name=ev.get("name", ""),
-                    args=args or {},
+                    args=self._args(ev.get("arguments")),
                 )
             ]
         if kind == "step.start":
-            step = ev.get("step") or {}
-            if step.get("type") == "function_call":
+            step = ev.get("step")
+            if isinstance(step, dict) and step.get("type") == "function_call":
                 return [
                     LiveEvent(
                         "tool_call",
-                        call_id=str(step.get("id", "")),
+                        call_id=str(step.get("call_id") or step.get("id") or ""),
                         name=step.get("name", ""),
-                        args=step.get("arguments") or {},
+                        args=self._args(step.get("arguments")),
                     )
                 ]
             return []

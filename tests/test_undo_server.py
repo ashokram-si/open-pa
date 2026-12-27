@@ -677,3 +677,24 @@ def test_a_malformed_message_changes_nothing(monkeypatch, tmp_path, bad):
         assert (await undo(a))["undone"] == 1
 
     run(monkeypatch, tmp_path, body)
+
+
+@pytest.mark.parametrize("outcome", ["unknown", "done"])
+def test_text_the_app_did_not_take_is_looked_at_again_and_not_called_undone(monkeypatch, tmp_path, outcome):
+    """freefall 214: posted, and no change was seen. The history does not say
+    it failed (it may still arrive), and the planner looks again."""
+
+    async def body(a):
+        async def dropped(c):
+            if not c["line"].startswith("type"):
+                return None
+            await a.look()
+            await a.result(c, False, "type_no_effect: the text did not change", outcome)
+            return True
+
+        a.on_command = dropped
+        await a.ask("write hello in the title", [['type "hello"', 'done "written"'], ['done "looked again"']])
+        assert len(a.hub.planner.seen) == 2 and "had no effect (type_no_effect)" in a.hub.planner.seen[1]
+        assert ui(a)[0].state == (j.DONE if outcome == "done" else j.UNKNOWN)
+
+    run(monkeypatch, tmp_path, body)

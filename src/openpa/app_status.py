@@ -69,7 +69,8 @@ def read_status(path: Path) -> dict | None:
     needed = {"checked_at": str, "screen_recording": bool, "accessibility": bool, "microphone": str}
     if any(not isinstance(data.get(k), t) for k, t in needed.items()):
         return None
-    return data
+    # Each value is printed in one row of a table: it cannot add rows of its own.
+    return {k: " ".join(v.split())[:200] if isinstance(v, str) else v for k, v in data.items()}
 
 
 def _age(checked_at: str, now: float) -> str:
@@ -77,6 +78,8 @@ def _age(checked_at: str, now: float) -> str:
         then = datetime.fromisoformat(checked_at.replace("Z", "+00:00")).timestamp()
     except ValueError:
         return "at an unknown time"
+    if then - now > 60:
+        return "at a time in the future: check the clock"
     s = max(0, int(now - then))
     if s < 90:
         return "just now"

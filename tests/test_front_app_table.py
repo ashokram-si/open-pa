@@ -137,3 +137,12 @@ def test_the_stale_screen_check_never_leans_on_the_front_table():
         assert not await brain._same_elements(f, base)
 
     asyncio.run(run())
+
+
+def test_a_change_in_the_app_in_front_is_no_reaction_to_a_background_action(monkeypatch):
+    """The list is of whatever app is in front; the click went to another."""
+    from test_background_change_behind_a_window import FOUND, run
+
+    # `cfg` options reach BrainConfig: this session reads the front app only.
+    _, planner, _, said = run(FOUND, front_tables=True)
+    assert len(planner.calls) == 2 and "No visible screen change" in said

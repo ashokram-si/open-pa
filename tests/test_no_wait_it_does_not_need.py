@@ -1,12 +1,12 @@
 """Waits that only cost time are gone (S02); every check they stood for stays.
 
-- a redraw that changed no pixel is the app's answer to a key: wait for the
-  screen to stay still, not the whole 1.5 s. After a click or Return, whose
-  "nothing changed" is a finding, the full wait stays.
 - a scroll needs no button list: it never waits for one. A click, a key and
   typing still do.
 - the button list may prove a task done before the picture is sent: then
   neither the check nor the planner gets one.
+
+What is not cut: the wait for new pixels after an action, however still the
+screen is.
 
 No model calls and no OS input.
 """
@@ -15,86 +15,79 @@ import asyncio
 import json
 
 import pytest
-from test_act_or_wait import Always
 from test_elements import FIELD, SEARCH, SEND, client, payload
 from test_server import frame, send, until
 from test_table_proof import MENU_REPLIES, MENU_TASK, menu_world, run_task
 
-from openpa.brain import settle, table_proof
+from openpa.brain import table_proof
 from openpa.brain.loop import without_copies
-from openpa.brain.settle import ActOrWait
-from openpa.capture.ring import FrameRing
-from openpa.clock import SessionClock
-from openpa.commands import parse_line
+from openpa.providers.fake import FakeProvider
+from openpa.server.session import HEADER
 from openpa.types import Frame
 
 W, H = 1280, 800
-BAR = [900, 60, 300, 40]
 
 
-# ------------------------------------------------------------ the reaction
-def settled(*events, redraw_ends, before=()):
-    """(the wait, seconds) for frames at (seconds after the action, area, new pixels)."""
+# ------------------------------------------------------------ a slow app
+def seen_after_find(shows_at):
+    """What the planner is shown on the turn after `press cmd+f`, in an app
+    that redraws the same picture at once and shows its find bar `shows_at`
+    seconds later (None: never)."""
+    old, new = frame(color="white")[13:], frame(color="blue")[13:]
+    pictures = []
 
-    async def go():
-        ring, clock = FrameRing(32), SessionClock()
+    class Planner(FakeProvider):
+        async def stream(self, messages, *, images=(), **kw):
+            pictures.append(images[-1].jpeg)
+            yield "press cmd+f\n" if len(pictures) == 1 else 'done "the find bar is open"\n'
 
-        def push(area, changed):
-            ring.push(Frame(b"x", W, H, clock.now(), changed=changed, meta={"changed_rect": area}))
+    async def go(patch):
+        patch.setattr("openpa.server.session.get_provider", lambda *_: Planner())
+        async with client(decider="fake") as (ws, s):
+            await send(ws, "ax.elements", **payload(FIELD, SEARCH))
+            await send(ws, "input.text.append", text="open the find bar")
 
-        for area, changed in before:
-            push(area, changed)
-            await asyncio.sleep(0.01)
-        t0 = clock.now()
+            async def show(seq, picture, at):
+                await asyncio.sleep(at)
+                await ws.send(HEADER.pack(1, 0.5 + seq, seq) + picture)
+                await send(ws, "media.frame.meta", seq=seq, display=7, changed_rect=[10, 10, 60, 20])
 
-        async def draw():
-            for at, area, changed in events:
-                await asyncio.sleep(max(0, at - (clock.now() - t0)))
-                push(area, changed)
+            shows = []
+            while True:
+                event = json.loads(await ws.recv())
+                if event["type"] == "computer.commands":
+                    c = event["data"]["cmds"][0]
+                    await send(ws, "computer.command.results", results=[dict(cmd_id=c["cmd_id"], at=1, ok=True)])
+                    if c["line"].startswith("press"):
+                        shows.append(asyncio.create_task(show(18, old, 0.05)))
+                        if shows_at is not None:
+                            shows.append(asyncio.create_task(show(19, new, shows_at)))
+                elif event["type"] == "task.updated" and event["data"].get("state") in ("done", "failed", "stopped"):
+                    await asyncio.gather(*shows)
+                    return event["data"]["state"]
 
-        drawing = asyncio.create_task(draw())
-        out = await ActOrWait(ring, Always(), clock).wait(t0, **settle.settle_rule(1.5), redraw_ends=redraw_ends)
-        await drawing
-        return out
+    async def bounded(patch):
+        async with asyncio.timeout(15):
+            return await go(patch)
 
-    return asyncio.run(go())
-
-
-def test_a_redraw_with_the_same_pixels_ends_the_wait_once_the_screen_is_still():
-    out = settled((0.1, BAR, False), redraw_ends=True)
-    assert out.reason == "redrawn" and out.changed is None
-    assert settle.QUIET_S <= out.waited_s < 1.0
-
-
-def test_new_pixels_after_such_a_redraw_are_still_what_the_step_waits_for():
-    out = settled((0.05, BAR, False), (0.25, BAR, True), redraw_ends=True)
-    assert out.changed is not None and out.reason == "settled"
-
-
-@pytest.mark.parametrize(
-    "event",
-    [(0.1, [], False), (0.1, [310, 306, 2, 18], False)],
-    ids=["a heartbeat", "a caret"],
-)
-def test_what_is_no_answer_waits_in_full(event):
-    out = settled(event, redraw_ends=True)
-    assert out.reason == "no_change" and out.waited_s >= 1.4
-
-
-def test_an_area_that_was_already_moving_is_no_answer():
-    video = [100, 100, 640, 360]
-    out = settled((0.1, video, False), redraw_ends=True, before=[(video, True), (video, True)])
-    assert out.reason == "no_change" and out.waited_s >= 1.4
+    with pytest.MonkeyPatch.context() as patch:
+        # The check never says done here: the picture the planner gets is the question.
+        patch.setenv("OPENPA_FAKE_ANSWERS", json.dumps({"risk": 0, "step_done": 0.1}))
+        state = asyncio.run(bounded(patch))
+    return state, [("old" if p == old else "new" if p == new else "other") for p in pictures]
 
 
-def test_after_a_click_or_return_a_redraw_is_not_enough():
-    out = settled((0.1, BAR, False), redraw_ends=False)
-    assert out.reason == "no_change" and out.waited_s >= 1.4
-    for line in ("click 10 10", "double 10 10", "press return", "press cmd+return"):
-        assert settle.needs_change(parse_line(line)), line
-    for line in ("press cmd+f", "scroll 10 10 0 -3", 'type "a"'):
-        assert not settle.needs_change(parse_line(line)), line
-    assert not settle.needs_change(None)
+def test_a_slow_app_is_looked_at_after_it_reacted_not_before():
+    """A redraw of the same picture, then 0.8 s of stillness: not the app's
+    answer. (Ending the wait there, once the screen was still for 0.3 s,
+    planned the next step on the old screen. It was tried and taken back.)"""
+    _, pictures = seen_after_find(0.8)
+    assert len(pictures) >= 2 and pictures[1] == "new"
+
+
+def test_an_app_that_never_shows_the_change_is_not_called_done():
+    state, pictures = seen_after_find(None)
+    assert state != "done" and pictures[1] == "old"
 
 
 # ------------------------------------------------------------ the button list

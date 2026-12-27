@@ -32,6 +32,10 @@ def timeout_for(url: str) -> httpx.Timeout:
 
 
 USER_AGENT = "openpa/0.1"
+PROXY_UNUSABLE = (
+    "Open PA cannot use the proxy set on this computer (system settings or a *_PROXY variable). "
+    "Set an http:// or https:// proxy for hosted models, or pick a model on this computer."
+)
 _LINE_END = re.compile(r"\r\n|\n|\r(?!\Z)")
 
 # How long an idle pooled connection is kept for the next call. httpx's own
@@ -63,12 +67,18 @@ def client(base_url: str = "") -> httpx.AsyncClient:
     entry = _clients.get(base_url)
     if entry is None or entry[0] is not loop or entry[1].is_closed:
         # Match doctor: a local model should not require NO_PROXY to be reachable.
-        c = httpx.AsyncClient(
-            timeout=timeout_for(base_url),
-            headers={"user-agent": USER_AGENT},
-            trust_env=not _is_loopback(httpx.URL(base_url).host),
-            limits=LIMITS,
-        )
+        local = _is_loopback(httpx.URL(base_url).host)
+        try:
+            c = httpx.AsyncClient(
+                timeout=timeout_for(base_url),
+                headers={"user-agent": USER_AGENT},
+                trust_env=not local,
+                limits=LIMITS,
+            )
+        except (ValueError, ImportError):
+            # httpx refuses to start with a SOCKS4 or unknown proxy. Its text
+            # can hold the proxy's password; never go direct instead.
+            raise ProviderError(PROXY_UNUSABLE) from None
         _clients[base_url] = (loop, c)
     else:
         c = entry[1]

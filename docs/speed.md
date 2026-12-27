@@ -16,7 +16,7 @@ Freefall at commit `39a6b9e`, measured on 27 December 2026 with its own `scripts
 
 "Find" is the clearest target: almost all of its time is one wait after acting. The simulated app redraws for the find command but shows the same picture, so Freefall waits out its full 1.5 seconds for a change. A real app that opens a find bar changes the picture and does not cost that long.
 
-About 170 ms of each acting task is the simulator itself: 20 ms to run the command and 150 ms for the app to show the result. No change to the program can remove that, so the measuring command also prints each task's own time without it.
+About 170 ms of each acting task is the simulator itself: 20 ms to run the command and 150 ms for the app to show the result. No change to the program can remove that, so the measuring command also prints each task's "own time" without it. That is extra information: the limits are judged on the whole time, and a miss is a miss.
 
 The computer was busy during part of the run, so compare medians, and rerun both versions on the same computer before claiming a win.
 
@@ -38,7 +38,6 @@ Two rules come before speed:
 
 | Where time went | Now | What stays the same |
 |---|---|---|
-| Waiting for a change after a key or a scroll | When the app redraws the same picture, the wait ends once the screen is still | After a click or Return the full wait stays, because "nothing changed" matters there |
 | A direct scroll waited for the list of buttons | It uses the newest list and does not wait | Clicks, keys and typing still wait for the list of the current picture |
 | The picture was sent to check a task the button list had already proved done | The list is checked first | The proof itself is unchanged; without it the picture is still checked |
 | The same picture could be sent twice in one request | Sent once | The newest picture is always sent |
@@ -47,6 +46,8 @@ Two rules come before speed:
 | Claude read the same rules again on every request | They are marked for prompt caching | The task, buttons and picture are never marked, and the daily limit counts cached text |
 
 Connections to AI services were already kept open between requests.
+
+One idea was tried and taken back: ending the wait after a key as soon as the app redrew the same picture and the screen stayed still. A slow app can redraw first and react a second later, and the next step would then be planned on the old screen. So a key that shows no change still costs the full 1.5 seconds, as in the "find" task.
 
 ## Measure it
 

@@ -279,11 +279,15 @@ public enum AXPermission {
 public enum Apps {
     public static func find(_ nameOrBundle: String) -> NSRunningApplication? {
         let q = nameOrBundle.lowercased()
-        let apps = NSWorkspace.shared.runningApplications
+        let apps = NSWorkspace.shared.runningApplications.filter { usable($0.processIdentifier) }
         return apps.first { $0.bundleIdentifier?.lowercased() == q }
             ?? apps.first { $0.localizedName?.lowercased() == q }
             ?? apps.first { $0.executableURL?.lastPathComponent.lowercased() == q }
     }
+
+    /// An app with no process of its own (a phone mirrored on this Mac) reports
+    /// -1: nothing can be captured from it or posted to it.
+    static func usable(_ pid: pid_t) -> Bool { pid > 0 }
 
     public static var frontmost: NSRunningApplication? { NSWorkspace.shared.frontmostApplication }
 

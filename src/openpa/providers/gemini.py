@@ -17,6 +17,22 @@ ERROR_TEXT_LIMIT = 400
 _GENERIC_INVALID_ARGUMENT = "request contains an invalid argument"
 
 
+# Generation 4 models are also named without their number: gemini-helium.
+_NAMED_4 = re.compile(r"gemini-(?:helium|hydrogen|neon|argon|carbon)\b")
+
+
+def _version(model: str) -> tuple[int, int]:
+    if m := re.search(r"gemini-(\d+)(?:\.(\d+))?", model):
+        return int(m[1]), int(m[2] or 0)
+    return (4, 0) if _NAMED_4.search(model) else (2, 0)
+
+
+def takes_temperature(model: str) -> bool:
+    """3.5 Flash-Lite, 3.6 and later no longer document `temperature`."""
+    version = _version(model)
+    return version < (3, 5) or (version == (3, 5) and "lite" not in model)
+
+
 def default_thinking(model: str) -> dict | None:
     """Lowest-latency thinking setting for a control loop.
 
@@ -25,9 +41,7 @@ def default_thinking(model: str) -> dict | None:
     reject `minimal` and support `low` as their lowest level. Gemini 2/3 Pro
     models keep defaults.
     """
-    m = re.search(r"gemini-(\d+)(?:\.(\d+))?", model)
-    major = int(m.group(1)) if m else 2
-    minor = int(m.group(2)) if m and m.group(2) is not None else 0
+    major, minor = _version(model)
     if major >= 4:
         if any(tag in model for tag in ("live", "image", "tts", "embedding", "decision")):
             return None
@@ -107,13 +121,18 @@ def build_payload(messages: list[Message], images: Sequence[Frame], max_tokens: 
     return payload
 
 
-def _drop_thinking_for_retry(payload: dict, exc: ProviderError) -> bool:
+def _drop_thinking_for_retry(payload: dict, exc: ProviderError, max_tokens: int) -> bool:
     """Retry a bad request once, reusing the frames encoded for this turn."""
     # Only the prefix comes from the HTTP status. The error body or an SSE
     # error on a successful response can also mention "HTTP 400".
     if not str(exc).startswith("HTTP 400 from "):
         return False
-    return payload["generationConfig"].pop("thinkingConfig", None) is not None
+    gen = payload["generationConfig"]
+    if gen.pop("thinkingConfig", None) is None:
+        return False
+    # Now the model thinks as much as it does by default, out of this budget.
+    gen["maxOutputTokens"] = output_budget(max_tokens, None)
+    return True
 
 
 class GeminiProvider:
@@ -147,6 +166,8 @@ class GeminiProvider:
         headers = {"x-goog-api-key": self._key, "content-type": "application/json"}
         self.timing = StreamTiming()
         payload = build_payload(messages, images, max_tokens, self.thinking)
+        if not takes_temperature(self.model):
+            payload["generationConfig"].pop("temperature", None)
         retried = False
         while True:
             yielded = False
@@ -193,7 +214,7 @@ class GeminiProvider:
                     not yielded
                     and not retried
                     and is_thinking_rejection(exc)
-                    and _drop_thinking_for_retry(payload, exc)
+                    and _drop_thinking_for_retry(payload, exc, max_tokens)
                 ):
                     retried = True
                     self.timing = StreamTiming()

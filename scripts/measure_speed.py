@@ -14,7 +14,7 @@ No real AI, microphone, screen or network: the simulator of bench_speed.py.
 Its fixed delays (20 ms to run a command, 150 ms for the app to show it) are in
 every total and no change here can remove them, so each task also gets an `own`
 time: from the talk key's release to done, less those delays. Both are printed;
-the limit is judged on the totals and never on `own` alone.
+`own` is extra information and never changes the verdict.
 
 It refuses to run while the computer is busy (--busy-ok measures anyway and
 says so in the file). Results go to a folder under .scratch. Nothing is
@@ -296,7 +296,9 @@ def judge(limits: dict, before: dict | None, now: dict, own: dict) -> tuple[list
         lines.append(f"{'OK  ' if ok else 'MISS'}  {name}: {value} (limit {limit})")
 
     if before is not None:
-        lines.append("| task | Freefall action / done / own | Open PA action / done / own | done faster | own faster |")
+        lines.append(
+            "| task | Freefall action / done / own | Open PA action / done / own | done faster | own faster (extra, not judged) |"
+        )
         lines.append("|---|---:|---:|---:|---:|")
         for kind in ("tasks", "loop"):
             for name, runs in now[kind].items():
@@ -307,6 +309,7 @@ def judge(limits: dict, before: dict | None, now: dict, own: dict) -> tuple[list
         for key in ("listening_ms", "session_ms", "ready_ms"):
             a, b = (median(r.get(key) for r in x["launch"]["launch"]) for x in (before, now))
             lines.append(f"| start: {key[:-3]} | {ms(a)} | {ms(b)} | {change(faster(a, b))} | - |")
+        lines.append("own: the time without the simulator's fixed delays. For information only.")
         lines.append("")
         steps = [step_times([r for runs in x["loop"].values() for r in runs]) for x in (before, now)]
         gain, want = faster(*steps), limits["step_faster_than_freefall_percent"]

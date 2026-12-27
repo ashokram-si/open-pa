@@ -290,7 +290,14 @@ def test_a_separate_return_in_safaris_bar_still_asks_as_on_main(typed):
 def test_address_bar_names_are_as_on_main():
     from openpa.safety.gate import ADDRESS_BAR_NAMES
 
-    assert ADDRESS_BAR_NAMES == {"address and search bar", "search or enter address"}
+    # Chrome's own name in three more languages (freefall 2684), nothing looser.
+    assert ADDRESS_BAR_NAMES == {
+        "address and search bar",
+        "search or enter address",
+        "barre d'adresse et de recherche",
+        "adress- und suchleiste",
+        "barra de direcciones y de búsqueda",
+    }
 
 
 def test_a_named_document_area_with_a_chat_box_reported_in_focus_keeps_the_ask():

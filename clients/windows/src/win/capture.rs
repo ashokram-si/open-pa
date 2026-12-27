@@ -31,6 +31,7 @@ use windows::Win32::Graphics::Direct3D11::{
 };
 use windows::Win32::Graphics::Dxgi::IDXGIDevice;
 use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO};
+use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::System::WinRT::Direct3D11::{CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess};
@@ -149,6 +150,9 @@ struct Stream {
     newest: Newest,
     size: SizeInt32,
     last: Option<Bgra>,
+    /// When the last read frame was drawn. None: nothing new came since the
+    /// read before, or it is the first frame of a capture: the screen as it is.
+    drawn: Option<Instant>,
     /// The running capture has sent no frame yet.
     waiting: bool,
     /// The content size the capture was last started again for.
@@ -166,6 +170,7 @@ impl Stream {
             newest,
             size,
             last: None,
+            drawn: None,
             waiting: true,
             regrown: None,
         })
@@ -210,6 +215,7 @@ impl Stream {
     /// `last` holds a frame of the running capture. On an error the stream
     /// is not to be used again (`WinCapture::latest` drops it).
     fn update(&mut self, d3d: &D3d) -> Result<(), String> {
+        self.drawn = None;
         let mut deadline = Instant::now()
             + if self.last.is_none() {
                 FIRST_FRAME_WAIT
@@ -218,12 +224,14 @@ impl Stream {
             };
         loop {
             if let Some(f) = self.take() {
+                let drawn = drawn(&f);
                 let read = Self::read(d3d, &f);
                 let _ = f.Close(); // hands the buffer back to the pool
                 // A minimized window can send a frame with no pixels: the last
                 // frame with pixels stands, and no buffers are made for it.
                 if let Some((img, content)) = read? {
                     self.last = Some(img);
+                    self.drawn = if self.waiting { None } else { drawn };
                     self.waiting = false;
                     let cut_off = frame::cut_off([content.Width, content.Height], [self.size.Width, self.size.Height]);
                     if cut_off && self.regrown != Some(content) {
@@ -241,6 +249,7 @@ impl Stream {
                         // stream, so no old picture passes for a current one.
                         self.close();
                         self.last = None;
+                        self.drawn = None;
                         self.regrown = Some(content);
                         let (pool, session, newest) = Self::start(d3d, &self.item, content)?;
                         (self.pool, self.session, self.newest, self.size) = (pool, session, newest, content);
@@ -291,6 +300,18 @@ impl Drop for Stream {
     fn drop(&mut self) {
         self.close();
     }
+}
+
+/// When Windows drew `f`, or None when it does not say.
+fn drawn(f: &Direct3D11CaptureFrame) -> Option<Instant> {
+    let at = f.SystemRelativeTime().ok()?;
+    let (mut counter, mut frequency) = (0i64, 0i64);
+    // SAFETY: plain out-parameter calls.
+    unsafe {
+        QueryPerformanceCounter(&mut counter).ok()?;
+        QueryPerformanceFrequency(&mut frequency).ok()?;
+    }
+    Instant::now().checked_sub(frame::drawn_ago(at.Duration, counter, frequency))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -432,13 +453,19 @@ impl WinCapture {
         self.latest(hwnd)
     }
 
-    fn encode(&self, img: Bgra, owner: Option<TargetBinding>) -> Result<Frame, String> {
+    /// When the newest picture of the open stream `key` was drawn (`Stream::drawn`).
+    fn drawn(&self, key: isize) -> Option<Instant> {
+        self.streams.get(&key).and_then(|s| s.drawn)
+    }
+
+    fn encode(&self, img: Bgra, owner: Option<TargetBinding>, drawn: Option<Instant>) -> Result<Frame, String> {
         let img = frame::fit(img, frame::MAX_EDGE);
         Ok(Frame {
             jpeg: self.jpeg.encode(&img)?,
             width: img.width,
             height: img.height,
             owner,
+            drawn,
         })
     }
 }
@@ -494,7 +521,8 @@ impl Capture for WinCapture {
             let mut img = frame::crop(img, [rect[0] as f64, rect[1] as f64], plan.region)?;
             let hide = plan.hidden_after_grab(|| probe::password_manager_windows_for(plan.target_pid));
             black_out(&mut img.data, img.width, img.height, 4, plan.region, &hide);
-            return self.encode(img, None);
+            let drawn = self.drawn(-(display as isize));
+            return self.encode(img, None, drawn);
         };
         // Private mode: only the bound instance's own windows, each from its
         // own capture item. Anything missing fails closed.
@@ -571,7 +599,8 @@ impl Capture for WinCapture {
         let mut img = frame::composite_windows(plan.region, &wanted, &read);
         let hide = plan.hidden_after_grab(|| probe::password_manager_windows_for(plan.target_pid));
         black_out(&mut img.data, img.width, img.height, 4, plan.region, &hide);
-        self.encode(img, Some(target))
+        let drawn = hwnds.iter().filter_map(|h| self.drawn(*h)).max();
+        self.encode(img, Some(target), drawn)
     }
 
     fn password_manager_windows(&self) -> Vec<[f64; 4]> {

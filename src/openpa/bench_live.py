@@ -704,7 +704,7 @@ async def bench_live(args, cfg: Config) -> int:
         encoding="utf-8",
     )
     print(f"\nraw results: {out}")
-    if args.json:
+    if args.json and Path(args.json).resolve() != Path(out).resolve():
         shutil.copy(out, args.json)
     if tripped:
         print(f"\nFRAME GUARD TRIPPED: {tripped}. The bench stopped; nothing after that frame reached a model.")

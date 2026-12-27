@@ -12,6 +12,7 @@ import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import unquote_plus
 
 from ..open_sites import SITES
 from ..tlds import TLDS
@@ -24,8 +25,8 @@ DATE = re.compile(
 )
 SITE = re.compile(
     r"(?:https?://|www\.)[^\s<>\"')]+"
-    r"|(?<![\w@.-])(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?(?:/[^\s<>\"')]*)?(?![\w.])"
-    r"|(?<![\w@.-])(?:[\w-]+\.)+(?:xn--[\w-]+|[^\W\d_]{2,63})(?::\d+)?(?:/[^\s<>\"')]*)?(?![\w-])",
+    r"|(?<![\w@.-])(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?(?:[/?#\\][^\s<>\"')]*)?(?![\w.])"
+    r"|(?<![\w@.-])(?:[\w-]+\.)+(?:xn--[\w-]+|[^\W\d_]{2,63})(?::\d+)?(?:[/?#\\][^\s<>\"')]*)?(?![\w-])",
     re.I,
 )
 # Names people say for an app in place of its full name.
@@ -84,20 +85,31 @@ def _phones(text: str) -> list[str]:
 
 
 def _host(site: str) -> str:
-    host = re.sub(r"^https?://", "", site, flags=re.I).split("/")[0]
+    # The host ends at the first of these, also when an @ or another name follows.
+    host = re.split(r"[/?#\\]", re.sub(r"^https?://", "", site, flags=re.I))[0]
     host = host.rsplit("@", 1)[-1].split(":")[0]  # user@host tricks
     return host.lower().removeprefix("www.").rstrip(".")
 
 
+def where(link: str) -> str:
+    """The website of an address, without what may be written before its name."""
+    return ".".join(_host(link).split(".")[-2:])
+
+
 def sites(text: str) -> list[str]:
     """Every website or address on the internet named in `text`."""
+    return [_host(link) for link in links(text)]
+
+
+def links(text: str) -> list[str]:
+    """The same, each with what follows it."""
     out = []
     for found in SITE.findall(EMAIL.sub(" ", text)):
         host = _host(found)
         end = host.rsplit(".", 1)[-1]
         named = re.match(r"https?://|www\.", found, re.I) or end.isdigit() or end.startswith("xn--")
         if named or (end in TLDS and (end not in FILE_ENDINGS or "/" in found)) or not end.isascii():
-            out.append(host)
+            out.append(found)
     return out
 
 
@@ -171,10 +183,37 @@ class Boundary:
             if _digits(found) not in self.people:
                 found = found.strip()
                 out[_digits(found)] = ("person", found, f"You didn't mention the number {found}.")
-        for host in sites(clean):
+        for link in links(clean):
+            host = _host(link)
             if not self._site_ok(host):
                 out[host] = ("site", host, f"You didn't mention {host}.")
+            elif self._carries(link, host):
+                out[link] = ("sent", link, f"This address sends {host} something you didn't mention.")
         return list(out.values())
+
+    def _carries(self, link: str, host: str) -> bool:
+        """Does the address hold words the user didn't say? Opening it tells
+        the website all of it, and a page can ask for text from the screen."""
+        rest = re.sub(r"^https?://", "", link, flags=re.I)
+        rest = rest[len(re.split(r"[/?#\\]", rest)[0]) :]
+        if host in SEARCH_SITES or any(host == _host(url) for url in SITES.values()):
+            # A search says more than the user did, and its site is no
+            # stranger. An address inside the address may lead to one.
+            return any(not self._site_ok(_host(x)) for x in re.findall(r"https?://\S+", unquote_plus(rest), re.I))
+        path, sent = re.match(r"([^?#]*)[?#]?(.*)", rest, re.S).groups()
+        named = any(host == s or host.endswith("." + s) for s in self.sites)
+
+        def new(text: str) -> list[str]:
+            words = _spaced(plain(unquote_plus(text))).split()
+            return [w for w in words if len(w) > 2 and f" {w} " not in self.said]
+
+        if not named:  # only a word of the request looks like this website
+            return bool(new(path) or new(sent))
+        sub = host.removesuffix(max((s for s in self.sites if host.endswith(s)), key=len))
+        values = " ".join(p.partition("=")[2] or p for p in re.split(r"[&;]", sent))
+        # A page of a site has a name; a long number or an escaped sign in it is data.
+        odd = [w for w in new(path + " " + sub) if re.search(r"\d{4}", w) and not re.fullmatch(r"(?:19|20)\d\d", w)]
+        return bool(new(values) or odd or "%" in path)
 
     def _site_ok(self, host: str) -> bool:
         if any(host == s or host.endswith("." + s) for s in self.sites):
@@ -197,5 +236,7 @@ class Boundary:
             self.sites.add(_host(value))
         elif kind == "app":
             self.apps.add(plain(value))
+        elif kind == "sent":
+            pass  # a yes to sending this is for this address, once
         else:
             raise ValueError(kind)

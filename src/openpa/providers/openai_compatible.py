@@ -113,7 +113,11 @@ class OpenAICompatibleProvider:
         ):
             if ev.get("error"):  # some servers add an empty one to good events
                 err = ev["error"]
-                msg = str(err.get("message") or "") if isinstance(err, dict) else str(err)
+                msg = (
+                    str(err.get("message") or err.get("code") or err.get("type") or err)
+                    if isinstance(err, dict)
+                    else str(err)
+                )
                 # An error after HTTP 200 carries its status in the event (OpenRouter).
                 code = err.get("code") if isinstance(err, dict) else None
                 status = code if type(code) is int and 400 <= code <= 599 else None
@@ -149,12 +153,11 @@ def is_ollama(vendor: str, base_url: str) -> bool:
 
 
 def create(model: str, config, vendor: str = "openai-compatible") -> OpenAICompatibleProvider:
-    key_vendor = vendor if vendor in config.key_envs else "openai-compatible"
     base_url = config.base_url(vendor)
     think_off = is_ollama(vendor, base_url) and not config.ollama_think(model)
     return OpenAICompatibleProvider(
         model,
-        config.api_key(key_vendor),
+        config.api_key(vendor),  # never another server's key
         base_url,
         vendor=vendor,
         think_off=think_off,

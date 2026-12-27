@@ -17,6 +17,7 @@ the user's AI list (`routes:`), never with a rule that picks a company.
 from __future__ import annotations
 
 import json
+import re
 from functools import lru_cache
 
 FREE_SPEC = "openrouter:free"
@@ -47,6 +48,10 @@ VISION_HINTS = (
     "-vl",
     "vision",
 )
+
+
+# The two smallest gemma3 sizes read no pictures.
+TEXT_ONLY = re.compile(r"gemma3:(?:1b|270m)(?!\w)")
 
 
 @lru_cache(maxsize=1)
