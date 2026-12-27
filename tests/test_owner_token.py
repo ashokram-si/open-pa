@@ -261,7 +261,7 @@ def test_a_missing_or_broken_token_on_stdin_starts_no_brain(line, monkeypatch, c
     assert "owner token" in capsys.readouterr().err
 
 
-def test_a_brain_started_with_the_token_on_stdin_serves_only_its_owner(tmp_path):
+def test_a_brain_started_with_the_token_on_stdin_serves_only_its_owner():
     """The real `serve`: the token is in no environment and no argument, and
     the brain still stops when its stdin closes."""
     import socket
@@ -269,11 +269,12 @@ def test_a_brain_started_with_the_token_on_stdin_serves_only_its_owner(tmp_path)
 
     import websockets
 
+    home = socket_dir()  # short: the control socket lives in it
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
     env = {k: v for k, v in os.environ.items() if not k.endswith("_API_KEY")}
-    env |= {"HOME": str(tmp_path), "USERPROFILE": str(tmp_path), "OPENPA_EXIT_WITH_APP": "1"}
+    env |= {"HOME": home.name, "USERPROFILE": home.name, "OPENPA_EXIT_WITH_APP": "1"}
     argv = ["serve", "--host", "127.0.0.1", "--port", str(port), "--provider", "fake:demo", "--owner-token-stdin"]
     brain = subprocess.Popen(
         [sys.executable, "-m", "openpa.cli", *argv], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env, text=True
@@ -303,3 +304,4 @@ def test_a_brain_started_with_the_token_on_stdin_serves_only_its_owner(tmp_path)
         brain.kill()
         brain.stdout.close()
         brain.wait()
+        home.cleanup()
