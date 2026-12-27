@@ -34,6 +34,9 @@ class Listed(App):
 
     async def look(self):
         await super().look()
+        await self.list()
+
+    async def list(self):
         self.tables += 1
         await self.send("ax.elements", table=f"t{self.tables}", frame_seq=self.seq, frame=[128, 96],
                         elements=[{"n": i + 1, **e} for i, e in enumerate(self.els)])  # fmt: skip
@@ -80,7 +83,8 @@ def test_a_yes_for_one_person_is_none_for_another(monkeypatch, tmp_path):
             nonlocal first
             if first:  # the address changes while the question is open
                 first = False
-                await mail(a, "eve@example.com")
+                a.els = [{**e, "value": "eve@example.com"} if e["title"] == "To:" else e for e in a.els]
+                await a.list()  # the picture is as it was
                 await a.answer(c)
                 return True
             await a.answer(c, False)
