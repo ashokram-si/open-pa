@@ -1443,3 +1443,34 @@ def test_open_a_new_safari_tab_reaches_a_dry_run_action_on_fixture_app(codex):
         f"\nDONE CHECK: {len(cmds)} dry-run command(s) {[c['line'] for c in cmds]}, "
         f"{len(safety)} safety check(s) allow, final state {final['state']}"
     )
+
+
+@pytest.mark.parametrize("path, expected", [(None, "missing"), ("trusted.exe", "chatgpt")])
+def test_model_picker_uses_brain_discovery(monkeypatch, capsys, tmp_path, path, expected):
+    from freefall.cli import main
+
+    seen = []
+    monkeypatch.setattr(chatgpt, "find_codex", lambda cfg: path)
+    monkeypatch.setattr(chatgpt, "login_status", lambda exe: seen.append(exe) or "chatgpt")
+    config = tmp_path / "empty.toml"
+    config.write_text("")
+    assert main(["models", "--config", str(config), "--provider", "chatgpt", "--login-status", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == expected
+    assert seen == ([path] if path else [])
+
+
+def test_model_choices_keep_visible_models_with_image_input_and_the_default():
+    listing = {
+        "data": [
+            {"id": "a", "model": "gpt-a", "displayName": "GPT-A", "inputModalities": ["text", "image"], "isDefault": True},
+            {"id": "b", "model": "gpt-b", "displayName": "GPT-B", "inputModalities": ["text"], "hidden": False},
+            {"id": "h", "model": "gpt-hidden", "displayName": "Hidden", "inputModalities": ["image"], "hidden": True},
+            {"displayName": "no id"},
+            "junk",
+        ]
+    }
+    assert chatgpt.model_choices(listing) == [
+        {"id": "gpt-a", "name": "GPT-A", "vision": True, "default": True},
+        {"id": "gpt-b", "name": "GPT-B", "vision": False, "default": False},
+    ]
+    assert chatgpt.model_choices({"data": "nope"}) == [] and chatgpt.model_choices(None) == []
