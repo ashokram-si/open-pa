@@ -10,7 +10,7 @@ A request to the computer starts like one and is about the computer:
   screen"), or with just "it", "this" or "that" as its object ("Pause it,
   please"), so "Can you open this jar?" or "Turn the oven down" is ignored;
 - a polite cue before either ("Can you archive this?"), or the wake word
-  ("openpa, what is this");
+  ("Open PA, what is this");
 - a question about something on the computer ("What's on my calendar
   tomorrow?").
 
@@ -40,6 +40,8 @@ from __future__ import annotations
 
 import re
 
+from ..wake import one_word
+
 REQUEST = 0.85
 WAKE = REQUEST
 QUESTION = 0.65
@@ -47,10 +49,11 @@ UNSURE = 0.3
 TO_A_PERSON = 0.2
 NAMED_PERSON = 0.1
 
-# The product's name: "openpa, what is this", "hey openpa, open my mail".
+# The product's name, as wake.one_word writes it: "Open PA, what is this",
+# "hey Open PA, open my mail".
 WAKE_WORDS = frozenset({"openpa"})
 
-# Greetings before the wake word ("hola openpa, pon música").
+# Greetings before the wake word ("hola Open PA, pon música").
 GREETINGS = frozenset("there hello hola ehi ciao hallo oi ola salut bonjour привет".split())
 
 # Said before a request without changing it ("okay, so open the page").
@@ -272,7 +275,7 @@ def _imperative(words: list[str]) -> float:
 def _sentence(words: list[str]) -> float:
     n = len(words)
     # The wake word said to the computer: first or after a greeting, then a
-    # comma or a request ("hey openpa, open my mail"); last, after a comma.
+    # comma or a request ("hey Open PA, open my mail"); last, after a comma.
     for i, w in enumerate(words[:4]):
         if w in WAKE_WORDS:
             after = words[i + 1] if i + 1 < n else ","
@@ -311,6 +314,7 @@ def _sentence(words: list[str]) -> float:
 def addressed(text: str) -> float:
     """P(an English transcript is a request to the computer), from its form."""
     text = text.replace("\u2019", "'").replace("\u2018", "'")
+    text = one_word(text)
     best = None
     for s in _SENTENCE.findall(text):
         words = _WORD.findall(s.lower())

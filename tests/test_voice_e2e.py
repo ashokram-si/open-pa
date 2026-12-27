@@ -82,6 +82,9 @@ def test_noise_tags_are_not_a_request():
         "Stop, stop.",
         "please stop",
         "Open PA, stop.",
+        "OpenPA stop",
+        "Hey Open P.A., stop.",
+        "stop, Open PA",
         "stop it",
         "Cancel.",
         "never mind",
@@ -114,6 +117,8 @@ def test_stop_words(text):
     [
         "stop the timer",
         "open the stopwatch",
+        "open pages and stop",
+        "open pa",
         "type stop",
         "cancel my subscription",
         "para el correo",

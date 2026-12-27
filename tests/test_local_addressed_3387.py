@@ -115,7 +115,10 @@ def test_speech_to_a_person_is_ignored(text):
 @pytest.mark.parametrize(
     "text",
     [
+        "Open PA, what is this",
         "openpa, what is this",
+        "Hey Open P.A., what is this?",
+        "Open PA, open my mail.",
         "Okay, so open the downloads folder.",
         "Please open the browser",
         "Could you please archive this?",
@@ -123,8 +126,8 @@ def test_speech_to_a_person_is_ignored(text):
         "Look up the train times to Porto.",
         "Pause it, please.",
         "Reply with thank you.",
-        "Open the report, openpa.",
-        "Hola openpa, pon música",
+        "Open the report, Open PA.",
+        "Hola Open PA, pon música",
         "open gmail",
         "Stop.",  # a stop word only ends what runs
         "Open the find bar.",  # the speed benchmark's spoken requests

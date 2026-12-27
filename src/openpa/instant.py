@@ -39,6 +39,7 @@ from .platforms import resolve_platform
 from .commands import MAX_TYPE_CHARS, quote
 from .commands import MAX_OPEN_CHARS as MAX_LINK_CHARS
 from .open_links import instant_link, link_error
+from .wake import NAME
 
 REPEAT_WINDOW_S = 15.0
 NOTCH_PX = 120  # one scroll notch: 3 lines of 40 px in screenshot space
@@ -59,7 +60,7 @@ _OPEN_NAME = re.compile(r"^[\w .'&+~/-]+$")
 _CLIENT_FOLDERS = frozenset(
     "home|home folder|desktop|documents|downloads|pictures|music|movies|public|applications".split("|")
 )
-_POLITE = re.compile(r"^(?:please\s+|hey\s+openpa[,\s]+|openpa[,\s]+|can you\s+|could you\s+)+", re.I)
+_POLITE = re.compile(rf"^(?:please\s+|(?:hey\s+)?{NAME}[,\s]+|can you\s+|could you\s+)+", re.I)
 # For trailing words (also app, folder and key below), match only the last
 # separator and strip the rest. On a miss, \s+ retries at every space in a run.
 _PLEASE_SUFFIX = re.compile(r"\splease[.!]*$", re.I)
