@@ -9,17 +9,56 @@ and take a photo with your phone. **Stop at once if Open PA acts in a window you
 did not name.** Drive mode (the real mouse and keyboard) stays locked and is not
 part of this test.
 
-## Before the session (about 30 minutes, mostly waiting)
+## Before the session (one to two hours, mostly waiting)
 
-You need Windows 11, Rust, Node, Python 3.13, PowerShell 7 and your own free
-OpenRouter key.
+You need a PC with Windows 11, 15 GB free, and your own free OpenRouter key. You
+make the installer yourself, once. It comes from nowhere else: nothing is published yet.
 
-1. In the repository run `pwsh clients/app/packaging/build-windows.ps1 -HostPython python`.
-   It must end with `built (not published)` and a folder with an `.exe` and an `.msi`.
-2. Open `docs/windows-test.html` in Edge or Chrome. The page sends nothing.
-3. Look in Windows Security, App & browser control, Smart App Control, and write
-   down whether it is on. The app is not signed: with it on, Windows may block it.
-   **Do not turn it off for this test.** A block is a result too.
+1. **Open PowerShell.** Press the Windows key, type `powershell`, press Enter. Paste
+   each command below with a right click, then press Enter.
+2. **Get the building tools.** Say yes when Windows asks:
+
+   ```powershell
+   winget install Microsoft.PowerShell
+   winget install Git.Git
+   winget install Python.Python.3.13
+   winget install OpenJS.NodeJS.LTS
+   winget install Rustlang.Rustup
+   winget install Microsoft.VisualStudio.2022.Community
+   ```
+
+   Then start **Visual Studio Installer** from the Start menu, press **Modify**, tick
+   **Desktop development with C++** and press **Modify** again. This is the long wait.
+3. **Get Open PA.** Close PowerShell, open **PowerShell 7** from the Start menu and run:
+
+   ```powershell
+   cd $HOME
+   git clone https://github.com/ashokram-si/open-pa
+   cd open-pa
+   ```
+
+   If you were told to test another version, run `git switch` with its name now.
+4. **Check the PC.** This changes nothing:
+
+   ```powershell
+   pwsh clients/app/packaging/build-windows.ps1 -Check
+   ```
+
+   Each line says `[ok]` or `[MISSING]`, with how to get what is missing. Repeat
+   until it says "This PC has everything".
+5. **Make the installer.** The same command without `-Check`:
+
+   ```powershell
+   pwsh clients/app/packaging/build-windows.ps1
+   ```
+
+   It must end with `built (not signed, not published)` and a folder. In it are one
+   `.exe` and `SHA256SUMS`. If it stops, take a photo of the last lines.
+6. **Look at Smart App Control.** Open Windows Security, App & browser control, Smart
+   App Control, and write down On, Evaluation or Off. **Do not turn it off for this
+   test.** With it on, Windows may block Open PA, all of it or only speech. That is a
+   result too: write down what you see. [What to expect](../clients/app/README.md#smart-app-control)
+7. Open `docs/windows-test.html` in Edge or Chrome. The page sends nothing.
 
 ## Part 1: the 15 minutes that matter
 

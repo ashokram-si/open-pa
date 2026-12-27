@@ -88,7 +88,6 @@
   "bundle": {
     "active": true,
     "targets": [
-      "msi",
       "nsis"
     ],
     "icon": [
@@ -110,13 +109,12 @@
         "type": "downloadBootstrapper"
       },
       "nsis": {
-        "installMode": "currentUser"
-      },
-      "wix": {
-        "language": [
-          "en-US",
-          "nl-NL"
-        ]
+        "installMode": "currentUser",
+        "languages": [
+          "English",
+          "Dutch"
+        ],
+        "installerHooks": "../packaging/uninstall.nsh"
       }
     }
   }
