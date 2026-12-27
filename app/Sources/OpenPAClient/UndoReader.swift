@@ -111,6 +111,10 @@ struct UndoReader<Node: UndoNode> {
         var prepared: UndoPrepared
         /// Typing into a formatted text (nil for everything else).
         var insertion: UndoInsertion?
+        /// The new value the brain was told after the action.
+        var told: JSONValue?
+        /// Undo has put it back.
+        var undone = false
     }
 
     static var maxText: Int { 100_000 }
@@ -317,7 +321,12 @@ struct UndoReader<Node: UndoNode> {
         }
         guard c.prepared.restorable, let node = c.node, let before = c.before else { return nil }
         guard let v = read(node, c.kind) else { return "the control can't be read any more" }
-        return Self.same(v, before) ? nil : "the value changed meanwhile"
+        guard Self.same(v, before) else { return "the value changed meanwhile" }
+        // Formatted words selected since would be typed over, and can't be put back.
+        if c.prepared.facts?.rich == true, let i = c.insertion, node.undoSelection() != NSRange(location: i.at, length: 0) {
+            return "the cursor moved"
+        }
+        return nil
     }
 
     // MARK: - After
@@ -535,8 +544,10 @@ struct UndoReader<Node: UndoNode> {
                   name(n, info) == t.label else { return nil }
             return n
         }
+        // The control itself is still there, and this is another one like it.
+        if let known, known.undoInfo() != nil { return found.first { $0.undoSame(known) } }
         if found.count == 1 { return found[0] }
-        return known.flatMap { k in found.first { $0.undoSame(k) } }
+        return nil
     }
 
     // MARK: - Reading
