@@ -8,7 +8,9 @@ and Linux: help wanted) on the public repo. Fix the cause, then delete the line.
 
 from __future__ import annotations
 
+import os
 import sys
+import tempfile
 
 import pytest
 
@@ -23,6 +25,15 @@ __all__ = ["pytest_configure", "pytest_enter_pdb", "pytest_runtest_protocol", "p
 # event loops cannot use up the loopback ports (tests/loopback_pairs.py).
 if sys.platform == "win32":
     loopback_pairs.install()
+
+# Never the home folder of the person who runs the tests (OPA-mac-11): they may
+# use Open PA themselves. A run that brings a HOME of its own keeps it.
+if sys.platform != "win32":
+    import pwd
+
+    if os.path.realpath(os.path.expanduser("~")) == os.path.realpath(pwd.getpwuid(os.getuid()).pw_dir):
+        _home = tempfile.TemporaryDirectory(prefix="openpa-home-")
+        os.environ["HOME"] = _home.name
 
 ISSUE = "issue #63"
 
