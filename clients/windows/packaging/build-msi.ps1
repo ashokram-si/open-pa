@@ -56,9 +56,12 @@ Write-Host "1/4 client (release)"
 # start there. GitHub's runners and most PCs have it installed, so only the import check
 # below catches that.
 $CargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME ".cargo" }
-$PreviousRustFlags = $env:RUSTFLAGS
+$PreviousRustFlags = $env:CARGO_ENCODED_RUSTFLAGS
 try {
-  $env:RUSTFLAGS = "-C target-feature=+crt-static --remap-path-prefix=$Root=openpa --remap-path-prefix=$CargoHome=cargo"
+  # The encoded form is split only at 0x1f: RUSTFLAGS is split at spaces, also inside a path.
+  $env:CARGO_ENCODED_RUSTFLAGS = @(
+    "-Ctarget-feature=+crt-static", "--remap-path-prefix=$Root=openpa", "--remap-path-prefix=$CargoHome=cargo"
+  ) -join [string][char]0x1f
   # Cargo may put the release in a short CARGO_TARGET_DIR or a target-specific
   # subfolder. Only stage the executable this build reported.
   $Client = @(
@@ -69,7 +72,7 @@ try {
   )
   if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
 } finally {
-  $env:RUSTFLAGS = $PreviousRustFlags
+  $env:CARGO_ENCODED_RUSTFLAGS = $PreviousRustFlags
 }
 if ($Client.Count -ne 1) { throw "cargo did not report exactly one openpa-windows executable" }
 Copy-Item -LiteralPath $Client[0] -Destination (Join-Path $Stage "bin")
