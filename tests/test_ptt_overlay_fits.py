@@ -20,7 +20,7 @@ from openpa.config import Config
 from openpa.server import session as session_mod
 from openpa.server.session import OVERLAY_CHARS, Session
 
-VOICED = b"\x00\x10\x00\xf0" * 8000  # speech-like PCM16, not silence
+VOICED = b"\x00\x10\x00\xf0" * 8000 + bytes(4800)  # speech-like PCM16, then the voice stops
 LIMIT = 40  # app/Sources/OpenPACore/CompanionNotice.swift: limit
 
 

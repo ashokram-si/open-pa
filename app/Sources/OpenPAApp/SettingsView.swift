@@ -389,9 +389,9 @@ struct SettingsView: View {
                         Text("Voice stays on this Mac")
                         Text("Your speech is turned into text by a Whisper server on this Mac (\(BrainLaunch.Voice.localURL)), never sent to a cloud service. The text of your request still goes to the model you picked. Live mode stays off while this is on, because it streams your voice to its model. Set up the server once: the README section Voice that stays on your Mac.")
                             .font(T.callout).foregroundStyle(P.ink2)
-                        if let m = LocalSpeechModel.named(state.speechModel) {
-                            // The model wins over this switch, so off here does not mean Live can start.
-                            Text("\(m.name) is picked below, in Speech recognition. Live mode stays off while it is, even with this switch off.")
+                        if SpeechChoice.staysHere(state.speechModel) {
+                            // Off here does not mean Live can start, nor that the voice leaves.
+                            Text("Speech recognition below already keeps your voice on this Mac, also with this switch off.")
                                 .font(T.callout).foregroundStyle(P.ink2)
                         }
                     }
@@ -406,8 +406,7 @@ struct SettingsView: View {
                     .font(T.callout).foregroundStyle(P.ink2)
             }
             SpeechRecognitionSection(state: state)
-            // Only chooses an output voice: hidden while Open PA does not speak back.
-            if OpenPA.voiceOutput { spokenReplies }
+            spokenReplies
         }
         .onAppear { microphoneList = state.microphones.inputDevices() }
     }
@@ -421,19 +420,9 @@ struct SettingsView: View {
                         .font(T.callout).foregroundStyle(P.ink2)
                 }
             }
-            Picker("Voice engine", selection: $state.voiceEngine) {
-                Text("On this Mac").tag(SpeechSettings.Engine.system)
-                Text("OpenAI (cloud)").tag(SpeechSettings.Engine.openai)
-            }
-            .disabled(!state.voiceOn)
-            .onChange(of: state.voiceEngine) { _, _ in state.voiceName = "" }
             Picker("Voice", selection: $state.voiceName) {
-                Text("Default").tag("")
-                if state.voiceEngine == .system {
-                    ForEach(SystemSpeech.voices, id: \.id) { v in Text(v.name).tag(v.id) }
-                } else {
-                    ForEach(SpeechSettings.cloudVoices, id: \.self) { Text($0.capitalized).tag($0) }
-                }
+                Text("Matches the reply's language").tag("")
+                ForEach(SystemSpeech.voices, id: \.id) { v in Text(v.name).tag(v.id) }
             }
             .disabled(!state.voiceOn)
             HStack {
@@ -450,11 +439,7 @@ struct SettingsView: View {
                     .accessibilityHint("Speaks one sample line in the chosen voice. No microphone needed.")
             }
             .disabled(!state.voiceOn)
-            Text(state.voiceEngine == .system
-                 ? "Spoken on this Mac: no key, nothing leaves your computer. The talk keys or Esc stop it at once."
-                 : (KeychainStore.has(account: "OPENAI_API_KEY")
-                    ? "Each reply's text goes to OpenAI with your OpenAI key and plays as it streams. The talk keys or Esc stop it at once."
-                    : "Needs an OpenAI key (Settings > Models). Until then replies are spoken on this Mac."))
+            Text("Spoken by this Mac's own voices: no key, nothing leaves your computer. Short on purpose; the whole answer stays on screen. Passwords, keys and long codes are never read out. The talk keys or Esc stop it at once.")
                 .font(T.callout).foregroundStyle(P.ink2)
         }
     }

@@ -89,6 +89,28 @@ the brain then never sends it again.
 `needs_click` (a spoken yes was not enough), `changed` (files changed while the
 user was asked), `undo_busy`, `undo` and `demo`.
 
+## Speech
+
+An app can turn a push to talk into text itself (Open PA for Mac does) or send
+the sound. Its own text goes in `input.text.append` with `spoken: true`, and
+with `confidence` (0 to 1, the least sure word), `clipped` (the recording was
+cut) and `pointer` (where it was as the keys came up). A recording goes as
+audio frames, then `input.audio.end` with the same `pointer` and `clipped`.
+The brain treats both the same way.
+
+A client that advertises `speech.heard` in `session.create` gets that event
+for each push to talk. `run`: the task starts, and the text can be shown.
+`cut` (the sentence stops in the middle) and `unsure` (a word the recognizer
+was not sure of, or one that only sounds like an undo): nothing runs until the
+user edits or confirms the text. A client without it gets an `error` that asks
+to say it again. "Stop" is never questioned.
+
+`input.text.append` with `corrects: true` replaces the last spoken request: the
+brain stops the task it started, if that still runs, and does the new one.
+
+An empty audio frame on the audio channel only says that the user began to
+talk, so the brain can get its model ready. It carries no sound.
+
 ## Saved routines
 
 A client that owns local routines advertises `routines` in `session.create`.

@@ -54,11 +54,11 @@ public struct SessionConfig {
     public var sendsMicrophone = true
     /// Spoken `say` lines (Settings > Voice). nil = silent (openpa-client default).
     public var speech: SpeechSettings?
-    /// The OpenAI key for the optional cloud voice, read only when it is picked.
-    public var speechKey: () -> String? = { nil }
     /// Push to talk's last speech path (OnDeviceSpeech.swift): nil = none
     /// (openpa-client). The app passes Apple's on-device recognizer.
     public var onDeviceSpeech: OnDeviceRecognizer?
+    /// The user picked speech on this Mac: using it is not news.
+    public var onDeviceIsChosen = false
     /// The language Apple's on-device speech listens for.
     public var speechLocale: Locale = .current
     /// Install the listen-only takeover tap. Drive always installs it; only
@@ -106,6 +106,7 @@ public struct SessionEvents {
     public var frame: (CapturedFrame) -> Void = { _ in }
     public var liveState: (LiveState) -> Void = { _ in }
     public var liveTranscript: (LiveTranscript) -> Void = { _ in }
+    public var heard: (SpeechHeard) -> Void = { _ in }
     public var liveActivity: (LiveActivity) -> Void = { _ in }
     public var axQuery: (AXQuery, Int, Double) -> Void = { _, _, _ in }  // (query, elements, ms)
     /// A point or ink line was shown on the overlay.
@@ -126,10 +127,10 @@ public final class ClientSession {
     public var confirmCountdown: Double
     /// Live voice playback, copied from `config` so turning spoken replies off
     /// in Settings silences the session that is already open.
-    /// Always false while `OpenPA.voiceOutput` is off: Live replies in text.
+    /// Always false while `OpenPA.liveVoiceOutput` is off: Live replies in text.
     public var speakLive: Bool {
         didSet {
-            if !OpenPA.voiceOutput { speakLive = false; return }  // never touches the lazy player
+            if !OpenPA.liveVoiceOutput { speakLive = false; return }  // never touches the lazy player
             if oldValue, !speakLive { voice?.flush() }
         }
     }
@@ -203,8 +204,8 @@ public final class ClientSession {
     /// held, or Live on). The app owns the microphone, so it answers; nil
     /// counts Live alone. Read on the main thread, where brain events land.
     public var microphoneOpen: (() -> Bool)?
-    /// Live voice playback; nil, and never made, while `OpenPA.voiceOutput` is off.
-    lazy var voice: VoicePlayer? = OpenPA.voiceOutput ? VoicePlayer() : nil
+    /// Live voice playback; nil, and never made, while `OpenPA.liveVoiceOutput` is off.
+    lazy var voice: VoicePlayer? = OpenPA.liveVoiceOutput ? VoicePlayer() : nil
     var lastState: ClientState?
     var lastFocus: (role: String, title: String, context: String)?
     var lastFocusAfter: String?  // the last command run when `lastFocus` was read
@@ -290,7 +291,7 @@ public final class ClientSession {
     public init(config: SessionConfig, overlay: OverlayController? = nil) {
         self.config = config
         confirmCountdown = config.confirmCountdown
-        speakLive = OpenPA.voiceOutput && config.speakLive
+        speakLive = OpenPA.liveVoiceOutput && config.speakLive
         self.overlay = overlay
         executor = Executor(mode: config.mode, targetApp: config.targetApp, clock: clock)
         executor.restrictClicksToTarget = config.captureMode.restrictsClicks(targetApp: config.targetApp)
@@ -317,17 +318,13 @@ public final class ClientSession {
             return self.capturer?.bound
         }
         simulation.targetBrowser = browser
-        if OpenPA.voiceOutput, let s = config.speech { setSpeech(s, key: config.speechKey) }
+        if let s = config.speech { setSpeech(s) }
     }
 
     /// Swap the voice (Settings > Voice changed): stops the old one first.
-    /// Makes no speaker, and reads no key, while `OpenPA.voiceOutput` is off.
-    public func setSpeech(_ settings: SpeechSettings?, key: () -> String?) {
+    public func setSpeech(_ settings: SpeechSettings?) {
         speaker?.stop()
-        speaker = OpenPA.voiceOutput ? settings.flatMap { Speech.make($0, openAIKey: key) } : nil
-        if let cloud = speaker as? OpenAISpeech {
-            cloud.onError = { [weak self] m in DispatchQueue.main.async { self?.events.log("\(m)") } }
-        }
+        speaker = settings.flatMap { Speech.make($0) }
     }
 
     /// Silence now (talk shortcut, Esc). Queued lines are dropped too.
@@ -347,6 +344,7 @@ public final class ClientSession {
         if overlay != nil {
             c.append("say.stream")  // the bubble shows a say line's words as they stream
             c.append("draw")
+            c.append("speech.heard")  // the app shows what it heard, to fix or confirm
             if config.drawingsVisible && config.captureMode == .screen && !config.isPrivate { c.append("draw.visible") }
         }
         return c
@@ -359,7 +357,7 @@ public final class ClientSession {
         connection.onOpen = { [weak self] in self?.opened() }
         connection.onEvent = { [weak self] in self?.handle($0) }
         connection.onMedia = { [weak self] m in
-            guard let self, self.mayTalk, m.kind == .voice, OpenPA.voiceOutput, self.speakLive, !self.stopped else { return }
+            guard let self, self.mayTalk, m.kind == .voice, OpenPA.liveVoiceOutput, self.speakLive, !self.stopped else { return }
             self.voice?.play(m.payload)
         }
         connection.onClose = { [weak self] why in
@@ -752,9 +750,26 @@ public final class ClientSession {
 
     /// `replay: true` (History's replay) asks the brain to start it as a
     /// model task: the title may be model text, so it is never remembered.
-    public func sendText(_ text: String, replay: Bool = false) {
+    /// `corrects`: the user fixed what push to talk heard.
+    public func sendText(_ text: String, replay: Bool = false, corrects: Bool = false) {
         resumeInput()
-        send(EventType.inputTextAppend, InputTextAppend(text: text, replay: replay ? true : nil))
+        send(EventType.inputTextAppend, InputTextAppend(text: text, replay: replay ? true : nil, corrects: corrects ? true : nil))
+    }
+
+    /// Push to talk this app turned into text itself: no audio is sent.
+    public func sendHeard(_ heard: Heard, _ release: PushToTalk.Release) {
+        resumeInput()
+        let p = release.pointer
+        send(EventType.inputTextAppend,
+             InputTextAppend(text: heard.text, spoken: true, confidence: heard.confidence.map { min(1, max(0, $0)) },
+                             clipped: release.clipped ? true : nil,
+                             pointer: .init(x: Double(p.x).rounded(), y: Double(p.y).rounded())))
+    }
+
+    /// The user is talking: the brain may get the model ready. An audio frame with nothing in it.
+    public func talkStarted() {
+        guard mayTalk else { return }
+        connection.send(media: MediaFrame(kind: .pcm16, ts: clock.now(), seq: 0, payload: Data()))
     }
 
     public func sendAudio(_ chunk: Data, seq: UInt32) {
@@ -814,7 +829,7 @@ public final class ClientSession {
         // The answer to the open question, not a new task.
         if overlay?.model.hearConfirm(text) == true { return }
         events.log("push to talk: transcribed with Apple's on-device speech (\(e.message))")
-        if saidOnDeviceNotice {
+        if saidOnDeviceNotice || config.onDeviceIsChosen {
             overlay?.model.transcript(text)
         } else {
             saidOnDeviceNotice = true
@@ -832,10 +847,17 @@ public final class ClientSession {
     /// Push to talk released. Carries the pointer at that moment, so a spoken
     /// "click" (an instant command) lands where the user points. Typed text
     /// carries none: the pointer is then on the popover, not on the app.
-    public func endAudio() {
+    /// `release`: when and how the keys came up, if that was before now.
+    public func endAudio(_ release: PushToTalk.Release? = nil) {
         talk.end()
-        let p = Displays.pointer
-        send(EventType.inputAudioEnd, ["pointer": ClientState.Point(x: Double(p.x).rounded(), y: Double(p.y).rounded())])
+        let p = release?.pointer ?? Displays.pointer
+        let pointer = ClientState.Point(x: Double(p.x).rounded(), y: Double(p.y).rounded())
+        send(EventType.inputAudioEnd, AudioEnd(pointer: pointer, clipped: release?.clipped == true ? true : nil))
+    }
+
+    struct AudioEnd: Codable {
+        var pointer: ClientState.Point
+        var clipped: Bool?
     }
 
     public func taskAction(_ type: String, id: String) { send(type, ["task_id": id]) }
@@ -1305,6 +1327,11 @@ public final class ClientSession {
                 if t.role == "user" { overlay?.model.transcript(t.text) } else { overlay?.model.say(t.text) }
                 events.liveTranscript(t)
             }
+        case EventType.speechHeard:
+            if let h = try? env.payload(SpeechHeard.self) {
+                if h.status == .run { overlay?.model.transcript(h.text) }
+                events.heard(h)
+            }
         case EventType.liveActivity:
             if let a = try? env.payload(LiveActivity.self) {
                 if a.interrupted == true { voice?.flush() }
@@ -1479,11 +1506,11 @@ public final class ClientSession {
                            clip: inkClip(m)))
     }
 
-    /// A `say` line: the bubble. Spoken too only with `OpenPA.voiceOutput`
-    /// on, and never while Live is talking itself.
+    /// A `say` line: the bubble, and out loud when Settings > Voice says so.
+    /// Never while the user talks, or while Live is on.
     func say(_ text: String) {
         overlay?.model.say(text)
-        if OpenPA.voiceOutput, live == nil, !stopped { speaker?.speak(text) }
+        if live == nil, !stopped, microphoneOpen?() != true, let speaker, let said = SpokenText.make(text) { speaker.speak(said) }
         events.say(text)
     }
 
