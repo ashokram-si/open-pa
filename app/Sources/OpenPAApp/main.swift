@@ -34,6 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     /// Built-in updates (design: src/openpa/update.py): nothing is asked until the user clicks
     /// "Check for Updates…" or turns on the daily check.
     var updates: UpdateController?
+    var newVersions: NewVersionWatch?
     let updateItem = NSMenuItem(title: "Check for Updates…", action: nil, keyEquivalent: "")
 
     /// An accessory app shows no menu bar, but AppKit still finds the editing shortcuts
@@ -80,6 +81,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         updates = u
         installMenu()
         u.start()
+        newVersions = NewVersionWatch(state: state, current: u.current) { [weak u] in u?.runner() }
+        newVersions?.start()
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = StatusIcon.image(running: false)
         item.button?.target = self

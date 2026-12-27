@@ -130,6 +130,8 @@ export const emptyOverlay: OverlayModel = {
 
 export interface Settings {
   never_touch: string[]
+  tell_new_version: boolean
+  version_seen: string
   language: '' | 'en' | 'nl'
   onboarded: boolean
   onboarding_step: string
@@ -146,6 +148,9 @@ export interface Settings {
   private_app: string
   drive_consent: boolean
 }
+
+/** A newer version and the address of its page. */
+export interface NewVersion { version: string; url: string }
 
 export type HotkeySupport = { state: 'global' } | { state: 'failed'; detail: string }
 

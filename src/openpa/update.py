@@ -5,6 +5,9 @@ release and no signing key yet, so `check` and `download` answer without any
 request, and `_open` refuses one. Only the fake GitHub on this machine that the
 tests use still works. New versions come from the project's own page.
 
+`openpa update notice` (new_version.py) is something else: it only says that a
+newer version is there. It works in this version, after the user's yes.
+
 The rest describes it switched on. Nothing here runs on its own. The app (or `openpa update ...`) calls it only
 after the user asked: "Check for Updates..." or the opt-in daily check.
 
@@ -171,11 +174,14 @@ def _tls_context() -> ssl.SSLContext:
         return ssl.create_default_context()
 
 
-def _open(feed: Feed, url: str, accept: str, timeout: float):
-    """GET `url`, following redirects only to allowed hosts. Returns (conn, response)."""
-    if switched_off(feed):
+def _open(feed: Feed, url: str, accept: str, timeout: float, notice: bool = False):
+    """GET `url`, following redirects only to allowed hosts. Returns (conn, response).
+
+    `notice`: the one request of new_version.py, which the switched-off updater
+    does not stop. Only the public list of releases, and no redirect."""
+    if switched_off(feed) and not (notice and url == feed.releases_api):
         raise UpdateError(UPDATES_OFF)
-    for _ in range(MAX_REDIRECTS + 1):
+    for _ in range(1 if notice else MAX_REDIRECTS + 1):
         feed.check_url(url)
         parts = urlsplit(url)
         if parts.scheme == "https":
@@ -221,8 +227,15 @@ def _network_words(exc: BaseException) -> str:
     return "Could not reach GitHub. Check your connection and try again."
 
 
-def fetch(feed: Feed, url: str, cap: int, accept: str = "application/octet-stream", timeout: float = TIMEOUT) -> bytes:
-    conn, resp = _open(feed, url, accept, timeout)
+def fetch(
+    feed: Feed,
+    url: str,
+    cap: int,
+    accept: str = "application/octet-stream",
+    timeout: float = TIMEOUT,
+    notice: bool = False,
+) -> bytes:
+    conn, resp = _open(feed, url, accept, timeout, notice)
     try:
         out = bytearray()
         while True:
@@ -563,7 +576,12 @@ def cmd_update(args) -> int:
     as_json = getattr(args, "json", False)
     current = args.current or _own_version()
     try:
-        if args.update_cmd == "check":
+        if args.update_cmd == "notice":
+            from .config import load_config
+            from .new_version import look
+
+            out = look(current, load_config().data_dir)
+        elif args.update_cmd == "check":
             out = check(current, args.platform)
         else:
             report = None
@@ -598,6 +616,10 @@ def cmd_update(args) -> int:
 
 
 def _sentence(out: dict) -> str:
+    if "url" in out:
+        return f"Open PA {out['version']} is there (you have {out['current']}). Its page: {out['url']}"
+    if out["status"] in ("up_to_date", "not_known"):
+        return "No newer version is known." if out["status"] == "not_known" else "You have the newest version."
     if out["status"] == "downloaded":
         return f"Open PA {out['version']} downloaded and verified: {out['path']}"
     return f"Open PA {out['version']} is available (you have {out['current']}). Notes: {out['notes_url']}"
@@ -613,6 +635,7 @@ def add_parser(sub) -> None:
     u = sub.add_parser("update", help="check GitHub for a signed newer release, or download and verify it")
     usub = u.add_subparsers(dest="update_cmd", required=True)
     for name, text in (
+        ("notice", "say whether a newer version is there and where its page is (at most one GET a day)"),
         ("check", "say whether a verified newer release exists (one GET)"),
         ("download", "download the installer and verify it; prints its path"),
     ):

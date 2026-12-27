@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../src/App.vue'
 import type { Api } from '../src/api'
 import HistoryView from '../src/components/HistoryView.vue'
+import NewVersion from '../src/components/NewVersion.vue'
 import OnboardingView from '../src/components/OnboardingView.vue'
 import SettingsView from '../src/components/SettingsView.vue'
 import ShareView from '../src/components/ShareView.vue'
@@ -203,6 +204,27 @@ describe('SettingsView', () => {
     expect(api.settingsSet).toHaveBeenCalledWith({ never_touch: ['Mail', 'Bank'] })
     await w.get('[aria-label="Remove Mail from the list"]').trigger('click')
     expect(api.settingsSet).toHaveBeenLastCalledWith({ never_touch: [] })
+  })
+
+  it('a new version: off by default, then one line with the address and Later', async () => {
+    const { api, w } = mountIt()
+    expect(w.get<HTMLInputElement>('[data-testid="tell-version"]').element.checked).toBe(false)
+    await w.get('[data-testid="tell-version"]').setValue(true)
+    expect(api.settingsSet).toHaveBeenCalledWith({ tell_new_version: true })
+
+    const found = { version: '0.4.0', url: 'https://github.com/ashokram-si/open-pa/releases/tag/v0.4.0' }
+    const { api: line } = mockApi({ newVersion: vi.fn(async () => found) })
+    const n = mount(NewVersion, { props: { api: line, on: false } })
+    await flushPromises()
+    expect(line.newVersion).not.toHaveBeenCalled()
+    await n.setProps({ on: true })
+    await flushPromises()
+    expect(n.get('[data-testid="new-version"]').text()).toContain('github.com/ashokram-si/open-pa/releases/tag/v0.4.0')
+    expect(n.find('a').exists()).toBe(false)
+    await n.get('[data-testid="version-later"]').trigger('click')
+    expect(line.settingsSet).toHaveBeenCalledWith({ version_seen: '0.4.0' })
+    expect(n.find('[data-testid="new-version"]').exists()).toBe(false)
+    n.unmount()
   })
 
   it('a refused setting shows the reason', async () => {

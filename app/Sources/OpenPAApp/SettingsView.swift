@@ -378,6 +378,13 @@ struct SettingsView: View {
                 launchNote = state.loginItem.note
             }))
             if let launchNote { Text(launchNote).font(T.callout).foregroundStyle(P.ink2) }
+            Toggle(isOn: $state.tellNewVersion) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Tell me when there is a new version")
+                    Text("Asks GitHub at most once a day for the public list of versions. It says nothing about you. You only get a link: nothing downloads or installs itself.")
+                        .font(T.callout).foregroundStyle(P.ink2)
+                }
+            }
             if UpdateCheck.enabled() {
                 Toggle(isOn: $state.updateDaily) {
                     VStack(alignment: .leading, spacing: 2) {

@@ -3,7 +3,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import type {
-  AiView, AppEntry, AppError, Boot, BrainStatus, HistoryEntry, KeyAnswer, NotesAnswer, OnboardingView, OverlayModel,
+  AiView, AppEntry, AppError, Boot, BrainStatus, HistoryEntry, KeyAnswer, NewVersion, NotesAnswer, OnboardingView, OverlayModel,
   PermissionRow, ReceiptAction, ReceiptsModel, SettingsView, SpeechProgress, SpeechStatus, TaskInfo,
 } from './types'
 
@@ -51,6 +51,8 @@ export const api = {
   historyClear: () => invoke<void>('history_clear'),
   notes: (action: 'list' | 'add' | 'remove', appName?: string, note?: string) =>
     invoke<NotesAnswer>('notes', { action, appName: appName ?? null, note: note ?? null }),
+  /** Null unless the user asked to be told and there is one. */
+  newVersion: () => invoke<NewVersion | null>('new_version'),
   permissionsCheck: () => invoke<PermissionRow[]>('permissions_check'),
   onboarding: (action: 'state' | 'next' | 'back' | 'skip' | 'restart') => invoke<OnboardingView>('onboarding', { action }),
   onSpeech: (f: (p: SpeechProgress) => void): Promise<UnlistenFn> =>

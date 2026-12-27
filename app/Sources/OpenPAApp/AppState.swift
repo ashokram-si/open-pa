@@ -357,6 +357,22 @@ final class AppState: ObservableObject {
     /// Off by default: until it is on, or the user clicks "Check for Updates...",
     /// Open PA makes no update request. It only tells; it never downloads by itself.
     @Published var updateDaily: Bool { didSet { defaults.set(updateDaily, forKey: "updateDailyCheck") } }
+    /// Settings > Startup: say when there is a new version. Off until the user
+    /// turns it on (NewVersionWatch); then only a link is shown.
+    @Published var tellNewVersion: Bool {
+        didSet {
+            defaults.set(tellNewVersion, forKey: "tellNewVersion")
+            tellNewVersionChanged()
+        }
+    }
+    @Published var newVersion: NewVersion?
+    var tellNewVersionChanged: () -> Void = {}
+    /// The version the user put away with Later.
+    var newVersionSeen: String? { defaults.string(forKey: "newVersionSeen") }
+    func newVersionLater() {
+        defaults.set(newVersion?.version, forKey: "newVersionSeen")
+        newVersion = nil
+    }
     /// Set by the update controller: one line in the popover when the daily check found a release.
     @Published var updateNote: String?
     /// Told after each brain start (updates: two failures in a row offer the previous version).
@@ -699,6 +715,7 @@ final class AppState: ObservableObject {
         liveProvider = LiveProviders.forApp(d.string(forKey: "liveProvider"))
         autoStartBrain = d.object(forKey: "autoStartBrain") as? Bool ?? true
         updateDaily = d.bool(forKey: "updateDailyCheck")  // off unless turned on
+        tellNewVersion = d.bool(forKey: "tellNewVersion")  // off unless turned on
         voiceLocal = d.bool(forKey: "voiceLocal")
         voiceLanguage = d.string(forKey: "voiceLanguage") ?? ""
         // Answers are written on screen; speaking them is opt-in (off until turned on).

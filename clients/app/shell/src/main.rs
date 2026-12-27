@@ -695,6 +695,7 @@ fn main() {
             extra::history_list,
             extra::history_clear,
             extra::notes,
+            extra::new_version,
             extra::permissions_check,
             extra::onboarding,
             extra::fit_popover,

@@ -4,6 +4,7 @@ import { api as realApi, asAppError, type Api } from './api'
 import icon from './assets/icon.png'
 import BrainLine from './components/BrainLine.vue'
 import HistoryView from './components/HistoryView.vue'
+import NewVersion from './components/NewVersion.vue'
 import ModeSwitch from './components/ModeSwitch.vue'
 import AiNext from './components/AiNext.vue'
 import OnboardingView from './components/OnboardingView.vue'
@@ -380,6 +381,7 @@ onBeforeUnmount(() => {
         </button>
       </form>
       <p v-if="listening && silent" class="error" role="status" data-testid="silent">{{ t('voice.silent') }}</p>
+      <NewVersion :api="props.api" :on="view?.settings.tell_new_version ?? false" />
 
       <OnboardingView
         v-if="onboarding && view"

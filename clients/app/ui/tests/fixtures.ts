@@ -3,7 +3,7 @@ import type { Api } from '../src/api'
 import { emptyReceipts, type AiRoute, type AiView, type Settings, type SettingsView } from '../src/types'
 
 export const settings = (over: Partial<Settings> = {}): Settings => ({
-  never_touch: [],
+  never_touch: [], tell_new_version: false, version_seen: '',
   language: '', onboarded: true, onboarding_step: 'agent', default_mode: 'dry-run',
   talk_shortcut: 'ctrl+space', voice_on: false, voice_rate: 0.5, stt: '', stt_language: '', auto_start_brain: true,
   launch_at_login: false, consent_given: true, private_app: '', drive_consent: false, mic_device: '', ...over,
@@ -64,6 +64,7 @@ export function mockApi(over: Record<string, unknown> = {}) {
     acceptConsent: vi.fn(async () => view()),
     fitPopover: vi.fn(async () => {}),
     hidePopover: vi.fn(async () => {}),
+    newVersion: vi.fn(async () => null),
     listMics: vi.fn(async () => ['Microphone Array', 'Headset Mic']),
     micLevel: vi.fn(async () => 0.4),
     onSummon: vi.fn(async () => () => {}),

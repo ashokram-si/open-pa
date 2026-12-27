@@ -54,6 +54,10 @@ def test_every_host_in_the_code_is_in_the_list():
 
 def test_the_update_hosts_are_listed_and_off():
     listed = (ROOT / "docs/network.md").read_text(encoding="utf-8")
+    # Only the notice of a new version asks anything, one host, after a yes.
+    (notice,) = [line for line in listed.splitlines() if "`api.github.com`" in line]
+    assert "Off until you say yes" in notice and "one request a day" in notice
+    assert not any(f"`{h}`" in notice for h in update.GITHUB_HOSTS - {"api.github.com"})
     assert all(f"`{h}`" in listed for h in update.GITHUB_HOSTS)
     assert update.UPDATES_ENABLED is False
 

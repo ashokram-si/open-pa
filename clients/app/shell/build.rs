@@ -36,6 +36,7 @@ fn main() {
         "history_list",
         "history_clear",
         "notes",
+        "new_version",
         "permissions_check",
         "onboarding",
         "fit_popover",

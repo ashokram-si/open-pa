@@ -31,7 +31,8 @@ steps for that first run are in [docs/windows-test.md](../../docs/windows-test.m
 - Apps it never touches: password managers, Open PA itself and the apps you add in
   Settings, Privacy. It refuses every action in them where it would act, their
   windows are black in the picture and their controls are not listed.
-- There is no updater.
+- There is no updater. If the user turns it on in Settings, the brain asks GitHub
+  once a day at most whether there is a new version. The app shows the address.
 
 ## Smart App Control
 

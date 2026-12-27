@@ -26,6 +26,14 @@ About 5 minutes. In Settings, Privacy, add Notes to the list and open a note.
 5. Do steps 1 and 3 with Keychain Access, which was never added. The same happens.
 6. Take Notes off the list. Step 1 works again.
 
+### A new version
+
+Only after the first release. Turn on **Tell me when there is a new version** in Settings, Startup, in an older version.
+
+1. Within a minute the menu shows one line with a link. The link opens that release on GitHub in your browser. Nothing is downloaded.
+2. Press **Later**, quit and open it again. The line stays away.
+3. Without the setting, a network monitor shows no connection to GitHub all day.
+
 ### Permissions after an update
 
 About 15 minutes. You need two versions of the app, built with `make dmg`, the second one after any small change.
