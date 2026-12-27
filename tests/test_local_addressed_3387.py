@@ -11,8 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from freefall.decide.base import addressed_to_agent
-from freefall.decide.local import LocalDecider
+from openpa.decide.base import addressed_to_agent
+from openpa.decide.local import LocalDecider
 
 SET = json.loads((Path(__file__).parent / "fixtures" / "voice" / "addressed_set.json").read_text())
 FINAL = 0.5  # VoicePipeline._final: a final transcript at or above it starts a task
@@ -103,7 +103,7 @@ def test_the_issue_table(text, accepted):
         "Like I said we need to leave by six",
         "can you pause it, maya",  # a name in lowercase
         "Ольга, close the window",  # a name in another script
-        "Freefall is my favorite ride at the fair",  # the name, not said to it
+        "Open PA is my favorite ride at the fair",  # the name, not said to it
         "Kannst du mir bitte das Salz geben?",  # "please" alone asks nothing
         "Abra, use teleport!",  # a name, though "abra" is Portuguese for open
     ],
@@ -115,7 +115,7 @@ def test_speech_to_a_person_is_ignored(text):
 @pytest.mark.parametrize(
     "text",
     [
-        "freefall, what is this",
+        "openpa, what is this",
         "Okay, so open the downloads folder.",
         "Please open the browser",
         "Could you please archive this?",
@@ -123,8 +123,8 @@ def test_speech_to_a_person_is_ignored(text):
         "Look up the train times to Porto.",
         "Pause it, please.",
         "Reply with thank you.",
-        "Open the report, freefall.",
-        "Hola freefall, pon música",
+        "Open the report, openpa.",
+        "Hola openpa, pon música",
         "open gmail",
         "Stop.",  # a stop word only ends what runs
         "Open the find bar.",  # the speed benchmark's spoken requests

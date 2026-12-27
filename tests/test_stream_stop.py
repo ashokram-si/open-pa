@@ -16,9 +16,9 @@ import time
 import httpx
 import pytest
 
-from freefall.providers import _http
-from freefall.providers.fake import FakeProvider
-from freefall.providers.openai_compatible import OpenAICompatibleProvider
+from openpa.providers import _http
+from openpa.providers.fake import FakeProvider
+from openpa.providers.openai_compatible import OpenAICompatibleProvider
 from test_takeover_recovery import make
 
 SILENT_S = 30.0  # far longer than any of these tests may take

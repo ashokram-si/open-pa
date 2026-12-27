@@ -7,8 +7,8 @@ Every value here is synthetic and built at runtime. Public issue #3202.
 
 import pytest
 
-from freefall.providers.base import ProviderError
-from freefall.redact import MARK, error_text, redact
+from openpa.providers.base import ProviderError
+from openpa.redact import MARK, error_text, redact
 
 SECRET = "mysecret" + "key123456"
 LONG = "Zq7" + "x" * 20 + "9Lw"

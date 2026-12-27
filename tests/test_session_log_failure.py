@@ -5,8 +5,8 @@ from unittest.mock import patch
 
 import pytest
 
-from freefall.providers.fake import FakeProvider
-from freefall.telemetry import Telemetry, read_run
+from openpa.providers.fake import FakeProvider
+from openpa.telemetry import Telemetry, read_run
 from test_server import ack, client, send, until
 
 
@@ -14,7 +14,7 @@ from test_server import ack, client, send, until
 @pytest.mark.parametrize("operation", ["write", "flush"])
 def test_task_stops_if_its_first_log_event_fails(tmp_path, monkeypatch, text, instant, operation):
     provider = FakeProvider(script='done "ok"')
-    monkeypatch.setattr("freefall.server.session.get_provider", lambda *a, **kw: provider)
+    monkeypatch.setattr("openpa.server.session.get_provider", lambda *a, **kw: provider)
 
     async def run():
         async with client() as (ws, session):

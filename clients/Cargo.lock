@@ -111,61 +111,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "freefall-client-core"
-version = "0.3.1"
-dependencies = [
- "freefall-lines",
- "freefall-protocol",
- "getrandom",
- "serde",
- "serde_json",
- "tungstenite",
-]
-
-[[package]]
-name = "freefall-gate"
-version = "0.3.1"
-dependencies = [
- "fancy-regex",
- "freefall-lines",
- "freefall-pycompat",
- "regex",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "freefall-lines"
-version = "0.3.1"
-dependencies = [
- "freefall-pycompat",
- "serde_json",
-]
-
-[[package]]
-name = "freefall-protocol"
-version = "0.3.1"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "freefall-pycompat"
-version = "0.3.1"
-dependencies = [
- "fancy-regex",
-]
-
-[[package]]
-name = "freefall-windows"
-version = "0.3.1"
-dependencies = [
- "freefall-client-core",
- "windows",
-]
-
-[[package]]
 name = "getrandom"
 version = "0.4.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -225,6 +170,61 @@ name = "memchr"
 version = "2.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
+
+[[package]]
+name = "openpa-client-core"
+version = "0.3.1"
+dependencies = [
+ "getrandom",
+ "openpa-lines",
+ "openpa-protocol",
+ "serde",
+ "serde_json",
+ "tungstenite",
+]
+
+[[package]]
+name = "openpa-gate"
+version = "0.3.1"
+dependencies = [
+ "fancy-regex",
+ "openpa-lines",
+ "openpa-pycompat",
+ "regex",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "openpa-lines"
+version = "0.3.1"
+dependencies = [
+ "openpa-pycompat",
+ "serde_json",
+]
+
+[[package]]
+name = "openpa-protocol"
+version = "0.3.1"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "openpa-pycompat"
+version = "0.3.1"
+dependencies = [
+ "fancy-regex",
+]
+
+[[package]]
+name = "openpa-windows"
+version = "0.3.1"
+dependencies = [
+ "openpa-client-core",
+ "windows",
+]
 
 [[package]]
 name = "proc-macro2"

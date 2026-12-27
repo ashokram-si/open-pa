@@ -9,9 +9,9 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from freefall.config import Config
-from freefall.live.openai import OpenAIRealtimeBackend
-from freefall.server.session import Session
+from openpa.config import Config
+from openpa.live.openai import OpenAIRealtimeBackend
+from openpa.server.session import Session
 
 
 @pytest.mark.parametrize(("data", "mode"), [({}, "text"), ({"speak": True}, "audio"), ({"speak": "yes"}, "text")])
@@ -21,7 +21,7 @@ def test_openai_live_reply_mode(monkeypatch, data, mode):
     socket.recv.side_effect = asyncio.Event().wait
     connection = AsyncMock()
     connection.__aenter__.return_value = socket
-    monkeypatch.setattr("freefall.live.openai.connect", Mock(return_value=connection))
+    monkeypatch.setattr("openpa.live.openai.connect", Mock(return_value=connection))
 
     async def run():
         cfg = Config(
@@ -41,7 +41,7 @@ def test_openai_live_reply_mode(monkeypatch, data, mode):
 
 @pytest.mark.parametrize("speak", [False, True])
 def test_qwen_uses_the_same_voice_opt_in(monkeypatch, speak):
-    from freefall.live import make_backend
+    from openpa.live import make_backend
 
     monkeypatch.setenv("DASHSCOPE_API_KEY", "offline")
     backend = make_backend("qwen:fixture", Config(), speak=speak)
@@ -56,7 +56,7 @@ def test_spoken_reply_does_not_interrupt_itself(monkeypatch):
 
     async def run():
         now = Mock(return_value=10.0)
-        monkeypatch.setattr("freefall.live.openai.time", Mock(monotonic=now))
+        monkeypatch.setattr("openpa.live.openai.time", Mock(monotonic=now))
         backend = OpenAIRealtimeBackend(api_key="offline", speak=True)
         sent = []
         incoming = asyncio.Queue()
@@ -105,7 +105,7 @@ def test_a_soft_stop_under_the_echo_still_reaches_the_server(below_db):
     """A user's voice 6 to 10 dB quieter than the echo of the reply correlates
     with the playback above the match threshold. It must still go through:
     only a packet that is nearly all echo is zeroed."""
-    from freefall.live.echo import PlaybackMatch
+    from openpa.live.echo import PlaybackMatch
 
     def pcm(samples):
         return struct.pack(f"<{len(samples)}h", *samples)
@@ -130,7 +130,7 @@ def test_spoken_replies_keep_the_servers_speech_threshold():
 
 
 def test_echo_window_expires_and_cannot_suppress_future_audio():
-    from freefall.live.echo import PlaybackMatch
+    from openpa.live.echo import PlaybackMatch
 
     match = PlaybackMatch()
     chunk = b"\x00\x40\x00\x20" * 480
@@ -142,7 +142,7 @@ def test_echo_window_expires_and_cannot_suppress_future_audio():
 
 
 def test_escape_cancels_pending_tool_without_prompting_another_reply(monkeypatch):
-    from freefall.live.base import LiveEvent
+    from openpa.live.base import LiveEvent
 
     async def run():
         cfg = Config(
@@ -153,7 +153,7 @@ def test_escape_cancels_pending_tool_without_prompting_another_reply(monkeypatch
         socket.recv.side_effect = asyncio.Event().wait
         connection = AsyncMock()
         connection.__aenter__.return_value = socket
-        monkeypatch.setattr("freefall.live.openai.connect", Mock(return_value=connection))
+        monkeypatch.setattr("openpa.live.openai.connect", Mock(return_value=connection))
         monkeypatch.setenv("OPENAI_API_KEY", "offline")
         started = asyncio.Event()
 
@@ -185,7 +185,7 @@ def _fake_socket(monkeypatch):
     socket.recv.side_effect = asyncio.Event().wait
     connection = AsyncMock()
     connection.__aenter__.return_value = socket
-    monkeypatch.setattr("freefall.live.openai.connect", Mock(return_value=connection))
+    monkeypatch.setattr("openpa.live.openai.connect", Mock(return_value=connection))
     return socket
 
 
@@ -213,7 +213,7 @@ def test_user_voice_louder_than_playback_reaches_the_server(monkeypatch):
 
     async def run():
         now = Mock(return_value=5.0)
-        monkeypatch.setattr("freefall.live.openai.time", Mock(monotonic=now))
+        monkeypatch.setattr("openpa.live.openai.time", Mock(monotonic=now))
         backend = OpenAIRealtimeBackend(api_key="offline", speak=True)
         sent = []
         incoming = asyncio.Queue()
@@ -245,7 +245,7 @@ def test_user_voice_louder_than_playback_reaches_the_server(monkeypatch):
 
 
 def test_interrupted_spoken_reply_tells_the_client_to_flush(monkeypatch):
-    from freefall.live.base import LiveEvent
+    from openpa.live.base import LiveEvent
 
     _fake_socket(monkeypatch)
 
@@ -264,7 +264,7 @@ def test_interrupted_spoken_reply_tells_the_client_to_flush(monkeypatch):
 
 def test_stop_cancels_pending_tool_without_another_reply_and_live_stays_on(monkeypatch):
     """The stop key ends running tools but not Live: the model must not start talking again."""
-    from freefall.live.base import LiveEvent
+    from openpa.live.base import LiveEvent
 
     socket = _fake_socket(monkeypatch)
 

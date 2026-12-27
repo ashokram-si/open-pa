@@ -13,16 +13,16 @@ import asyncio
 import pytest
 from brain_host import as_brain_host
 
-from freefall.commands import parse_line
-from freefall.config import Config
-from freefall.decide.fake import FakeDecider
-from freefall.safety.gate import SafetyGate
-from freefall.server.session import Session
+from openpa.commands import parse_line
+from openpa.config import Config
+from openpa.decide.fake import FakeDecider
+from openpa.safety.gate import SafetyGate
+from openpa.server.session import Session
 
 # What the Mac app sends in Background mode (SessionCreate in
-# app/Sources/FreefallCore/Protocol.swift, ClientSession.opened).
+# app/Sources/OpenPACore/Protocol.swift, ClientSession.opened).
 MAC_APP_CREATE = {
-    "client": "Freefall.app/0.3",
+    "client": "OpenPA.app/0.3",
     "displays": [{"id": 1, "width_pt": 1512, "height_pt": 982, "scale": 2, "origin": [0, 0]}],
     "modes": ["dry-run", "background"],
     "mode": "background",
@@ -103,7 +103,7 @@ def test_the_mac_apps_session_denies_recursive_and_all_files_rm(monkeypatch, hos
 
 @pytest.mark.parametrize("text", ["git\nrm -r ~/x", "git\r\nrm -r dir", "git\rrm -r dir", "git;rm -r dir"])
 def test_rm_after_git_on_its_own_line_still_denies(text):
-    from freefall.safety.gate import DENY_TEXT, normalize_for_deny
+    from openpa.safety.gate import DENY_TEXT, normalize_for_deny
 
     assert DENY_TEXT.search(normalize_for_deny(text)), text
 
@@ -123,7 +123,7 @@ def test_rm_after_git_on_its_own_line_still_denies(text):
 )
 def test_other_rm_lines_are_not_this_deny(text):
     # git rm keeps what it removes in git: it stays under the Return ask.
-    from freefall.safety.gate import DENY_TEXT, normalize_for_deny
+    from openpa.safety.gate import DENY_TEXT, normalize_for_deny
 
     assert not DENY_TEXT.search(normalize_for_deny(text)), text
 

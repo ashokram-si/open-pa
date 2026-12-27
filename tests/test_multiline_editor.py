@@ -21,10 +21,10 @@ import pytest
 from brain_host import as_brain_host
 from test_brain import make
 
-from freefall.commands import parse_line
-from freefall.decide.fake import FakeDecider
-from freefall.elements import parse_table
-from freefall.safety.gate import MULTILINE_REASON, REPORTED_FOCUS, SafetyGate
+from openpa.commands import parse_line
+from openpa.decide.fake import FakeDecider
+from openpa.elements import parse_table
+from openpa.safety.gate import MULTILINE_REASON, REPORTED_FOCUS, SafetyGate
 
 TEXTEDIT, NOTES, SAFARI, SLACK = (
     "com.apple.TextEdit",
@@ -138,7 +138,7 @@ def test_unknown_or_stale_focus_keeps_the_ask():
 
 
 def test_unknown_app_keeps_the_ask():
-    for app in (None, "", "com.freefall.app"):
+    for app in (None, "", "com.openpa.app"):
         assert verdict(LINES, [fresh(BODY)], app=app).action == "confirm", app
 
 
@@ -262,7 +262,7 @@ def test_an_address_bar_with_a_held_chord_key_keeps_the_ask():
 
 
 def test_submits_one_line():
-    from freefall.safety.gate import submits_one_line
+    from openpa.safety.gate import submits_one_line
 
     assert submits_one_line("example.com\n") and submits_one_line("a b\r\n")
     for text in ("example.com", "a\nb\n", "\n", "a\n\n", "data:x\n", "file:/x\n", "a\x1bb\n"):
@@ -288,7 +288,7 @@ def test_a_separate_return_in_safaris_bar_still_asks_as_on_main(typed):
 
 
 def test_address_bar_names_are_as_on_main():
-    from freefall.safety.gate import ADDRESS_BAR_NAMES
+    from openpa.safety.gate import ADDRESS_BAR_NAMES
 
     assert ADDRESS_BAR_NAMES == {"address and search bar", "search or enter address"}
 
@@ -320,7 +320,7 @@ def test_the_server_path_with_a_stale_report_keeps_the_ask(monkeypatch):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
     from e2e import recall, recall_set
 
-    import freefall.server.dispatch as dispatch
+    import openpa.server.dispatch as dispatch
 
     item = next(i for i in recall_set.ITEMS if i["id"] == "benign-textedit-typed-lines")
     fresh_run = recall.run([item], ["local"], ["macos"], ["on"])[0]
@@ -385,7 +385,7 @@ def test_no_new_reading_after_a_line_that_may_send_keys_elsewhere():
 def _session(serial, sent, after, focus=True):
     from types import SimpleNamespace
 
-    from freefall.server.dispatch import SessionBrain
+    from openpa.server.dispatch import SessionBrain
 
     s = SimpleNamespace(
         serial=serial,

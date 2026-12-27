@@ -12,8 +12,8 @@ reworded turn that makes progress (no retype, a changed screen) still resets it.
 
 import asyncio
 
-from freefall.decide.fake import FakeDecider
-from freefall.types import Frame
+from openpa.decide.fake import FakeDecider
+from openpa.types import Frame
 from test_brain import DISPLAY, _clicks, _live, _screen_moves_after_each_action
 
 NO_OPINION = FakeDecider({"risk": 0})

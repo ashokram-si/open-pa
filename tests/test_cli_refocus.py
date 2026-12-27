@@ -15,13 +15,13 @@ import sys
 
 import pytest
 
-from freefall.act import focus
-from freefall.act.focus import MacFrontApp, WindowsFrontApp, bring_to_front, make_front_app
-from freefall.brain import loop
-from freefall.brain.loop import TARGET_NOT_IN_FRONT, sends_keys
-from freefall.commands import parse_line
-from freefall.decide.fake import FakeDecider
-from freefall.elements import parse_table
+from openpa.act import focus
+from openpa.act.focus import MacFrontApp, WindowsFrontApp, bring_to_front, make_front_app
+from openpa.brain import loop
+from openpa.brain.loop import TARGET_NOT_IN_FRONT, sends_keys
+from openpa.commands import parse_line
+from openpa.decide.fake import FakeDecider
+from openpa.elements import parse_table
 
 from brain_host import as_brain_host
 from test_elements import FIELD, payload

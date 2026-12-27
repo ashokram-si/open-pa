@@ -16,9 +16,9 @@ import json
 
 import pytest
 
-from freefall.open_sites import SITES, site_for
-from freefall.server.dispatch import DRIVE_HINTS, RECOVERY_HINTS, did_you_mean, not_installed, recoverable
-from freefall.server.session import Session
+from openpa.open_sites import SITES, site_for
+from openpa.server.dispatch import DRIVE_HINTS, RECOVERY_HINTS, did_you_mean, not_installed, recoverable
+from openpa.server.session import Session
 from brain_host import as_brain_host
 from test_background_recovery import planner, refuse
 from test_instant import NoNetwork
@@ -117,7 +117,7 @@ def test_a_drive_site_open_is_done_only_once_the_browser_shows_it(monkeypatch, c
     async def run():
         async with client("drive", platform="macos", drive_consent=True) as (ws, s):
             s.cfg.app_response_timeout_s = 0.3
-            await send(ws, "client.state", held=[], frontmost_app="Freefall")
+            await send(ws, "client.state", held=[], frontmost_app="Open PA")
             await send(ws, "input.text.append", text="open YouTube")
             c = (await until(ws, "computer.commands"))["cmds"][0]
             await refuse(ws, c, "open_not_found")
@@ -127,7 +127,7 @@ def test_a_drive_site_open_is_done_only_once_the_browser_shows_it(monkeypatch, c
                 await front(ws, "Safari", site)
                 await page_moved(ws, s, "gray")
                 return None, await end_of(ws)
-            await front(ws, "Freefall", site)
+            await front(ws, "Open PA", site)
             return (await until(ws, "error", code="instant"))["message"], await end_of(ws)
 
     message, end = asyncio.run(run())

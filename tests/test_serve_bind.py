@@ -1,5 +1,5 @@
 """`serve` listens on loopback only unless --allow-remote is passed (public
-#1037) or FREEFALL_ALLOW_REMOTE_WS=1, its alias, is in
+#1037) or OPENPA_ALLOW_REMOTE_WS=1, its alias, is in
 the process environment (public #615). Offline: serve() is replaced, or
 refused before it opens a socket."""
 
@@ -9,12 +9,12 @@ from dataclasses import fields
 
 import pytest
 
-from freefall import config, server
-from freefall.cli import build_parser
-from freefall.config import Config, _is_loopback, host_kind
-from freefall.server import check_serve_host
+from openpa import config, server
+from openpa.cli import build_parser
+from openpa.config import Config, _is_loopback, host_kind
+from openpa.server import check_serve_host
 
-ENV = "FREEFALL_ALLOW_REMOTE_WS"
+ENV = "OPENPA_ALLOW_REMOTE_WS"
 
 
 class Served(list):
@@ -36,7 +36,7 @@ def served(monkeypatch):
     seen.flags = flags
 
     monkeypatch.delenv(ENV, raising=False)
-    monkeypatch.setattr("freefall.server.serve", fake_serve)
+    monkeypatch.setattr("openpa.server.serve", fake_serve)
     return seen
 
 
@@ -121,17 +121,17 @@ def test_only_exactly_1_opts_in(served, monkeypatch, value):
 
 
 def test_config_files_and_dotenv_cannot_opt_in(served, monkeypatch, tmp_path, capsys):
-    lines = f'{ENV} = "1"\nallow_remote_ws = true\nfreefall_allow_remote_ws = "1"\n'
+    lines = f'{ENV} = "1"\nallow_remote_ws = true\nopenpa_allow_remote_ws = "1"\n'
     user = tmp_path / "user.toml"
     user.write_text(lines)
     work = tmp_path / "work"
     work.mkdir()
-    (work / "freefall.toml").write_text(lines)
+    (work / "openpa.toml").write_text(lines)
     (work / ".env").write_text(f"{ENV}=1\n")
     monkeypatch.chdir(work)
     monkeypatch.setattr(config, "CONFIG_PATHS", [user, config.CWD_CONFIG])
     # The dev repo's <FIELD> env form is not a way in either: it is not a Config field.
-    # Two literals: the public export rewrites the dev prefix to FREEFALL_, which
+    # Two literals: the public export rewrites the dev prefix to OPENPA_, which
     # would turn one literal into ENV itself and make the test opt itself in.
     field_form = "OPEN_SKY" + "DIVE_ALLOW_REMOTE_WS"
     assert field_form != ENV
@@ -256,7 +256,7 @@ def test_serve_itself_takes_the_flag(monkeypatch):
 
 
 # Check 4: the same loopback and LAN rules as the app's brain URL
-# (BrainLaunch.hostKind, app/Tests/FreefallCoreTests/BrainURLTests.swift).
+# (BrainLaunch.hostKind, app/Tests/OpenPACoreTests/BrainURLTests.swift).
 
 BRAIN_URL_HOST_KINDS = [
     ("localhost", "loopback"),

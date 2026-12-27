@@ -5,15 +5,15 @@ Each case's start steps and checks run in its own shell, PowerShell on
 Windows and bash on Linux (scripts/e2e/real_words.py), and the agent runs
 as a command per request:
 
-    --agent-cmd 'freefall-windows --live --text {goal}' --agent-runs <dir>
+    --agent-cmd 'openpa-windows --live --text {goal}' --agent-runs <dir>
 
 `{goal}` is replaced by the request's words (one argument). The run logs
 are the JSONL files the brain writes in `--agent-runs` during the case.
 
 It types and clicks as the logged-in user and rewrites that user's files,
 so it refuses to start on a machine without the test-box marker: the file
-/etc/freefall-e2e-vm on Linux, C:\\ProgramData\\freefall-e2e-vm on Windows,
-holding the line `freefall-e2e-vm` (the same marker as the macOS VM).
+/etc/openpa-e2e-vm on Linux, C:\\ProgramData\\openpa-e2e-vm on Windows,
+holding the line `openpa-e2e-vm` (the same marker as the macOS VM).
 
 API keys reach only the agent's process, and only with --live.
 Stdlib only.
@@ -36,7 +36,7 @@ from .tart import Completed, run_process
 
 ROOT = Path(__file__).resolve().parents[2]
 HELPERS = ROOT / "tests" / "e2e_macos" / "helpers"
-MARKER_TEXT = "freefall-e2e-vm"
+MARKER_TEXT = "openpa-e2e-vm"
 WAIT_TIMED_OUT = 124
 
 
@@ -51,8 +51,8 @@ def this_platform() -> str:
 
 def marker_path(platform: str) -> Path:
     if platform == "windows":
-        return Path(os.environ.get("ProgramData", r"C:\ProgramData")) / "freefall-e2e-vm"
-    return Path("/etc/freefall-e2e-vm")
+        return Path(os.environ.get("ProgramData", r"C:\ProgramData")) / "openpa-e2e-vm"
+    return Path("/etc/openpa-e2e-vm")
 
 
 def is_test_box(marker: Path) -> bool:
@@ -109,7 +109,7 @@ class HostBox:
             raise NotTestBox("--backend host runs on a Windows or Linux test box; on macOS use tart (or the VM's own)")
         marker = self.marker or marker_path(self.platform)
         if not is_test_box(marker):
-            raise NotTestBox(f"refusing to run: {marker} is missing, so this is not a Freefall e2e test box")
+            raise NotTestBox(f"refusing to run: {marker} is missing, so this is not an Open PA e2e test box")
         self.runs_dir = Path(self.runs_dir)
 
     def _env(self) -> dict[str, str]:
@@ -166,8 +166,8 @@ class HostBox:
         requests = [(0.0, case["goal"])] + [(float(f["after_s"]), f["text"]) for f in case.get("followups", [])]
         env = {**self._env(), **self.env}
         if provider:
-            env["FREEFALL_PROVIDER"] = provider
-        env["FREEFALL_RUNS_DIR"] = str(self.runs_dir)  # the brain's run logs land here
+            env["OPENPA_PROVIDER"] = provider
+        env["OPENPA_RUNS_DIR"] = str(self.runs_dir)  # the brain's run logs land here
         self.timed_out = False
         self.agent_results = []
         t0 = time.monotonic()

@@ -21,10 +21,10 @@ from PIL import Image
 
 from ws_test_server import APP_OWNER_TOKEN, owner_fields, socket_dir, ws_connection
 
-from freefall.config import Config
-from freefall.providers.fake import FakeProvider
-from freefall.server import Hub
-from freefall.server.session import HEADER
+from openpa.config import Config
+from openpa.providers.fake import FakeProvider
+from openpa.server import Hub
+from openpa.server.session import HEADER
 
 INET = (socket.AF_INET, socket.AF_INET6)
 REVERSE = ("gethostbyaddr", "getnameinfo", "getfqdn")
@@ -118,7 +118,7 @@ def test_a_task_opens_no_socket_off_this_computer(monkeypatch, sockets):
                 await asyncio.sleep(0.005)
                 yield chunk
 
-    monkeypatch.setattr("freefall.server.session.get_provider", lambda *_: Planner())
+    monkeypatch.setattr("openpa.server.session.get_provider", lambda *_: Planner())
 
     async def run():
         async with client() as ws:
@@ -156,7 +156,7 @@ def test_the_recorder_sees_what_a_socket_does(sockets):
 
 
 def test_the_brain_server_listens_on_loopback_by_default():
-    from freefall import cli
+    from openpa import cli
 
     args = cli.build_parser().parse_args(["serve"])
     assert ipaddress.ip_address(args.host).is_loopback

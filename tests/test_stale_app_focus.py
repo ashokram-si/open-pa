@@ -22,8 +22,8 @@ from brain_host import as_brain_host
 from test_elements import client, payload
 from test_server import frame, send
 
-from freefall.providers.fake import FakeProvider
-from freefall.server.dispatch import FOCUS_REPORT_LAG_S, FRONT_STALE_S
+from openpa.providers.fake import FakeProvider
+from openpa.server.dispatch import FOCUS_REPORT_LAG_S, FRONT_STALE_S
 
 UNKNOWN = "the focused element is unknown"
 FINDER_LIST = ("Finder", "com.apple.finder", {"role": "AXList", "title": "icon view"})
@@ -60,9 +60,9 @@ async def run_line(monkeypatch, reports, line, *, settle=0.05, tagged=False):
     Returns "ran" or the ask's summary."""
     for key in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY"):
         monkeypatch.delenv(key, raising=False)
-    monkeypatch.setenv("FREEFALL_FAKE_ANSWERS", json.dumps({"risk": 0, "step_done": 1.0}))
+    monkeypatch.setenv("OPENPA_FAKE_ANSWERS", json.dumps({"risk": 0, "step_done": 1.0}))
     planner = FakeProvider(script=[f'{line}\ndone "ok"\n'])
-    monkeypatch.setattr("freefall.server.session.get_provider", lambda *_: planner)
+    monkeypatch.setattr("openpa.server.session.get_provider", lambda *_: planner)
     async with client(decider="fake", platform="macos") as (ws, s):
         if tagged:
             s.capabilities.add("focus.bundle")
@@ -217,9 +217,9 @@ async def planned_then_switch(monkeypatch, *, tagged, early=False, element=None,
     the switch."""
     for key in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY"):
         monkeypatch.delenv(key, raising=False)
-    monkeypatch.setenv("FREEFALL_FAKE_ANSWERS", json.dumps({"risk": 0, "step_done": 0.0}))
+    monkeypatch.setenv("OPENPA_FAKE_ANSWERS", json.dumps({"risk": 0, "step_done": 0.0}))
     planner = FakeProvider(script=["click 20 18\n", f'{line}\ndone "ok"\n'])
-    monkeypatch.setattr("freefall.server.session.get_provider", lambda *_: planner)
+    monkeypatch.setattr("openpa.server.session.get_provider", lambda *_: planner)
     el = element or {"role": "AXButton", "title": "Send"}
     button = {**el, **({"bundle": "com.apple.Notes"} if tagged else {})}
     notes_keys, mail_keys = ("com.apple.Notes", "com.apple.mail") if tagged else (None, None)

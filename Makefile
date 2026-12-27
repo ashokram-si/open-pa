@@ -1,20 +1,20 @@
-# Freefall: one-word entry points. Everything stays inside this folder (.venv, app/build).
+# Open PA: one-word entry points. Everything stays inside this folder (.venv, app/build).
 PY := .venv/bin/python
-CLI := $(PY) -m freefall.cli
+CLI := $(PY) -m openpa.cli
 
 .PHONY: app app-debug app-stable app-adhoc forget-signing brain-only open brain doctor demo dmg dmg-check test test-python test-swift clean help
 
 help:
-	@echo "make app         Python brain + Freefall.app in one go (scripts/install.sh), signed with a"
+	@echo "make app         Python brain + OpenPA.app in one go (scripts/install.sh), signed with a"
 	@echo "                 stable identity so rebuilds keep macOS permissions (the build says which)"
 	@echo "make app-debug   same, with a faster debug build of the app"
 	@echo "make app-adhoc   same as make app, ad-hoc signed (permissions drop on each rebuild)"
 	@echo "make forget-signing  delete the local signing identity make app created (its own keychain)"
-	@echo "make open        open app/build/Freefall.app"
+	@echo "make open        open app/build/OpenPA.app"
 	@echo "make doctor      check permissions, keys and models, with fixes in plain words"
 	@echo "make demo        safe dry run in the terminal with the scripted demo model (no key)"
 	@echo "make brain       run the brain on ws://127.0.0.1:8765 (the app starts one by itself)"
-	@echo "make dmg         dist/Freefall.dmg with the brain inside (scripts/build_dmg.sh)"
+	@echo "make dmg         dist/OpenPA.dmg with the brain inside (scripts/build_dmg.sh)"
 	@echo "make dmg-check   mount it and prove the app runs its bundled brain (scripts/check_dmg.sh)"
 	@echo "make bench-speed end of speech to feedback, first action and written answer, offline (scripts/bench_speed.py)"
 	@echo "make bench-report  BENCHMARKS.md from the raw runs in benchmarks/ (scripts/bench_report.py)"
@@ -26,29 +26,29 @@ help:
 	@echo "make clean       remove .venv and build output"
 
 app:
-	FREEFALL_SIGNING=stable scripts/install.sh
+	OPENPA_SIGNING=stable scripts/install.sh
 
 app-debug:
-	FREEFALL_SIGNING=stable scripts/install.sh --debug
+	OPENPA_SIGNING=stable scripts/install.sh --debug
 
 # The old name: make app is stable now (public #831).
 app-stable: app
 
 app-adhoc:
-	FREEFALL_SIGNING=adhoc scripts/install.sh
+	OPENPA_SIGNING=adhoc scripts/install.sh
 
 # Removes only what app/scripts/local-identity.sh made. macOS then asks for
 # the permissions again after the next build.
 forget-signing:
-	-security delete-keychain "$(HOME)/Library/Keychains/freefall-signing.keychain-db"
-	rm -f "$(HOME)/Library/Application Support/Freefall/signing-keychain.pass"
+	-security delete-keychain "$(HOME)/Library/Keychains/openpa-signing.keychain-db"
+	rm -f "$(HOME)/Library/Application Support/Open PA/signing-keychain.pass"
 	@echo "Removed the local signing identity. The next make app creates a new one, or use make app-adhoc."
 
 brain-only:
 	scripts/install.sh --brain
 
 open:
-	open app/build/Freefall.app
+	open app/build/OpenPA.app
 
 $(PY):
 	scripts/install.sh --brain
@@ -104,8 +104,8 @@ test-brain: venv
 test-protocol: venv
 	$(PY) -m pytest -p no:cacheprovider tests/test_protocol_spec.py
 	app/scripts/test.sh --filter ProtocolSpecTests
-	cargo test --locked --manifest-path $(CLIENTS) -p freefall-client-core --test spec
-	cargo test --locked --manifest-path $(CLIENTS) -p freefall-protocol --test spec
+	cargo test --locked --manifest-path $(CLIENTS) -p openpa-client-core --test spec
+	cargo test --locked --manifest-path $(CLIENTS) -p openpa-protocol --test spec
 
 # The Rust brain's safety gate against the Python gate's verdicts
 # (the Rust brain plan, phase 1): the fixture still matches the Python gate,
@@ -116,19 +116,19 @@ test-protocol: venv
 # fixes land in Python first; the entries go when Rust is ported.
 test-gate-parity: venv
 	$(PY) -m pytest -p no:cacheprovider tests/test_gate_parity_fixture.py
-	cargo test --locked --manifest-path $(CLIENTS) -p freefall-gate
-	cargo test --locked --release --manifest-path $(CLIENTS) -p freefall-gate --test backtracking
+	cargo test --locked --manifest-path $(CLIENTS) -p openpa-gate
+	cargo test --locked --release --manifest-path $(CLIENTS) -p openpa-gate --test backtracking
 
 # The Rust brain's line parser against the Python parser, the same way.
 test-lines-parity: venv
 	$(PY) -m pytest -p no:cacheprovider tests/test_lines_parity_fixture.py
-	cargo test --locked --manifest-path $(CLIENTS) -p freefall-pycompat -p freefall-lines
+	cargo test --locked --manifest-path $(CLIENTS) -p openpa-pycompat -p openpa-lines
 
 test-clients: venv
-	FREEFALL_PYTHON=$(abspath $(PY)) cargo test --locked --manifest-path $(CLIENTS)
+	OPENPA_PYTHON=$(abspath $(PY)) cargo test --locked --manifest-path $(CLIENTS)
 
 test-windows:
-	cargo test --locked --manifest-path $(CLIENTS) -p freefall-windows
+	cargo test --locked --manifest-path $(CLIENTS) -p openpa-windows
 
 # The toolchain's own cargo and rustc, so a Homebrew Rust earlier on PATH is not used.
 check-windows:
@@ -229,12 +229,12 @@ ci-rust: venv
 	@if ! rustup target list --toolchain $(RUST_TOOLCHAIN) --installed | grep -qx $(WINDOWS_TARGET); then \
 		echo "missing: rustup target add $(WINDOWS_TARGET) --toolchain $(RUST_TOOLCHAIN)"; exit 1; fi
 	$(CARGO) clippy --locked --manifest-path $(CLIENTS) --workspace --all-targets --target $(WINDOWS_TARGET) -- -D warnings
-	FREEFALL_BACKTRACKING=$(BACKTRACKING) FREEFALL_PYTHON=$(abspath $(PY)) $(CARGO) test --locked --manifest-path $(CLIENTS)
+	OPENPA_BACKTRACKING=$(BACKTRACKING) OPENPA_PYTHON=$(abspath $(PY)) $(CARGO) test --locked --manifest-path $(CLIENTS)
 	@$(MAKE) --no-print-directory ci-backtracking
 
 # The timing guard alone, release build (debug builds skip it).
 ci-backtracking:
-	FREEFALL_BACKTRACKING=$(BACKTRACKING) $(CARGO) test --locked --release --manifest-path $(CLIENTS) -p freefall-gate --test backtracking
+	OPENPA_BACKTRACKING=$(BACKTRACKING) $(CARGO) test --locked --release --manifest-path $(CLIENTS) -p openpa-gate --test backtracking
 
 # A bare @State attribute fails to build with the macOS 27 SDK under Command
 # Line Tools (it is a macro there whose plugin ships only with Xcode, #386).
@@ -260,7 +260,7 @@ ci-secrets: tools-gitleaks
 # advisories, licenses and sources (crates.io only) with cargo-deny.
 # The ignore on the two calls that cover Pillow: CVE-2026-137940
 # (GHSA-rr9w-vmjp-9cg9, ImageMath crash), fixed upstream but in no release yet,
-# and Freefall never uses ImageMath (public #2860). Remove together
+# and Open PA never uses ImageMath (public #2860). Remove together
 # with the Pillow bump once a release with the fix ships; `gate.py
 # audit-ignores` fails once it does, or once the pin moves with the ignore left.
 ci-deps: tools-python tools-cargo-deny

@@ -16,8 +16,8 @@ import types
 import pytest
 
 from brain_host import as_brain_host
-from freefall.brain import loop
-from freefall.capture.ring import Frame
+from openpa.brain import loop
+from openpa.capture.ring import Frame
 from coarse_clock import TICK_S
 from test_brain import DISPLAY, _live
 
@@ -113,7 +113,7 @@ def test_a_click_after_the_start_key_is_not_held(monkeypatch):
 
 def test_no_prompt_asks_for_a_wait_after_the_start_key():
     """The brain holds the key line after press win; a planned wait would only add time."""
-    from freefall.brain.prompt import system_prompt
+    from openpa.brain.prompt import system_prompt
 
     for platform in ("windows", "macos", "linux"):
         assert "wait 600" not in system_prompt(platform=platform)
@@ -180,7 +180,7 @@ def test_a_stale_client_report_of_start_does_not_skip_the_key():
     """The wire client's last report may predate a Return that closed Start:
     the Start key is skipped only on a report read after the last line that
     moved focus (SessionBrain.fresh_front)."""
-    from freefall.server.dispatch import SessionBrain
+    from openpa.server.dispatch import SessionBrain
 
     def brain(after_cmd):
         s = types.SimpleNamespace(

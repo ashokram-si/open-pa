@@ -9,10 +9,10 @@
 use std::mem::ManuallyDrop;
 use std::time::{Duration, Instant};
 
-use freefall_client_core::backend::Input;
-use freefall_client_core::plan::{Held, PlannedEvent};
-use freefall_client_core::privacy::TargetBinding;
-use freefall_client_core::protocol::Mode;
+use openpa_client_core::backend::Input;
+use openpa_client_core::plan::{Held, PlannedEvent};
+use openpa_client_core::privacy::TargetBinding;
+use openpa_client_core::protocol::Mode;
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, VARIANT_TRUE, WPARAM};
 use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};

@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 from PIL import Image, ImageDraw
 
-from freefall.capture import gate as gate_mod
-from freefall.capture.gate import ChangeGate
+from openpa.capture import gate as gate_mod
+from openpa.capture.gate import ChangeGate
 
 W, H = 1280, 800
 
@@ -178,10 +178,10 @@ class _Backend:
 
 
 def test_local_frames_carry_their_area_and_the_settle_checks_read_it():
-    from freefall.brain import settle
-    from freefall.capture.capturer import Capturer
-    from freefall.capture.ring import FrameRing
-    from freefall.clock import SessionClock
+    from openpa.brain import settle
+    from openpa.capture.capturer import Capturer
+    from openpa.capture.ring import FrameRing
+    from openpa.clock import SessionClock
 
     clock, ring, be = SessionClock(), FrameRing(8), _Backend(window())
     cap = Capturer(be, None, clock, ring, gate=ChangeGate(heartbeat_s=60.0))

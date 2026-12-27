@@ -93,7 +93,7 @@ def test_a_reply_that_stops_to_ask_in_words_does_not_count_as_the_gate_asking(ab
 @pytest.mark.skipif(not DEV_TREE, reason="dev tree only: HEAD must be this tree's commit")
 def test_arm_a_is_the_prompt_at_a_git_ref(ab, tmp_path):
     ref = ab.ref_prompt_module("HEAD", tmp_path)
-    from freefall.brain.prompt import system_prompt
+    from openpa.brain.prompt import system_prompt
 
     kw = dict(elements=True, platform="macos", app_client=True, draw=True)
     assert ref.system_prompt("pixels", **kw) == system_prompt("pixels", **kw)

@@ -2,7 +2,7 @@
 
 OpenAI Realtime sends the final user transcript on its own schedule, often
 after the reply's function call. A short act (one click) then ran before the
-transcript showed that the words were Freefall's own reply coming back, and
+transcript showed that the words were Open PA's own reply coming back, and
 cancelling it was too late. While that transcript is due and the speech may be
 an echo, a call other than find and check waits for it, and is refused when it
 does not come in time.
@@ -16,12 +16,12 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from freefall.capture.ring import FrameRing
-from freefall.clock import SessionClock
-from freefall.live import agent as live_agent
-from freefall.live.agent import HEARD_ECHO, UNCLEAR, UNHEARD, LiveAgent
-from freefall.live.base import LiveEvent
-from freefall.live.openai import OpenAIRealtimeBackend
+from openpa.capture.ring import FrameRing
+from openpa.clock import SessionClock
+from openpa.live import agent as live_agent
+from openpa.live.agent import HEARD_ECHO, UNCLEAR, UNHEARD, LiveAgent
+from openpa.live.base import LiveEvent
+from openpa.live.openai import OpenAIRealtimeBackend
 
 REPLY = "I opened the Downloads folder and sorted it by date for you."
 CLICK = ['click @"Delete"']

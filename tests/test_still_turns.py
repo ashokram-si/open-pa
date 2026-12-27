@@ -13,8 +13,8 @@ no frame arrives after the first, so the screen is still.
 
 import asyncio
 
-from freefall.brain.loop import STILL_SAY_WAIT_MS, STILL_STUCK, STILL_TURNS_LIMIT
-from freefall.elements import ElementStore, ElementTable
+from openpa.brain.loop import STILL_SAY_WAIT_MS, STILL_STUCK, STILL_TURNS_LIMIT
+from openpa.elements import ElementStore, ElementTable
 from brain_host import as_brain_host
 from test_background_recovery import planner
 from test_server import client
@@ -156,7 +156,7 @@ def test_a_takeover_starts_the_count_over(monkeypatch):
 def test_a_refused_done_keeps_its_claim_marked_unverified(monkeypatch):
     # The same say and done every turn, and step_done says not done: stuck,
     # with the claim kept as unverified (as an unverified run's note is).
-    monkeypatch.setenv("FREEFALL_FAKE_ANSWERS", '{"risk": 0, "step_done": 0.1}')
+    monkeypatch.setenv("OPENPA_FAKE_ANSWERS", '{"risk": 0, "step_done": 0.1}')
     turn = ['say "Clearing it."', 'done "Cleared the inbox"']
     result, _, seen = run_turns(monkeypatch, [turn])
     assert result.status == "stuck" and len(seen) == STILL_TURNS_LIMIT + 1

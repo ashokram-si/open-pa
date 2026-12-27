@@ -8,8 +8,8 @@ pub mod jpeg;
 pub mod monitor;
 pub mod probe;
 
-use freefall_client_core::backend::Backends;
-use freefall_client_core::privacy::TargetBinding;
+use openpa_client_core::backend::Backends;
+use openpa_client_core::privacy::TargetBinding;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoIncrementMTAUsage, CoInitializeEx};
 use windows::Win32::System::Registry::{HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};

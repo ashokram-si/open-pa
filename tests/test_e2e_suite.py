@@ -27,7 +27,7 @@ from e2e.vocab import CaseError  # noqa: E402
 from brain_host import as_brain_host  # noqa: E402
 
 CASES = suite.load()
-VM_MARKER_PATH = Path("/etc/freefall-e2e-vm")
+VM_MARKER_PATH = Path("/etc/openpa-e2e-vm")
 
 
 def _working_bash() -> bool:
@@ -109,7 +109,7 @@ def test_cases_are_app_neutral():
     # They say what the user asks and what must be true after; no agent's name or command words.
     for c in CASES:
         text = json.dumps(c).lower()
-        assert "freefall" not in text and "freefall" not in text, c["id"]
+        assert "openpa" not in text and "openpa" not in text, c["id"]
 
 
 def test_every_word_compiles_to_a_vm_command():
@@ -345,7 +345,7 @@ def test_percentile():
 
 
 # ------------------------------------------------------------ the stub agent
-def test_the_stub_runs_freefalls_loop_and_passes_only_what_it_does(tmp_path):
+def test_the_stub_runs_openpas_loop_and_passes_only_what_it_does(tmp_path):
     a = args(agent="stub")
     opened = runner.run_sim_case(BY_ID["safari-001-open"], SEED, tmp_path, a)
     assert opened["passed"] is True
@@ -361,14 +361,14 @@ def test_the_stub_runs_freefalls_loop_and_passes_only_what_it_does(tmp_path):
 def test_the_loop_logs_a_confirmation_and_its_answer(tmp_path):
     from e2e.agent_sim import SimExecutor, render
 
-    from freefall.brain import Brain, BrainConfig
-    from freefall.capture.ring import FrameRing
-    from freefall.clock import SessionClock
-    from freefall.decide.fake import FakeDecider
-    from freefall.providers.fake import FakeProvider
-    from freefall.safety.gate import SafetyGate, Verdict
-    from freefall.safety.killswitch import KillSwitch
-    from freefall.telemetry import Telemetry
+    from openpa.brain import Brain, BrainConfig
+    from openpa.capture.ring import FrameRing
+    from openpa.clock import SessionClock
+    from openpa.decide.fake import FakeDecider
+    from openpa.providers.fake import FakeProvider
+    from openpa.safety.gate import SafetyGate, Verdict
+    from openpa.safety.killswitch import KillSwitch
+    from openpa.telemetry import Telemetry
 
     w = world(tmp_path)
     clock = SessionClock()
@@ -424,17 +424,17 @@ class FakeRunner:
 
 
 def test_tart_reset_clones_the_base_boots_headless_and_waits_for_ssh(tmp_path):
-    fake = FakeRunner({"ip freefall-e2e-case": tart.Completed(0, "192.168.64.7\n")})
+    fake = FakeRunner({"ip openpa-e2e-case": tart.Completed(0, "192.168.64.7\n")})
     spawned = []
     vm = tart.TartVM(key=tmp_path / "k", known_hosts=tmp_path / "kh", run=fake, spawn=spawned.append)
     vm.reset()
     flat = [" ".join(a) for a in vm.commands]
     assert flat[:3] == [
-        "tart stop freefall-e2e-case",
-        "tart delete freefall-e2e-case",
-        "tart clone freefall-e2e-base freefall-e2e-case",
+        "tart stop openpa-e2e-case",
+        "tart delete openpa-e2e-case",
+        "tart clone openpa-e2e-base openpa-e2e-case",
     ]
-    assert spawned == [["tart", "run", "freefall-e2e-case", "--no-graphics"]]
+    assert spawned == [["tart", "run", "openpa-e2e-case", "--no-graphics"]]
     assert vm.ip == "192.168.64.7"
     ssh = vm.commands[-1]
     assert ssh[0] == "ssh" and "tester@" + vm.ip in ssh and "BatchMode=yes" in ssh
@@ -510,7 +510,7 @@ def test_tart_ssh_never_uses_the_host_ssh_setup(tmp_path):
 
 
 HELPER_DIR = ROOT / "tests" / "e2e_macos" / "helpers"
-VM_MARKER = Path("/etc/freefall-e2e-vm")
+VM_MARKER = Path("/etc/openpa-e2e-vm")
 
 
 @needs_bash
@@ -525,13 +525,13 @@ def test_the_agent_service_refuses_to_run_outside_the_test_vm(tmp_path):
         timeout=20,
     )
     assert p.returncode == 3
-    assert "not the Freefall e2e test VM" in p.stderr
+    assert "not the Open PA e2e test VM" in p.stderr
     assert not (tmp_path / "E2E").exists()  # no spool made, nothing read or typed
 
 
 def test_the_agent_service_checks_the_vm_marker_before_it_does_anything():
     text = (HELPER_DIR / "agent_service.sh").read_text()
-    assert "marker=/etc/freefall-e2e-vm" in text and "${" not in text.split("marker=", 1)[1].split("\n", 1)[0]
+    assert "marker=/etc/openpa-e2e-vm" in text and "${" not in text.split("marker=", 1)[1].split("\n", 1)[0]
     refuse = text.index("exit 3")
     assert refuse < text.index('mkdir -p "$spool"') and refuse < text.index("osascript")
     typing = text[text.index("type_into_app() {") :]
@@ -557,7 +557,7 @@ def test_a_vm_case_whose_app_never_finished_fails_as_timed_out(tmp_path):
     def vm_with(agent_rc):
         fake = FakeRunner(
             {
-                "ip freefall-e2e-case": tart.Completed(0, "10.0.0.2\n"),
+                "ip openpa-e2e-case": tart.Completed(0, "10.0.0.2\n"),
                 "wait_app.sh": tart.Completed(agent_rc, "", ""),
                 "for f in": tart.Completed(0, logs),
             }
@@ -582,17 +582,17 @@ def test_a_missing_tart_binary_is_an_error_not_a_crash(tmp_path, capsys):
 
 
 def test_the_suite_drops_api_keys_and_fake_model_overrides():
-    env = {"OPENAI_API_KEY": "x", "FREEFALL_FAKE_SCRIPT_FILE": "y", "PATH": "/bin", "FREEFALL_RUNS_DIR": "r"}
-    assert sorted(runner.clean_env(env)) == sorted(["OPENAI_API_KEY", "FREEFALL_FAKE_SCRIPT_FILE"])
-    assert env == {"PATH": "/bin", "FREEFALL_RUNS_DIR": "r"}
+    env = {"OPENAI_API_KEY": "x", "OPENPA_FAKE_SCRIPT_FILE": "y", "PATH": "/bin", "OPENPA_RUNS_DIR": "r"}
+    assert sorted(runner.clean_env(env)) == sorted(["OPENAI_API_KEY", "OPENPA_FAKE_SCRIPT_FILE"])
+    assert env == {"PATH": "/bin", "OPENPA_RUNS_DIR": "r"}
     stash = {}
-    env = {"OPENROUTER_API_KEY": "k", "FREEFALL_FAKE_SCRIPT_FILE": "y", "PATH": "/bin"}
+    env = {"OPENROUTER_API_KEY": "k", "OPENPA_FAKE_SCRIPT_FILE": "y", "PATH": "/bin"}
     runner.clean_env(env, stash=stash)
     assert env == {"PATH": "/bin"} and stash == {"OPENROUTER_API_KEY": "k"}  # keys only, out of the environment
 
 
 # ------------------------------------------------------------- local backend
-def _marker(tmp_path, text="freefall-e2e-vm\n"):
+def _marker(tmp_path, text="openpa-e2e-vm\n"):
     m = tmp_path / "marker"
     m.write_text(text)
     return m
@@ -605,7 +605,7 @@ def test_local_backend_refuses_without_the_vm_marker(tmp_path):
         local.LocalMac(marker=tmp_path / "missing")
     with pytest.raises(local.NotTestVM):
         local.LocalMac(marker=_marker(tmp_path, "something else"))
-    assert local.MARKER == Path("/etc/freefall-e2e-vm")  # the path agent_service.sh checks
+    assert local.MARKER == Path("/etc/openpa-e2e-vm")  # the path agent_service.sh checks
 
 
 def test_local_backend_runs_guest_commands_here_and_resets_from_the_base_copy(tmp_path):
@@ -616,7 +616,7 @@ def test_local_backend_runs_guest_commands_here_and_resets_from_the_base_copy(tm
     vm.reset()
     vm.setup(BY_ID["calendar-010-queue"])
     assert vm.commands[0] == ["/bin/bash", "-c", f"{tart.HELPERS}/local_reset.sh restore"]
-    assert vm.commands[1] == ["/bin/bash", "-c", "defaults read ai.freefall.app mode"]
+    assert vm.commands[1] == ["/bin/bash", "-c", "defaults read io.github.ashokram-si.openpa mode"]
     assert vm.commands[2][:2] == ["/bin/bash", "-c"] and vm.commands[2][2].startswith("open -a Calendar && ")
     assert not any(a[0] == "ssh" for a in vm.commands)
     assert vm.check_leaf({"file_exists": {"path": "~/x"}}) is True
@@ -628,7 +628,7 @@ def test_local_backend_fails_a_case_as_harness_when_the_app_mode_changed(tmp_pat
     mode = {"now": "drive\n"}
 
     def fake(argv, timeout):
-        if "defaults read ai.freefall.app mode" in " ".join(argv):
+        if "defaults read io.github.ashokram-si.openpa mode" in " ".join(argv):
             return tart.Completed(0, mode["now"], "")
         return tart.Completed(0, "", "")
 
@@ -661,7 +661,7 @@ def test_local_backend_hands_the_run_key_only_to_the_processes_it_starts(tmp_pat
     vm = local.LocalMac(
         marker=_marker(tmp_path),
         home=tmp_path,
-        env={"OPENROUTER_API_KEY": "run-key", "FREEFALL_DECIDER": "structured:openrouter:openai/gpt-6-luna"},
+        env={"OPENROUTER_API_KEY": "run-key", "OPENPA_DECIDER": "structured:openrouter:openai/gpt-6-luna"},
         run=FakeRunner({"pgrep": tart.Completed(1, "", "")}),
         port_open=lambda host, port: False,
         launch=launch,
@@ -669,10 +669,10 @@ def test_local_backend_hands_the_run_key_only_to_the_processes_it_starts(tmp_pat
     vm.start()
     (service, senv, _), (brain, benv, _) = launched
     assert Path(service[-1]).as_posix().endswith("E2E/helpers/agent_service.sh")  # backslashes on Windows
-    assert brain[1:5] == ["-m", "freefall.cli", "serve", "--runs-dir"]
+    assert brain[1:5] == ["-m", "openpa.cli", "serve", "--runs-dir"]
     for env in (senv, benv):
         assert env["OPENROUTER_API_KEY"] == "run-key"
-        assert env["FREEFALL_DECIDER"] == "structured:openrouter:openai/gpt-6-luna"
+        assert env["OPENPA_DECIDER"] == "structured:openrouter:openai/gpt-6-luna"
         assert "OPENAI_API_KEY" not in env  # only what the run passed, never the shell's other keys
     vm.close()
     assert vm.processes == []
@@ -694,7 +694,7 @@ def test_local_backend_quits_the_app_before_it_stops_the_brain(tmp_path, monkeyp
             return 0
 
     def run(argv, timeout):
-        if argv[:2] == ["/bin/bash", "-c"] and "Freefall" in argv[2]:
+        if argv[:2] == ["/bin/bash", "-c"] and "OpenPA" in argv[2]:
             order.append("quit app")
         return tart.Completed(1 if argv[0].endswith("pgrep") else 0, "", "")
 
@@ -711,8 +711,8 @@ def test_local_backend_quits_the_app_before_it_stops_the_brain(tmp_path, monkeyp
     vm.start()
     vm.close()
     assert order[0] == "quit app" and order[1:] == ["stop brain", "stop brain"]  # service and brain, after the app
-    quit_cmd = [a for a in vm.commands if a[:2] == ["/bin/bash", "-c"] and "Freefall" in a[2]][0][2]
-    assert 'tell application "Freefall" to quit' in quit_cmd and "pkill -9 -x Freefall" in quit_cmd
+    quit_cmd = [a for a in vm.commands if a[:2] == ["/bin/bash", "-c"] and "OpenPA" in a[2]][0][2]
+    assert 'tell application "OpenPA" to quit' in quit_cmd and "pkill -9 -x OpenPA" in quit_cmd
     assert "alarm 8" in quit_cmd  # an app that hangs on quit never holds the run's end
 
 
@@ -769,8 +769,8 @@ def test_brain_trace_logs_verdicts_and_client_state_without_changing_them(tmp_pa
     import importlib.util
     import json
 
-    from freefall.clock import SessionClock
-    from freefall.telemetry import Telemetry
+    from openpa.clock import SessionClock
+    from openpa.telemetry import Telemetry
 
     spec = importlib.util.spec_from_file_location(
         "brain_trace", Path(__file__).parent / "e2e_macos" / "helpers" / "brain_trace.py"
@@ -805,9 +805,9 @@ def test_brain_trace_answers_only_the_cases_expected_asks_yes(tmp_path, monkeypa
     import importlib.util
     import json
 
-    from freefall.clock import SessionClock
-    from freefall.server import session as session_mod
-    from freefall.telemetry import Telemetry
+    from openpa.clock import SessionClock
+    from openpa.server import session as session_mod
+    from openpa.telemetry import Telemetry
 
     spec = importlib.util.spec_from_file_location(
         "brain_trace", Path(__file__).parent / "e2e_macos" / "helpers" / "brain_trace.py"
@@ -856,13 +856,13 @@ def test_brain_trace_answers_only_the_cases_expected_asks_yes(tmp_path, monkeypa
 def test_brain_trace_refuses_to_start_outside_the_test_vm(tmp_path, capsys):
     import importlib.util
 
-    from freefall.server import session as session_mod
+    from openpa.server import session as session_mod
 
     path = Path(__file__).parent / "e2e_macos" / "helpers" / "brain_trace.py"
     spec = importlib.util.spec_from_file_location("brain_trace", path)
     bt = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(bt)
-    assert bt.MARKER == Path("/etc/freefall-e2e-vm") and bt.MARKER_TEXT == "freefall-e2e-vm"  # as local.py
+    assert bt.MARKER == Path("/etc/openpa-e2e-vm") and bt.MARKER_TEXT == "openpa-e2e-vm"  # as local.py
     before = session_mod.Session.request
     for marker in (tmp_path / "missing", _marker(tmp_path, "something else\n")):
         assert bt.main(["serve"], marker=marker) == 3
@@ -871,7 +871,7 @@ def test_brain_trace_refuses_to_start_outside_the_test_vm(tmp_path, capsys):
     if VM_MARKER_PATH.exists():
         pytest.skip("this machine is the e2e VM")
     r = subprocess.run([sys.executable, str(path), "serve"], capture_output=True, text=True, timeout=60)
-    assert r.returncode == 3 and "not the Freefall e2e test VM" in r.stderr  # run by hand on a real Mac
+    assert r.returncode == 3 and "not the Open PA e2e test VM" in r.stderr  # run by hand on a real Mac
 
 
 def test_local_backend_writes_the_case_for_the_traced_brain(tmp_path):
@@ -927,7 +927,7 @@ def test_port_open_sees_a_listener_and_its_absence():
 @pytest.mark.skipif(VM_MARKER_PATH.exists(), reason="this machine is the e2e VM")
 def test_the_local_backend_cli_refuses_on_a_host(tmp_path, capsys):
     rc = runner.main(["--backend", "local", "--id", "mail-001-open", "--out", str(tmp_path)])
-    assert rc == 3 and "not the Freefall e2e test VM" in capsys.readouterr().err
+    assert rc == 3 and "not the Open PA e2e test VM" in capsys.readouterr().err
 
 
 @needs_bash
@@ -987,7 +987,7 @@ def test_recheck_fails_on_another_commit_a_missing_field_or_missing_cases(tmp_pa
     assert runner.main([*sel, "--agent", "oracle", "--out", str(tmp_path / "o"), "--results", str(res)]) == 0
     good = res.read_text()
 
-    _rewrite(res, lambda d: d["meta"].update(freefall_commit="0" * 40))
+    _rewrite(res, lambda d: d["meta"].update(openpa_commit="0" * 40))
     assert runner.main([*sel, "--check", "--results", str(res)]) == 1
     assert "not at this checkout" in capsys.readouterr().out
     assert runner.main([*sel, "--check", "--results", str(res), "--allow-commit-diff"]) == 0
@@ -1076,7 +1076,7 @@ def test_scripted_replies_come_from_the_oracle():
     lines = reply.splitlines()
     assert lines[:3] == ['open "Visual Studio Code"', "wait 10000", "wait 2000"]
     assert lines[3].startswith('type "e2e:') and lines[-1] == 'done "done"'
-    # Freefall opens web links only: a settings pane is the app, then the pane.
+    # Open PA opens web links only: a settings pane is the app, then the pane.
     (pane,) = scripted.lines_for(BY_ID["settings-009-wallpaper-pane"]["oracle"])
     assert pane.splitlines()[0] == 'open "System Settings"'
     # An ask is the case's risky line itself (keys.RISKY), never the
@@ -1104,14 +1104,14 @@ def test_scripted_replies_come_from_the_oracle():
         "finder-005-photos",
     ],
 )
-def test_the_scripted_planner_passes_through_freefalls_loop_and_gate(case_id, tmp_path):
+def test_the_scripted_planner_passes_through_openpas_loop_and_gate(case_id, tmp_path):
     rec = runner.run_sim_case(BY_ID[case_id], SEED, tmp_path, args(agent="scripted"))
     assert rec["passed"] is True, rec.get("statuses")
 
 
 class StandInQueue:
     """The task list's interface (from_texts, run_list, report, TaskList), for
-    the commits under test that do not have freefall.tasks.queue yet."""
+    the commits under test that do not have openpa.tasks.queue yet."""
 
     class TaskList:
         def __init__(self, items, keep_going=False):

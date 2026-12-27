@@ -9,17 +9,17 @@ import asyncio
 import brain_host
 import pytest
 
-from freefall.act.executor import Executor
-from freefall.act.quartz import DryRunBackend
-from freefall.brain import Brain, BrainConfig
-from freefall.brain.loop import is_search_field
-from freefall.capture.ring import FrameRing
-from freefall.clock import SessionClock
-from freefall.decide.fake import FakeDecider
-from freefall.providers.fake import FakeProvider
-from freefall.safety.gate import SafetyGate, Verdict
-from freefall.safety.killswitch import KillSwitch
-from freefall.types import DisplayGeometry, Frame
+from openpa.act.executor import Executor
+from openpa.act.quartz import DryRunBackend
+from openpa.brain import Brain, BrainConfig
+from openpa.brain.loop import is_search_field
+from openpa.capture.ring import FrameRing
+from openpa.clock import SessionClock
+from openpa.decide.fake import FakeDecider
+from openpa.providers.fake import FakeProvider
+from openpa.safety.gate import SafetyGate, Verdict
+from openpa.safety.killswitch import KillSwitch
+from openpa.types import DisplayGeometry, Frame
 
 DISPLAY = DisplayGeometry(0, 0.0, 0.0, 1280.0, 831.0, 2.0)
 
@@ -31,7 +31,7 @@ def _mac_brain(monkeypatch):
     brain_host.as_brain_host(monkeypatch, "macos")
 
 
-WHATSAPP = "Open WhatsApp, look for Sam, and send him a message that this has been sent from Freefall."
+WHATSAPP = "Open WhatsApp, look for Sam, and send him a message that this has been sent from Open PA."
 
 
 def _brain(script, answers=(), confirmations=False, step_done=0.1, **cfg):
@@ -79,7 +79,7 @@ def _returns(backend):
 def _whatsapp_turn(n: int) -> str:
     # As in the live run: each turn clicks a slightly different row, so the
     # batches differ and the repeat guard alone does not catch them.
-    text = ["This has been sent from Freefall.", "this has been sent from Freefall", "this has been sent"][n]
+    text = ["This has been sent from Open PA.", "this has been sent from Open PA", "this has been sent"][n]
     return f'click 281 {182 + 60 * n}\ntype "{text}"\npress return\ndone "Message sent to Sam"\n'
 
 
@@ -156,7 +156,7 @@ def test_a_click_whose_smallest_element_is_a_hidden_send_is_a_send():
     """The click lands on a visible row, but the smallest element at the point
     is a "Send" button out of view (`offscreen`), which main listed as a row:
     the second such click asks before it sends again."""
-    from freefall.elements import parse_table
+    from openpa.elements import parse_table
 
     row = dict(n=1, role="AXRow", title="Sam", x=0, y=0, w=400, h=200)
     send = dict(role="AXButton", title="Send", x=90, y=90, w=20, h=20)
@@ -525,8 +525,8 @@ def test_space_in_a_field_named_for_sending_is_not_a_send():
 def test_an_unacknowledged_send_counts_as_sent():
     """A send the app never acknowledged may have gone out: the next send
     in a later turn asks as a second send."""
-    from freefall.act.executor import ExecResult
-    from freefall.brain.loop import NO_ACKNOWLEDGEMENT
+    from openpa.act.executor import ExecResult
+    from openpa.brain.loop import NO_ACKNOWLEDGEMENT
 
     brain, backend, asked, _ = _brain([_whatsapp_turn(0), _whatsapp_turn(1)], max_turns=2)
     brain.stops_on_refused_line = False  # go on to the next turn after the unknown line
@@ -760,7 +760,7 @@ def test_a_check_that_fails_counts_the_send(monkeypatch, platform, opener):
 
 @pytest.mark.parametrize("platform, opener", OPENERS)
 def test_an_unknown_platform_counts_the_send(monkeypatch, platform, opener):
-    import freefall.brain.loop as loop
+    import openpa.brain.loop as loop
 
     turn = f'{opener}\ntype "Running late"\npress return\n'
     brain, _, asked, _ = _opener_brain(monkeypatch, platform, [turn, turn.replace("late", "later")])
@@ -771,7 +771,7 @@ def test_an_unknown_platform_counts_the_send(monkeypatch, platform, opener):
 
 def test_a_line_that_fails_in_the_app_search_ends_it(monkeypatch):
     """A failed line may have moved focus: the next Return counts."""
-    from freefall.act.executor import ExecResult
+    from openpa.act.executor import ExecResult
 
     script = [
         'press win\ntype "x"\nmove 640 400\n',  # the move fails, the turn ends
@@ -878,7 +878,7 @@ def test_text_typed_after_a_shortcut_that_opened_nothing_is_kept_for_a_click():
 
 def test_a_check_for_the_launcher_that_fails_counts_the_send(monkeypatch):
     script = [SENT_FIRST, 'press cmd+space\ntype "Running late"\npress return\n']
-    import freefall.brain.loop as loop
+    import openpa.brain.loop as loop
 
     brain, _, asked, _ = _opener_brain(monkeypatch, "macos", script, front="Spotlight", seen=False)
 
@@ -973,7 +973,7 @@ def test_return_elsewhere_still_counts_as_a_send(front, box):
 
 
 def test_a_mail_body_check_that_fails_counts_the_send(monkeypatch):
-    import freefall.brain.loop as loop
+    import openpa.brain.loop as loop
 
     class Broken:
         def search(self, text):

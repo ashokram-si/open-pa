@@ -7,10 +7,10 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from freefall import cli
-from freefall.capture import displays
-from freefall.config import Config
-from freefall.types import DisplayGeometry
+from openpa import cli
+from openpa.capture import displays
+from openpa.config import Config
+from openpa.types import DisplayGeometry
 
 
 @pytest.mark.parametrize("backend", ["missing", "no_api", "broken_api", "available"])

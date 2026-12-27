@@ -12,12 +12,12 @@ from PIL import Image
 
 from ws_test_server import APP_OWNER_TOKEN, owner_fields, socket_dir, ws_connection
 
-from freefall.brain.loop import say_so_far
-from freefall.commands import LineParser
-from freefall.config import Config
-from freefall.providers.fake import FakeProvider
-from freefall.server import Hub
-from freefall.server.session import HEADER
+from openpa.brain.loop import say_so_far
+from openpa.commands import LineParser
+from openpa.config import Config
+from openpa.providers.fake import FakeProvider
+from openpa.server import Hub
+from openpa.server.session import HEADER
 
 
 def frame(seq=17):
@@ -69,7 +69,7 @@ def planner(monkeypatch, *chunks, gate: asyncio.Event | None = None, at: int = -
                 await asyncio.sleep(0.005)
                 yield c
 
-    monkeypatch.setattr("freefall.server.session.get_provider", lambda *_: Planner())
+    monkeypatch.setattr("openpa.server.session.get_provider", lambda *_: Planner())
 
 
 async def run_task(ws, until_state=("done", "stopped"), on_commands=None):
@@ -128,7 +128,7 @@ ANSWER = ['say "It sa', "ys No sea", 'rch yet."\n', 'done "answered"\n']
 
 
 def test_the_card_fills_in_as_the_say_line_streams(monkeypatch):
-    monkeypatch.setattr("freefall.brain.loop.SAY_STREAM_GAP_S", 0.0)  # every chunk's words
+    monkeypatch.setattr("openpa.brain.loop.SAY_STREAM_GAP_S", 0.0)  # every chunk's words
     planner(monkeypatch, *ANSWER)
 
     async def run():

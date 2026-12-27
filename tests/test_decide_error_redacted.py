@@ -11,8 +11,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from freefall.brain.loop import Brain
-from freefall.providers.base import ProviderError
+from openpa.brain.loop import Brain
+from openpa.providers.base import ProviderError
 
 ODD = "Qm7xT2vR9k" + "L4pW8nZ3bY6cJ1"  # key-like, no known prefix, not configured
 QUERY = "secret" + "key123456"
@@ -74,7 +74,7 @@ def test_a_timeout_names_its_type():
 
 
 def test_safe_error_scrubs_before_the_cut():
-    from freefall.redact import safe_error
+    from openpa.redact import safe_error
 
     exc = RuntimeError("x" * 150 + " " + ODD)
     out = safe_error(exc, 160)

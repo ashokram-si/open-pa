@@ -13,12 +13,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from freefall.brain import table_proof as tp
-from freefall.brain.table_proof import Ran, Record, prove, race
-from freefall.decide.base import Answer
-from freefall.elements import parse_table
-from freefall.providers.fake import FakeProvider
-from freefall.types import Frame
+from openpa.brain import table_proof as tp
+from openpa.brain.table_proof import Ran, Record, prove, race
+from openpa.decide.base import Answer
+from openpa.elements import parse_table
+from openpa.providers.fake import FakeProvider
+from openpa.types import Frame
 
 from brain_host import as_brain_host
 from test_elements import FIELD, RESULT, SEARCH, SEND, W, H, client, payload
@@ -531,10 +531,10 @@ def run_task(
     runs once a press changed the app. `on_brain(brain)` runs for each brain
     made. `logs` collects the brains' telemetry events.
     Returns the lines that ran, the task's end state and the planner."""
-    monkeypatch.setenv("FREEFALL_FAKE_ANSWERS", json.dumps({"risk": risk, "step_done": 0.1}))
-    monkeypatch.setenv("FREEFALL_FAKE_DECIDE_MS", str(decide_ms))
+    monkeypatch.setenv("OPENPA_FAKE_ANSWERS", json.dumps({"risk": risk, "step_done": 0.1}))
+    monkeypatch.setenv("OPENPA_FAKE_DECIDE_MS", str(decide_ms))
     planner = FakeProvider(script=replies)
-    monkeypatch.setattr("freefall.server.session.get_provider", lambda *_: planner)
+    monkeypatch.setattr("openpa.server.session.get_provider", lambda *_: planner)
     ran, end, brains = [], {}, []
     first, step = world()
 
@@ -663,10 +663,10 @@ def test_a_new_run_clears_the_failure(monkeypatch):
 def test_a_full_screen_turn_is_left_to_the_decision(monkeypatch):
     # Full screen: the client sends no element table, so the proof cannot
     # decide; the decision answers (not done) and the planner's done runs.
-    monkeypatch.setenv("FREEFALL_FAKE_ANSWERS", json.dumps({"risk": 0, "step_done": 0.1}))
-    monkeypatch.setenv("FREEFALL_FAKE_DECIDE_MS", "50")
+    monkeypatch.setenv("OPENPA_FAKE_ANSWERS", json.dumps({"risk": 0, "step_done": 0.1}))
+    monkeypatch.setenv("OPENPA_FAKE_DECIDE_MS", "50")
     planner = FakeProvider(script=["click 100 18\n", 'done "searched for Jev"\n'])
-    monkeypatch.setattr("freefall.server.session.get_provider", lambda *_: planner)
+    monkeypatch.setattr("openpa.server.session.get_provider", lambda *_: planner)
     ran, logged = [], []
     original = tp.prove
 
@@ -772,7 +772,7 @@ def test_a_proof_beats_a_decision_that_would_time_out(monkeypatch):
     # Review finding 3, documented behaviour: a proof that holds before
     # the decision answers ends the task, even when that decision would have
     # timed out (before, one more planner turn). The run names the table.
-    from freefall.brain import loop
+    from openpa.brain import loop
 
     monkeypatch.setattr(loop, "DECIDE_TIMEOUT_S", 1.0)
 

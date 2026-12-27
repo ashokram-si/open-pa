@@ -9,13 +9,13 @@ shell, with the same helpers as the Tart image (tests/e2e_macos/helpers):
                            files, app data and settings put back from the
                            base copy saved once after seeding
   agent_service.sh         started here as a child, not as a LaunchAgent
-  freefall serve --runs-dir     a brain for the app to use (Settings > Brain with
+  openpa serve --runs-dir     a brain for the app to use (Settings > Brain with
                            Start the brain automatically off), for the cases
                            that type into the app
 
 It types and clicks as the logged-in user and rewrites that user's files, so
 it refuses to start on any machine without the test VM marker
-(/etc/freefall-e2e-vm, README "The agent in the VM"), which no host has.
+(/etc/openpa-e2e-vm, README "The agent in the VM"), which no host has.
 
 API keys reach only the processes started here, through their environment:
 the runner passes the keys it was started with (and nothing else) to the
@@ -35,8 +35,8 @@ from typing import Callable
 
 from .tart import HELPERS, Completed, TartVM, run_process
 
-MARKER = Path("/etc/freefall-e2e-vm")  # fixed on purpose, as in agent_service.sh
-MARKER_TEXT = "freefall-e2e-vm"
+MARKER = Path("/etc/openpa-e2e-vm")  # fixed on purpose, as in agent_service.sh
+MARKER_TEXT = "openpa-e2e-vm"
 
 
 class NotTestVM(RuntimeError):
@@ -59,13 +59,13 @@ def popen(argv: list[str], env: dict[str, str], log: Path) -> subprocess.Popen:
         )
 
 
-BRAIN_PORT = 8765  # the brain's default port (freefall serve), where the app connects
-# Quits the Freefall app the way local_reset.sh does: a polite quit with an
+BRAIN_PORT = 8765  # the brain's default port (openpa serve), where the app connects
+# Quits the Open PA app the way local_reset.sh does: a polite quit with an
 # 8 s cap, then a hard stop if it is still running.
 QUIT_APP = (
     "/usr/bin/perl -e 'alarm 8; exec @ARGV' /usr/bin/osascript -e "
-    '\'if application "Freefall" is running then tell application "Freefall" to quit\' >/dev/null 2>&1; '
-    "sleep 1; pkill -9 -x Freefall 2>/dev/null; true"
+    '\'if application "OpenPA" is running then tell application "OpenPA" to quit\' >/dev/null 2>&1; '
+    "sleep 1; pkill -9 -x OpenPA 2>/dev/null; true"
 )
 
 
@@ -85,7 +85,7 @@ class LocalMac(TartVM):
     # The run's environment additions for the agent service and the brain:
     # its keys and the decider. Never logged, never written to a file.
     env: dict[str, str] = field(default_factory=dict)
-    python: str = ""  # the Freefall venv's python (default ~/freefall/.venv/bin/python, as agent_service.sh)
+    python: str = ""  # the Open PA venv's python (default ~/openpa/.venv/bin/python, as agent_service.sh)
     launch: Callable[[list[str], dict[str, str], Path], object] = popen
     run: Callable[[list[str], float], Completed] = run_process
     port_open: Callable[[str, int], bool] = port_open
@@ -99,11 +99,11 @@ class LocalMac(TartVM):
     def __post_init__(self) -> None:
         if not is_test_vm(self.marker):
             raise NotTestVM(
-                f"refusing to run: {self.marker} is missing, so this is not the Freefall e2e test VM "
+                f"refusing to run: {self.marker} is missing, so this is not the Open PA e2e test VM "
                 "(tests/e2e_macos/README.md, The agent in the VM)"
             )
         if not self.python:
-            self.python = str(self.home / "freefall" / ".venv" / "bin" / "python")
+            self.python = str(self.home / "openpa" / ".venv" / "bin" / "python")
         self.user = os.environ.get("USER", self.user)
         self.ip = "local"
 
@@ -141,7 +141,7 @@ class LocalMac(TartVM):
                 ["/bin/bash", str(self.home / "E2E" / "helpers" / "agent_service.sh")], env, logs / "service.log"
             )
         )
-        entry = [str(self.home / "E2E" / "helpers" / "brain_trace.py")] if self.trace else ["-m", "freefall.cli"]
+        entry = [str(self.home / "E2E" / "helpers" / "brain_trace.py")] if self.trace else ["-m", "openpa.cli"]
         brain = [self.python, *entry, "serve", "--runs-dir", str(self.home / "E2E" / "app-runs")]
         self.processes.append(self.launch(brain, env, logs / "brain.log"))
 
@@ -178,7 +178,7 @@ class LocalMac(TartVM):
 
     def app_mode_now(self) -> str:
         """The app's mode setting (Dry-run, Background, Drive, Guide), "" when unset."""
-        r = self.exec("defaults read ai.freefall.app mode", timeout=30, check=False)
+        r = self.exec("defaults read io.github.ashokram-si.openpa mode", timeout=30, check=False)
         return r.stdout.strip() if r.returncode == 0 else ""
 
     def reset(self) -> None:
@@ -197,7 +197,7 @@ class LocalMac(TartVM):
         if found != self.app_mode:
             raise RuntimeError(
                 f"harness: the app's mode is {found or 'unset'!r}, the run started in {self.app_mode or 'unset'!r} "
-                "(defaults ai.freefall.app mode); the previous case changed it"
+                "(defaults io.github.ashokram-si.openpa mode); the previous case changed it"
             )
 
     def stop(self) -> None:

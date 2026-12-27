@@ -20,11 +20,11 @@ import json
 
 import pytest
 
-from freefall.commands import parse_line
-from freefall.decide.fake import FakeDecider
-from freefall.elements import parse_table
-from freefall.providers.fake import FakeProvider
-from freefall.safety.gate import SafetyGate
+from openpa.commands import parse_line
+from openpa.decide.fake import FakeDecider
+from openpa.elements import parse_table
+from openpa.providers.fake import FakeProvider
+from openpa.safety.gate import SafetyGate
 
 from brain_host import as_brain_host
 from test_elements import client, payload
@@ -50,9 +50,9 @@ async def replay(monkeypatch, elements, script, task="Tidy up.", focus=None, mod
     """Run `task`; the fake planner writes `script`, every risk question
     scores 0.1, and the client reports `focus` as its ax_focus. Returns the
     lines the client ran and the confirmation summaries, refusing each one."""
-    monkeypatch.setenv("FREEFALL_FAKE_ANSWERS", json.dumps({"risk": LOW, "step_done": 1.0}))
+    monkeypatch.setenv("OPENPA_FAKE_ANSWERS", json.dumps({"risk": LOW, "step_done": 1.0}))
     planner = FakeProvider(script=[script])
-    monkeypatch.setattr("freefall.server.session.get_provider", lambda *_: planner)
+    monkeypatch.setattr("openpa.server.session.get_provider", lambda *_: planner)
     ran, asked = [], []
     as_brain_host(monkeypatch, platform)
     async with client(decider="fake", mode=mode, platform=platform) as (ws, s):
@@ -373,7 +373,7 @@ def test_delete_after_selecting_the_mail_asks(monkeypatch):
 
 
 def test_the_delete_floor_reads_every_platform_text_input():
-    from freefall.safety.gate import deletes_selection
+    from openpa.safety.gate import deletes_selection
 
     for role in ("AXTextField", "AXTextArea", "AXSearchField", "AXComboBox", "AXSecureTextField"):
         assert deletes_selection({"delete"}, [dict(role=role)]) == ""
@@ -400,7 +400,7 @@ def test_backspace_on_a_screen_of_only_fields_runs_with_focus_unknown(monkeypatc
 
 
 def test_fields_only_reads_the_screen():
-    from freefall.safety.gate import fields_only
+    from openpa.safety.gate import fields_only
 
     field, row = dict(role="AXTextField", title="Subject:"), dict(role="AXRow", title="Big sale")
     assert fields_only([field, dict(role="AXStaticText", value="To:")]) == [field]

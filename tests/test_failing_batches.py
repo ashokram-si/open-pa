@@ -15,10 +15,10 @@ No TCP, model or OS input: the session's command requests are stubbed.
 
 import asyncio
 
-from freefall.brain.loop import Brain
-from freefall.clock import SessionClock
-from freefall.commands import Command
-from freefall.server.dispatch import MAX_RECOVERIES, NO_ACKNOWLEDGEMENT, SessionBrain
+from openpa.brain.loop import Brain
+from openpa.clock import SessionClock
+from openpa.commands import Command
+from openpa.server.dispatch import MAX_RECOVERIES, NO_ACKNOWLEDGEMENT, SessionBrain
 from brain_host import as_brain_host
 from test_background_recovery import planner
 from test_server import client

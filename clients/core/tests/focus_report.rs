@@ -5,12 +5,12 @@
 
 use std::time::Duration;
 
-use freefall_client_core::fakes::{self, FakeHandles};
-use freefall_client_core::privacy::{AxNode, CaptureScope, SECURE_ROLE, TargetBinding};
-use freefall_client_core::protocol::*;
-use freefall_client_core::session::FOCUS_SETTLE;
-use freefall_client_core::transport::{Incoming, MemTransport, Transport, mem_pair};
-use freefall_client_core::{Client, ClientConfig};
+use openpa_client_core::fakes::{self, FakeHandles};
+use openpa_client_core::privacy::{AxNode, CaptureScope, SECURE_ROLE, TargetBinding};
+use openpa_client_core::protocol::*;
+use openpa_client_core::session::FOCUS_SETTLE;
+use openpa_client_core::transport::{Incoming, MemTransport, Transport, mem_pair};
+use openpa_client_core::{Client, ClientConfig};
 use serde_json::{Value, json};
 
 const APP: TargetBinding = TargetBinding {
@@ -40,7 +40,7 @@ fn states(sent: &[(String, Value, String)]) -> Vec<Value> {
 fn session(private: bool) -> (Client<MemTransport>, MemTransport, FakeHandles) {
     let (client_end, mut brain) = mem_pair();
     let (backends, h) = fakes::backends(private.then_some(APP));
-    let mut cfg = ClientConfig::new("freefall-windows/0.2");
+    let mut cfg = ClientConfig::new("openpa-windows/0.2");
     if private {
         cfg.scope = CaptureScope::Private {
             display: 1,
@@ -49,7 +49,7 @@ fn session(private: bool) -> (Client<MemTransport>, MemTransport, FakeHandles) {
         };
     }
     let created = json!({"type": ev::SESSION_CREATED, "id": "e", "session": "s_1", "ts": 0.0,
-        "data": {"session": "s_1", "brain": "freefall/0.2"}});
+        "data": {"session": "s_1", "brain": "openpa/0.2"}});
     brain.send_text(created.to_string()).unwrap();
     let mut c = Client::new(cfg, client_end, backends);
     c.start(Duration::from_secs(1)).unwrap();

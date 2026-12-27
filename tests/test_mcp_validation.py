@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from freefall import mcp
+from openpa import mcp
 
 
 @pytest.mark.parametrize(
@@ -21,7 +21,7 @@ from freefall import mcp
 def test_point_rejects_multiline_or_non_printable(instruction):
     bridge = AsyncMock()
     server = mcp.build(bridge=bridge)
-    tool = server._tool_manager.get_tool("freefall_point")
+    tool = server._tool_manager.get_tool("openpa_point")
 
     with pytest.raises(ValueError, match="point instruction"):
         asyncio.run(tool.fn(instruction))

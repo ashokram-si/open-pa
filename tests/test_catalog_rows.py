@@ -5,9 +5,9 @@ import json
 import httpx
 import pytest
 
-from freefall import catalog
-from freefall.cli import main
-from freefall.config import Config
+from openpa import catalog
+from openpa.cli import main
+from openpa.config import Config
 
 
 @pytest.fixture(params=["openrouter", "vercel"])
@@ -25,7 +25,7 @@ def test_refresh_keeps_good_neighbors(tmp_path, monkeypatch, capsys, vendor, val
     transport = response([{"id": "z"}, {"id": "broken", field: value}, {"id": "a"}])
     fetch = catalog.fetch
     monkeypatch.setattr(catalog, "fetch", lambda url, _: fetch(url, transport))
-    monkeypatch.setenv("FREEFALL_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("OPENPA_DATA_DIR", str(tmp_path))
     config = tmp_path / "config.toml"
     config.write_text("")
     assert main(["models", "--provider", vendor, "--json", "--refresh", "--config", str(config)]) == 0

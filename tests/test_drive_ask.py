@@ -22,11 +22,11 @@ from test_protocol_spec import errors
 from test_server import DELETE, client, frame, send
 from ws_test_server import APP_OWNER_TOKEN, owner_fields, socket_dir, ws_connection
 
-from freefall.config import Config
-from freefall.providers.fake import FakeProvider
-from freefall.server import Hub, dispatch
-from freefall.server.dispatch import drive_answer
-from freefall.server.session import DRIVE_TURNED_OFF
+from openpa.config import Config
+from openpa.providers.fake import FakeProvider
+from openpa.server import Hub, dispatch
+from openpa.server.dispatch import drive_answer
+from openpa.server.session import DRIVE_TURNED_OFF
 
 SHORTCUT = "press cmd+space"  # a system shortcut Background refuses in the brain
 
@@ -38,7 +38,7 @@ def planner(monkeypatch, turns, seen):
             for line in turns[min(len(seen), len(turns)) - 1]:
                 yield line + "\n"
 
-    monkeypatch.setattr("freefall.server.session.get_provider", lambda *_: Planner())
+    monkeypatch.setattr("openpa.server.session.get_provider", lambda *_: Planner())
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")  # stand-in planner: a task's start checks a key is set
 
 
@@ -230,7 +230,7 @@ def test_a_no_a_timeout_or_no_consent_stops_the_task_and_says_what_was_left(monk
 
     message, s = asyncio.run(run())
     assert message.startswith("Task stopped: This task needs") and "Left undone: pressing cmd+space and" in message
-    assert ("not allowed in Freefall" in message) == (answer == "no consent")
+    assert ("not allowed in Open PA" in message) == (answer == "no consent")
 
 
 def test_a_reply_to_another_request_id_is_ignored(monkeypatch):
@@ -392,8 +392,8 @@ def test_a_drive_line_racing_the_consent_change_is_not_sent_and_ends_the_task():
     # sent and never a crash. Without a grant the error stays as it was.
     from types import SimpleNamespace
 
-    from freefall.commands import parse_line
-    from freefall.server.dispatch import WireSink
+    from openpa.commands import parse_line
+    from openpa.server.dispatch import WireSink
 
     def no_drive(mode):
         raise ValueError("drive requires explicit app consent")
@@ -414,7 +414,7 @@ def test_a_drive_line_racing_the_consent_change_is_not_sent_and_ends_the_task():
 def test_a_routine_handing_off_keeps_the_one_ask_and_its_yes():
     from types import SimpleNamespace
 
-    from freefall.server.dispatch import SessionBrain
+    from openpa.server.dispatch import SessionBrain
 
     def brain():
         b = SessionBrain.__new__(SessionBrain)
@@ -500,8 +500,8 @@ def test_no_ask_for_a_scripted_planner_a_stopped_task_or_a_dropped_shortcut():
     # turn: a shortcut it drops must not use up the task's one ask.
     from types import SimpleNamespace
 
-    from freefall.commands import parse_line
-    from freefall.server.dispatch import SessionBrain, WireSink
+    from openpa.commands import parse_line
+    from openpa.server.dispatch import SessionBrain, WireSink
 
     def brain():
         s = SimpleNamespace(local=False, mode="background", capabilities={"drive.ask"}, private_capture=False)

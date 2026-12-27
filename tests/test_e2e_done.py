@@ -39,7 +39,7 @@ def test_private_drive_is_drive_with_app_capture_and_a_target():
 
 
 def test_every_case_of_several_tasks_has_one_check_per_task():
-    from freefall.tasks import queue
+    from openpa.tasks import queue
 
     for c in CASES.values():
         n = len(queue.from_texts([c["goal"]]).items) + len(c.get("followups", []))
@@ -95,8 +95,8 @@ def test_the_early_done_planner_claims_done_after_its_first_turn():
 def test_a_step_done_answer_from_the_world_is_its_probability():
     import asyncio
 
-    from freefall.decide.base import Question
-    from freefall.decide.fake import FakeDecider
+    from openpa.decide.base import Question
+    from openpa.decide.fake import FakeDecider
 
     state = [False]
     d = agent_sim.StepDoneFromWorld(FakeDecider({"risk": 0, "step_done": 0.9}), lambda: state[0])

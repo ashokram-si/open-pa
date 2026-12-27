@@ -25,7 +25,7 @@ from test_background_recovery import planner
 from test_server import client, frame, send, until
 from waits import at_once
 
-from freefall.server import dispatch
+from openpa.server import dispatch
 
 
 async def ack(ws, c, **observed):
@@ -145,7 +145,7 @@ def test_a_type_while_the_opened_app_is_still_launching_waits_for_it(monkeypatch
     ],
 )
 def test_where_the_check_does_not_apply(monkeypatch, mode, platform, line):
-    from freefall.commands import parse_line
+    from openpa.commands import parse_line
 
     as_brain_host(monkeypatch, platform)
 
@@ -161,7 +161,7 @@ def test_where_the_check_does_not_apply(monkeypatch, mode, platform, line):
 
 
 def test_a_drive_type_with_the_task_app_in_front_runs_at_once(monkeypatch):
-    from freefall.commands import parse_line
+    from openpa.commands import parse_line
 
     as_brain_host(monkeypatch, "macos")
 
