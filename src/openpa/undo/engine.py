@@ -23,6 +23,8 @@ from .journal import (
 )
 
 CONFLICT, NOT_POSSIBLE = "conflict", "not_possible"
+LAST_IS_FINAL = 'The last change can\'t be undone. Say "undo everything" to undo what came before it.'
+KEPT_TOO = "A newer change to the same thing was kept, so this was kept too."
 
 
 @dataclass
@@ -39,7 +41,7 @@ class RowResult:
 class Report:
     task: str
     rows: list[RowResult] = field(default_factory=list)
-    stopped: bool = False  # a conflict or unknown result: older actions were not touched
+    stopped: bool = False  # something was left as it is; its row says why
 
     @property
     def undone(self) -> int:
@@ -52,6 +54,11 @@ class Conflict(Exception):
     def __init__(self, reason: str, ours: Any = None, now: Any = None):
         super().__init__(reason)
         self.reason, self.ours, self.now = reason, ours, now
+
+
+def _overlap(a: tuple, b: tuple) -> bool:
+    n = min(len(a), len(b))
+    return a[:n] == b[:n]
 
 
 async def _call(fn: Callable, *args: Any) -> Any:
@@ -67,6 +74,13 @@ class UndoEngine:
                    thing changed since
     check(action)  look at the real state: DONE, FAILED (did not happen) or
                    UNKNOWN, or (state, facts to save)
+    touches(action)  optional: the things it changed, each as a tuple such as
+                   ("file", "/", "Users", "sam"). A tuple that starts another
+                   one contains it, as a folder contains a file.
+
+    When something can't be put back, older changes to the same things stay
+    too, and everything else is still undone. Without `touches`, older changes
+    by any handler stay.
     """
 
     def __init__(self, journal: Journal, handlers: dict[str, Any]):
@@ -76,7 +90,7 @@ class UndoEngine:
         return self.handlers.get(action.kind.split(".", 1)[0])
 
     async def undo_last(self) -> Report | None:
-        """Undo the newest action that can be undone."""
+        """Undo the newest change, or say that it can't be undone."""
         task = self.journal.last_task()
         return await self._undo(task, 1) if task else None
 
@@ -86,6 +100,7 @@ class UndoEngine:
 
     async def _undo(self, task: str, limit: int | None) -> Report:
         report = Report(task)
+        kept: list[tuple] = []  # what older changes must leave alone; () is everything
         for action in reversed(self.journal.task(task)):
             if limit is not None and report.undone >= limit:
                 break
@@ -96,18 +111,37 @@ class UndoEngine:
             if action.state == UNKNOWN:
                 report.rows.append(RowResult(action.id, action.kind, UNKNOWN, "We can't tell if this happened."))
                 report.stopped = True
-                break
+                if limit is not None:
+                    break
+                kept += self._touches(action)
+                continue
             handler = self._handler(action)
             if action.klass != UNDOABLE or handler is None:
-                if limit is None:
-                    report.rows.append(RowResult(action.id, action.kind, NOT_POSSIBLE, "This can't be undone."))
+                if limit is not None:
+                    # "Undo that" is about the newest change. Undoing an older
+                    # one instead would surprise the user.
+                    report.rows.append(RowResult(action.id, action.kind, NOT_POSSIBLE, LAST_IS_FINAL))
+                    report.stopped = True
+                    break
+                report.rows.append(RowResult(action.id, action.kind, NOT_POSSIBLE, "This can't be undone."))
+                continue
+            things = self._touches(action)
+            if any(_overlap(a, b) for a in things for b in kept):
+                kept += things
+                report.rows.append(RowResult(action.id, action.kind, CONFLICT, KEPT_TOO))
                 continue
             row = await self._undo_one(action, handler)
             report.rows.append(row)
             if row.outcome != UNDONE:
                 report.stopped = True
-                break
+                if limit is not None:
+                    break
+                kept += things
         return report
+
+    def _touches(self, action: Action) -> list[tuple]:
+        find = getattr(self._handler(action), "touches", None)
+        return (find(action) if find else None) or [()]
 
     async def _undo_one(self, action: Action, handler: Any) -> RowResult:
         self.journal.mark(action.id, UNDOING)

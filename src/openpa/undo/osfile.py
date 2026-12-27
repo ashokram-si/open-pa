@@ -107,7 +107,9 @@ def find_trashed(src: Path, before: dict) -> str | None:
         want = str(src).casefold()
         hits = [t for s, t in _bin_records(src.drive) if s.casefold() == want]
     else:
-        bins = [Path.home() / ".Trash"]
+        import pwd
+
+        bins = [Path(pwd.getpwuid(os.getuid()).pw_dir) / ".Trash"]  # macOS ignores HOME
         if len(src.parts) > 2 and src.parts[1] == "Volumes":
             bins.append(Path(*src.parts[:3]) / ".Trashes" / str(os.getuid()))
         hits = []

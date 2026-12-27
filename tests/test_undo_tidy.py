@@ -166,6 +166,6 @@ def test_random_work_undoes_or_says_why(box):
             assert f"newer {n}".encode() in content and len(content) == 4, n
             conflicts += bool(report and report.stopped)
             if report and report.stopped:
-                assert report.rows[-1].outcome == "conflict" and report.rows[-1].reason
+                assert all(r.reason for r in report.rows if r.outcome != "undone")
     assert clean > 500 and conflicts > 50
     log.verify()

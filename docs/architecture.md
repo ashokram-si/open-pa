@@ -93,7 +93,7 @@ Rows expire after 30 days by default. Detected secrets are not stored, so those 
 
 ## Undo
 
-Rows are undone newest first. Before each one, the current value must equal the saved new value. If it doesn't, undo stops and shows both. File undo also checks size, time and file identity, and never overwrites.
+Rows are undone newest first. Before each one, the current value must equal the saved new value. If it doesn't, that change is kept and both values are shown. Older changes to the same thing are kept too, and everything else is still undone. "Undo that" is only ever about the newest change. If it can't be undone, Open PA says so and touches nothing. File undo also checks size, time and file identity, and never overwrites.
 
 ## Files
 

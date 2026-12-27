@@ -13,20 +13,26 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ..tlds import TLDS
+
 EMAIL = re.compile(r"[\w.+'-]+@[\w-]+(?:\.[\w-]+)+")
 PHONE = re.compile(r"(?<![\w.])\+?\d(?:[\s().-]?\d){6,14}(?![\w])")
 HANDLE = re.compile(r"(?<![\w@/.])@[\w.]{2,30}")
 SITE = re.compile(
     r"(?:https?://|www\.)[^\s<>\"')]+"
-    r"|(?<![\w@.-])(?:[a-z0-9-]+\.)+(?:com|org|net|io|dev|app|ai|co|me|info|biz|xyz|gov|edu|in|uk|de|fr|eu|us|ly|gg|tv|ru|cn|top|site|online|shop)(?::\d+)?(?:/[^\s<>\"')]*)?(?![\w-])",
+    r"|(?<![\w@.-])(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?(?:/[^\s<>\"')]*)?(?![\w.])"
+    r"|(?<![\w@.-])(?:[\w-]+\.)+(?:xn--[\w-]+|[^\W\d_]{2,63})(?::\d+)?(?:/[^\s<>\"')]*)?(?![\w-])",
     re.I,
 )
+# Endings that are far more often a file than a website, unless a path follows.
+FILE_ENDINGS = {"py", "md", "rs", "sh", "pl", "ps", "zip", "mov", "cc", "so"}
 KNOWN_FOLDERS = ("Desktop", "Documents", "Downloads", "Pictures", "Movies", "Videos", "Music")
 
 
 def plain(text: str) -> str:
     """Same letters, same text: folds width, case and invisible marks."""
     text = unicodedata.normalize("NFKC", text)
+    text = re.sub("[\u3002\uff61]", ".", text)  # browsers read these as a dot
     return "".join(c for c in text if unicodedata.category(c) != "Cf").casefold()
 
 
@@ -42,6 +48,18 @@ def _host(site: str) -> str:
     host = re.sub(r"^https?://", "", site, flags=re.I).split("/")[0]
     host = host.rsplit("@", 1)[-1].split(":")[0]  # user@host tricks
     return host.lower().removeprefix("www.").rstrip(".")
+
+
+def sites(text: str) -> list[str]:
+    """Every website or address on the internet named in `text`."""
+    out = []
+    for found in SITE.findall(EMAIL.sub(" ", text)):
+        host = _host(found)
+        end = host.rsplit(".", 1)[-1]
+        named = re.match(r"https?://|www\.", found, re.I) or end.isdigit() or end.startswith("xn--")
+        if named or (end in TLDS and (end not in FILE_ENDINGS or "/" in found)) or not end.isascii():
+            out.append(host)
+    return out
 
 
 @dataclass
@@ -69,7 +87,7 @@ class Boundary:
             folders=folders,
             people={plain(p) for rx in (EMAIL, HANDLE) for p in rx.findall(request)}
             | {_digits(p) for p in PHONE.findall(request)},
-            sites={_host(s) for s in SITE.findall(EMAIL.sub(" ", request))},
+            sites=set(sites(text)),
             words=frozenset(re.findall(r"\w{3,}", text)),
         )
 
@@ -93,9 +111,9 @@ class Boundary:
         for found in PHONE.findall(clean):
             if _digits(found) not in self.people:
                 return f"You didn't mention the number {found.strip()}."
-        for site in SITE.findall(EMAIL.sub(" ", clean)):
-            if not self._site_ok(_host(site)):
-                return f"You didn't mention {_host(site)}."
+        for host in sites(clean):
+            if not self._site_ok(host):
+                return f"You didn't mention {host}."
         return ""
 
     def _site_ok(self, host: str) -> bool:
