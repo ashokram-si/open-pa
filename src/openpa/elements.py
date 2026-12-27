@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .commands import element_name, element_role, quote
+from .redact import redact_value
 
 # Password field roles (macOS AXSecureTextField; "password" from the Windows
 # and Linux clients; AT-SPI's own name, password text).
@@ -225,8 +226,10 @@ def _element(e: Any, w: int, h: int) -> dict | None:
     el: dict[str, Any] = {"role": role[:64], "x": x, "y": y, "w": ew, "h": eh}
     # A password field is listed by role and frame only, so the gate can
     # name it; whatever text a client sent with it is dropped.
-    for k in () if role in SECURE_ROLES else TEXT_KEYS:
-        v = _clean_text(e.get(k))
+    # Keys and passwords of a known form are hidden here, before the text is cut.
+    texts = {} if role in SECURE_ROLES else redact_value({k: v for k in TEXT_KEYS if isinstance(v := e.get(k), str)})
+    for k, text in texts.items():
+        v = _clean_text(text)
         if v:
             el[k] = v
     if e.get("enabled") is False:
