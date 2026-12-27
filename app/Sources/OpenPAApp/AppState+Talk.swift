@@ -52,7 +52,7 @@ extension AppState {
         talkWork?.cancel()
         heardWaiting = nil
         heard = nil
-        if correcting { draft = ""; correcting = false }
+        if correcting { draft = draftBeforeQuestion ?? ""; correcting = false; draftBeforeQuestion = nil }
         talkByKey = byKey
         sawTalkKeyDown = false
         // The microphone first: everything after it can take a moment (a
@@ -222,8 +222,9 @@ extension AppState {
     func showHeard(_ h: SpeechHeard) {
         heard = h
         guard h.status != .run else { return }
-        if draft.isEmpty { editHeard() }
-        let short = h.status == .cut ? "That was cut short: check it" : "Not sure I heard that: check it"
+        if h.heard != nil, !correcting, !draft.isEmpty { draftBeforeQuestion = draft }
+        if draft.isEmpty || h.heard != nil { editHeard() }  // one key answers the question, whatever was in the box
+        let short = h.heard != nil ? Self.question(h.text) : h.status == .cut ? "That was cut short: check it" : "Not sure I heard that: check it"
         if overlay.model.confirm == nil {
             overlay.model.set(state: .error, text: short)  // never over a question the user has to answer
         }
@@ -236,8 +237,14 @@ extension AppState {
         correcting = true
     }
 
-    static func heardNote(_ s: SpeechHeard.Status) -> String {
-        switch s {
+    /// "undo the last one" -> "Undo the last one? Press Return"
+    static func question(_ text: String) -> String {
+        text.prefix(1).uppercased() + text.dropFirst() + "? Press Return"
+    }
+
+    static func heardNote(_ h: SpeechHeard) -> String {
+        if let words = h.heard { return "\(question(h.text)). Heard: \u{201C}\(words)\u{201D}. Nothing ran." }
+        switch h.status {
         case .run: return "Heard"
         case .cut: return "This was cut short, so nothing ran. Finish it and press Return."
         case .unsure: return "Not sure this is what you said, so nothing ran. Fix it, or press Return if it is right."

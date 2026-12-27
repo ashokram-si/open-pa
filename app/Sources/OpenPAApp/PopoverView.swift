@@ -404,7 +404,7 @@ struct HeardRow: View {
             Image(systemName: heard.status == .run ? "waveform" : "questionmark.circle.fill")
                 .font(.system(size: 11)).foregroundStyle(heard.status == .run ? P.ink3 : P.hold).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(heard.status == .run ? "Heard: \u{201C}\(heard.text)\u{201D}" : AppState.heardNote(heard.status))
+                Text(heard.status == .run ? "Heard: \u{201C}\(heard.text)\u{201D}" : AppState.heardNote(heard))
                     .font(T.callout).foregroundStyle(P.ink2).lineLimit(3).fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
             }

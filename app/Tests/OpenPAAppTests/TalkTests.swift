@@ -315,6 +315,41 @@ import Testing
         #expect(w.state.draft == "my own words" && w.state.heard?.text == "Open the")
     }
 
+    /// One key: Return answers the question, also over something half typed, which comes back.
+    @Test func anUnclearUndoIsAQuestionReturnAnswers() {
+        let w = world()
+        w.state.draft = "my own words"
+        w.state.session!.handle(Envelope(type: EventType.speechHeard, ts: 0, data: [
+            "text": .string("undo that"), "status": .string("unsure"), "heard": .string("I'll do that"),
+        ]))
+        #expect(w.texts.isEmpty && w.opened == 1 && w.state.draft == "undo that")
+        #expect(w.state.overlay.model.labelText == "Undo that? Press Return")
+        #expect(AppState.heardNote(w.state.heard!).contains("I'll do that"))
+        w.state.ask(w.state.draft)
+        #expect(w.texts.map { $0.data["text"]?.string } == ["undo that"])
+        #expect(w.state.draft == "my own words" && !w.state.correcting)
+    }
+
+    @Test func talkingAgainDropsTheUndoQuestion() {
+        let w = world()
+        w.state.draft = "my own words"
+        w.state.session!.handle(Envelope(type: EventType.speechHeard, ts: 0, data: [
+            "text": .string("undo that"), "status": .string("unsure"), "heard": .string("I do"),
+        ]))
+        w.state.startListening()
+        #expect(w.state.draft == "my own words" && !w.state.correcting && w.texts.isEmpty)
+    }
+
+    @Test func whatTheOtherRecognizerWroteGoesToTheBrain() async {
+        let w = world()
+        w.dictation.answer = .success(Heard("I'll do that", confidence: 0.6, alternatives: ["Undo that."]))
+        w.state.startListening()
+        w.mic.speak()
+        w.state.stopListening()
+        await waitFor { !w.texts.isEmpty }
+        #expect(w.texts.first?.data["alternatives"] == .array([.string("Undo that.")]))
+    }
+
     // MARK: - Spoken replies
 
     final class Voice: SpeechEngine {

@@ -54,6 +54,16 @@ func tone(_ ms: Int, _ level: Double = 0.3) -> [Data] {
         #expect(sent == 0 && run.heard == talk.audio)
     }
 
+    @Test func onlyAShortRecordingThatCouldBeAnUndoIsTriedAgain() {
+        for said in ["I'll do that", "I\u{2019}ll do that.", "Don't do it", "I", "", "A new last one", "And do that"] {
+            #expect(UndoCheck.worthwhile(said, bytes: 48_000), "\(said)")
+        }
+        #expect(!UndoCheck.worthwhile("Undo that", bytes: 48_000))
+        #expect(!UndoCheck.worthwhile("Open Safari", bytes: 48_000))
+        #expect(!UndoCheck.worthwhile("I'll do that", bytes: 4 * 48_000), "too long to be one")
+        #expect(!UndoCheck.worthwhile("I want you to open the calendar", bytes: 48_000))
+    }
+
     @Test func nothingIsKeptOutsideTheKeys() {
         let talk = PushToTalk()
         tone(100).forEach(talk.keep)  // before key down

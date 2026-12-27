@@ -555,6 +555,8 @@ final class AppState: ObservableObject {
     @Published var heard: SpeechHeard?
     /// The text in the command box fixes what was heard.
     var correcting = false
+    /// What the user was typing when "Undo that?" took over the box.
+    var draftBeforeQuestion: String?
     /// Opens the command box (set by the app delegate).
     var openCommandBox: () -> Void = {}
     var audioSeq: UInt32 = 0
@@ -1346,7 +1348,8 @@ final class AppState: ObservableObject {
             notify(CompanionNotice(short: problem.short, full: problem.full), state: .error)
             return  // the draft stays, so the request can be sent again once it is fixed
         }
-        draft = ""  // before the wait below, which may put the request back
+        draft = draftBeforeQuestion ?? ""  // before the wait below, which may put the request back
+        draftBeforeQuestion = nil
         let corrects = correcting && !replay
         correcting = false
         heard = nil

@@ -7,9 +7,12 @@ import Speech
 public struct Heard: Equatable, Sendable {
     public var text: String
     public var confidence: Double?
-    public init(_ text: String, confidence: Double? = nil) {
+    /// What macOS's other recognizer, and a second try, wrote for the same recording.
+    public var alternatives: [String]
+    public init(_ text: String, confidence: Double? = nil, alternatives: [String] = []) {
         self.text = text
         self.confidence = confidence
+        self.alternatives = alternatives
     }
 }
 
@@ -47,7 +50,7 @@ public final class AppleDictation: Dictation {
                            "cancel", "cancel that", "stop", "stop it", "show receipt"]
 
     private let lock = NSLock()
-    private var readyFor: [String: Locale] = [:]
+    private var readyFor: [String: (own: Locale, second: Locale?)] = [:]
 
     public init() {}
 
@@ -57,13 +60,14 @@ public final class AppleDictation: Dictation {
             lock.withLock { readyFor[locale.identifier] = nil }
             return false
         }
-        lock.withLock { readyFor[locale.identifier] = own }
+        let second = await Self.secondLocale(locale)
+        lock.withLock { readyFor[locale.identifier] = (own, second) }
         return true
     }
 
     public func begin(_ locale: Locale) -> DictationRun? {
-        guard #available(macOS 26, *), let own = lock.withLock({ readyFor[locale.identifier] }) else { return nil }
-        return AppleDictationRun(locale: own)
+        guard #available(macOS 26, *), let ready = lock.withLock({ readyFor[locale.identifier] }) else { return nil }
+        return AppleDictationRun(locale: ready.own, second: ready.second)
     }
 
     public static func files(_ locale: Locale) async -> Files {
@@ -74,6 +78,22 @@ public final class AppleDictation: Dictation {
         guard await DictationTranscriber.installedLocales.contains(where: { $0.identifier(.bcp47) == id }) else { return .missing }
         _ = try? await AssetInventory.assetInstallationRequest(supporting: [transcriber(own)])  // nil: nothing to download
         return .ready
+    }
+
+    /// The language for `SpeechTranscriber`, when its file is on this Mac
+    /// already. Never a reason to download one.
+    @available(macOS 26, *)
+    static func secondLocale(_ locale: Locale) async -> Locale? {
+        guard let own = await SpeechTranscriber.supportedLocale(equivalentTo: locale) else { return nil }
+        let id = own.identifier(.bcp47)
+        guard await SpeechTranscriber.installedLocales.contains(where: { $0.identifier(.bcp47) == id }) else { return nil }
+        _ = try? await AssetInventory.assetInstallationRequest(supporting: [second(own)])  // claims the file; nothing downloads
+        return own
+    }
+
+    @available(macOS 26, *)
+    static func second(_ locale: Locale) -> SpeechTranscriber {
+        SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [], attributeOptions: [])
     }
 
     /// Asked for by the user only. macOS downloads from Apple, checks and
@@ -95,22 +115,68 @@ public final class AppleDictation: Dictation {
     }
 }
 
+/// "Undo" is the word dictation mishears most, and what it writes instead is
+/// ordinary English ("I'll do that"). A copy 1.12 times faster is often
+/// heard right (benchmarks/speech/README.md), so a short recording that could be
+/// one is tried once more.
+enum UndoCheck {
+    static let speed = 1.12
+    static let longest = 3 * 48_000  // bytes: 3 s
+
+    private static let starts: Set<String> = [
+        "i", "i'll", "i'm", "a", "an", "and", "ando", "another", "do", "don't", "even", "it", "knew", "new", "no", "oh", "on",
+        "the", "uh", "um", "under", "undue", "until", "unto", "was", "",
+    ]
+
+    static func worthwhile(_ text: String, bytes: Int) -> Bool {
+        let words = text.lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
+            .split { !($0.isLetter || $0.isNumber || $0 == "'") }.map(String.init)
+        return bytes <= longest && words.count <= 6 && starts.contains(words.first ?? "")
+    }
+}
+
 @available(macOS 26, *)
 final class AppleDictationRun: DictationRun, @unchecked Sendable {
     private let audio: AsyncStream<Data>.Continuation
     private let work: Task<Heard, Error>
+    private let lock = NSLock()
+    private var said = Data()  // kept while it is short enough to try again
+    private var bytes = 0
+    private let locale: Locale
 
-    init(locale: Locale) {
+    init(locale: Locale, second: Locale? = nil) {
         let (stream, continuation) = AsyncStream<Data>.makeStream()
         audio = continuation
-        work = Task(priority: .userInitiated) { try await Self.transcribe(stream, locale: locale) }
+        self.locale = locale
+        work = Task(priority: .userInitiated) { try await Self.transcribe(stream, locale: locale, second: second) }
     }
 
-    func append(_ pcm: Data) { audio.yield(pcm) }
+    func append(_ pcm: Data) {
+        audio.yield(pcm)
+        lock.withLock {
+            bytes += pcm.count
+            if bytes <= UndoCheck.longest { said += pcm }
+        }
+    }
 
     func finish() async throws -> Heard {
         audio.finish()
-        return try await work.value
+        var heard = try await work.value
+        let (said, bytes) = lock.withLock { (self.said, self.bytes) }
+        if UndoCheck.worthwhile(heard.text, bytes: bytes) {
+            let (stream, again) = AsyncStream<Data>.makeStream()
+            again.yield(said)
+            again.finish()
+            if let faster = try? await Self.transcribe(stream, locale: locale, second: nil, speed: UndoCheck.speed) {
+                heard.alternatives.append(faster.text)
+            }
+        }
+        heard.alternatives.removeAll { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        if heard.text.isEmpty, let other = heard.alternatives.first {
+            heard.text = other  // only the other one heard anything: the brain asks
+            heard.confidence = 0
+        }
+        return heard
     }
 
     func cancel() {
@@ -118,11 +184,15 @@ final class AppleDictationRun: DictationRun, @unchecked Sendable {
         work.cancel()
     }
 
-    private static func transcribe(_ stream: AsyncStream<Data>, locale: Locale) async throws -> Heard {
+    static let tail = 200 * 48  // bytes: 200 ms
+
+    private static func transcribe(_ stream: AsyncStream<Data>, locale: Locale, second: Locale?, speed: Double = 1) async throws -> Heard {
         let module = AppleDictation.transcriber(locale)
-        guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [module]),
-              let convert = SampleConverter(to: format) else { throw OnDeviceSpeechError.notOnDevice }
-        let analyzer = SpeechAnalyzer(modules: [module], options: .init(priority: .userInitiated, modelRetention: .processLifetime))
+        let other = second.map(AppleDictation.second)
+        let modules: [any SpeechModule] = [module] + (other.map { [$0] } ?? [])
+        guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: modules),
+              let convert = SampleConverter(to: format, speed: speed) else { throw OnDeviceSpeechError.notOnDevice }
+        let analyzer = SpeechAnalyzer(modules: modules, options: .init(priority: .userInitiated, modelRetention: .processLifetime))
         let context = AnalysisContext()
         context.contextualStrings[.general] = AppleDictation.expected
         try await analyzer.setContext(context)
@@ -134,7 +204,21 @@ final class AppleDictationRun: DictationRun, @unchecked Sendable {
             }
             return Heard(text, confidence: sure)
         }
-        let input = stream.compactMap { convert($0).map(AnalyzerInput.init(buffer:)) }
+        let others = Task { () -> String in
+            var text = ""
+            guard let other else { return text }
+            do { for try await r in other.results { text += String(r.text.characters) } } catch { return "" }
+            return text
+        }
+        // A moment of quiet at the end: without it the recognizer sometimes drops the last word.
+        let input = AsyncStream<AnalyzerInput> { out in
+            let feed = Task {
+                for await chunk in stream { if let b = convert(chunk) { out.yield(AnalyzerInput(buffer: b)) } }
+                if let b = convert(Data(count: tail)) { out.yield(AnalyzerInput(buffer: b)) }
+                out.finish()
+            }
+            out.onTermination = { _ in feed.cancel() }
+        }
         do {
             if let end = try await analyzer.analyzeSequence(input) {
                 try await analyzer.finalizeAndFinish(through: end)
@@ -143,10 +227,13 @@ final class AppleDictationRun: DictationRun, @unchecked Sendable {
             }
         } catch {
             results.cancel()
+            others.cancel()
             await analyzer.cancelAndFinishNow()
             throw error
         }
-        return try await results.value
+        var heard = try await results.value
+        heard.alternatives = [await others.value]
+        return heard
     }
 }
 
@@ -154,16 +241,20 @@ final class AppleDictationRun: DictationRun, @unchecked Sendable {
 final class SampleConverter: @unchecked Sendable {
     let converter: AVAudioConverter
     let format: AVAudioFormat
+    private let rate: Double
 
-    init?(to format: AVAudioFormat) {
-        guard let c = AVAudioConverter(from: PCMConverter.outputFormat, to: format) else { return nil }
+    /// `speed`: played that much faster, by calling the samples a higher rate.
+    init?(to format: AVAudioFormat, speed: Double = 1) {
+        rate = 24_000 * speed
+        guard let from = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: rate, channels: 1, interleaved: true),
+              let c = AVAudioConverter(from: from, to: format) else { return nil }
         converter = c
         self.format = format
     }
 
     func callAsFunction(_ pcm: Data) -> AVAudioPCMBuffer? {
-        guard let input = AppleOnDeviceSpeech.buffer(pcm) else { return nil }
-        let room = AVAudioFrameCount(Double(input.frameLength) * format.sampleRate / 24_000) + 64
+        guard let input = AppleOnDeviceSpeech.buffer(pcm, rate: rate) else { return nil }
+        let room = AVAudioFrameCount(Double(input.frameLength) * format.sampleRate / rate) + 64
         guard let out = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: room) else { return nil }
         var fed = false
         var error: NSError?
