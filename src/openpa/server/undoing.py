@@ -524,6 +524,8 @@ class SessionUndo:
         try:
             args = self._args(cmd, brain.gate)
             keys = args.get("keys") or [args.get("key")]
+            if getattr(brain.provider, "name", "") == "instant" and not brain.outside_task:
+                args = {**args, "said": True}  # the user's own short command, not an idea of an AI
             # An arrow key changes a slider or a choice: what has focus decides.
             quiet = classify(cmd.verb, args) == j.NO_EFFECT and not MOVE_KEYS & {str(k).lower() for k in keys}
             item = brain.executor.item(cmd, frame, image=False)

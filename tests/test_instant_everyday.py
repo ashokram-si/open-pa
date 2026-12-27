@@ -77,8 +77,8 @@ def test_the_lines_are_real_and_change_nothing_to_undo():
     for key in sorted(KEYS):
         cmd = parse_line(f"press {key}", width=9, height=9)
         assert isinstance(cmd, Command) and c.classify("press", cmd.args) == "no_effect"
-    assert c.classify("press", {"keys": ["cmd", "shift", "3"]}) == "no_effect"
-    assert c.classify("press", {"keys": ["cmd", "printscreen"]}) == "no_effect"
+    assert c.classify("press", {"keys": ["cmd", "shift", "3"], "said": True}) == "no_effect"
+    assert c.classify("press", {"keys": ["cmd", "printscreen"], "said": True}) == "no_effect"
     assert c.classify("press", {"keys": ["cmd", "volumeup"]}) == "unknown"
     assert [len(instant.plan(instant.match(t), 9, 9)) for t in ("volume up a bit", "volume up", "volume up a lot")] == [
         1,

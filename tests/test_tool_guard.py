@@ -162,3 +162,33 @@ def test_file_commands_stay_out_of_settings(monkeypatch, tmp_path, folder, name)
         assert "refused: another program never" in str(said)
 
     run(monkeypatch, tmp_path, body)
+
+
+@HOWS
+@pytest.mark.parametrize("words", ["sort some files", "take a screenshot"])
+def test_a_screenshot_by_another_program_asks(monkeypatch, tmp_path, how, words):
+    """OPA-ai-51: it leaves a picture of the whole screen on the Desktop."""
+
+    async def body(a, c):
+        if how == "act":
+            await c.ok("act", lines=["press cmd+shift+3"])
+        else:
+            a.plan([["press cmd+shift+3"], WROTE])
+            started = await c.ok("run_task", text=words)
+            await a.look()
+            await c.finished(started["task_id"])
+        assert len(a.confirms) == 1
+
+    run(monkeypatch, tmp_path, body)
+
+
+def test_a_screenshot_the_ai_thought_of_asks(monkeypatch, tmp_path):
+    async def body(a, _c):
+        a.plan([["press cmd+shift+3"], WROTE])
+        done = a.until("task.updated", state="done")
+        await a.send("input.text.append", text="read this page to me")
+        await a.look()
+        await done
+        assert len(a.confirms) == 1
+
+    run(monkeypatch, tmp_path, body)

@@ -62,7 +62,8 @@ def test_volume_music_and_a_screenshot_change_nothing_to_undo():
     for key in ("volumeup", "volumedown", "mute", "playpause", "nexttrack", "previoustrack"):
         assert classify("press", {"keys": [key]}) == j.NO_EFFECT
     for keys in (["cmd", "shift", "3"], ["cmd", "printscreen"]):
-        assert classify("press", {"keys": keys}) == j.NO_EFFECT
+        assert classify("press", {"keys": keys, "said": True}) == j.NO_EFFECT
+        assert classify("press", {"keys": keys}) == j.UNSURE
     assert classify("press", {"keys": ["cmd", "volumeup"]}) == j.UNSURE
 
 
