@@ -63,6 +63,11 @@ public struct Shortcut: Codable, Equatable, Hashable, Sendable {
     /// VoiceOver keys), and none of macOS's own Space shortcuts.
     public static let defaultOpen = Shortcut(keyCode: 49, modifiers: [.shift, .cmd])
 
+    /// Show what the last task changed, to undo it: ⌃⇧⌘Z. Two keys more than
+    /// Undo and one more than Redo, so a slip does not reach it. Not in
+    /// macOS's own list, nor used by Xcode or VS Code, and not ⌃⌥ (VoiceOver).
+    public static let defaultUndo = Shortcut(keyCode: 6, modifiers: [.control, .shift, .cmd])
+
     public var carbonModifiers: UInt32 { modifiers.reduce(0) { $0 | $1.carbon } }
 
     /// From NSEvent.ModifierFlags raw bits (same values as CGEventFlags).

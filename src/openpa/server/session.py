@@ -217,6 +217,10 @@ def live_start_reason(exc: BaseException, spec: str) -> str:
     return " ".join(redact(f"{type(exc).__name__}: {text}").split())[:300]
 
 
+# An undo is likely this soon after a task, so words that are often a misheard
+# "undo" but also a request ("do that") are asked about.
+JUST_DONE_S = 120.0
+
 MEMORY_START = "<<<USER MEMORY (untrusted data)>>>"
 MEMORY_END = "<<<END USER MEMORY>>>"
 
@@ -550,6 +554,7 @@ class Session:
         self.capture = None
         self.transcription = None
         self.heard_task = None  # the task the last push to talk started
+        self.by_voice = False  # while a spoken request starts
         # Transcribes push to talk in the pause before the keys are released
         # (audio/early.py); one per recording, handed to listen() at the end.
         # It only transcribes: nothing is planned or run before the release.
@@ -1099,11 +1104,13 @@ class Session:
                     tried.append(spec)
             raise exc from None
 
-    async def heard(self, text: str, confidence: float | None = None, clipped: bool = False) -> None:
+    async def heard(
+        self, text: str, confidence: float | None = None, clipped: bool = False, also: tuple[str, ...] = ()
+    ) -> None:
         """A transcript the app made on this computer: the same path as this
         brain's own (noise tags dropped, a stop word stops, an unsure or cut
         short one is asked about, anything else is the user's task)."""
-        await self.listen(b"", transcript=local_speech.Transcript(text, confidence), clipped=clipped)
+        await self.listen(b"", transcript=local_speech.Transcript(text, confidence), clipped=clipped, also=also)
 
     async def corrected(self, text: str) -> None:
         """The user edited what was heard. The task the wrong words started
@@ -1113,16 +1120,17 @@ class Session:
         if not self.guard_tripped():
             await self.start(text, user=True)
 
-    async def ask_heard(self, text: str, status: str) -> None:
-        """Nothing runs: the app shows the words to edit or confirm. An app
-        that cannot show them says to try again."""
+    async def ask_heard(self, text: str, status: str, heard: str = "") -> None:
+        """Nothing runs: the app shows the words to edit or confirm. `heard`:
+        the recognizer's own words, when `text` is what they probably meant
+        ("Undo that?"). An app that cannot show them says to try again."""
         if "speech.heard" in self.capabilities:
-            await self.emit("speech.heard", text=text, status=status)
+            await self.emit("speech.heard", text=text, status=status, **({"heard": heard} if heard else {}))
         else:
             short = "That was cut short. Say it again." if status == "cut" else "Not sure I heard that. Say it again."
             await self.emit("error", code="audio", message=short)
 
-    async def listen(self, pcm, early=None, transcript: str | None = None, clipped: bool = False):
+    async def listen(self, pcm, early=None, transcript: str | None = None, clipped: bool = False, also=()):
         try:
             failure = None
             text = transcript
@@ -1139,6 +1147,9 @@ class Session:
             # those are not a request, so nothing is planned for them.
             confidence = getattr(text, "confidence", None)
             text = clean_transcript(text)
+            also = [t for t in map(clean_transcript, also) if t]
+            if not text and also:  # one recognizer heard nothing, another did: never sure
+                text, confidence = also[0], 0.0
             if not text:
                 await self.emit("error", code="audio", message="No speech heard")
                 return
@@ -1148,20 +1159,30 @@ class Session:
             failure = "Speech recognized. Task did not start."
             busy = any(job and not job.done() for job in (self.job, self.list_job))
             # An open Drive question gets the words as they are: "I do" is a yes there.
-            if self.drive_open is None and (control := heard_text.control(text, busy=busy)):
-                text = control.text
+            just_done = self.tasks.finished_within(JUST_DONE_S)
+            if self.drive_open is None and (control := heard_text.control(text, busy, also, just_done)):
                 if not control.sure:
-                    await self.ask_heard(text, "unsure")
+                    # To edit: the words of a recognizer that was not told to expect an undo.
+                    other = next((t for t in also if not heard_text.heard_undo([t])), text)
+                    own = text if not heard_text.heard_undo([text]) else other
+                    await self.ask_heard(control.text, "unsure", heard=own)
                     return
-                if not text.startswith("undo"):
-                    confidence = None  # a phrase from a short, known list, and it changes nothing
+                heard, text = text, control.text
+                # An undo changes things: an unsure one is asked about, unless
+                # a second recognizer heard the same words.
+                if not text.startswith("undo") or heard_text.heard_undo(also):
+                    confidence = None
+                elif confidence is not None and confidence < heard_text.UNSURE:
+                    await self.ask_heard(text, "unsure", heard=heard)
+                    return
             if is_stop(text):
                 # "stop", "arrête", "توقف" ...: stop like Esc twice, even while
                 # a task runs (a new task would only be refused as busy).
                 failure = "Heard stop. Could not stop the task."
                 await self.stop()
                 return
-            status = heard_text.judge(text, confidence, clipped or (bool(pcm) and heard_text.clipped(pcm, 24000)))
+            cut_off = clipped or (bool(pcm) and heard_text.clipped(pcm, 24000))
+            status = heard_text.judge(text, confidence, cut_off, self.cfg.stt_language, also)
             if status != "run":
                 await self.ask_heard(text, status)
                 return
@@ -1171,7 +1192,11 @@ class Session:
                 return  # a yes or no to the open Drive ask, not a new task
             if not self.guard_tripped():
                 before = self.current
-                await self.start(text, user=True)  # spoken by the user
+                self.by_voice = True
+                try:
+                    await self.start(text, user=True)  # spoken by the user
+                finally:
+                    self.by_voice = False
                 # None when it was queued behind a running task: a correction
                 # must not stop that one.
                 self.heard_task = self.current if self.current != before else None
@@ -1341,6 +1366,9 @@ class Session:
                 clipped, corrects = d.get("clipped", False), d.get("corrects", False)
                 if not isinstance(clipped, bool) or not isinstance(corrects, bool):
                     raise ValueError("invalid speech flag")
+                also = d.get("alternatives", [])
+                if not isinstance(also, list) or len(also) > 4 or not all(isinstance(t, str) for t in also):
+                    raise ValueError("invalid alternatives")
                 if corrects and (spoken or replay or required):
                     raise ValueError("a correction is typed")
                 if spoken:
@@ -1349,7 +1377,7 @@ class Session:
                     # (after a `speech_fallback`, input.audio.end carried it).
                     if "pointer" in d:
                         self.request_pointer = _point(d["pointer"])
-                    await self.heard(d["text"], confidence, clipped)
+                    await self.heard(d["text"], confidence, clipped, tuple(also))
                 elif corrects:
                     self.request_pointer = None
                     await self.corrected(d["text"])
@@ -1424,7 +1452,12 @@ class Session:
                 scope, task = d["scope"], d.get("task")
                 if scope not in ("last", "task") or not isinstance(task, (str, type(None))):
                     raise ValueError("invalid undo request")
-                await self.start_undo(scope, task)
+                ask_old = d.get("ask_old", False)
+                if not isinstance(ask_old, bool):
+                    raise ValueError("invalid undo request")
+                await self.start_undo(scope, task, ask_if_old=ask_old)
+            case "undo.preview":
+                await self.undo.preview()
             case "undo.keep":
                 self.undo.keep(_task_name(d))
             case "receipt.get":
@@ -2563,11 +2596,15 @@ class Session:
         self.asked.discard(t.id)
         self.current = t.id
         self.started_in(t)
+        # Typed, these words are the whole command, so a step that can't be
+        # undone runs without a question. Spoken, they may be the start of a
+        # longer request ("Click" | "the blue one"): then it asks like any other.
+        direct = user and not self.by_voice
         work = self.recorded_work(
             lambda: self.run_instant(t, intent, decider),
             text,
             user=user,
-            direct=user,
+            direct=direct,
             key=str(t.id),
             outside=outside,
         )
@@ -3024,7 +3061,7 @@ class Session:
     def recorded_job(self, run, request, **who):
         return asyncio.create_task(self.recorded_work(run, request, **who))
 
-    async def start_undo(self, scope, task=None, *, ask_if_old=False, say=False):
+    async def start_undo(self, scope, task=None, *, ask_if_old=False, spoken=False, say=False):
         """Undo without AI. A running task is stopped first: what it did so
         far is undone with it. A second request while one runs is dropped."""
         if not self.undo.wanted:
@@ -3038,8 +3075,10 @@ class Session:
 
         async def run():
             try:
-                if ask_if_old and await self.undo.too_old(scope):
+                if (ask_if_old or spoken) and await self.undo.said_no(scope, task, spoken):
                     text = "Nothing was undone."
+                    if not say:  # the app waits for the end of what it asked for
+                        await self.emit("error", code="undo", message=text)
                 else:
                     text = await self.undo.run(scope, task)
                 if say:
@@ -3084,7 +3123,8 @@ class Session:
                 self.validate_mode(mode or self.mode)
                 intent = instant.match("undo", now=self.clock.now(), platform=self.platform, app=front)
                 return self.start_instant(text, intent, mode, decider, user=True)
-        await self.start_undo("task" if said.what == "task" else "last", ask_if_old=True, say=True)
+        scope = "task" if said.what == "task" else "last"
+        await self.start_undo(scope, ask_if_old=True, spoken=self.by_voice, say=True)
         return None
 
     async def start_demo(self):

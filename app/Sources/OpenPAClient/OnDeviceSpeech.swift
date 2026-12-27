@@ -90,10 +90,10 @@ public final class AppleOnDeviceSpeech: OnDeviceRecognizer {
     }
 
     /// Push to talk's PCM16 as a buffer the recognizer takes.
-    public static func buffer(_ pcm: Data) -> AVAudioPCMBuffer? {
+    public static func buffer(_ pcm: Data, rate: Double = 24_000) -> AVAudioPCMBuffer? {
         let frames = pcm.count / 2
         guard frames > 0,
-              let format = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 24_000, channels: 1, interleaved: true),
+              let format = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: rate, channels: 1, interleaved: true),
               let b = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames)),
               let dst = b.int16ChannelData?[0] else { return nil }
         b.frameLength = AVAudioFrameCount(frames)

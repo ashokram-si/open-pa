@@ -848,6 +848,7 @@ public final class ClientSession {
         send(EventType.inputTextAppend,
              InputTextAppend(text: heard.text, spoken: true, confidence: heard.confidence.map { min(1, max(0, $0)) },
                              clipped: release.clipped ? true : nil,
+                             alternatives: Array(heard.alternatives.prefix(4)),
                              pointer: .init(x: Double(p.x).rounded(), y: Double(p.y).rounded())))
     }
 
@@ -1613,10 +1614,12 @@ public final class ClientSession {
     }
 
     /// Undo buttons: the last change, or everything the task did.
-    public func requestUndo(task: String?) {
+    public func requestUndo(task: String?, askOld: Bool = false) {
         resumeInput()
-        send(EventType.undoRequest, UndoRequest(scope: task == nil ? "last" : "task", task: task))
+        send(EventType.undoRequest, UndoRequest(scope: task == nil ? "last" : "task", task: task, askOld: askOld))
     }
+    /// The undo shortcut: the last task's receipt, and nothing is undone.
+    public func previewUndo() { send(EventType.undoPreview, [String: String]()) }
     public func keepTask(_ task: String) { send(EventType.undoKeep, UndoTaskRef(task)) }
     public func getReceipt(_ task: String) { send(EventType.receiptGet, UndoTaskRef(task)) }
     public func startDemo() {

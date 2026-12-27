@@ -54,6 +54,16 @@ func tone(_ ms: Int, _ level: Double = 0.3) -> [Data] {
         #expect(sent == 0 && run.heard == talk.audio)
     }
 
+    @Test func onlyAShortRecordingThatCouldBeAnUndoIsTriedAgain() {
+        for said in ["I'll do that", "I\u{2019}ll do that.", "Don't do it", "I", "", "A new last one", "And do that"] {
+            #expect(UndoCheck.worthwhile(said, bytes: 48_000), "\(said)")
+        }
+        #expect(!UndoCheck.worthwhile("Undo that", bytes: 48_000))
+        #expect(!UndoCheck.worthwhile("Open Safari", bytes: 48_000))
+        #expect(!UndoCheck.worthwhile("I'll do that", bytes: 4 * 48_000), "too long to be one")
+        #expect(!UndoCheck.worthwhile("I want you to open the calendar", bytes: 48_000))
+    }
+
     @Test func nothingIsKeptOutsideTheKeys() {
         let talk = PushToTalk()
         tone(100).forEach(talk.keep)  // before key down
@@ -122,6 +132,22 @@ func tone(_ ms: Int, _ level: Double = 0.3) -> [Data] {
         let frames = tone(1000).compactMap { convert($0)?.frameLength }.reduce(0, +)
         #expect((15_900...16_000).contains(frames), "\(frames)")
         #expect(convert(Data()) == nil)
+    }
+
+    /// The converter holds back the last samples until more come. The end of
+    /// the last word went missing there, and with it sometimes the word.
+    @Test(arguments: [1, UndoCheck.speed]) func theEndOfTheLastWordReachesTheRecognizer(speed: Double) async throws {
+        let to = try #require(AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16_000, channels: 1, interleaved: true))
+        let convert = try #require(SampleConverter(to: to, speed: speed))
+        let (stream, keys) = AsyncStream<Data>.makeStream()
+        tone(1000).forEach { keys.yield($0) }  // loud up to the last sample
+        keys.finish()
+        var out: [Int16] = []
+        await convert.all(stream) { b in out += UnsafeBufferPointer(start: b.int16ChannelData![0], count: Int(b.frameLength)) }
+        let end = Int(16_000 / speed)
+        try #require(out.count >= end + 2_000, "\(out.count) of \(end), and then some quiet")
+        #expect(out[(end - 80)..<end].contains { abs(Int($0)) > 1_000 }, "the last 5 ms are there")
+        #expect(out.suffix(1_000).allSatisfy { abs(Int($0)) < 50 })
     }
 }
 

@@ -956,10 +956,13 @@ impl<T: Transport> Client<T> {
     pub(crate) fn send_undo(&mut self, ask: &crate::runner::UndoAsk) -> Result<(), String> {
         use crate::runner::UndoAsk;
         let task = |t: &String| undo::UndoTaskRef { task: t.clone() };
-        let request = |scope, task| undo::UndoRequest { scope, task };
+        let request = |scope, task, ask_old| undo::UndoRequest { scope, task, ask_old };
         match ask {
-            UndoAsk::Last => self.send(ev::UNDO_REQUEST, &request(undo::UndoScope::Last, None)),
-            UndoAsk::Task(t) => self.send(ev::UNDO_REQUEST, &request(undo::UndoScope::Task, Some(t.clone()))),
+            UndoAsk::Last => self.send(ev::UNDO_REQUEST, &request(undo::UndoScope::Last, None, false)),
+            UndoAsk::Task(t) => self.send(
+                ev::UNDO_REQUEST,
+                &request(undo::UndoScope::Task, Some(t.clone()), false),
+            ),
             UndoAsk::Keep(t) => self.send(ev::UNDO_KEEP, &task(t)),
             UndoAsk::Receipt(t) => self.send(ev::RECEIPT_GET, &task(t)),
             UndoAsk::Demo => self.send(ev::DEMO_START, &json!({})),

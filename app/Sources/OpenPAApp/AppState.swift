@@ -421,7 +421,7 @@ final class AppState: ObservableObject {
             if companion.talk != oldValue.talk {
                 defaults.set(true, forKey: CompanionSettings.talkMovedKey)
             }
-            if companion.talk != oldValue.talk || companion.stop != oldValue.stop || companion.open != oldValue.open {
+            if companion.talk != oldValue.talk || companion.stop != oldValue.stop || companion.open != oldValue.open || companion.undo != oldValue.undo {
                 shortcutsChanged?()
             }
             if companion.memoryEnabled != oldValue.memoryEnabled { sendMemory() }
@@ -436,6 +436,9 @@ final class AppState: ObservableObject {
     @Published var openShortcutNote: String?
     /// The open shortcut, only when it works on this Mac.
     var workingOpenShortcut: Shortcut? { openShortcutNote == nil ? companion.open : nil }
+    /// Why the undo shortcut does not work on this Mac; nil when it works.
+    @Published var undoShortcutNote: String? { didSet { receipts.keys = workingUndoShortcut?.display } }
+    var workingUndoShortcut: Shortcut? { undoShortcutNote == nil ? companion.undo : nil }
     /// Set on the launch where a saved ⌃Space was changed to ⌃⇧Space.
     @Published var talkMovedNote: String?
     /// The latest answer Open PA gave in words (Copy / Insert).
@@ -610,6 +613,9 @@ final class AppState: ObservableObject {
     @Published var heard: SpeechHeard?
     /// The text in the command box fixes what was heard.
     var correcting = false
+    /// Ends "Undo that?" by itself. Replaceable in tests.
+    var questionTimer: (Double, @escaping () -> Void) -> Void = { s, run in DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: run) }
+    var questionTurn = 0
     /// Opens the command box (set by the app delegate).
     var openCommandBox: () -> Void = {}
     var audioSeq: UInt32 = 0
@@ -1339,6 +1345,8 @@ final class AppState: ObservableObject {
             }
         }
         receipts.sendUndo = { [weak self] in self?.session?.requestUndo(task: $0) }
+        receipts.sendPreview = { [weak self] in self?.session?.previewUndo() }
+        receipts.sendAskedUndo = { [weak self] in self?.session?.requestUndo(task: $0, askOld: true) }
         receipts.sendKeep = { [weak self] in self?.session?.keepTask($0) }
         receipts.sendDemo = { [weak self] in self?.session?.startDemo() }
         receipts.sendStop = { [weak self] in self?.stop() }

@@ -96,6 +96,9 @@ pub struct InputTextAppend {
     /// With `spoken`: the voice was still at full strength at the release.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clipped: Option<bool>,
+    /// With `spoken`: what other recognizers on this computer wrote for the same recording.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alternatives: Option<Vec<String>>,
     /// With `spoken`: the pointer in global points at the release.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pointer: Option<Map<String, Value>>,
@@ -513,6 +516,7 @@ pub enum ClientEvent {
     UndoRequest(UndoRequest),
     UndoKeep(UndoTaskRef),
     ReceiptGet(UndoTaskRef),
+    UndoPreview,
     DemoStart,
     ScreenLock(crate::ScreenLock),
     TaskContinue,
@@ -566,6 +570,7 @@ impl ClientEvent {
             ev::UNDO_REQUEST => ClientEvent::UndoRequest(d(kind, data)?),
             ev::UNDO_KEEP => ClientEvent::UndoKeep(d(kind, data)?),
             ev::RECEIPT_GET => ClientEvent::ReceiptGet(d(kind, data)?),
+            ev::UNDO_PREVIEW => d::<Empty>(kind, data).map(|_| ClientEvent::UndoPreview)?,
             ev::DEMO_START => d::<Empty>(kind, data).map(|_| ClientEvent::DemoStart)?,
             ev::SCREEN_LOCK => ClientEvent::ScreenLock(d(kind, data)?),
             ev::TASK_CONTINUE => d::<Empty>(kind, data).map(|_| ClientEvent::TaskContinue)?,
@@ -608,6 +613,7 @@ impl ClientEvent {
             ClientEvent::UndoRequest(_) => ev::UNDO_REQUEST,
             ClientEvent::UndoKeep(_) => ev::UNDO_KEEP,
             ClientEvent::ReceiptGet(_) => ev::RECEIPT_GET,
+            ClientEvent::UndoPreview => ev::UNDO_PREVIEW,
             ClientEvent::DemoStart => ev::DEMO_START,
             ClientEvent::ScreenLock(_) => ev::SCREEN_LOCK,
             ClientEvent::TaskContinue => ev::TASK_CONTINUE,

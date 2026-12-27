@@ -442,12 +442,16 @@ struct HeardRow: View {
             Image(systemName: heard.status == .run ? "waveform" : "questionmark.circle.fill")
                 .font(.system(size: 11)).foregroundStyle(heard.status == .run ? P.ink3 : P.hold).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(heard.status == .run ? "Heard: \u{201C}\(heard.text)\u{201D}" : AppState.heardNote(heard.status))
+                Text(heard.status == .run ? "Heard: \u{201C}\(heard.text)\u{201D}" : AppState.heardNote(heard))
                     .font(T.callout).foregroundStyle(P.ink2).lineLimit(3).fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
             }
             Spacer(minLength: 0)
-            if heard.status == .run || state.draft != heard.text {
+            if heard.heard != nil {
+                Button(heard.text.hasPrefix("undo") ? "Undo" : "Yes") { state.answerHeard() }.buttonStyle(LinkButton())
+                    .accessibilityHint("Does what the question asks.")
+            }
+            if heard.status == .run || state.draft != (heard.heard ?? heard.text) {
                 Button("Edit") { state.editHeard() }.buttonStyle(LinkButton())
                     .accessibilityHint("Puts what was heard in the box. Return stops the request it started and runs the fixed one.")
             }
