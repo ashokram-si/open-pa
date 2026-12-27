@@ -18,6 +18,7 @@ pub use openpa_protocol as protocol;
 pub mod runner;
 pub mod safety;
 pub mod session;
+pub mod settings_link;
 pub mod transport;
 pub mod typed;
 pub mod ui;

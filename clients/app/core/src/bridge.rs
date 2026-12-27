@@ -78,6 +78,8 @@ pub struct TaskInfo {
     pub error: Option<String>,
     /// What push to talk heard. Unless its status is `run`, nothing ran.
     pub heard: Option<SpeechHeard>,
+    /// What the brain said about its AI before it began (it may run out).
+    pub notice: Option<String>,
 }
 
 impl TaskInfo {
@@ -515,6 +517,7 @@ impl Bridge {
                 lines: Vec::new(),
                 error: None,
                 heard: None,
+                notice: None,
             });
             if s.tasks.len() > MAX_TASKS {
                 s.tasks.remove(0);
@@ -729,6 +732,7 @@ impl Bridge {
             follow_up: context,
             undo: true,
             heard: true,
+            notices: true,
             observer: Some(Box::new(move |e: UiEvent| {
                 match &e {
                     UiEvent::Say { text } => observer.sink.said(text),
@@ -741,6 +745,7 @@ impl Bridge {
                         t.text = heard.text.clone();
                         t.heard = Some(heard.clone());
                     }),
+                    UiEvent::Notice { message } => observer.update(id, |t| t.notice = Some(message.clone())),
                     UiEvent::Task { title, .. } => observer.name_voice_task(id, title),
                     _ => {}
                 }

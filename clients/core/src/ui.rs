@@ -77,6 +77,10 @@ pub enum UiEvent {
     Heard {
         heard: SpeechHeard,
     },
+    /// Something to know before the task goes on: its AI may run out halfway.
+    Notice {
+        message: String,
+    },
     /// What a finished task changed.
     Receipt {
         receipt: Receipt,

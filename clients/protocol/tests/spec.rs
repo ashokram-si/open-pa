@@ -7,6 +7,7 @@
 use std::path::PathBuf;
 
 use openpa_protocol::brain::*;
+use openpa_protocol::providers::*;
 use openpa_protocol::undo::*;
 use openpa_protocol::{BRAIN_TO_CLIENT, CLIENT_TO_BRAIN, ConfirmRequest, SpeechHeard};
 use serde::Serialize;
@@ -222,6 +223,10 @@ fn brain_payloads_round_trip_with_every_field() {
     check::<UndoRecover>(&s, "UndoRecover");
     check::<ConfirmRequest>(&s, "ConfirmRequest");
     check::<SpeechHeard>(&s, "SpeechHeard");
+    check::<ProvidersState>(&s, "ProvidersState");
+    check::<ProvidersChecked>(&s, "ProvidersChecked");
+    check::<ProvidersNotice>(&s, "ProvidersNotice");
+    check::<OllamaProgress>(&s, "OllamaProgress");
 }
 
 #[test]

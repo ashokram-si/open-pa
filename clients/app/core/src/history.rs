@@ -148,6 +148,7 @@ mod tests {
             lines: (0..lines).map(|i| format!("line {i}")).collect(),
             error: None,
             heard: None,
+            notice: None,
         }
     }
 

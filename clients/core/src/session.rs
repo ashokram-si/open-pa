@@ -49,6 +49,8 @@ pub struct ClientConfig {
     pub undo: bool,
     /// The app shows what push to talk heard and lets the user fix it.
     pub heard: bool,
+    /// The app shows `providers.notice` (an AI that may run out halfway).
+    pub notices: bool,
 }
 
 impl ClientConfig {
@@ -64,6 +66,7 @@ impl ClientConfig {
             hide_password_managers: true,
             undo: false,
             heard: false,
+            notices: false,
         }
     }
 }
@@ -383,6 +386,9 @@ impl<T: Transport> Client<T> {
         }
         if self.cfg.heard {
             capabilities.push(HEARD_CAPABILITY.to_string());
+        }
+        if self.cfg.notices {
+            capabilities.push(crate::protocol::PROVIDERS_CAPABILITY.to_string());
         }
         // The brain uses the first display until the frame metadata arrives.
         let mut displays = self.b.capture.displays();
@@ -743,7 +749,14 @@ impl<T: Transport> Client<T> {
                 self.unheard = h.status != HeardStatus::Run;
                 self.notify(UiEvent::Heard { heard: h.clone() });
             }
-            BrainEvent::Other(_) => {}
+            BrainEvent::ProvidersNotice(n) => self.notify(UiEvent::Notice {
+                message: n.message.clone(),
+            }),
+            // The AI list has its own connection (settings_link).
+            BrainEvent::Providers(_)
+            | BrainEvent::ProvidersChecked(_)
+            | BrainEvent::OllamaProgress(_)
+            | BrainEvent::Other(_) => {}
         }
         Ok(())
     }

@@ -283,6 +283,8 @@ pub struct UiHooks {
     pub undo: bool,
     /// Show what push to talk heard (`ClientConfig::heard`).
     pub heard: bool,
+    /// Show what the brain says about its AI before a task (`ClientConfig::notices`).
+    pub notices: bool,
 }
 
 /// What the user's undo buttons ask of the brain, in a session of its own.
@@ -434,6 +436,7 @@ pub fn run_with_ui(
     cfg.drive_consent = ui.drive_consent;
     cfg.undo = ui.undo;
     cfg.heard = ui.heard;
+    cfg.notices = ui.notices;
     if ui.answers.is_some() {
         cfg.confirm = ConfirmPolicy::Ask;
     }
@@ -466,7 +469,7 @@ pub fn run_with_ui(
     } else {
         output(format!("{NOT_VERIFIED} at {}", a.brain));
     }
-    output(disclosure::line(&created, &disclosure::env_base_url));
+    output(disclosure::line(&created, verified, &disclosure::env_base_url));
     // No request, no frame: a bare launch (the Linux menu entry, the Windows
     // Start menu check) only checks the connection and sends no frame. The
     // binaries give such a run the fake backends, so no screen backend (on
@@ -486,7 +489,7 @@ pub fn run_with_ui(
     // Real runs: the user accepts the recipients before the first frame.
     if let Some(gate) = &mut hooks.consent {
         // A brain on another machine receives the screen itself.
-        let mut recipients = disclosure::recipients(&created, &disclosure::env_base_url);
+        let mut recipients = disclosure::recipients(&created, verified, &disclosure::env_base_url);
         recipients.extend(disclosure::brain_recipient(&a.brain));
         // Keep reading the socket while the user reads the question: the
         // brain's keepalive closed a session left unread for about 40 s

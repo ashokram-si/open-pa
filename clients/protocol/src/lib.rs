@@ -8,6 +8,7 @@
 //! every field of every client-to-brain payload.
 
 pub mod brain;
+pub mod providers;
 pub mod undo;
 
 use serde::{Deserialize, Serialize};
@@ -330,6 +331,8 @@ pub struct InputNack {
 
 /// In `session.create.capabilities`: this client shows what push to talk heard.
 pub const HEARD_CAPABILITY: &str = ev::SPEECH_HEARD;
+/// This client shows `providers.notice`.
+pub const PROVIDERS_CAPABILITY: &str = "providers";
 
 /// What push to talk heard.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -581,6 +584,10 @@ pub enum BrainEvent {
     UndoRecover(undo::UndoRecover),
     Receipt(undo::ReceiptShow),
     Heard(SpeechHeard),
+    Providers(providers::ProvidersState),
+    ProvidersChecked(providers::ProvidersChecked),
+    ProvidersNotice(providers::ProvidersNotice),
+    OllamaProgress(providers::OllamaProgress),
     Other(String),
 }
 
@@ -615,6 +622,10 @@ impl BrainEvent {
             ev::UNDO_RECOVER => BrainEvent::UndoRecover(data(&env)?),
             ev::RECEIPT_SHOW => BrainEvent::Receipt(data(&env)?),
             ev::SPEECH_HEARD => BrainEvent::Heard(data(&env)?),
+            ev::PROVIDERS_STATE => BrainEvent::Providers(data(&env)?),
+            ev::PROVIDERS_CHECKED => BrainEvent::ProvidersChecked(data(&env)?),
+            ev::PROVIDERS_NOTICE => BrainEvent::ProvidersNotice(data(&env)?),
+            ev::OLLAMA_PROGRESS => BrainEvent::OllamaProgress(data(&env)?),
             other if BRAIN_TO_CLIENT.contains(&other) => BrainEvent::Other(other.to_string()),
             other => return Err(format!("unknown event {other}")),
         })
