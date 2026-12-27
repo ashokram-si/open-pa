@@ -204,10 +204,16 @@ def test_a_spoken_noise_tag_from_the_app_starts_nothing():
     assert not started and events == [("error", {"code": "audio", "message": "No speech heard"})]
 
 
-def test_typed_text_is_unchanged_by_the_spoken_path():
-    started, stopped, _, pointer = _receive({"text": "stop"}, pointer_before=(1, 2))
-    assert started == [("stop", True)] and not stopped  # typed "stop" is a request, as before
+def test_typed_text_starts_a_task_without_the_spoken_pointer():
+    started, stopped, _, pointer = _receive({"text": "open safari"}, pointer_before=(1, 2))
+    assert started == [("open safari", True)] and not stopped
     assert pointer is None
+
+
+def test_a_typed_stop_word_stops_too():
+    """V04, OPA-ai-45: it was an ordinary request in Freefall."""
+    started, stopped, _, _ = _receive({"text": "stop"})
+    assert stopped == [True] and not started
 
 
 @pytest.mark.parametrize(

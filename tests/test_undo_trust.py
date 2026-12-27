@@ -24,7 +24,11 @@ COMMANDS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__
         ("say", {}, None, N),
         ("type", {"text": "hi"}, FIELD, U),
         ("type", {"text": "hi"}, None, Q),
-        ("el_type", {"text": "hi"}, Facts(role="AXTextArea", captured=True, rich=True), Q),
+        # Formatted text: only typing comes back, and only where the app can take out just that.
+        ("el_type", {"text": "hi"}, Facts(role="AXTextArea", captured=True, rich=True), U),
+        ("type", {"text": "hi"}, Facts(role="AXTextArea", captured=True, rich=True), U),
+        ("el_type", {"text": "hi"}, Facts(role="AXTextArea", captured=False, rich=True), Q),
+        ("press", {"keys": ["delete"]}, Facts(role="AXTextArea", captured=True, rich=True, editor=True), Q),
         ("el_type", {"text": "hi"}, Facts(role="AXTextField", captured=True, password=True), Q),
         ("el_type", {"text": "hi\n"}, FIELD, F),
         ("el_type", {"text": "a\nb"}, Facts(role="document", captured=True, editor=True), U),

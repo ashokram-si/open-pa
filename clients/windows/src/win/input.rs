@@ -788,9 +788,15 @@ impl Input for WinInput {
         mode: Mode,
         target: Option<TargetBinding>,
     ) -> Result<&'static str, String> {
+        if let (Mode::Background | Mode::Drive, Some(muted)) = (mode, background::wants_muted(events)) {
+            return super::sound::set_muted(muted);
+        }
         match mode {
             Mode::Background => {
                 self.start_key_at = None;
+                if background::only_system_keys(events) {
+                    return self.drive(events, None); // the volume and the music belong to no window
+                }
                 self.background(events, target.ok_or("no_target_app")?)
             }
             Mode::Drive => self.drive(events, target),

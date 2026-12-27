@@ -44,6 +44,13 @@ APP_WORDS = {
     "files": ("finder", "file explorer"),
     "settings": ("system settings", "system preferences"),
 }
+# Asking for one of these is asking for the settings app. Two words at least,
+# or a word that means nothing else.
+SETTING = re.compile(
+    r" (?:(?:dark|light|low power|airplane|flight) mode|bluetooth|wi ?fi|wallpaper|screen ?saver|night (?:shift|light)|"
+    r"do not disturb|(?:text|font|cursor|pointer) size|(?:mouse|pointer|trackpad) speed|screen (?:resolution|brightness)|"
+    r"natural scrolling) "
+)
 SEARCH_WORDS = {"search", "find", "look", "google", "online", "web", "website", "internet"}
 SEARCH_SITES = {"google.com", "bing.com", "duckduckgo.com"}
 # Endings that are far more often a file than a website, unless a path follows.
@@ -162,6 +169,8 @@ class Boundary:
 
     def _said(self, app: str) -> bool:
         short = next((app[len(m) :] for m in MAKERS if app.startswith(m)), app)
+        if app in ("settings", *APP_WORDS["settings"]) and SETTING.search(self.said):
+            return True
         words = [w for w, apps in APP_WORDS.items() if app in apps]
         return any(f" {_spaced(w)} " in self.said for w in (app, short, *words) if _spaced(w))
 

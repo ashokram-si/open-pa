@@ -67,6 +67,42 @@ def test_a_bundle_id_is_enough(bundle):
     assert why("press return", apps=[("", bundle)])
 
 
+@pytest.mark.parametrize(
+    "program",
+    ["io.alacritty", "org.wezfurlong.wezterm", "co.zeit.hyper", "org.tabby", "com.termius-dmg.mac", "com.apple.ScriptEditor2",
+     "dev.warp.Warp-Stable", "com.raphaelamorim.rio", "dev.commandline.waveterm", "com.apple.shortcuts",
+     "WindowsTerminal.exe", "OpenConsole.exe", "conhost.exe", "cmd.exe", "pwsh.exe", "powershell_ise.exe", "ConEmu64.exe",
+     "wezterm-gui.exe", "ubuntu2404.exe", "wsl.exe", "mintty.exe", "MobaXterm.exe", "putty.exe", "regedit.exe", "Code.exe"],
+)  # fmt: skip
+def test_a_terminal_under_another_name(program):
+    """OPA-ai-44: the program behind the name counts, for keys, clicks and opening it."""
+    for line in ('type "x"', "press return", "click 5 5", 'open "My Notes"'):
+        assert why(line, apps=[("My Notes", program)]), line
+
+
+def unsure(line, *app):
+    cmd = parse_line(line, width=128, height=96)
+    return tool_guard.unsure(cmd, apps=[app], keys=set(cmd.args.get("keys", [])))
+
+
+def test_unsure_whether_it_is_a_terminal():
+    for app in [
+        ("Hackterm", "com.x.h"),
+        ("MyShell", ""),
+        ("Notes", "org.foo.sshclient"),
+        ("SuperPrompt", "s.exe"),
+        ("", ""),
+    ]:
+        assert unsure('type "x"', *app) and unsure('open "X"', *app), app
+    # An app nobody listed: typing is fine, Return may run what was typed.
+    for line in ("press return", "press enter", "press ctrl+m", 'type "ls\\n"'):
+        assert unsure(line, "Foo", "com.foo.app"), line
+        for known in ("com.apple.Notes", "com.apple.TextEdit", "com.google.Chrome", "notepad.exe", "WINWORD.EXE"):
+            assert not unsure(line, "", known), (line, known)
+    for line in ('type "x"', "press tab", "click 5 5", 'open "Foo"'):
+        assert not unsure(line, "Foo", "com.foo.app"), line
+
+
 def test_a_command_typed_in_pieces_and_what_a_click_lands_on():
     assert why('type "enpa mcp"', typed="op")
     for name in ("Terminal", "New Terminal", "Open in Terminal", "Open PA", "settings.json", ".claude"):
@@ -112,6 +148,39 @@ def test_what_the_app_says_right_before_counts(monkeypatch, tmp_path):
         assert not a.lines()
 
     run(monkeypatch, tmp_path, body)
+
+
+@HOWS
+@pytest.mark.parametrize("line", ['open "Jotter"', 'type "x"', "press return"])
+def test_a_renamed_terminal_is_still_one(monkeypatch, tmp_path, how, line):
+    async def body(a, c):
+        a.running.add("Jotter")
+        real = a.target
+        a.target = lambda label, role="AXTextField", app=None: {
+            **real(label, role, "Jotter"),
+            "bundle": "com.apple.Terminal",
+        }
+        await files_run(a, c, how, [line])
+        assert not a.lines() and not a.confirms
+
+    run(monkeypatch, tmp_path, body, confirmations=False)
+
+
+@pytest.mark.parametrize("undo", [True, False])
+@pytest.mark.parametrize("line", ['type "x"', "press return", 'open "Hackterm"'])
+def test_an_app_that_may_be_a_terminal_asks_also_with_questions_off(monkeypatch, tmp_path, line, undo):
+    async def body(a, c):
+        if not undo:
+            monkeypatch.setattr(type(a.s.undo), "on", property(lambda _self: False))
+        a.running.add("Hackterm")
+        a.app = "Hackterm"
+        await a.state(app="Hackterm")
+        await asyncio.sleep(0.05)
+        a.yes = False
+        await c.ok("act", lines=[line])
+        assert a.confirms and not a.lines()
+
+    run(monkeypatch, tmp_path, body, confirmations=False)
 
 
 def test_a_short_request_without_the_ai_is_checked_too(monkeypatch, tmp_path):
@@ -162,5 +231,35 @@ def test_file_commands_stay_out_of_settings(monkeypatch, tmp_path, folder, name)
         assert "refused: another program never" in str(said) and not a.confirms and tree(folder) == before
         said = await c.ok("act", lines=[f'rename "{folder}/a.pdf" ".claude.json"'])
         assert "refused: another program never" in str(said)
+
+    run(monkeypatch, tmp_path, body)
+
+
+@HOWS
+@pytest.mark.parametrize("words", ["sort some files", "take a screenshot"])
+def test_a_screenshot_by_another_program_asks(monkeypatch, tmp_path, how, words):
+    """OPA-ai-51: it leaves a picture of the whole screen on the Desktop."""
+
+    async def body(a, c):
+        if how == "act":
+            await c.ok("act", lines=["press cmd+shift+3"])
+        else:
+            a.plan([["press cmd+shift+3"], WROTE])
+            started = await c.ok("run_task", text=words)
+            await a.look()
+            await c.finished(started["task_id"])
+        assert len(a.confirms) == 1
+
+    run(monkeypatch, tmp_path, body)
+
+
+def test_a_screenshot_the_ai_thought_of_asks(monkeypatch, tmp_path):
+    async def body(a, _c):
+        a.plan([["press cmd+shift+3"], WROTE])
+        done = a.until("task.updated", state="done")
+        await a.send("input.text.append", text="read this page to me")
+        await a.look()
+        await done
+        assert len(a.confirms) == 1
 
     run(monkeypatch, tmp_path, body)

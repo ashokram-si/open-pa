@@ -10,6 +10,7 @@ pub mod lock;
 pub mod monitor;
 pub mod probe;
 pub mod single;
+pub mod sound;
 pub mod undo;
 
 use openpa_client_core::backend::Backends;

@@ -13,7 +13,7 @@ import re
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 
-from ..safety.gate import TERMINAL_LIKE, element_names, element_surroundings, starts_openpa_agent
+from ..safety.gate import EDITOR_APPS, TERMINAL_LIKE, element_names, element_surroundings, starts_openpa_agent
 
 WHO = "another program"
 OPENPA = "never starts, changes or answers Open PA"
@@ -40,10 +40,25 @@ _EDITORS = (
     r"claude(?: code)?|codex"
 )
 _IS_TERMINAL = re.compile(rf"(?:{_TERMINALS}|{_EDITORS})", re.I)
+# The program itself, whatever its name says: a Mac bundle id, or a Windows file name.
 _BUNDLES = re.compile(
-    r"(?i)terminal|iterm|warp|ghostty|kitty|alacritty|wezterm|co\.zeit\.hyper|scripteditor|automator|"
+    r"(?i)com\.apple\.shortcuts|org\.tabby|termius|panic\.prompt|raphaelamorim\.rio|waveterm|xquartz|"
+    r"^(?:(?:open)?console|conhost|cmd|command|pwsh|powershell(?:_ise)?|conemu(?:c)?(?:64)?|cmder|mintty|wsl[g\d]*|wt|bash|sh|zsh|"
+    r"git-bash|git-cmd|ubuntu[\d.]*|debian|kali|putty|kitty.*|plink|ssh|securecrt|mobaxterm.*|hyper|tabby|rio|xterm|"
+    r"regedit|mmc|taskschd|wscript|cscript|mshta|code(?: - insiders)?|devenv|idea(?:64)?|pycharm(?:64)?|webstorm(?:64)?|"
+    r"zed|emacs|runemacs|claude|codex)\.exe$|"
+    r"terminal|iterm|warp|ghostty|kitty|alacritty|wezterm|co\.zeit\.hyper|scripteditor|automator|"
     r"com\.microsoft\.vscode|vscodium|todesktop|cursor|windsurf|dev\.zed|com\.jetbrains|android\.studio|"
     r"org\.gnu\.emacs|macvim|panic\.nova|com\.anthropic|com\.openai\.codex"
+)
+# Not known as a terminal, but it may be one: the user is asked.
+_MAYBE = re.compile(r"(?i)term|shell|console|prompt|ssh|tty|cmd|\brepl\b")
+# Programs that are none, so Return there runs nothing. A terminal inside a web page is known by its field's name.
+_ORDINARY = re.compile(
+    r"(?i)com\.apple\..+|com\.google\.chrome.*|org\.mozilla\..+|com\.microsoft\.(?:edgemac.*|word|excel|powerpoint|outlook|teams.*|onenote.*)|"
+    r"company\.thebrowser\.browser|com\.brave\.browser.*|"
+    r"(?:notepad|explorer|chrome|firefox|msedge|brave|winword|excel|powerpnt|outlook|olk|onenote|ms-teams|"
+    r"calculatorapp|calc|mspaint|wordpad)\.exe"
 )
 _OURS = re.compile(r"(?i)open ?pa")
 # What opens one from inside another app: a menu item or a file's own name.
@@ -93,6 +108,26 @@ def app_refused(name: str = "", bundle: str = "") -> str:
     return ""
 
 
+def unsure(cmd, *, apps: Iterable[tuple[str, str]] = (), keys: Iterable[str] = ()) -> str:
+    """Why another program's line needs the user's yes: the app may be a
+    terminal (`app_refused` did not know it), or nobody said which app it is."""
+    if cmd.verb != "open" and cmd.verb not in KEY_VERBS:
+        return ""
+    known = [(_app_name(n or ""), b or "") for n, b in apps if n or b]
+    if not known:
+        return "Open PA can't tell which app this goes to"
+    programs = [b for _, b in known if b]
+    if programs and all(_ORDINARY.fullmatch(b) or b.lower() in EDITOR_APPS for b in programs):
+        return ""
+    if any(_MAYBE.search(n) or _MAYBE.search(b) for n, b in known):
+        return "this app may be a terminal, where typing can run commands"
+    down = {k.removeprefix("left").removeprefix("right") for k in keys}
+    enters = {"return", "enter"} & down or ("control" in down and {"j", "m", "o"} & down)
+    if cmd.verb in ("type", "el_type"):
+        enters = re.search(r"[\r\n]", cmd.args.get("text", ""))
+    return "Open PA doesn't know this app, and Return may run what was typed" if enters else ""
+
+
 def text_refused(text: str) -> str:
     if _FILES.search(text):
         return SETTINGS
@@ -128,7 +163,8 @@ def refused(cmd, *, targets: Sequence[dict] = (), focus: Sequence[dict] = (), ap
         name = args.get("text", "")
         if re.match(r"(?i)https?://", name):
             return ""
-        return app_refused(name) or text_refused(name)
+        why = next((w for a in apps if (w := app_refused(*a))), "")
+        return why or app_refused(name) or text_refused(name)
     for name, bundle in apps:
         if why := app_refused(name, bundle):
             return why

@@ -11,6 +11,11 @@
                                -> press cmd+f | cmd+[ | cmd+] | cmd+r | cmd+t | cmd+z
                                   (ctrl+f, alt+left, alt+right, ctrl+r, ctrl+t, ctrl+z off macOS)
                                   all but undo only in a known browser (is_browser)
+    volume up | turn the volume down | mute the sound
+                               -> press volumeup (2 steps; a bit: 1, a lot: 5) | volumedown | mute | unmute
+    pause the music | resume the music | next song | previous song
+                               -> press playpause | nexttrack | previoustrack
+    take a screenshot          -> press cmd+shift+3 (win+printscreen off macOS)
     press <key chord>          -> press <chord>
     click | double click | right click   -> at the pointer
     type <text>                -> type "<text>"
@@ -184,6 +189,40 @@ _REPEAT = re.compile(
 )
 
 
+# Volume, music and a picture of the screen, by exact phrasing only. A bare
+# "mute", "pause" or "play", "turn it up" and "mute the call" stay with the AI:
+# they may mean a microphone, a download or the lights.
+_THE_SOUND = r"(?:the\s+|my\s+)?(?:volume|sound)"
+_VOLUME = re.compile(
+    rf"^(?:volume\s+(up|down)|turn\s+(up|down)\s+{_THE_SOUND}|turn\s+{_THE_SOUND}\s+(up|down)"
+    rf"|(raise|increase|lower|decrease|reduce)\s+{_THE_SOUND}|make\s+it\s+(louder|quieter))"
+    r"(?:\s+(a\s+(?:little\s+)?bit|a\s+little|a\s+lot))?$",
+    _ASCII_I,
+)
+_MUTE = re.compile(r"^(un)?mute\s+(?:the\s+|my\s+)?(?:sound|volume|computer|speakers?)$", _ASCII_I)
+_TUNE = r"(?:the\s+|this\s+)?(?:music|song|track|video|podcast)"
+_MEDIA = re.compile(
+    rf"^(?:(?P<playpause>(?:pause|resume|unpause)\s+{_TUNE}|play\s*/\s*pause)"
+    r"|(?P<nexttrack>(?:play\s+)?(?:the\s+)?next\s+(?:song|track)|skip\s+(?:this\s+|the\s+)?(?:song|track))"
+    r"|(?P<previoustrack>(?:play\s+|go\s+back\s+to\s+)?(?:the\s+)?previous\s+(?:song|track)))$",
+    _ASCII_I,
+)
+_SCREENSHOT = re.compile(
+    r"^(?:(?:take|make)\s+(?:a\s+)?)?screen\s?shot(?:\s+of\s+(?:the|my)\s+(?:whole\s+|entire\s+)?screen)?$", _ASCII_I
+)
+_LOUDER = {"up", "raise", "increase", "louder"}
+_STEPS = {"a lot": 5, "": 2}  # presses of the volume key; anything else asks for a bit: 1
+# "launch Safari": names as they are written, so "launch the campaign" is not one.
+_LAUNCH = re.compile(r"^[Ll]aunch\s+([A-Z][\w.]*(?:\s[A-Z][\w.]*){0,2})$")
+# "open my resume", "open the last file": a thing to look for, never an app or folder.
+_A_THING = re.compile(
+    r"^(?:last|latest|newest|recent|next|previous|first|same|other)\b"
+    r"|\b(?:file|document|screenshot|picture|photo|image|email|mail from|message|attachment|link|pdf|resume|receipt|"
+    r"invoice|letter|report|presentation|spreadsheet)$",
+    re.I,
+)
+
+
 class InstantError(ValueError):
     """A matched command that cannot run here; the message is for the user."""
 
@@ -196,7 +235,7 @@ class Intent:
     dx: int = 0
     dy: int = 0
     button: str = "left"
-    count: int = 1
+    count: int = 1  # click: 2 is a double click; press: this many times
     scale: float = 1.0  # repeat: 1 = again, 0.5 = a little more
     pages: float = 0.0  # scroll: signed pages (down > 0); plan() turns it into pixels of the frame
     switch: bool = False  # open: said as "switch to <name>" (a name no app has goes to the planner)
@@ -224,6 +263,7 @@ def _open_name(rest: str) -> str | None:
         or not _OPEN_NAME.match(name)
         or _ARTICLE.match(name)
         or _TASKY.search(name)
+        or _A_THING.search(name)
         or name.lower() in {"tab", "window", "it", "this", "that", "up", "a new tab", "new tab"}
     ):
         return None
@@ -341,6 +381,9 @@ def match(
             return None
         return Intent("type", text=body)
 
+    if m := _LAUNCH.match(s):
+        return Intent("open", text=m[1])
+
     if verb == "open" and rest:
         name = _open_name(rest)
         if not name:
@@ -360,6 +403,18 @@ def match(
         if name and "." not in name and "/" not in name and not set(name.lower().split()) & _NOT_AN_APP:
             return Intent("open", text=name, switch=True)
         return None
+
+    if m := _VOLUME.match(low):
+        way = next(g for g in m.groups()[:-1] if g)
+        steps = _STEPS.get(re.sub(r"\s+", " ", m[len(m.groups())] or ""), 1)
+        return Intent("press", keys=("volumeup" if way in _LOUDER else "volumedown",), count=steps)
+    if m := _MUTE.match(low):
+        return Intent("press", keys=("unmute" if m[1] else "mute",))
+    if (m := _MEDIA.match(low)) and m.lastgroup:
+        return Intent("press", keys=(m.lastgroup,))
+    if _SCREENSHOT.match(low):
+        mac = resolve_platform(platform) == "macos"
+        return Intent("press", keys=("cmd", "shift", "3") if mac else ("cmd", "printscreen"))
 
     m = _SCROLL.match(low)
     if m:
@@ -473,7 +528,7 @@ def plan(intent: Intent, width: int, height: int, pointer: tuple[int, int] | Non
     if k == "repeat":
         return [f"scroll {x} {y} {_scaled(intent.dx, intent.scale)} {_scaled(intent.dy, intent.scale)}"]
     if k == "press":
-        return ["press " + ("plus" if intent.keys == ("+",) else "+".join(intent.keys))]
+        return ["press " + ("plus" if intent.keys == ("+",) else "+".join(intent.keys))] * intent.count
     if k == "type":
         return ["type " + quote(intent.text)]
     if k == "open":

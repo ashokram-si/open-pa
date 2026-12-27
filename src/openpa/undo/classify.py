@@ -117,6 +117,10 @@ FINAL_CHORDS = {
     frozenset(x.split("+")) for x in ("cmd+shift+d", "option+s", "cmd+shift+delete", "cmd+option+delete",
                                       "cmd+option+shift+delete")
 }  # fmt: skip
+# Volume and music: nothing that was there changes.
+SYSTEM_KEYS = {"volumeup", "volumedown", "mute", "unmute", "playpause", "nexttrack", "previoustrack"}
+# A picture of the whole screen on the Desktop: asks, unless the user said just that.
+SCREENSHOTS = {frozenset({"cmd", "shift", "3"}), frozenset({"cmd", "printscreen"}), frozenset({"printscreen"})}
 RETURNS = {frozenset({"control", "m"}), frozenset({"control", "j"})}  # the same key as Return
 QUIET_CHORDS = {
     frozenset(x.split("+"))
@@ -134,7 +138,7 @@ class Facts:
     role: str = ""
     label: str = ""
     captured: bool = False  # the old value was read and can be put back
-    rich: bool = False  # formatted text: plain text would lose the formatting
+    rich: bool = False  # formatted text: only typing comes back, never what was there before it
     password: bool = False
     search: bool = False  # a search or address field: Return only looks something up
     editor: bool = False  # a document's own text: Return adds a line
@@ -155,8 +159,8 @@ def classify(verb: str, args: Mapping[str, Any], facts: Facts | None = None, mod
     return stricter(ruled, model_says) if model_says in ORDER else ruled
 
 
-def _edit(facts: Facts) -> str:
-    ok = facts.captured and not facts.rich and not facts.password and _role(facts.role) in TEXT_ROLES
+def _edit(facts: Facts, typed: bool = False) -> str:
+    ok = facts.captured and (typed or not facts.rich) and not facts.password and _role(facts.role) in TEXT_ROLES
     return UNDOABLE if ok else UNSURE
 
 
@@ -179,7 +183,10 @@ def _rules(verb: str, args: Mapping[str, Any], facts: Facts) -> str:
             return NO_EFFECT
         return {True: NO_EFFECT, False: UNDOABLE}.get(facts.was_running, UNSURE)
     if verb in ("type", "el_type"):
-        return stricter(_edit(facts), _return(facts) if BREAKS & set(str(args.get("text", ""))) else NO_EFFECT)
+        return stricter(
+            _edit(facts, typed=True),
+            _return(facts, typed=True) if BREAKS & set(str(args.get("text", ""))) else NO_EFFECT,
+        )
     if verb == "press":
         return _keys(args, facts)
     if verb == "hold" and str(args.get("key") or "mouse") != "mouse":
@@ -193,10 +200,14 @@ def _rules(verb: str, args: Mapping[str, Any], facts: Facts) -> str:
     return UNSURE  # drag, hold, release, copy (replaces the clipboard) and anything new
 
 
-def _return(facts: Facts) -> str:
+def _return(facts: Facts, typed: bool = False) -> str:
     if facts.search:
         return NO_EFFECT
-    return _edit(facts) if facts.editor else FINAL
+    return _edit(facts, typed) if facts.editor else FINAL
+
+
+def is_screenshot(args: Mapping[str, Any]) -> bool:
+    return frozenset(str(k).lower() for k in args.get("keys") or ()) in SCREENSHOTS
 
 
 def _keys(args: Mapping[str, Any], facts: Facts) -> str:
@@ -204,6 +215,10 @@ def _keys(args: Mapping[str, Any], facts: Facts) -> str:
     keys = frozenset(str(k).lower() for k in (keys.split("+") if isinstance(keys, str) else keys))
     if not keys:
         return UNSURE
+    if keys in SCREENSHOTS:
+        return NO_EFFECT if args.get("said") else UNSURE
+    if len(keys) == 1 and keys <= SYSTEM_KEYS:
+        return NO_EFFECT
     if keys in RETURNS:
         keys = frozenset({"return"})
     if keys in FINAL_CHORDS:

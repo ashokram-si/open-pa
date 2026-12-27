@@ -43,6 +43,12 @@ protocol UndoNode {
     /// The open menu of a pop-up button, and closing it without a pick.
     func undoOpenMenu() -> Self?
     func undoCloseMenu()
+    /// How a stretch of the text looks, the cursor or selection, and
+    /// replacing one stretch while the rest keeps its formatting.
+    func undoFormat(_ range: NSRange) -> UndoFormat?
+    func undoSelection() -> NSRange?
+    func undoCanReplace() -> Bool
+    func undoReplace(_ range: NSRange, with text: String) -> Bool
 }
 
 /// What undo asks about processes. Replaceable in tests.
@@ -101,6 +107,8 @@ struct UndoReader<Node: UndoNode> {
         var picks: String?
         var appPath: String?
         var prepared: UndoPrepared
+        /// Typing into a formatted text (nil for everything else).
+        var insertion: UndoInsertion?
     }
 
     static var maxText: Int { 100_000 }
@@ -118,13 +126,17 @@ struct UndoReader<Node: UndoNode> {
 
     // MARK: - Before
 
-    func capture(id: String, subject: Subject, lastPopUp: Node? = nil, expired: () -> Bool = { false }) -> Capture {
+    /// `typing`: the text the action types.
+    func capture(id: String, subject: Subject, typing: String? = nil, lastPopUp: Node? = nil, expired: () -> Bool = { false }) -> Capture {
+        var typing = typing
+        // Keys: Return and Tab do more than add a letter in a formatted text (the next bullet).
+        if case .keys = subject, typing?.contains(where: { $0.isNewline || $0 == "\t" }) ?? false { typing = nil }
         switch subject {
         case .nothing: return refuse(id, "not_supported", facts: nil)
         case .open(let target): return captureOpen(id, target)
         case .keys(let find), .field(let find):
             guard let n = find(), let info = n.undoInfo() else { return refuse(id, "not_read", facts: nil) }
-            return capture(id, n, info, lastPopUp: lastPopUp, expired: expired)
+            return capture(id, n, info, typing: typing, lastPopUp: lastPopUp, expired: expired)
         case .press(let find):
             guard var n = find(), var info = n.undoInfo() else { return refuse(id, "not_read", facts: nil) }
             // A click lands on a control's title or image: the control is up to three levels above.
@@ -150,7 +162,7 @@ struct UndoReader<Node: UndoNode> {
                 prepared: UndoPrepared(id: id, restorable: false, reason: why, before: nil, target: target, facts: facts))
     }
 
-    private func capture(_ id: String, _ n: Node, _ info: UndoNodeInfo, lastPopUp: Node?, pressed: Bool = false,
+    private func capture(_ id: String, _ n: Node, _ info: UndoNodeInfo, typing: String? = nil, lastPopUp: Node?, pressed: Bool = false,
                          expired: () -> Bool) -> Capture {
         if info.isSecure {
             // No value, no length, no label: not even where it sits.
@@ -202,6 +214,7 @@ struct UndoReader<Node: UndoNode> {
                                 identifier: holderInfo.identifier, path: place.path)
         guard who != nil else { return refuse(id, "not_read", facts: facts, target: target, node: n) }
         var before: JSONValue?
+        var insertion: UndoInsertion?
         switch kind {
         case .text:
             facts.editor = !place.inPage && Self.isEditor(role: info.role, label: facts.label, bundle: bundle)
@@ -209,8 +222,10 @@ struct UndoReader<Node: UndoNode> {
             guard let v = holder.undoValue()?.string else { return refuse(id, "not_read", facts: facts, target: target, node: n) }
             if v.unicodeScalars.count > Self.maxText { return refuse(id, "too_long", facts: facts, target: target, node: n) }
             facts.rich = style(holder, holderInfo, text: v, inPage: place.inPage) != .plain
-            if facts.rich { return refuse(id, "rich_text", facts: facts, target: target, node: n) }
-            guard holder.undoCanSetValue() else { return refuse(id, "read_only", facts: facts, target: target, node: n) }
+            // Plain texts too: an emoji typed into one gives it a second font.
+            if !place.inPage, info.role == "AXTextArea", typing?.isEmpty == false { insertion = insertionPoint(holder, text: v) }
+            if facts.rich, insertion == nil || expired() { return refuse(id, "rich_text", facts: facts, target: target, node: n) }
+            guard insertion != nil || holder.undoCanSetValue() else { return refuse(id, "read_only", facts: facts, target: target, node: n) }
             before = .string(v)
         case .toggle:
             guard let on = Self.onOff(holder.undoValue()) else { return refuse(id, "not_read", facts: facts, target: target, node: n) }
@@ -226,7 +241,52 @@ struct UndoReader<Node: UndoNode> {
         }
         if expired() { return refuse(id, "timeout", facts: facts, target: target, node: n) }
         return Capture(id: id, kind: kind, node: holder, acted: n, before: before, picks: picks, appPath: nil,
-                       prepared: UndoPrepared(id: id, restorable: true, before: before, target: target, facts: facts))
+                       prepared: UndoPrepared(id: id, restorable: true, before: before, target: target, facts: facts), insertion: insertion)
+    }
+
+    /// Where typing into a formatted text would go, and how the text around
+    /// it looks. nil when it would replace something, or when any of that
+    /// can't be read: a formatted text that is gone can't be put back.
+    private func insertionPoint(_ n: Node, text: String) -> UndoInsertion? {
+        let length = text.utf16.count
+        guard n.undoCanReplace(), let at = n.undoSelection(), at.length == 0, at.location <= length,
+              let head = n.undoFormat(NSRange(location: 0, length: at.location)),
+              let tail = n.undoFormat(NSRange(location: at.location, length: length - at.location)) else { return nil }
+        return UndoInsertion(at: at.location, head: head, tail: tail)
+    }
+
+    /// The typed stretch, when what is there now is the old text, looking the
+    /// same, plus exactly what was typed. A word the Mac corrected, a list it
+    /// started or a letter the user typed meanwhile: nil.
+    private func inserted(_ i: UndoInsertion, _ n: Node, before: String, now: String, typed: String) -> UndoInsertion? {
+        let old = before as NSString, new = now as NSString
+        let length = new.length - old.length
+        guard length > 0, i.at <= old.length, new.substring(to: i.at) == old.substring(to: i.at),
+              new.substring(from: i.at + length) == old.substring(from: i.at),
+              Self.exact(new.substring(with: NSRange(location: i.at, length: length))) == Self.exact(typed) else { return nil }
+        var out = i
+        out.length = length
+        guard let ours = n.undoFormat(NSRange(location: i.at, length: length)) else { return nil }
+        out.ours = ours
+        return looks(out, n, withOurs: true) ? out : nil
+    }
+
+    /// Every letter and space counts; only the shapes a Mac gives quotes and
+    /// line ends as they are typed do not.
+    static func exact(_ s: String) -> [UInt8] {
+        var s = s.replacingOccurrences(of: "\r\n", with: "\n")
+        for (shape, key) in ["\u{201C}": "\"", "\u{201D}": "\"", "\u{2018}": "'", "\u{2019}": "'", "\u{A0}": " "] {
+            s = s.replacingOccurrences(of: shape, with: key)
+        }
+        return Array(s.utf8)
+    }
+
+    /// Does the text around the typed stretch, and that stretch, look as saved?
+    private func looks(_ i: UndoInsertion, _ n: Node, withOurs: Bool) -> Bool {
+        let length = withOurs ? i.length : 0
+        guard n.undoFormat(NSRange(location: 0, length: i.at)) == i.head,
+              n.undoFormat(NSRange(location: i.at + length, length: i.tail.seen.length)) == i.tail else { return false }
+        return !withOurs || n.undoFormat(NSRange(location: i.at, length: i.length)) == i.ours
     }
 
     private func captureOpen(_ id: String, _ target: OpenTarget?) -> Capture {
@@ -263,6 +323,7 @@ struct UndoReader<Node: UndoNode> {
     /// The new value, once the control settled, and whether the action
     /// happened. `typed`: the text the action typed. `stopped`: gives up.
     func after(_ c: Capture?, id: String, ok: Bool, posted: Bool, via: String, typed: String? = nil,
+               insertion found: ((UndoInsertion?) -> Void)? = nil,
                stopped: () -> Bool = { false }) -> (outcome: UndoOutcome, launched: ProcessIdentity?) {
         func say(_ word: String, _ v: JSONValue? = nil) -> (UndoOutcome, ProcessIdentity?) {
             (UndoOutcome(id: id, after: v, outcome: word), nil)
@@ -305,7 +366,17 @@ struct UndoReader<Node: UndoNode> {
                 case .text:
                     let moved = !Self.same(v, before)
                     if let typed {
-                        if (moved || (ok && checked)), steady || (ok && checked), Self.holds(typed, v.string ?? "") { return say("done", v) }
+                        if (moved || (ok && checked)), steady || (ok && checked), Self.holds(typed, v.string ?? "") {
+                            guard let i = c.insertion else { return say("done", v) }
+                            // It is there, but the new value is told only when
+                            // undo can take out exactly this and nothing else.
+                            guard let mine = inserted(i, node, before: before.string ?? "", now: v.string ?? "", typed: typed) else {
+                                found?(nil)
+                                return c.prepared.facts?.rich == true ? say("done") : say("done", v)
+                            }
+                            found?(mine)
+                            return say("done", v)
+                        }
                     } else if moved, steady {
                         return say("done", v)
                     }
@@ -321,6 +392,8 @@ struct UndoReader<Node: UndoNode> {
         }
         // The action said it failed and the value is as it was: nothing changed.
         if !ok, let last, Self.same(last, before) { return say("failed", last) }
+        // Formatted, and not exactly what was typed: no value, so undo leaves it alone.
+        if c.insertion != nil, c.prepared.facts?.rich == true { return say("unknown") }
         return say("unknown", c.kind == .text && (last?.string?.unicodeScalars.count ?? 0) > Self.maxText ? nil : last)
     }
 
@@ -340,7 +413,8 @@ struct UndoReader<Node: UndoNode> {
     /// changed it, puts the value back and reads it again. `launched`: the
     /// process this action started, for `app`. `known`: the control as it was
     /// captured, to tell twins apart.
-    func restore(_ r: UndoRestore, launched: ProcessIdentity?, known: Node?, gate: UndoGate) -> UndoRestored {
+    /// `insertion`: what was typed into a formatted text.
+    func restore(_ r: UndoRestore, launched: ProcessIdentity?, known: Node?, insertion: UndoInsertion? = nil, gate: UndoGate) -> UndoRestored {
         func say(_ word: String, _ v: JSONValue? = nil) -> UndoRestored {
             let long = (v?.string?.unicodeScalars.count ?? 0) > Self.maxText
             return UndoRestored(id: r.id, outcome: word, now: long ? nil : v)
@@ -356,6 +430,22 @@ struct UndoReader<Node: UndoNode> {
         switch kind {
         case .text:
             guard let text = value.string else { return say("failed", current) }
+            if let i = insertion {
+                guard let done = gate.change({ () -> Bool? in
+                    // Everything as it was right after the typing, words and looks, or nothing is touched.
+                    guard let v = read(node, kind), Self.same(v, expect), looks(i, node, withOurs: true) else { return nil }
+                    return node.undoReplace(NSRange(location: i.at, length: i.length), with: "")
+                }) else { return say("failed", current) }
+                guard done != nil else { return say("conflict", read(node, kind)) }
+                let end = now() + restoreWait
+                var seen: JSONValue?
+                repeat {
+                    seen = read(node, kind)
+                    if let seen, Self.same(seen, value), looks(i, node, withOurs: false) { return say("undone", seen) }
+                    sleep(0.02)
+                } while now() < end && !gate.stopped
+                return say("failed", seen)
+            }
             // Formatted since: plain text would throw the formatting away.
             guard let place = place(node), style(node, info, text: current.string ?? "", inPage: place.inPage) == .plain else {
                 return say("conflict", current)

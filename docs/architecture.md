@@ -42,7 +42,8 @@ app -> brain  the usual result, plus undo: {id, after, outcome, target}
 ```
 
 - `before` and `after`: the field's text, true or false for a checkbox, or the chosen item's name.
-- `restorable`: true only if the app read the old value and knows how to put it back exactly. False for password fields, rich text, and any value over 100,000 characters.
+- `restorable`: true only if the app read the old value and knows how to put it back exactly. False for password fields and any value over 100,000 characters.
+- Formatted text (`rich`): true only for typing at the cursor, when the Mac app can read how all the text looks. Undo then takes out exactly the typed stretch, and only if every letter and all formatting are still as they were right after. It never sets the whole text. Deleting, replacing or cutting formatted text asks first, because macOS gives other apps no way to put formatting back.
 - `target`: `{app, bundle, pid, started, window, role, label, identifier, path}`. `started` is the process start time in seconds since 1970. `path` is the position in the control tree. For an app, `role` is `AXApplication` and `identifier` is its path on disk.
 - `facts`: `{role, label, password, rich, search, editor, was_running}`, as the app read them. They feed the fixed classes.
 - `outcome`: `done`, `failed` (nothing changed) or `unknown`.
@@ -134,7 +135,7 @@ When the screen is locked or another user takes over, a task stops before its ne
 - Its words are never the user's: they name no folder, person or app for the limits, so those ask. They can't ask for a restart or a lock.
 - It may ask for the user's mode or one that touches less, and it can't name the AI.
 - A file command of its own always needs a click or a key, whatever the limits, the mode or the settings say. Hidden folders and settings folders are refused.
-- `server/tool_guard.py` refuses lines that would start Open PA or a terminal, type into one (or into a code editor, which has one inside), or touch the settings of Open PA or Claude Code. There is no yes for these.
+- `server/tool_guard.py` refuses lines that would start Open PA or a terminal, type into one (or into a code editor, which has one inside), or touch the settings of Open PA or Claude Code. There is no yes for these. It goes by the program behind the name (the bundle id on a Mac, the file name on Windows), so a renamed terminal is still one. If the app may be a terminal, or Return goes to an app Open PA doesn't know, the user is asked, also with confirmations off.
 - It sees only its own tasks and receipts. An undo it asks for needs a click or a key.
 
 ## What we defend against

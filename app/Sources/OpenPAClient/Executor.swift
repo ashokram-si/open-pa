@@ -320,6 +320,14 @@ public final class Executor {
         if sessionChords.contains(set) { return sessionChordRefused }
         return appOnly && appOnlyChords.contains(set) ? appOnlyChordRefused : nil
     }
+    /// One volume or music key alone, or Cmd+Shift+3 where the whole screen is shared.
+    /// Tests put their own here: they never touch the real sound.
+    var setMuted: (Bool) -> Bool = Sound.setMuted
+
+    static func isSystemKeyPress(_ keys: [String], wholeScreen: Bool) -> Bool {
+        let set = chordKeys(keys)
+        return (set.count == 1 && Keys.systemKeys[set.first!] != nil) || (wholeScreen && set == ["cmd", "shift", "3"])
+    }
     static func isSessionChord(_ keys: [String]) -> Bool { sessionChords.contains(chordKeys(keys)) }
     /// Keys go only to the shared app: Private Drive and Background.
     var keysStayInApp: Bool { mode == .background || (mode == .drive && targetApp != nil && restrictClicksToTarget) }
@@ -422,7 +430,8 @@ public final class Executor {
         // to the shared app, no system shortcut either. Text typed while cmd or
         // control is held would be shortcuts too.
         if mode != .dryRun && mode != .guide {
-            if case .press(let keys) = cmd, let why = Self.refusedChord(held.keys + keys, appOnly: keysStayInApp) {
+            if case .press(let keys) = cmd, !Self.isSystemKeyPress(held.keys + keys, wholeScreen: targetApp == nil),
+               let why = Self.refusedChord(held.keys + keys, appOnly: keysStayInApp) {
                 return ExecOutcome(ok: false, error: why, via: "none")
             }
             if case .type = cmd, shortcutModifierHeld {
@@ -465,6 +474,25 @@ public final class Executor {
             if pressed {
                 return ExecOutcome(ok: true, via: "ax", postedAt: clock.now(), observed: item.summary, cursor: cursor)
             }
+        }
+        // Volume and music keys, and a picture of a shared screen, belong to the
+        // system and not to an app: sent there in Background too.
+        if mode == .drive || mode == .background, case .press(let keys) = cmd,
+           Self.isSystemKeyPress(held.keys + keys, wholeScreen: targetApp == nil) {
+            held = planHeld
+            if let key = Self.chordKeys(keys).first, ["mute", "unmute"].contains(key) {
+                let t = clock.now()
+                guard setMuted(key == "mute") else {
+                    return ExecOutcome(ok: false, error: "no_mute", via: "none", observed: ["detail": "this sound output can't be muted; nothing changed"])
+                }
+                return ExecOutcome(ok: true, via: "system-sound", postedAt: t, cursor: cursor)
+            }
+            do {
+                for e in planned { try poster.post(e, to: .system); postedCount += 1 }
+            } catch {
+                return ExecOutcome(ok: false, error: "\(error)", via: "none")
+            }
+            return ExecOutcome(ok: true, via: "system-key", postedAt: clock.now(), planned: planned, cursor: cursor)
         }
         switch mode {
         case .guide:
@@ -1171,6 +1199,8 @@ public final class Executor {
         var summary: () -> [String: String]
         var readRange: () -> NSRange? = { nil }
         var setRange: (NSRange) -> Bool = { _ in false }
+        /// Holds formatting that a whole new value would throw away.
+        var isFormatted: () -> Bool = { false }
 
         init(_ node: AXNode) {
             isSecure = node.isSecure
@@ -1178,6 +1208,7 @@ public final class Executor {
             isSettable = { node.isSettable($0) }
             set = { node.set($0, $1 as CFString) }
             summary = { node.summary }
+            isFormatted = { node.undoStyle() == .rich }
             readRange = {
                 guard let raw = node.attr(kAXSelectedTextRangeAttribute), CFGetTypeID(raw) == AXValueGetTypeID() else { return nil }
                 var r = CFRange()
@@ -1307,6 +1338,7 @@ public final class Executor {
         guard !text.isEmpty else { return nil }
         let before = field.isSecure ? "" : (field.readValue() ?? "")
         let t = clock.now()
+        let formatted = !field.isSecure && field.isFormatted()
         // 1) Replace the selection (inserts at the caret, like typing).
         if field.isSettable(kAXSelectedTextAttribute), field.set(kAXSelectedTextAttribute, text) {
             if field.isSecure {
@@ -1317,7 +1349,11 @@ public final class Executor {
                 obs["value"] = after
                 return ExecOutcome(ok: true, via: "ax-insert", postedAt: t, observed: obs, planned: planned)
             }
+            // It may still arrive: typing it again could double it.
+            if formatted { return ExecOutcome(ok: false, error: "type_not_seen", via: "ax-insert", postedAt: t, planned: planned) }
         }
+        // Never a whole new value over a formatted text: keys, or nothing.
+        if formatted { return nil }
         // 2) Set the whole value. Empty Chromium/Electron `contenteditable`
         // fields report `"\n"` as their empty-block sentinel; drop it so we do
         // not prepend a stray leading newline/space before the dictated text.

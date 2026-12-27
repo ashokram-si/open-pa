@@ -20,9 +20,19 @@ public enum Keys {
         "f1": 122, "f2": 120, "f3": 99, "f4": 118, "f5": 96, "f6": 97, "f7": 98, "f8": 100,
         "f9": 101, "f10": 109, "f11": 103, "f12": 111,
         "volumeup": 72, "volumedown": 73, "mute": 74,
+        // Not keyboard codes: 256 + the number in `systemKeys`.
+        "playpause": 272, "nexttrack": 273, "previoustrack": 274, "unmute": 275,
+        "printscreen": 105,
         // modifiers
         "cmd": 55, "shift": 56, "option": 58, "control": 59, "fn": 63,
         "rightcmd": 54, "rightshift": 60, "rightoption": 61, "rightcontrol": 62,
+    ]
+
+    /// Volume and music keys. macOS acts on them only as system events with
+    /// these numbers (NX_KEYTYPE_* in IOKit's ev_keymap.h), whatever app is in front.
+    public static let systemKeys: [String: Int] = [
+        "volumeup": 0, "volumedown": 1, "mute": 7, "playpause": 16, "nexttrack": 17, "previoustrack": 18,
+        "unmute": 7,  // the same key; Open PA sets the state itself (Sound.swift)
     ]
 
     public static let aliases: [String: String] = [

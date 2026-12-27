@@ -1,3 +1,4 @@
+import AppKit
 import ApplicationServices
 import CoreGraphics
 import Foundation
@@ -97,7 +98,11 @@ public final class CGEventPoster: EventPoster {
         }
     }
 
+    /// Tests put their own here, so no key or click leaves them.
+    var sink: ((CGEvent, PostTarget) -> Void)?
+
     func deliver(_ ev: CGEvent, _ target: PostTarget) {
+        if let sink { return sink(ev, target) }
         switch target {
         case .system: ev.post(tap: .cghidEventTap)
         case .process(let pid): ev.postToPid(pid)
@@ -115,6 +120,16 @@ public final class CGEventPoster: EventPoster {
     func currentPoint(_ target: PostTarget) -> CGPoint {
         if let p = lastPoint[target] { return p }
         return CGEvent(source: nil)?.location ?? .zero
+    }
+
+    /// A volume or music key as the keyboard driver sends it: a system-defined
+    /// event of subtype 8 (NX_SUBTYPE_AUX_CONTROL_BUTTONS), 0xA down and 0xB up.
+    static func systemKeyEvent(_ key: String, down: Bool) -> CGEvent? {
+        guard let code = Keys.systemKeys[key] else { return nil }
+        let state = down ? 0xA : 0xB
+        return NSEvent.otherEvent(with: .systemDefined, location: .zero, modifierFlags: NSEvent.ModifierFlags(rawValue: UInt(state << 8)),
+                                  timestamp: 0, windowNumber: 0, context: nil, subtype: 8,
+                                  data1: (code << 16) | (state << 8), data2: -1)?.cgEvent
     }
 
     private var downStrokes: [String: KeyStroke] = [:]
@@ -149,6 +164,15 @@ public final class CGEventPoster: EventPoster {
             deliver(ev, target)
             lastPoint[target] = point
         case .keyDown, .keyUp:
+            if let key = e.key, Keys.systemKeys[key] != nil {
+                // Never to one process: the system acts on these, not an app.
+                guard let ev = Self.systemKeyEvent(key, down: e.kind == .keyDown) else {
+                    throw PostError.createFailed(e.kind.rawValue)
+                }
+                ev.setIntegerValueField(.eventSourceUserData, value: OpenPA.eventTag)
+                deliver(ev, .system)
+                return
+            }
             // Character keys follow the user's layout (AZERTY code 0 is "q").
             guard let key = e.key, let stroke = downStrokes[key] ?? KeyboardLayout.shared.resolveStroke(key),
                 let ev = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(stroke.code), keyDown: e.kind == .keyDown)

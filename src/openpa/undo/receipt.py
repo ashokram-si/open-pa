@@ -45,6 +45,9 @@ class TaskRecord:
         self.journal.mark(self.id, DONE, outcome=outcome, sent=sent or {}, **now_known)
 
 
+SCREENSHOT = "ui.screenshot"  # changes nothing, but leaves a file
+
+
 class TaskHandler:
     """For the undo engine: closes a task record left open by a crash."""
 
@@ -146,6 +149,8 @@ def describe(a: Action) -> str:
         return f"Dragged{app}"
     if a.kind == "ui.copy":
         return "Copied a picture to the clipboard"
+    if a.kind == SCREENSHOT:
+        return "Took a screenshot of the whole screen"
     if a.kind == "ui.key":
         return f"Pressed {d.get('keys') or 'keys'}{app}"
     return f"{'Set' if a.klass == UNDOABLE else 'Pressed'} {where}{app}"
@@ -178,7 +183,7 @@ def build(journal: Journal, task: str) -> Receipt:
     )
     words = {DONE: "done", KEPT: "unclear", UNDONE: "undone", FAILED: "not done", PREPARED: "not done"}
     for a in actions:
-        if a.klass == NO_EFFECT or (a.state == FAILED and a.data.get("again")):
+        if (a.klass == NO_EFFECT and a.kind != SCREENSHOT) or (a.state == FAILED and a.data.get("again")):
             continue  # the same line went out again as its own row
         state = words.get(a.state, "unclear")
         receipt.lines.append(Line(one_line(describe(a), 400), state, _can_undo(a), bool(a.data.get("approved"))))
