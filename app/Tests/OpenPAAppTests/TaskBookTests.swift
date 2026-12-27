@@ -152,3 +152,25 @@ private func step(_ id: String, _ line: String) -> Step {
     TaskBook.update(TaskUpdated(taskID: "1", state: "done", title: "search YouTube"), session: "s_b", mode: "background", in: &s.tasks)
     #expect(s.current == nil)
 }
+
+/// A secret the user said is not kept, and such a request has no Replay.
+@Test(arguments: [
+    ("my password is Tr0ub4dor-horse, sign in", "Tr0ub4dor-horse"),
+    ("PIN: 4417", "4417"),
+    ("use \("gh" + "p_" + String(repeating: "Zq7", count: 12))", "Zq7Zq7"),
+    ("pay with \(["4111", "1111", "1111", "1111"].joined(separator: " "))", "1111"),
+])
+func historyKeepsNoSaidSecret(title: String, secret: String) throws {
+    var r = TaskRecord(id: "1", title: title, state: "done", started: Date(timeIntervalSince1970: 0), mode: "background")
+    r.notes = ["the site said: \(title)"]
+    let kept = r.persisted
+    #expect(!kept.title.contains(secret) && !kept.notes[0].contains(secret))
+    #expect(kept.titleIsRedacted)
+    #expect(kept.persisted.title == kept.title)
+}
+
+@Test(arguments: ["open the password settings", "call 555 0100", "order 1234567890123", "pin the tab"])
+func historyKeepsOrdinaryRequests(title: String) {
+    let kept = TaskRecord(id: "1", title: title, state: "done", started: Date(timeIntervalSince1970: 0), mode: "background").persisted
+    #expect(kept.title == title && !kept.titleIsRedacted)
+}

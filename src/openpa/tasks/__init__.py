@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..redact import redact_value
+from ..typed_text import hide_secrets
 from ..typed_text import scrub as scrub_typed
 from ..private_dir import make_private_dir
 
@@ -78,6 +79,11 @@ class TaskStore:
     def _row(self, r) -> Task:
         return Task(r[0], r[1], r[2])
 
+    def _kept(self, title: str) -> str:
+        """A request as this store keeps it: on disk without its secrets."""
+        title = redact_value(title)
+        return hide_secrets(title) if self.on_disk else title
+
     def add(self, title: str, activate: bool = False) -> Task:
         return self.add_many([title], activate)[0]
 
@@ -85,7 +91,7 @@ class TaskStore:
         """Every task of one request, or none of them. `activate`: the first
         one becomes the active task even when another one is."""
         # The task history outlives the session: no key is stored in it.
-        titles = [redact_value(t) for t in titles]
+        titles = [self._kept(t) for t in titles]
         # The ids first: if asking for one fails, nothing has changed yet, and the
         # active task stays active (public #1178 review: a failed id used to
         # leave the active task queued in an open transaction the next write
@@ -152,7 +158,7 @@ class TaskStore:
         """The active and queued tasks with this title, oldest first.
         Sequence, not list: in this class body `list` is the method above."""
         rows = self.db.execute(
-            "SELECT id, title, status FROM tasks WHERE title=? AND status!='done' ORDER BY id", (title,)
+            "SELECT id, title, status FROM tasks WHERE title=? AND status!='done' ORDER BY id", (self._kept(title),)
         )
         return [self._row(r) for r in rows]
 

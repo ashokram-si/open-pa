@@ -20,6 +20,8 @@ from pathlib import Path
 from typing import Any
 
 from .private_dir import make_private_dir
+from .redact import redact_value
+from .typed_text import hide_secrets
 
 try:
     import fcntl
@@ -260,6 +262,8 @@ class AppNotes:
         """Append one note for `app`; returns the app's stored name (as first
         added, so "mail.app" adds to "Mail") and its notes."""
         app, line = _check_app(app), _check_line(line)
+        if hide_secrets(redact_value(line)) != line:
+            raise AppNotesError("a note is saved and sent to the AI, so it can't hold a password, card number or key")
         with self._locked():
             notes = self._load()
             stored = next((a for a in notes if app_key(a) == app_key(app)), None)
