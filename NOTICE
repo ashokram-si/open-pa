@@ -7,6 +7,12 @@ Copyright (c) 2026 Freefall contributors
 Licensed under the MIT License. The full text is in LICENSES/Freefall-MIT.txt.
 Imported from commit 39a6b9e3597bed476619f4ab58eea4e576398c03 (2026-12-27).
 
+The Windows desktop app in clients/app, and the client core and brain changes it
+needs, are based on two Freefall pull requests that were not merged there:
+  #1706 by sathvik3115    https://github.com/walidboulanouar/freefall/pull/1706
+  #1979 by sricharan1710  https://github.com/walidboulanouar/freefall/pull/1979
+Copyright of their authors, licensed under the same MIT License.
+
 Left out of the import: the website (docs/), marketing images, sponsor files,
 the Homebrew formula, GitHub workflows and templates, README, CONTRIBUTING and
 SECURITY, and three tests that only checked those files.

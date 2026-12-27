@@ -1,0 +1,104 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Freefall",
+  "version": "0.3.1",
+  "identifier": "ai.freefall.app.desktop",
+  "build": {
+    "frontendDist": "../ui/dist",
+    "devUrl": "http://localhost:5173"
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [
+      {
+        "label": "popover",
+        "create": false,
+        "title": "Freefall",
+        "url": "index.html",
+        "width": 640,
+        "height": 132,
+        "resizable": false,
+        "decorations": false,
+        "visible": false,
+        "skipTaskbar": true,
+        "alwaysOnTop": true,
+        "focus": true,
+        "transparent": true,
+        "shadow": false
+      },
+      {
+        "label": "overlay",
+        "create": false,
+        "title": "Freefall overlay",
+        "url": "overlay.html",
+        "width": 1280,
+        "height": 800,
+        "x": 0,
+        "y": 0,
+        "resizable": false,
+        "decorations": false,
+        "transparent": true,
+        "shadow": false,
+        "visible": false,
+        "skipTaskbar": true,
+        "alwaysOnTop": true,
+        "focus": false,
+        "focusable": false
+      },
+      {
+        "label": "pill",
+        "create": false,
+        "title": "Freefall confirm",
+        "url": "pill.html",
+        "width": 460,
+        "height": 200,
+        "resizable": false,
+        "decorations": false,
+        "visible": false,
+        "skipTaskbar": true,
+        "alwaysOnTop": true,
+        "focus": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src ipc: http://ipc.localhost; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+      "devCsp": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost ws://localhost:5173 http://localhost:5173",
+      "freezePrototype": true
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "msi",
+      "nsis"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/256x256.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "publisher": "Freefall",
+    "category": "Utility",
+    "shortDescription": "Open-source computer-use agent in your tray",
+    "longDescription": "Freefall sees your screen, plans each step and shows or does it in the app you pick. Tray app with an ask box, voice, overlay and per-app privacy. Unsigned build.",
+    "copyright": "The Open PA contributors. Based on Freefall (MIT).",
+    "license": "Apache-2.0 AND MIT",
+    "licenseFile": "../../../LICENSE",
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      },
+      "nsis": {
+        "installMode": "currentUser"
+      },
+      "wix": {
+        "language": [
+          "en-US",
+          "nl-NL"
+        ]
+      }
+    }
+  }
+}

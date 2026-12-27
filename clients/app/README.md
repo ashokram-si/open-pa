@@ -1,0 +1,50 @@
+# Desktop app (Windows)
+
+A Tauri 2 tray app: an ask bar, push to talk, a click-through overlay with the
+agent's pointer and drawings, a confirm pill, settings and a first-run guide.
+Based on Freefall PR #1706 by sathvik3115 and PR #1979 by sricharan1710 (MIT).
+
+**Status: compiles for Windows and macOS; never run on a real Windows PC.**
+
+| Folder | What it holds |
+| --- | --- |
+| `core/` | OS-neutral Rust: brain launcher, session bridge, keys, settings, voice. Member of `clients/`. |
+| `shell/` | The Tauri shell: windows, tray, commands. Its own Cargo workspace and lock file. |
+| `ui/` | Vue 3 pages for the bar, the overlay and the pill. |
+| `packaging/` | MSI and NSIS build for Windows. Unsigned; it never uploads anything. |
+| `scripts/` | Stand-in brains for the tests. |
+
+## What it may do
+
+- It talks only to the brain on this computer (loopback). The pages make no
+  network calls and can only use the commands in `shell/capabilities/`.
+- Nothing is captured or recorded for a task before you accept who receives it.
+  Consent is written only by the disclosure's own button or the confirm pill.
+- Provider keys live in Windows Credential Manager. The pages can set, remove
+  or check a key, never read it back.
+- Turn, time and token limits are the brain's own. The app changes none.
+- Drive mode (the real pointer and keyboard) is locked: `DRIVE_VERIFIED` in
+  `shell/src/main.rs` becomes true only after it was checked on a real Windows
+  desktop. Even then the user must allow it in Settings.
+- There is no updater.
+
+## Develop
+
+```sh
+cd clients/app/ui && npm ci --ignore-scripts && npm run build && npm test
+cd clients && FREEFALL_PYTHON=/path/to/venv/bin/python cargo test --locked -p freefall-app-core
+cargo check --locked --manifest-path clients/app/shell/Cargo.toml
+```
+
+`--fake` runs the app with stand-in backends: no capture, no input, no stored
+keys. On macOS only `--fake` works; the Mac app is the Swift one in `app/`.
+
+## Build on Windows
+
+```powershell
+pwsh clients/app/packaging/build-windows.ps1 -HostPython python
+```
+
+Needs Rust, Node and Python 3.12 or later. The brain's Python comes from
+python.org with a pinned SHA-256, its packages from the hash-locked list. The
+Tauri bundler also downloads WiX, NSIS and the WebView2 bootstrapper.
