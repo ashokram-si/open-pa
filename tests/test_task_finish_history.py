@@ -6,8 +6,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from freefall.config import Config
-from freefall.server.session import Session
+from openpa.config import Config
+from openpa.server.session import Session
 
 
 @pytest.mark.parametrize("event", ["task.finish", "task.dismiss"])

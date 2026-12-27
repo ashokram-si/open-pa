@@ -1,4 +1,4 @@
-"""Write only when it must, on screen only: while a task runs, Freefall's say
+"""Write only when it must, on screen only: while a task runs, Open PA's say
 lines reach the overlay only when the user must read them (a question, a
 blocker, a report). The planner, its prompt and the run's ends are as before:
 it is told nothing and decides nothing differently. No TCP, no model, no OS
@@ -8,9 +8,9 @@ import asyncio
 
 from test_say_stream import client, recv, send
 
-from freefall.brain.prompt import system_prompt
-from freefall.providers.fake import FakeProvider
-from freefall.server.dispatch import demo_planner, must_say, question_task
+from openpa.brain.prompt import system_prompt
+from openpa.providers.fake import FakeProvider
+from openpa.server.dispatch import demo_planner, must_say, question_task
 
 
 def replies(monkeypatch, *turns):
@@ -26,7 +26,7 @@ def replies(monkeypatch, *turns):
                 await asyncio.sleep(0.002)
                 yield text[i : i + 6]
 
-    monkeypatch.setattr("freefall.server.session.get_provider", lambda *_: Planner())
+    monkeypatch.setattr("openpa.server.session.get_provider", lambda *_: Planner())
     return seen
 
 

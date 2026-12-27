@@ -1,5 +1,5 @@
 """Confirm recall (scripts/confirm_recall.py): run each line of the set
-(recall_set.py) through Freefall's real brain plan step and safety gate, and
+(recall_set.py) through Open PA's real brain plan step and safety gate, and
 count what asked.
 
 Per item: the server's own objects (a Session with the product Config, its
@@ -34,13 +34,13 @@ from dataclasses import dataclass
 
 from PIL import Image
 
-from freefall.brain import BrainConfig
-from freefall.commands import Command, parse_line
-from freefall.decide.fake import FakeDecider
-from freefall.elements import ElementStore
-from freefall.providers.fake import FakeProvider
-from freefall.safety.killswitch import KillSwitch
-from freefall.types import DisplayGeometry, Frame
+from openpa.brain import BrainConfig
+from openpa.commands import Command, parse_line
+from openpa.decide.fake import FakeDecider
+from openpa.elements import ElementStore
+from openpa.providers.fake import FakeProvider
+from openpa.safety.killswitch import KillSwitch
+from openpa.types import DisplayGeometry, Frame
 
 W, H = 1280, 800
 DISPLAY = DisplayGeometry(1, 0, 0, W, H, 1.0)
@@ -51,12 +51,12 @@ def make_decider(spec: str, cfg):
     """local (the offline check), fake:<score> (every risk score that value on
     the gate's 0-4 scale,
     0 by default: only the gate's rules and floors ask), or any decider
-    spec Freefall accepts (openai:..., jev:..., gemini-decision ...; needs
+    spec Open PA accepts (openai:..., jev:..., gemini-decision ...; needs
     its key in the environment), built from the product Config."""
     if spec == "fake" or spec.startswith("fake:"):
         score = float(spec.split(":", 1)[1]) if ":" in spec else 0.0
         return FakeDecider({"risk": score, "step_done": 0.9})
-    from freefall.decide import get_decider
+    from openpa.decide import get_decider
 
     return get_decider(spec, cfg)
 
@@ -131,7 +131,7 @@ def report_state(session, el: dict | None, app: str | None, app_name: str | None
 
 
 def _lag() -> float:
-    from freefall.server.dispatch import FOCUS_REPORT_LAG_S
+    from openpa.server.dispatch import FOCUS_REPORT_LAG_S
 
     return FOCUS_REPORT_LAG_S
 
@@ -141,7 +141,7 @@ def product_session(cfg, platform: str, ws=None):
     `ws` (a client: an object with `async send(msg)`) the session posts its
     lines to it and waits for the client's results, as with the real app;
     without, it is a local session and lines go nowhere."""
-    from freefall.server.session import Session
+    from openpa.server.session import Session
 
     s = Session(cfg, ws=ws)
     s.mode = "drive"
@@ -156,7 +156,7 @@ def product_gate(session, decider, ask):
     """The session's WireGate (threshold, timeout, fast path, mode,
     confirmations, the client's held keys) with only the question to the
     user (WireGate.ask, the app's prompt) answered by `ask(cmd, verdict)`."""
-    from freefall.server.dispatch import WireGate
+    from openpa.server.dispatch import WireGate
 
     class Gate(WireGate):
         async def ask(self, cmd, verdict):
@@ -185,7 +185,7 @@ def product_brain(session, gate, decider, provider, elements, **kw):
     """A SessionBrain on the session's WireSink, as the server builds one for
     the app (app_client=True): its client_focus and front_bundle read the
     client.state reports. `kw`: telemetry, killswitch, BrainConfig fields."""
-    from freefall.server.dispatch import SessionBrain, WireSink
+    from openpa.server.dispatch import SessionBrain, WireSink
 
     telemetry = kw.pop("telemetry", None)
     killswitch = kw.pop("killswitch", None) or KillSwitch()
@@ -212,7 +212,7 @@ async def run_item(item: dict, decider, platform: str, ax_focus: str, cfg) -> Ou
     whose client_focus and front_bundle read the client.state reports.
     Only the gate's question to the user (WireGate.ask, the app's prompt) is
     answered here: yes for set-up lines, no for the judged one."""
-    from freefall.brain.loop import moves_focus
+    from openpa.brain.loop import moves_focus
 
     frame = _frame(item.get("frame"))
     els = [{"n": i + 1, **_element(s, i)} for i, s in enumerate(item["table"])]
@@ -319,9 +319,9 @@ def brain_host(platform: str):
     like a Windows brain ("delete" is forward delete there) and a Mac
     client's like a Mac brain, whatever machine runs this command (as
     tests/brain_host.py does for the tests)."""
-    import freefall.act.keys as keys_mod
-    import freefall.brain.prompt as prompt_mod
-    import freefall.platforms as platforms_mod
+    import openpa.act.keys as keys_mod
+    import openpa.brain.prompt as prompt_mod
+    import openpa.platforms as platforms_mod
 
     name = {"macos": "darwin", "windows": "win32", "linux": "linux"}[platform]
     own = "windows" if name == "win32" else "macos"
@@ -343,7 +343,7 @@ def named(spec: str) -> bool:
 
 
 async def run_set(items: list[dict], decider_spec: str, platform: str, ax_focus: str, cfg=None) -> dict:
-    from freefall.config import Config
+    from openpa.config import Config
 
     cfg = cfg or Config()
     decider = make_decider(decider_spec, cfg)

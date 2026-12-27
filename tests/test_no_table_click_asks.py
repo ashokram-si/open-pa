@@ -17,18 +17,18 @@ import asyncio
 import brain_host
 import pytest
 
-from freefall.act.executor import Executor
-from freefall.act.quartz import DryRunBackend
-from freefall.brain import Brain, BrainConfig
-from freefall.capture.ring import FrameRing
-from freefall.clock import SessionClock
-from freefall.commands import parse_line
-from freefall.decide.fake import FakeDecider
-from freefall.elements import ElementStore
-from freefall.providers.fake import FakeProvider
-from freefall.safety.gate import SafetyGate, Verdict
-from freefall.safety.killswitch import KillSwitch
-from freefall.types import DisplayGeometry, Frame
+from openpa.act.executor import Executor
+from openpa.act.quartz import DryRunBackend
+from openpa.brain import Brain, BrainConfig
+from openpa.capture.ring import FrameRing
+from openpa.clock import SessionClock
+from openpa.commands import parse_line
+from openpa.decide.fake import FakeDecider
+from openpa.elements import ElementStore
+from openpa.providers.fake import FakeProvider
+from openpa.safety.gate import SafetyGate, Verdict
+from openpa.safety.killswitch import KillSwitch
+from openpa.types import DisplayGeometry, Frame
 
 DISPLAY = DisplayGeometry(0, 0.0, 0.0, 1280.0, 831.0, 2.0)
 NO_TABLE = "no element table: this click may press Send, Submit or Pay"

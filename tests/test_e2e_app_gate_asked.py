@@ -63,7 +63,7 @@ def verdict(t, command, stage, action, reason=""):
     }
 
 
-ASK = "This task will submit a form. Allow Freefall to do it?"
+ASK = "This task will submit a form. Allow Open PA to do it?"
 
 
 def gate_ask(t, line, ok=False, **extra):

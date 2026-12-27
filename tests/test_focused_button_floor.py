@@ -17,10 +17,10 @@ import asyncio
 import pytest
 
 from brain_host import as_brain_host
-from freefall.commands import parse_line
-from freefall.decide.fake import FakeDecider
-from freefall.elements import parse_table
-from freefall.safety.gate import REPORTED_FOCUS, SafetyGate, focused_button
+from openpa.commands import parse_line
+from openpa.decide.fake import FakeDecider
+from openpa.elements import parse_table
+from openpa.safety.gate import REPORTED_FOCUS, SafetyGate, focused_button
 from test_brain import make
 
 

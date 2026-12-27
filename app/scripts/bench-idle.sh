@@ -16,13 +16,13 @@ for rev in "$base" "$candidate"; do
     git archive "$rev" app | tar -xf - -C "$tmp/$rev"
     app="$tmp/$rev/app"
     # Same stationary pointer in both temporary trees, even if the user moves.
-    displays="$app/Sources/FreefallClient/Displays.swift"
+    displays="$app/Sources/OpenPAClient/Displays.swift"
     sed -i '' 's/CGEvent(source: nil)?.location ?? .zero/CGPoint(x: 120, y: 120)/' "$displays"
     grep -q 'var pointer: CGPoint { CGPoint(x: 120, y: 120) }' "$displays"
-    swift build --package-path "$app" -c release -Xswiftc -enable-testing --target FreefallClient >&2
+    swift build --package-path "$app" -c release -Xswiftc -enable-testing --target OpenPAClient >&2
     bin="$app/.build/release"
     swiftc -O -swift-version 5 -I "$bin/Modules" app/scripts/IdleBench.swift \
-        "$bin"/FreefallCore.build/*.o "$bin"/FreefallClient.build/*.o -o "$tmp/$rev/bench"
+        "$bin"/OpenPACore.build/*.o "$bin"/OpenPAClient.build/*.o -o "$tmp/$rev/bench"
 done
 echo 'pair,revision,scenario,wall_s,cpu_s,count,displays'
 i=1

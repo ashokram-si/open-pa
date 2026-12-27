@@ -4,8 +4,8 @@ import asyncio
 
 import pytest
 
-from freefall.providers.base import ProviderError
-from freefall.types import DisplayGeometry, Frame
+from openpa.providers.base import ProviderError
+from openpa.types import DisplayGeometry, Frame
 
 from test_guide import guide_brain
 from test_server import frame

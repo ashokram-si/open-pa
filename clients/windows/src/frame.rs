@@ -306,14 +306,14 @@ pub fn capture_unavailable(
     if session == Some(0) {
         return Some(
             "capture: this process runs in Windows session 0 (an SSH or service logon), which has no desktop \
-             to capture. Run freefall-windows from a signed-in desktop session, or use --fake"
+             to capture. Run openpa-windows from a signed-in desktop session, or use --fake"
                 .into(),
         );
     }
     if !consent_allowed {
         return Some(
             "capture: screen capture is turned off for apps in Windows Settings > Privacy & security \
-             (graphicsCaptureProgrammatic is denied); allow it there before running freefall-windows"
+             (graphicsCaptureProgrammatic is denied); allow it there before running openpa-windows"
                 .into(),
         );
     }
@@ -323,11 +323,11 @@ pub fn capture_unavailable(
             "capture: Windows says screen capture (Windows.Graphics.Capture) is not available in this session. \
              It needs Windows 10 1903 or later and a desktop with a display driver: a remote, virtual or \
              locked-down session (no GPU or Basic Display Adapter only, capture blocked by policy) can turn it \
-             off. Run freefall-windows from the signed-in desktop of this PC, or use --fake to check the rest"
+             off. Run openpa-windows from the signed-in desktop of this PC, or use --fake to check the rest"
                 .into(),
         ),
         Err(e) => Some(format!(
-            "capture: the Windows.Graphics.Capture check failed: {e}. Run freefall-windows from the signed-in \
+            "capture: the Windows.Graphics.Capture check failed: {e}. Run openpa-windows from the signed-in \
              desktop of this PC, and include this line if you report it"
         )),
     }
@@ -498,7 +498,7 @@ mod tests {
     /// Frame pixel -> global point, the way the session maps a click on
     /// the frame it sent (`Mapping` in the core).
     fn click(region: [f64; 4], out: &Bgra, px: i64, py: i64) -> (f64, f64) {
-        freefall_client_core::plan::Mapping {
+        openpa_client_core::plan::Mapping {
             region,
             frame: [out.width, out.height],
         }
@@ -521,7 +521,7 @@ mod tests {
         assert_eq!(click(region, &out, 1079, 1919), (1920.0 + 2159.0, 3839.0));
         // The bottom row of the frame reaches the bottom of the monitor,
         // and a point past the frame is refused rather than clamped.
-        let map = freefall_client_core::plan::Mapping {
+        let map = openpa_client_core::plan::Mapping {
             region,
             frame: [out.width, out.height],
         };

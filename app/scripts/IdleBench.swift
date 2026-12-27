@@ -4,8 +4,8 @@
 import AppKit
 import Combine
 import CoreVideo
-@testable import FreefallClient
-import FreefallCore
+@testable import OpenPAClient
+import OpenPACore
 
 func cpu() -> Double {
     var usage = rusage()

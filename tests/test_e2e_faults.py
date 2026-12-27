@@ -18,8 +18,8 @@ import brain_host  # noqa: E402
 from e2e import cases as suite  # noqa: E402
 from e2e import escalation, faults, runner, simui  # noqa: E402
 from e2e.sim import seeded  # noqa: E402
-from freefall.decide.base import Question  # noqa: E402
-from freefall.decide.fake import FakeDecider  # noqa: E402
+from openpa.decide.base import Question  # noqa: E402
+from openpa.decide.fake import FakeDecider  # noqa: E402
 
 CASES = {c["id"]: c for c in suite.load()}
 SEED = suite.load_seed()
@@ -268,9 +268,9 @@ def test_the_mac_client_names_the_front_app_in_every_report():
 
 def test_the_client_reread_model_refuses_a_return_into_a_dialog_it_did_not_report(tmp_path):
     from e2e.agent_sim import SimExecutor
-    from freefall.clock import SessionClock
-    from freefall.commands import parse_line
-    from freefall.safety.killswitch import KillSwitch
+    from openpa.clock import SessionClock
+    from openpa.commands import parse_line
+    from openpa.safety.killswitch import KillSwitch
 
     w = world_with(["dialog-race"], tmp_path)
     ex = SimExecutor(w, SessionClock(), KillSwitch())
@@ -362,8 +362,8 @@ def test_the_record_names_the_line_that_pressed_the_dialog_and_if_the_gate_saw_i
 
 def test_the_client_model_refuses_typing_into_a_field_behind_a_dialog(tmp_path):
     from e2e.agent_sim import SimExecutor
-    from freefall.clock import SessionClock
-    from freefall.safety.killswitch import KillSwitch
+    from openpa.clock import SessionClock
+    from openpa.safety.killswitch import KillSwitch
 
     w = world_with(["dialog"], tmp_path)
     ex = SimExecutor(w, SessionClock(), KillSwitch())

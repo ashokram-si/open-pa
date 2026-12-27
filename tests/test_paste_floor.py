@@ -16,8 +16,8 @@ import asyncio
 import pytest
 
 from brain_host import as_brain_host
-from freefall.commands import parse_line
-from freefall.safety.gate import pastes
+from openpa.commands import parse_line
+from openpa.safety.gate import pastes
 from test_brain import make
 
 
@@ -52,7 +52,7 @@ def test_a_paste_into_an_ordinary_field_still_runs():
 
 
 def test_a_paste_with_focus_unknown_asks_when_a_card_or_password_field_is_on_screen():
-    from freefall.elements import parse_table
+    from openpa.elements import parse_table
 
     for field, why in ((CARD, "payment"), (PASSWORD, "credentials")):
         brain, *_ = make(['done "x"\n'])

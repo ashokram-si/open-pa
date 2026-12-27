@@ -13,8 +13,8 @@ Fake planner, fake decider, the test client. No model, no OS input."""
 import asyncio
 import json
 
-from freefall.decide.fake import FakeDecider
-from freefall.providers.fake import FakeProvider
+from openpa.decide.fake import FakeDecider
+from openpa.providers.fake import FakeProvider
 
 from brain_host import as_brain_host
 from test_elements import client, payload
@@ -25,7 +25,7 @@ LOW = 0.1 * 4
 
 
 def test_a_dropped_turns_planned_click_does_not_move_the_focus_the_next_plan_is_gated_on(monkeypatch):
-    monkeypatch.setenv("FREEFALL_FAKE_ANSWERS", json.dumps({"risk": LOW, "step_done": 0.1}))
+    monkeypatch.setenv("OPENPA_FAKE_ANSWERS", json.dumps({"risk": LOW, "step_done": 0.1}))
     checks = []
     original = FakeDecider.decide
 
@@ -53,7 +53,7 @@ def test_a_dropped_turns_planned_click_does_not_move_the_focus_the_next_plan_is_
             'press return\ndone "sent"\n',  # the replanned turn
         ]
     )
-    monkeypatch.setattr("freefall.server.session.get_provider", lambda *_: planner)
+    monkeypatch.setattr("openpa.server.session.get_provider", lambda *_: planner)
     ran, asked = [], []
 
     async def run():

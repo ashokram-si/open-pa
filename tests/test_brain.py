@@ -1,17 +1,17 @@
 import asyncio
 from unittest.mock import patch
 
-from freefall.act.ax import AXElement
-from freefall.act.executor import Executor
-from freefall.act.quartz import DryRunBackend
-from freefall.brain import Brain, BrainConfig, timing_table
-from freefall.capture.ring import FrameRing
-from freefall.clock import SessionClock
-from freefall.decide.fake import FakeDecider
-from freefall.providers.fake import FakeProvider
-from freefall.safety.gate import SafetyGate
-from freefall.safety.killswitch import KillSwitch
-from freefall.types import DisplayGeometry, Frame
+from openpa.act.ax import AXElement
+from openpa.act.executor import Executor
+from openpa.act.quartz import DryRunBackend
+from openpa.brain import Brain, BrainConfig, timing_table
+from openpa.capture.ring import FrameRing
+from openpa.clock import SessionClock
+from openpa.decide.fake import FakeDecider
+from openpa.providers.fake import FakeProvider
+from openpa.safety.gate import SafetyGate
+from openpa.safety.killswitch import KillSwitch
+from openpa.types import DisplayGeometry, Frame
 
 DISPLAY = DisplayGeometry(1, 0, 0, 1512, 982, 2.0)
 
@@ -454,7 +454,7 @@ def test_step_done_timeout_does_not_report_success_or_repeat_an_action():
 
 
 def test_missing_step_done_probability_is_unverified():
-    from freefall.decide.base import Answer
+    from openpa.decide.base import Answer
 
     class NoProbability(FakeDecider):
         async def decide(self, questions, **kwargs):
@@ -711,7 +711,7 @@ def test_a_change_stamped_with_the_dispatch_time_still_counts_as_a_change():
 def test_session_brain_target_windows_come_from_a_fresh_ax_query():
     from types import SimpleNamespace
 
-    from freefall.server.dispatch import SessionBrain
+    from openpa.server.dispatch import SessionBrain
 
     def brain_with(caps, reply):
         s = SimpleNamespace(capabilities=caps, queries=0)
@@ -741,7 +741,7 @@ def test_session_brain_target_windows_come_from_a_fresh_ax_query():
 
 
 def test_window_query_asks_for_windows_only_with_a_short_timeout():
-    from freefall.server.session import Session
+    from openpa.server.session import Session
 
     sent = []
 

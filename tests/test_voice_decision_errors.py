@@ -6,10 +6,10 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from freefall import audio, cli
-from freefall.brain import RunResult
-from freefall.config import Config
-from freefall.decide import Answer
+from openpa import audio, cli
+from openpa.brain import RunResult
+from openpa.config import Config
+from openpa.decide import Answer
 
 from test_voice_local import _fake_capture
 
@@ -27,18 +27,18 @@ def run_file(tmp_path, monkeypatch, *decisions):
     chunks = audio.wav_chunks
     monkeypatch.setattr(audio, "wav_chunks", lambda path, realtime: chunks(path, realtime=False))
     decide = AsyncMock(side_effect=decisions)
-    monkeypatch.setattr("freefall.decide.get_decider", lambda *args: SimpleNamespace(decide=decide))
+    monkeypatch.setattr("openpa.decide.get_decider", lambda *args: SimpleNamespace(decide=decide))
     store = Mock()
     store.return_value.unfinished.return_value = []
-    monkeypatch.setattr("freefall.tasks.TaskStore", store)
-    monkeypatch.setattr("freefall.telemetry.Telemetry", Mock())
+    monkeypatch.setattr("openpa.tasks.TaskStore", store)
+    monkeypatch.setattr("openpa.telemetry.Telemetry", Mock())
 
     async def run(task, *, under_lock=None):
         under_lock()  # as the real run does: the CLI registers its request there
         return RunResult(status="done")
 
     run = AsyncMock(side_effect=run)
-    monkeypatch.setattr("freefall.brain.Brain.run", run)
+    monkeypatch.setattr("openpa.brain.Brain.run", run)
     cfg = Config(
         provider="fake:demo",
         decider="fake",

@@ -4,8 +4,8 @@ import asyncio
 import httpx
 import pytest
 
-from freefall.providers.base import Message, ProviderError
-from freefall.providers.openai_responses import OpenAIResponses
+from openpa.providers.base import Message, ProviderError
+from openpa.providers.openai_responses import OpenAIResponses
 
 
 @pytest.mark.parametrize(
@@ -28,7 +28,7 @@ def test_openai_responses_raises_provider_error_on_malformed_sse(monkeypatch, li
     )
     orig_client = httpx.AsyncClient
     monkeypatch.setattr(
-        "freefall.providers.openai_responses.httpx.AsyncClient",
+        "openpa.providers.openai_responses.httpx.AsyncClient",
         lambda *args, **kwargs: orig_client(*args, transport=transport, **kwargs),
     )
 
@@ -48,7 +48,7 @@ def test_openai_responses_wraps_transport_errors(monkeypatch):
     transport = httpx.MockTransport(boom)
     orig_client = httpx.AsyncClient
     monkeypatch.setattr(
-        "freefall.providers.openai_responses.httpx.AsyncClient",
+        "openpa.providers.openai_responses.httpx.AsyncClient",
         lambda *args, **kwargs: orig_client(*args, transport=transport, **kwargs),
     )
 

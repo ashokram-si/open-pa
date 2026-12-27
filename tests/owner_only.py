@@ -1,7 +1,7 @@
 """Owner-only checks that read the same on POSIX (mode bits) and Windows (ACLs).
 
 On Windows "owner-only" means nobody but the user, SYSTEM and Administrators
-has any right (freefall.private_dir)."""
+has any right (openpa.private_dir)."""
 
 import sys
 from pathlib import Path
@@ -21,7 +21,7 @@ def owner_only(path: Path, mode: int) -> bool:
     """POSIX: `path` has exactly `mode`. Windows: only trusted accounts have rights."""
     if not WINDOWS:
         return path.stat().st_mode & 0o777 == mode
-    from freefall.private_dir import _current_user_sid, _read_security, access_by_others
+    from openpa.private_dir import _current_user_sid, _read_security, access_by_others
 
     return access_by_others(*_read_security(path), _current_user_sid()) == "none"
 
@@ -29,7 +29,7 @@ def owner_only(path: Path, mode: int) -> bool:
 def open_up(path: Path, how: str) -> None:
     """Windows only: give `path` a DACL that is private plus WINDOWS_OPEN[how],
     passed on to everything created inside."""
-    from freefall.private_dir import _private_sddl, _set_dacl
+    from openpa.private_dir import _private_sddl, _set_dacl
 
     _set_dacl(path, _private_sddl() + WINDOWS_OPEN[how])
 
@@ -38,6 +38,6 @@ def security(path: Path):
     """What a refusal must leave untouched: the mode bits, or the owner and DACL."""
     if not WINDOWS:
         return path.stat().st_mode & 0o777
-    from freefall.private_dir import _read_security
+    from openpa.private_dir import _read_security
 
     return _read_security(path)

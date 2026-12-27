@@ -4,9 +4,9 @@ import asyncio
 
 import pytest
 
-from freefall.capture.ring import META_GRACE_S, FrameRing
-from freefall.server.session import HEADER
-from freefall.types import Frame
+from openpa.capture.ring import META_GRACE_S, FrameRing
+from openpa.server.session import HEADER
+from openpa.types import Frame
 from test_protocol_spec import jpeg
 from test_routine_steps import BUTTON, search
 from test_routines import app

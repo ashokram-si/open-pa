@@ -1,0 +1,21 @@
+name: Idea or story
+description: Something an assistant should do, or something one did that you wanted to undo
+labels: [idea]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Open PA is not released yet. Real stories decide what gets built first.
+        This page is public: leave out names and private details.
+  - type: textarea
+    id: story
+    attributes:
+      label: What happened, or what do you want to do?
+      description: The situation matters more than the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: undo
+    attributes:
+      label: If it went wrong, what should "undo" bring back?
+      description: Optional.

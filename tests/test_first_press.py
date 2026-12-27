@@ -11,12 +11,12 @@ import asyncio
 import pytest
 
 from brain_host import as_brain_host
-from freefall.brain import first_press
-from freefall.commands import parse_line
-from freefall.decide.fake import FakeDecider
-from freefall.elements import ElementStore, parse_table
-from freefall.safety.gate import SafetyGate
-from freefall.types import Frame
+from openpa.brain import first_press
+from openpa.commands import parse_line
+from openpa.decide.fake import FakeDecider
+from openpa.elements import ElementStore, parse_table
+from openpa.safety.gate import SafetyGate
+from openpa.types import Frame
 from test_brain import DISPLAY, make
 
 W, H = 1280, 831

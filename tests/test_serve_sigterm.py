@@ -27,10 +27,10 @@ from pathlib import Path
 import pytest
 from websockets.asyncio.client import connect
 
-import freefall.server as server
-from freefall.cli import run_until_terminated
-from freefall.config import Config
-from freefall.providers.fake import FakeProvider
+import openpa.server as server
+from openpa.cli import run_until_terminated
+from openpa.config import Config
+from openpa.providers.fake import FakeProvider
 
 from test_elements import payload
 from test_gate_round3 import DELETE, LOW, REPORT
@@ -121,10 +121,10 @@ def test_a_sigterm_lets_go_of_held_input_before_the_app_socket_closes(monkeypatc
     """A task holds the mouse (and a key) when the app quits its brain: the
     move back and the release reach the app before its connection closes,
     the task is settled and the task store is closed."""
-    monkeypatch.setattr("freefall.brain.loop.LET_GO_TIMEOUT_S", 0.5)
-    monkeypatch.setenv("FREEFALL_FAKE_ANSWERS", json.dumps({"risk": LOW, "step_done": 0.0}))
+    monkeypatch.setattr("openpa.brain.loop.LET_GO_TIMEOUT_S", 0.5)
+    monkeypatch.setenv("OPENPA_FAKE_ANSWERS", json.dumps({"risk": LOW, "step_done": 0.0}))
     planner = FakeProvider(script=["\n".join(["hold shift", *DRAG]) + "\nwait 5000\n"])
-    monkeypatch.setattr("freefall.server.session.get_provider", lambda *_: planner)
+    monkeypatch.setattr("openpa.server.session.get_provider", lambda *_: planner)
     port = free_port()
     ran, after_term, closed_store = [], [], []
 
@@ -224,8 +224,8 @@ def test_a_session_stuck_in_stop_does_not_hold_the_shutdown_past_the_cap(brain_e
 
 
 # ------------------------------------------------ the real command
-def test_freefall_serve_exits_cleanly_on_sigterm():
-    """`freefall serve` as the app starts it: SIGTERM ends it with exit 0
+def test_openpa_serve_exits_cleanly_on_sigterm():
+    """`openpa serve` as the app starts it: SIGTERM ends it with exit 0
     through the shutdown, not killed by the signal (exit -15 before)."""
     port = free_port()
     env = {k: v for k, v in os.environ.items() if not k.endswith("_API_KEY")}
@@ -233,7 +233,7 @@ def test_freefall_serve_exits_cleanly_on_sigterm():
     env["HOME"] = home.name
     os.chmod(home.name, 0o700)
     p = subprocess.Popen(
-        [sys.executable, "-m", "freefall", "serve", "--port", str(port), "--provider", "fake", "--decider", "fake"],
+        [sys.executable, "-m", "openpa", "serve", "--port", str(port), "--provider", "fake", "--decider", "fake"],
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         env=env,
@@ -265,9 +265,9 @@ def test_a_user_stop_with_a_key_held_pauses_at_once_and_sends_no_key_release(mon
     replies. Only a shutdown sends `release shift` (a 3 s wait otherwise)."""
     from test_elements import client
 
-    monkeypatch.setenv("FREEFALL_FAKE_ANSWERS", json.dumps({"risk": LOW, "step_done": 0.0}))
+    monkeypatch.setenv("OPENPA_FAKE_ANSWERS", json.dumps({"risk": LOW, "step_done": 0.0}))
     planner = FakeProvider(script=["hold shift\nmove 10 72\nwait 5000\n"])
-    monkeypatch.setattr("freefall.server.session.get_provider", lambda *_: planner)
+    monkeypatch.setattr("openpa.server.session.get_provider", lambda *_: planner)
 
     async def run():
         lines = []
@@ -303,16 +303,16 @@ def test_a_user_stop_with_a_key_held_pauses_at_once_and_sends_no_key_release(mon
 
 @pytest.mark.parametrize("how", ["sigterm", "stdin closed"])
 def test_serve_as_the_app_starts_it_exits_cleanly(how):
-    """FREEFALL_EXIT_WITH_APP=1 with stdin a pipe, as the app starts it: a
+    """OPENPA_EXIT_WITH_APP=1 with stdin a pipe, as the app starts it: a
     SIGTERM or the app going away (stdin closes) ends with exit 0, and the
     stdin reader does not abort the interpreter at exit."""
     port = free_port()
     home = socket_dir()
     env = {k: v for k, v in os.environ.items() if not k.endswith("_API_KEY")}
-    env.update(HOME=home.name, FREEFALL_EXIT_WITH_APP="1")
+    env.update(HOME=home.name, OPENPA_EXIT_WITH_APP="1")
     os.chmod(home.name, 0o700)
     p = subprocess.Popen(
-        [sys.executable, "-m", "freefall", "serve", "--port", str(port), "--provider", "fake", "--decider", "fake"],
+        [sys.executable, "-m", "openpa", "serve", "--port", str(port), "--provider", "fake", "--decider", "fake"],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
@@ -351,11 +351,11 @@ def stalled_app_shutdown(monkeypatch, brain_env, then=None):
     seconds from the signal to the task store closing, to the end of the
     run, and whether the hard stop fired (it only records here). A watchdog
     cuts the sockets 9 s in, so a hang fails the test instead of the suite."""
-    from freefall.cli import SHUTDOWN_GRACE_S
+    from openpa.cli import SHUTDOWN_GRACE_S
 
-    monkeypatch.setenv("FREEFALL_FAKE_ANSWERS", json.dumps({"risk": LOW, "step_done": 0.0}))
+    monkeypatch.setenv("OPENPA_FAKE_ANSWERS", json.dumps({"risk": LOW, "step_done": 0.0}))
     planner = FakeProvider(script=["\n".join(["hold shift", *DRAG]) + "\nwait 5000\n"])
-    monkeypatch.setattr("freefall.server.session.get_provider", lambda *_: planner)
+    monkeypatch.setattr("openpa.server.session.get_provider", lambda *_: planner)
     port = free_port()
     marks, hard_stops, sockets = {}, [], []
 
@@ -432,7 +432,7 @@ def test_a_run_that_will_not_end_does_not_hold_the_task_store_open(monkeypatch, 
     """Its best-effort release catches every cancel for 6 s. Session.close
     waits SHUTDOWN_CLOSE_WAIT_S for it, then closes the store and logs, well
     inside the 5 s grace (before: it waited for the run)."""
-    from freefall.server.dispatch import SessionBrain
+    from openpa.server.dispatch import SessionBrain
 
     async def stubborn(self, why):
         end = time.monotonic() + 6

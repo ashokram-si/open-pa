@@ -15,8 +15,8 @@ from unittest.mock import patch
 import httpx
 import pytest
 
-from freefall.providers.base import Message
-from freefall.providers.openrouter import OpenRouterProvider
+from openpa.providers.base import Message
+from openpa.providers.openrouter import OpenRouterProvider
 
 
 def sse(usage: dict) -> httpx.Response:
@@ -33,7 +33,7 @@ def timing_for(usage: dict):
         async for _ in p.stream([Message("user", "go")], max_tokens=100):
             pass
 
-    with patch("freefall.providers._http.client", return_value=client):
+    with patch("openpa.providers._http.client", return_value=client):
         asyncio.run(go())
     return p.timing
 

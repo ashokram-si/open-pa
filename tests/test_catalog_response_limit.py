@@ -1,7 +1,7 @@
 import httpx
 import pytest
 
-from freefall import catalog
+from openpa import catalog
 
 
 class CountedStream(httpx.SyncByteStream):

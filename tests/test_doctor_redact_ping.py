@@ -3,14 +3,14 @@
 import asyncio
 import time
 
-from freefall import cli, providers
-from freefall.config import Config
+from openpa import cli, providers
+from openpa.config import Config
 
 SECRET = "s3cr3t-speech-token-value"
 
 
 def test_remote_voice_line_redacts_the_token_in_the_speech_url(monkeypatch):
-    monkeypatch.setenv("FREEFALL_OPENAI_BASE_URL", f"https://speech.example/v1?token={SECRET}")
+    monkeypatch.setenv("OPENPA_OPENAI_BASE_URL", f"https://speech.example/v1?token={SECRET}")
     line, _ = cli.voice_check(Config(stt="openai:gpt-4o-mini-transcribe"))
     # safe_url: scheme, host and path only.
     assert "sent to https://speech.example/v1," in line
@@ -18,25 +18,25 @@ def test_remote_voice_line_redacts_the_token_in_the_speech_url(monkeypatch):
 
 
 def test_credentials_in_the_speech_url_are_a_voice_problem_not_a_crash(monkeypatch):
-    monkeypatch.setenv("FREEFALL_OPENAI_BASE_URL", f"https://user:{SECRET}@speech.example/v1")
+    monkeypatch.setenv("OPENPA_OPENAI_BASE_URL", f"https://user:{SECRET}@speech.example/v1")
     line, fix = cli.voice_check(Config(stt="openai:gpt-4o-mini-transcribe"))
     assert "MISCONFIGURED" in line and "credentials" in line
-    assert "FREEFALL_OPENAI_BASE_URL" in fix
+    assert "OPENPA_OPENAI_BASE_URL" in fix
     assert SECRET not in line + fix and "user:" not in line + fix
 
 
 def test_doctor_with_credentials_in_the_speech_url_reports_and_finishes(monkeypatch, capsys):
-    monkeypatch.setenv("FREEFALL_OPENAI_BASE_URL", f"https://user:{SECRET}@speech.example/v1")
+    monkeypatch.setenv("OPENPA_OPENAI_BASE_URL", f"https://user:{SECRET}@speech.example/v1")
     _quiet_doctor(monkeypatch)
     cli.main(["doctor"])
     out = capsys.readouterr()
     assert "Voice (speech-to-text): openai:gpt-4o-mini-transcribe, MISCONFIGURED" in out.out
-    assert "FREEFALL_OPENAI_BASE_URL" in out.out  # the fix reaches the summary
+    assert "OPENPA_OPENAI_BASE_URL" in out.out  # the fix reaches the summary
     assert SECRET not in out.out + out.err
 
 
 def test_local_voice_line_and_fix_redact_the_token(monkeypatch):
-    monkeypatch.setenv("FREEFALL_WHISPER_LOCAL_BASE_URL", f"http://127.0.0.1:8178/v1?token={SECRET}")
+    monkeypatch.setenv("OPENPA_WHISPER_LOCAL_BASE_URL", f"http://127.0.0.1:8178/v1?token={SECRET}")
     seen = []
 
     async def down(url):
@@ -124,7 +124,7 @@ def test_a_slow_but_steady_reply_still_passes(monkeypatch):
 def _quiet_doctor(monkeypatch):
     from unittest.mock import AsyncMock
 
-    from freefall.capture import displays
+    from openpa.capture import displays
 
     cfg = Config(provider="fake:demo", decider="local", stt="openai:gpt-4o-mini-transcribe")
     monkeypatch.setattr(cli, "_config_from_args", lambda args: cfg)
@@ -139,7 +139,7 @@ def _quiet_doctor(monkeypatch):
 
 
 def test_doctor_output_never_holds_the_speech_token(monkeypatch, capsys):
-    monkeypatch.setenv("FREEFALL_OPENAI_BASE_URL", f"https://speech.example/v1?token={SECRET}")
+    monkeypatch.setenv("OPENPA_OPENAI_BASE_URL", f"https://speech.example/v1?token={SECRET}")
     _quiet_doctor(monkeypatch)
     cli.main(["doctor"])
     out = capsys.readouterr()

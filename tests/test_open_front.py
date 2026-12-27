@@ -20,9 +20,9 @@ from brain_host import as_brain_host
 from test_drive_ask import ASKS, Wire, ack, consent, planner, started
 from test_server import client, send
 
-from freefall import instant
-from freefall.server import dispatch
-from freefall.server.session import Session
+from openpa import instant
+from openpa.server import dispatch
+from openpa.server.session import Session
 
 
 @pytest.fixture(autouse=True)

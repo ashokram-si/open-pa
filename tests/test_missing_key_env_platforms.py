@@ -10,8 +10,8 @@ import pytest
 
 from ws_test_server import socket_dir, ws_connection
 
-from freefall.config import Config
-from freefall.server import Hub
+from openpa.config import Config
+from openpa.server import Hub
 
 KEY = "OPENROUTER_API_KEY"
 

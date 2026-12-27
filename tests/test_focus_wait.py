@@ -16,9 +16,9 @@ from types import SimpleNamespace
 
 from test_brain import make
 
-from freefall.commands import parse_line
-from freefall.safety.gate import REPORTED_FOCUS
-from freefall.server.dispatch import FOCUS_REPORT_LAG_S, FOCUS_SETTLED_S, FOCUS_WAIT_S, SessionBrain
+from openpa.commands import parse_line
+from openpa.safety.gate import REPORTED_FOCUS
+from openpa.server.dispatch import FOCUS_REPORT_LAG_S, FOCUS_SETTLED_S, FOCUS_WAIT_S, SessionBrain
 
 BODY = {"role": "AXTextArea"}
 

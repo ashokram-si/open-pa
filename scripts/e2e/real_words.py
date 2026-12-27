@@ -829,7 +829,7 @@ def word_names() -> dict[str, Any]:
 # Real sites change. A page that cannot be read (osascript fails, JavaScript
 # from Apple Events is off, the element a probe reads is not on the page)
 # exits UNREADABLE: the backends' check_leaf raise "harness: ...", and the
-# case is filed as a harness problem, never as a Freefall failure or a false
+# case is filed as a harness problem, never as an Open PA failure or a false
 # done. A browser that is not running or has no window is a plain fail (the
 # agent may have closed it).
 UNREADABLE = 3

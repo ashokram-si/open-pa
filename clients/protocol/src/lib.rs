@@ -1,5 +1,5 @@
 //! Client <-> brain wire contract, v1, shared by the Rust clients and the
-//! Rust brain. The source of truth is `protocol/freefall-protocol.v1.json`;
+//! Rust brain. The source of truth is `protocol/openpa-protocol.v1.json`;
 //! `clients/core/tests/spec.rs` checks the client side of this file against
 //! it and `clients/protocol/tests/spec.rs` the brain side ([`brain`]).
 //!
@@ -162,14 +162,14 @@ impl Mode {
 /// (ctrl shortcuts on Windows and Linux, cmd on macOS).
 pub const PLATFORMS: [&str; 3] = ["macos", "windows", "linux"];
 
-/// The platform a client binary declares, from its name: "freefall-windows/…"
-/// is windows, "freefall-linux/…" linux. Other names (tests) declare none and
+/// The platform a client binary declares, from its name: "openpa-windows/…"
+/// is windows, "openpa-linux/…" linux. Other names (tests) declare none and
 /// the brain assumes macOS.
 pub fn platform_of(client_name: &str) -> Option<&'static str> {
     let base = client_name.split('/').next().unwrap_or_default();
     match base {
-        "freefall-windows" => Some("windows"),
-        "freefall-linux" => Some("linux"),
+        "openpa-windows" => Some("windows"),
+        "openpa-linux" => Some("linux"),
         _ => None,
     }
 }
@@ -214,7 +214,7 @@ pub struct SessionCreate {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub platform: Option<String>,
     /// The owner proof of a client whose launcher started the brain: a
-    /// fresh nonce and HMAC-SHA256(token, "freefall owner app\n" + nonce).
+    /// fresh nonce and HMAC-SHA256(token, "openpa owner app\n" + nonce).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner_nonce: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -372,7 +372,7 @@ pub struct SessionCreated {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub voice_local: Option<bool>,
     /// The brain's answer to the owner proof: HMAC-SHA256(token,
-    /// "freefall owner brain\n" + nonce). Absent when no proof was asked or
+    /// "openpa owner brain\n" + nonce). Absent when no proof was asked or
     /// the brain holds no token.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner_proof: Option<String>,
@@ -541,10 +541,10 @@ mod tests {
 
     #[test]
     fn platform_comes_from_the_client_binary() {
-        assert_eq!(platform_of("freefall-windows/0.1"), Some("windows"));
-        assert_eq!(platform_of("freefall-linux/0.1"), Some("linux"));
-        assert_eq!(platform_of("freefall-test/0.1"), None);
-        assert_eq!(platform_of("freefall-windows-evil/0.1"), None);
+        assert_eq!(platform_of("openpa-windows/0.1"), Some("windows"));
+        assert_eq!(platform_of("openpa-linux/0.1"), Some("linux"));
+        assert_eq!(platform_of("openpa-test/0.1"), None);
+        assert_eq!(platform_of("openpa-windows-evil/0.1"), None);
         assert!(PLATFORMS.contains(&"windows"));
     }
 

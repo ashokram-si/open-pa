@@ -1,6 +1,6 @@
-# Freefall repository layout and the Windows and Linux clients
+# Open PA repository layout and the Windows client
 
-Freefall has one brain and one client per OS. The brain (Python) plans. Each
+Open PA has one brain and one client per OS. The brain (Python) plans. Each
 client captures the screen, reads accessibility, and acts. They speak one
 protocol, written down in `protocol/` and checked against every
 implementation by tests.
@@ -8,21 +8,20 @@ implementation by tests.
 ## Layout
 
 ```
-src/freefall/          Python brain
+src/openpa/          Python brain
 tests/                     brain tests
 app/                       macOS client (Swift app, headless client, FixtureApp)
 clients/
   protocol/                Rust: the wire contract (events, envelope, payloads) for clients and the Rust brain
-  core/                    Rust: session, safety, privacy, fakes (Windows and Linux); re-exports protocol
+  core/                    Rust: session, safety, privacy, fakes (OS-neutral); re-exports protocol
   brain/pycompat/          Rust brain: how Python's str and re read text (generated tables, pattern translator)
   brain/gate/              Rust brain, phase 1: the safety gate's deny and key-combination rules
   brain/lines/             Rust brain, phase 2a: the command line grammar, key names and draw lines
-  windows/                 Rust: Windows backends and the freefall-windows binary
-  linux/                   Rust: Linux backends and the freefall-linux binary
+  windows/                 Rust: Windows backends and the openpa-windows binary
   scripts/fake_brain.py    the real brain with the scripted fake model, for client tests
   Cargo.toml, Cargo.lock   Rust workspace, every dependency pinned
 protocol/
-  freefall-protocol.v1.json   the protocol as JSON Schema (2020-12)
+  openpa-protocol.v1.json   the protocol as JSON Schema (2020-12)
   README.md
 pyproject.toml             builds the brain
 Makefile                   one target per part
@@ -38,32 +37,29 @@ The brain and the macOS client will later move to `brain/` and
 | Brain | `make venv` | `make test-brain` |
 | macOS client | `make app` | `make test-macos` |
 | Windows client | `make build-clients` | `make test-windows`; `make check-windows` type-checks the real backends from any OS |
-| Linux client | `make build-clients`, `make appimage-linux` (Linux) | `make test-linux`, `make check-linux` (type-check for Linux from any OS), `make e2e-linux` (Linux: Xvfb, at-spi2-core, GTK) |
 | All Rust clients | | `make test-clients` (adds end-to-end runs against the real brain with the fake model) |
 | Protocol | | `make test-protocol` (the spec against the brain, the Swift client and the Rust clients) |
 | Everything | | `make test-all` |
 
 Every client test runs on any OS. The OS seams (capture, accessibility,
 input, process identity) have fakes that never
-capture the real screen or touch the real pointer or keyboard. The Linux
-backends themselves are described in `clients/README.md`.
+capture the real screen or touch the real pointer or keyboard.
 
 Try a client against a local brain with the fakes:
 
 ```
 make brain        # terminal 1: ws://127.0.0.1:8765/v1/session
-cargo run --manifest-path clients/Cargo.toml -p freefall-windows -- --fake --text "show me a dry run"
+cargo run --manifest-path clients/Cargo.toml -p openpa-windows -- --fake --text "show me a dry run"
 ```
 
-## Why Rust for Windows and Linux
+## Why Rust for Windows
 
-- It is strong on both OSes for capture (Windows.Graphics.Capture for a
-  monitor or one window; X11 Composite or the ScreenCast portal on Linux),
-  for reading the target app's accessibility tree only (UI Automation,
-  AT-SPI), and for acting without taking the user's pointer.
+- It is strong for capture (Windows.Graphics.Capture for a monitor or one
+  window), for reading the target app's accessibility tree only (UI
+  Automation), and for acting without taking the user's pointer.
 - Every dependency stays pinned exactly: `=x.y.z` in Cargo.toml, checksums in
   Cargo.lock, `--locked` everywhere.
-- All client logic is tested with fakes on any OS. Each OS ships one binary.
+- All client logic is tested with fakes on any OS.
 - A client that posts input benefits from memory safety.
 
 The brain stays Python and ships inside each installer.
@@ -88,8 +84,8 @@ The brain stays Python and ships inside each installer.
 ## Help wanted: first tasks
 
 Windows: all six steps below are built (`clients/windows/README.md`). The
-Windows API code type-checks from any OS and runs on the `windows-latest`
-CI runner; reports from real Windows machines are welcome.
+Windows API code type-checks from any OS (`make check-windows`) and
+needs a Windows PC to run; reports from real Windows machines are welcome.
 
 Windows, in order:
 
@@ -103,20 +99,6 @@ Windows, in order:
 5. Drive mode only: `keys::records` to SendInput, refused while the user holds
    a modifier; low-level hooks for Esc twice and user takeover.
 6. A Win32 fixture app with an end-to-end test, then an MSI with the brain.
-
-Linux, in order (all six are built; the end-to-end job is their first run on
-real Linux, see `clients/README.md`):
-
-1. X11: the window list (`_NET_WM_PID` plus the /proc start time), full-screen
-   capture from the root window, Private mode from the target's windows only.
-2. Accessibility over AT-SPI, only the application whose pid is the target,
-   then `atspi::to_ax`.
-3. Act without the pointer: Action, EditableText, Component.GrabFocus.
-4. Wayland: the ScreenCast portal (monitor or window source) with PipeWire,
-   and the RemoteDesktop portal for drive mode.
-5. Esc twice: XInput2 on X11, the GlobalShortcuts portal on Wayland.
-6. An end-to-end test with Xvfb, at-spi2-core and a GTK fixture app, then an
-   AppImage with the brain.
 
 ## Credit
 

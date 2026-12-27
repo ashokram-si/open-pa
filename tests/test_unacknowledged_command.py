@@ -11,9 +11,9 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from freefall.config import Config
-from freefall.server.session import Session
-from freefall.types import Frame
+from openpa.config import Config
+from openpa.server.session import Session
+from openpa.types import Frame
 
 
 @asynccontextmanager

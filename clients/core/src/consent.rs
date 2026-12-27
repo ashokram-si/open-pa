@@ -1,7 +1,7 @@
 //! Consent before the first frame of a real run, as the Mac app's disclosure
 //! screen (`Disclosure.Consent`): the user sees who receives the screen, text
 //! and audio, and says yes before anything is captured. The answer is kept
-//! per set of recipients in `~/.freefall/client-consent.json`: a run whose
+//! per set of recipients in `~/.openpa/client-consent.json`: a run whose
 //! recipients were all accepted before goes ahead, a new one (another model,
 //! a hosted safety check) asks again. Everything staying on this computer
 //! still needs the first yes.
@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-/// The file the accepted recipients live in, under `~/.freefall`.
+/// The file the accepted recipients live in, under `~/.openpa`.
 pub const FILE: &str = "client-consent.json";
 
 /// Shows the question and reads the answer; None when no one can answer.
@@ -65,7 +65,7 @@ impl Gate {
         self
     }
 
-    /// The gate of a real run in a terminal: `~/.freefall/client-consent.json`,
+    /// The gate of a real run in a terminal: `~/.openpa/client-consent.json`,
     /// the question on stderr and the answer from stdin.
     pub fn terminal(yes: bool) -> Self {
         Gate::new(default_path(), yes, Box::new(ask_terminal))
@@ -124,7 +124,7 @@ impl Gate {
                 String::new()
             };
             let question = format!(
-                "Freefall sends your screen, the text you type and the text of the app you use to {whom}, \
+                "Open PA sends your screen, the text you type and the text of the app you use to {whom}, \
                  while this run lasts.{changed} No screen is sent before you accept. \
                  Press Enter to accept, or type n and Enter to stop: "
             );
@@ -135,7 +135,7 @@ impl Gate {
             });
             if !yes {
                 return Err(match answer {
-                    None => "no screen sent: Freefall needs your yes before the first frame, and no one could \
+                    None => "no screen sent: Open PA needs your yes before the first frame, and no one could \
                              answer (no terminal). Run it in a terminal, or add --yes to accept the recipients \
                              it names."
                         .into(),
@@ -158,7 +158,7 @@ fn output_sharing(sharing: &Option<String>, output: &mut dyn FnMut(String)) {
     }
 }
 
-/// `~/.freefall/client-consent.json`: the user's home, USERPROFILE first on
+/// `~/.openpa/client-consent.json`: the user's home, USERPROFILE first on
 /// Windows (a HOME set by Git Bash or MSYS may point elsewhere), HOME first
 /// everywhere else.
 pub fn default_path() -> Option<PathBuf> {
@@ -170,7 +170,7 @@ pub fn default_path() -> Option<PathBuf> {
     let home = order
         .iter()
         .find_map(|name| std::env::var_os(name).filter(|h| !h.is_empty()))?;
-    Some(Path::new(&home).join(".freefall").join(FILE))
+    Some(Path::new(&home).join(".openpa").join(FILE))
 }
 
 fn create_private_dir(dir: &Path) -> std::io::Result<()> {
@@ -230,7 +230,7 @@ mod tests {
     use std::rc::Rc;
 
     fn dir(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("freefall-consent-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("openpa-consent-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         d
     }
@@ -255,7 +255,7 @@ mod tests {
     #[test]
     fn enter_accepts_once_per_recipient_set_and_a_new_company_asks_again() {
         let d = dir("sets");
-        let path = d.join(".freefall").join(FILE);
+        let path = d.join(".openpa").join(FILE);
         let mut out = Vec::new();
         let (mut g, asked) = gate(&path, false, &[Some("\n"), Some("")]);
         g.check(&names(&["Anthropic"]), &mut |l| out.push(l), &mut || {})
@@ -282,7 +282,7 @@ mod tests {
         {
             use std::os::unix::fs::PermissionsExt;
             let mode = std::fs::metadata(path.parent().unwrap()).unwrap().permissions().mode();
-            assert_eq!(mode & 0o077, 0, "~/.freefall stays private");
+            assert_eq!(mode & 0o077, 0, "~/.openpa stays private");
         }
         std::fs::remove_dir_all(&d).unwrap();
     }
@@ -353,14 +353,14 @@ mod tests {
         let path = d.join(FILE);
         let mut out = Vec::new();
         let (g, asked) = gate(&path, false, &[None, Some("")]);
-        let mut g = g.sharing("Freefall is sharing your full screen".into());
+        let mut g = g.sharing("Open PA is sharing your full screen".into());
         assert!(g.check(&names(&["OpenAI"]), &mut |l| out.push(l), &mut || {}).is_err());
         assert!(out.is_empty(), "{out:?}");
         assert!(asked.borrow()[0].contains("No screen is sent before you accept"));
         g.check(&names(&["OpenAI"]), &mut |l| out.push(l), &mut || {}).unwrap();
         assert_eq!(
             out,
-            ["consent: accepted for OpenAI", "Freefall is sharing your full screen"]
+            ["consent: accepted for OpenAI", "Open PA is sharing your full screen"]
         );
         let _ = std::fs::remove_dir_all(&d);
     }

@@ -1,55 +1,54 @@
-# Freefall: one-word entry points. Everything stays inside this folder (.venv, app/build).
+# Open PA: one-word entry points. Everything stays inside this folder (.venv, app/build).
 PY := .venv/bin/python
-CLI := $(PY) -m freefall.cli
+CLI := $(PY) -m openpa.cli
 
 .PHONY: app app-debug app-stable app-adhoc forget-signing brain-only open brain doctor demo dmg dmg-check test test-python test-swift clean help
 
 help:
-	@echo "make app         Python brain + Freefall.app in one go (scripts/install.sh), signed with a"
+	@echo "make app         Python brain + OpenPA.app in one go (scripts/install.sh), signed with a"
 	@echo "                 stable identity so rebuilds keep macOS permissions (the build says which)"
 	@echo "make app-debug   same, with a faster debug build of the app"
 	@echo "make app-adhoc   same as make app, ad-hoc signed (permissions drop on each rebuild)"
 	@echo "make forget-signing  delete the local signing identity make app created (its own keychain)"
-	@echo "make open        open app/build/Freefall.app"
+	@echo "make open        open app/build/OpenPA.app"
 	@echo "make doctor      check permissions, keys and models, with fixes in plain words"
 	@echo "make demo        safe dry run in the terminal with the scripted demo model (no key)"
 	@echo "make brain       run the brain on ws://127.0.0.1:8765 (the app starts one by itself)"
-	@echo "make dmg         dist/Freefall.dmg with the brain inside (scripts/build_dmg.sh)"
+	@echo "make dmg         dist/OpenPA.dmg with the brain inside (scripts/build_dmg.sh)"
 	@echo "make dmg-check   mount it and prove the app runs its bundled brain (scripts/check_dmg.sh)"
 	@echo "make bench-speed end of speech to feedback, first action and written answer, offline (scripts/bench_speed.py)"
 	@echo "make bench-report  BENCHMARKS.md from the raw runs in benchmarks/ (scripts/bench_report.py)"
 	@echo "make test        Python tests and Swift tests"
-	@echo "make test-all    brain, macOS, Windows and Linux clients, protocol (clients/MONOREPO.md)"
+	@echo "make test-all    brain, macOS and Windows clients, protocol (clients/MONOREPO.md)"
 	@echo "make check-windows  type-check the real Windows backends from any OS (rustup target add x86_64-pc-windows-msvc)"
-	@echo "make check-linux type-check the Linux client for x86_64 Linux from any OS (rustup target)"
-	@echo "make ci          the merge gate: lint, schema, tests with coverage, Rust, Swift, security (what CI runs)"
+	@echo "make ci          the merge gate: lint, tests with coverage, Rust, Swift, security (all of it on this Mac)"
 	@echo "make fmt         format Python (ruff) and Rust (cargo fmt), and apply safe lint fixes"
 	@echo "make clean       remove .venv and build output"
 
 app:
-	FREEFALL_SIGNING=stable scripts/install.sh
+	OPENPA_SIGNING=stable scripts/install.sh
 
 app-debug:
-	FREEFALL_SIGNING=stable scripts/install.sh --debug
+	OPENPA_SIGNING=stable scripts/install.sh --debug
 
 # The old name: make app is stable now (public #831).
 app-stable: app
 
 app-adhoc:
-	FREEFALL_SIGNING=adhoc scripts/install.sh
+	OPENPA_SIGNING=adhoc scripts/install.sh
 
 # Removes only what app/scripts/local-identity.sh made. macOS then asks for
 # the permissions again after the next build.
 forget-signing:
-	-security delete-keychain "$(HOME)/Library/Keychains/freefall-signing.keychain-db"
-	rm -f "$(HOME)/Library/Application Support/Freefall/signing-keychain.pass"
+	-security delete-keychain "$(HOME)/Library/Keychains/openpa-signing.keychain-db"
+	rm -f "$(HOME)/Library/Application Support/Open PA/signing-keychain.pass"
 	@echo "Removed the local signing identity. The next make app creates a new one, or use make app-adhoc."
 
 brain-only:
 	scripts/install.sh --brain
 
 open:
-	open app/build/Freefall.app
+	open app/build/OpenPA.app
 
 $(PY):
 	scripts/install.sh --brain
@@ -86,19 +85,12 @@ clean:
 # .venv for tests only.
 CLIENTS := clients/Cargo.toml
 
-.PHONY: venv test-all test-brain test-protocol test-gate-parity test-lines-parity test-clients test-windows check-windows test-linux test-macos build-clients check-linux e2e-linux appimage-linux smoke-linux
+.PHONY: venv test-all test-brain test-protocol test-gate-parity test-lines-parity test-clients test-windows check-windows test-macos build-clients
 
 # The Windows backends type-check from any OS: `rustup target add
 # x86_64-pc-windows-msvc` for the pinned toolchain first (no linker needed).
 RUST_TOOLCHAIN := 1.98.1
 WINDOWS_TARGET := x86_64-pc-windows-msvc
-
-# The Linux client's real backends compile only for Linux. check-linux
-# type-checks them for x86_64 Linux from macOS or Windows with the pinned
-# toolchain from rustup (no linker, no C libraries). The pipewire feature
-# needs libpipewire, so it is built on Linux only (e2e-linux, appimage-linux).
-RUSTUP ?= $(shell command -v rustup 2>/dev/null || echo /opt/homebrew/opt/rustup/bin/rustup)
-LINUX_TARGET := x86_64-unknown-linux-gnu
 
 venv:
 	@if [ ! -x $(PY) ]; then if command -v uv >/dev/null 2>&1; then uv venv --quiet --python ">=3.11" .venv; else python3 -m venv .venv; fi; fi
@@ -112,8 +104,8 @@ test-brain: venv
 test-protocol: venv
 	$(PY) -m pytest -p no:cacheprovider tests/test_protocol_spec.py
 	app/scripts/test.sh --filter ProtocolSpecTests
-	cargo test --locked --manifest-path $(CLIENTS) -p freefall-client-core --test spec
-	cargo test --locked --manifest-path $(CLIENTS) -p freefall-protocol --test spec
+	cargo test --locked --manifest-path $(CLIENTS) -p openpa-client-core --test spec
+	cargo test --locked --manifest-path $(CLIENTS) -p openpa-protocol --test spec
 
 # The Rust brain's safety gate against the Python gate's verdicts
 # (the Rust brain plan, phase 1): the fixture still matches the Python gate,
@@ -124,19 +116,19 @@ test-protocol: venv
 # fixes land in Python first; the entries go when Rust is ported.
 test-gate-parity: venv
 	$(PY) -m pytest -p no:cacheprovider tests/test_gate_parity_fixture.py
-	cargo test --locked --manifest-path $(CLIENTS) -p freefall-gate
-	cargo test --locked --release --manifest-path $(CLIENTS) -p freefall-gate --test backtracking
+	cargo test --locked --manifest-path $(CLIENTS) -p openpa-gate
+	cargo test --locked --release --manifest-path $(CLIENTS) -p openpa-gate --test backtracking
 
 # The Rust brain's line parser against the Python parser, the same way.
 test-lines-parity: venv
 	$(PY) -m pytest -p no:cacheprovider tests/test_lines_parity_fixture.py
-	cargo test --locked --manifest-path $(CLIENTS) -p freefall-pycompat -p freefall-lines
+	cargo test --locked --manifest-path $(CLIENTS) -p openpa-pycompat -p openpa-lines
 
 test-clients: venv
-	FREEFALL_PYTHON=$(abspath $(PY)) cargo test --locked --manifest-path $(CLIENTS)
+	OPENPA_PYTHON=$(abspath $(PY)) cargo test --locked --manifest-path $(CLIENTS)
 
 test-windows:
-	cargo test --locked --manifest-path $(CLIENTS) -p freefall-windows
+	cargo test --locked --manifest-path $(CLIENTS) -p openpa-windows
 
 # The toolchain's own cargo and rustc, so a Homebrew Rust earlier on PATH is not used.
 check-windows:
@@ -144,50 +136,16 @@ check-windows:
 		"$$(rustup which --toolchain $(RUST_TOOLCHAIN) cargo)" check --locked --manifest-path $(CLIENTS) \
 		--workspace --all-targets --target $(WINDOWS_TARGET)
 
-test-linux:
-	cargo test --locked --manifest-path $(CLIENTS) -p freefall-linux
-
-check-linux:
-	$(RUSTUP) toolchain install $(RUST_TOOLCHAIN) --profile minimal --target $(LINUX_TARGET) --no-self-update
-	RUSTC="$$($(RUSTUP) which rustc --toolchain $(RUST_TOOLCHAIN))" CARGO_TARGET_DIR=clients/target/linux-check \
-		"$$($(RUSTUP) which cargo --toolchain $(RUST_TOOLCHAIN))" check --locked --manifest-path $(CLIENTS) \
-		-p freefall-linux -p freefall-client-core --target $(LINUX_TARGET) --tests
-
-# Linux only: Xvfb, at-spi2-core and the GTK fixture (clients/linux/scripts/e2e.sh).
-e2e-linux: venv
-	FREEFALL_PYTHON=$(abspath $(PY)) clients/linux/scripts/e2e.sh
-
-# Linux x86_64 only: builds .scratch/appimage/Freefall-x86_64.AppImage. Never publishes.
-appimage-linux:
-	clients/linux/packaging/build-appimage.sh
-
-# Gate 6: the AppImage on fresh ubuntu:22.04 and ubuntu:24.04 containers,
-# its brain with the fake model and its client with fake capture, ok=true
-# (clients/linux/scripts/smoke-appimage.sh). Linux with Docker: a throwaway
-# Linux machine, never this Mac. DOCKER="sudo docker" where needed.
-APPIMAGE ?= .scratch/appimage/Freefall-x86_64.AppImage
-DOCKER ?= docker
-# By digest: the tags move with every Ubuntu update.
-SMOKE_IMAGES := ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
-smoke-linux:
-	@test -f "$(APPIMAGE)" || { echo "no $(APPIMAGE): make appimage-linux first, or pass APPIMAGE=<path>"; exit 2; }
-	@for img in $(SMOKE_IMAGES); do \
-		echo "== $$img"; \
-		$(DOCKER) run --rm -v "$(abspath $(APPIMAGE))":/ff/Freefall.AppImage:ro \
-			-v "$(abspath clients/linux/scripts/smoke-appimage.sh)":/ff/smoke.sh:ro \
-			$$img sh /ff/smoke.sh /ff/Freefall.AppImage || exit 1; \
-	done
-
 test-macos:
 	app/scripts/test.sh
 
 build-clients:
 	cargo build --locked --release --manifest-path $(CLIENTS)
 
-# ---------------------------------------------------------------- CI gate (CONTRIBUTING.md: The merge gate)
-# `make ci` runs what CI runs, in this order, and stops at the first problem.
-# Each CI job runs one of the ci-* targets below (Windows jobs run the same
-# pytest and cargo commands directly, since this Makefile uses .venv/bin).
+# ---------------------------------------------------------------- the local gate (CONTRIBUTING.md)
+# `make ci` runs every check a Mac can run and stops at the first problem.
+# Nothing runs on GitHub. On Windows run pytest and cargo directly, since this
+# Makefile uses .venv/bin.
 # Tools are pinned and checksum-verified into .tools/ by scripts/ci/tools.sh;
 # Rust comes from rustup's pinned toolchain, never a Homebrew cargo on PATH.
 TOOLS_BIN := .tools/bin
@@ -210,16 +168,16 @@ endif
 # the same machine, which fails tests at setup.
 PYTEST_ARGS := -p no:cacheprovider --basetemp .scratch/pytest-tmp
 # These scans only use the standard library. Prefer an existing project
-# interpreter, or the Python 3.11+ selected by the standalone CI job.
+# interpreter, or the python3 on PATH (3.11 or newer).
 GATE_PY = $(firstword $(wildcard $(PY)) $(wildcard $(TPY)/python) python3)
 LEAK_SCAN = $(GATE_PY) scripts/ci/gate.py leaks
 
-.PHONY: ci tools fmt ci-lint ci-style ci-types ci-schema ci-python ci-rust ci-backtracking ci-swift ci-swift-lint ci-security ci-secrets ci-deps ci-workflows ci-leaks ci-conflicts
+.PHONY: ci tools fmt ci-lint ci-style ci-types ci-schema ci-python ci-coverage ci-recall ci-rust ci-rust-host ci-rust-windows ci-backtracking ci-licences ci-tools-check ci-swift ci-swift-lint ci-security ci-secrets ci-deps ci-leaks ci-conflicts
 
-ci: ci-lint ci-schema ci-python ci-rust ci-swift ci-security
+ci: ci-lint ci-python ci-recall ci-rust ci-swift ci-security
 	@echo "make ci: PASS"
 
-CI_TOOLS := tools-python tools-gitleaks tools-actionlint tools-cargo-deny
+CI_TOOLS := tools-python tools-gitleaks tools-cargo-deny
 .PHONY: $(CI_TOOLS)
 tools: $(CI_TOOLS)
 
@@ -249,34 +207,52 @@ ci-schema: venv
 	@mkdir -p .scratch  # --basetemp's parent: a fresh checkout has no .scratch yet
 	$(PY) -m pytest $(PYTEST_ARGS) tests/test_protocol_spec.py
 
+# SHARD=2/3 runs one part (scripts/ci/shard.py) and keeps its coverage data for
+# ci-coverage, which checks the floor over all the parts.
+SHARD ?=
 ci-python: venv
 	@mkdir -p .scratch/coverage  # also --basetemp's parent (.scratch)
+ifeq ($(SHARD),)
 	$(PY) -m coverage run -m pytest $(PYTEST_ARGS)
 	@echo "line coverage (%), floor $(COV_FAIL_UNDER):"
 	$(PY) -m coverage report --format=total --fail-under=$(COV_FAIL_UNDER)
-	# Confirm recall: every risky line asks, over-asks no higher than main's
-	# (tests/e2e_macos/README.md, "Confirm recall").
+else
+	files=$$($(PY) scripts/ci/shard.py $(SHARD)) && \
+		COVERAGE_FILE=.scratch/coverage/coverage-$(subst /,-of-,$(SHARD)) $(PY) -m coverage run -m pytest $(PYTEST_ARGS) $$files
+endif
+
+ci-coverage: venv
+	$(PY) -m coverage combine .scratch/coverage/coverage-*-of-*
+	@echo "line coverage (%) on macOS, floor $(COV_FLOOR):"
+	$(PY) -m coverage report --format=total --fail-under=$(COV_FLOOR)
+
+# Confirm recall: every risky line asks, over-asks no higher than main's
+# (tests/e2e_macos/README.md, "Confirm recall").
+ci-recall: venv
 	$(PY) scripts/confirm_recall.py --check --out .scratch/recall/ci.json
 
 # The deny patterns' timing guard (clients/brain/gate/tests/backtracking.rs):
-# BACKTRACKING=full (the default) times every case in full; BACKTRACKING=pr,
-# which CI sets on pull requests, runs every case once at the cap and retries
-# only what fails. Pushes to main and the nightly run take the full set.
+# BACKTRACKING=full (the default) times every case in full; BACKTRACKING=pr
+# runs every case once at the cap and retries only what fails, for a quick look.
 BACKTRACKING ?= full
 
-# Clippy with warnings as errors (also for the Windows backends from macOS and
-# Linux), then every client test, end to end against the real brain.
-ci-rust: venv
-	$(CARGO) clippy --locked --manifest-path $(CLIENTS) --workspace --all-targets -- -D warnings
+# Clippy with warnings as errors (also for the Windows backends, from macOS),
+# then every client test, end to end against the real brain.
+ci-rust: ci-rust-windows ci-rust-host
+
+ci-rust-windows:
 	@if ! rustup target list --toolchain $(RUST_TOOLCHAIN) --installed | grep -qx $(WINDOWS_TARGET); then \
 		echo "missing: rustup target add $(WINDOWS_TARGET) --toolchain $(RUST_TOOLCHAIN)"; exit 1; fi
 	$(CARGO) clippy --locked --manifest-path $(CLIENTS) --workspace --all-targets --target $(WINDOWS_TARGET) -- -D warnings
-	FREEFALL_BACKTRACKING=$(BACKTRACKING) FREEFALL_PYTHON=$(abspath $(PY)) $(CARGO) test --locked --manifest-path $(CLIENTS)
+
+ci-rust-host: venv
+	$(CARGO) clippy --locked --manifest-path $(CLIENTS) --workspace --all-targets -- -D warnings
+	OPENPA_BACKTRACKING=$(BACKTRACKING) OPENPA_PYTHON=$(abspath $(PY)) $(CARGO) test --locked --manifest-path $(CLIENTS)
 	@$(MAKE) --no-print-directory ci-backtracking
 
 # The timing guard alone, release build (debug builds skip it).
 ci-backtracking:
-	FREEFALL_BACKTRACKING=$(BACKTRACKING) $(CARGO) test --locked --release --manifest-path $(CLIENTS) -p freefall-gate --test backtracking
+	OPENPA_BACKTRACKING=$(BACKTRACKING) $(CARGO) test --locked --release --manifest-path $(CLIENTS) -p openpa-gate --test backtracking
 
 # A bare @State attribute fails to build with the macOS 27 SDK under Command
 # Line Tools (it is a macro there whose plugin ships only with Xcode, #386).
@@ -291,18 +267,18 @@ ci-swift: ci-swift-lint
 		swift build --package-path app && app/scripts/test.sh; \
 	else echo "swift: macOS only, skipped on $$(uname -s)"; fi
 
-ci-security: ci-secrets ci-deps ci-workflows ci-leaks ci-conflicts
+ci-security: ci-tools-check ci-secrets ci-deps ci-licences ci-leaks ci-conflicts
 
 # Secrets anywhere in the git history (.gitleaksignore lists the reviewed false positives).
 ci-secrets: tools-gitleaks
 	$(TOOLS_BIN)/gitleaks detect --source . --no-banner --redact --exit-code 1
 
 # Known vulnerabilities: every exact Python pin (pyproject.toml, all platforms
-# and extras), the DMG's hashed brain lock, the CI tools' lock; then RustSec
+# and extras), the DMG's hashed brain lock, the gate tools' lock; then RustSec
 # advisories, licenses and sources (crates.io only) with cargo-deny.
 # The ignore on the two calls that cover Pillow: CVE-2026-137940
 # (GHSA-rr9w-vmjp-9cg9, ImageMath crash), fixed upstream but in no release yet,
-# and Freefall never uses ImageMath (public #2860). Remove together
+# and Open PA never uses ImageMath (public #2860). Remove together
 # with the Pillow bump once a release with the fix ships; `gate.py
 # audit-ignores` fails once it does, or once the pin moves with the ignore left.
 ci-deps: tools-python tools-cargo-deny
@@ -314,14 +290,15 @@ ci-deps: tools-python tools-cargo-deny
 	$(TPY)/pip-audit --strict --progress-spinner off --require-hashes --disable-pip -r scripts/ci/requirements-tools.txt
 	PATH="$(TOOLCHAIN_BIN):$$PATH" $(TOOLS_BIN)/cargo-deny --manifest-path $(CLIENTS) --locked check
 
-# Workflows: actionlint, zizmor, and our policy (no pull_request_target
-# except the PR quality check, actions pinned by commit, read-only token by
-# default, a timeout on every job, no continue-on-error).
-ci-workflows: tools-python tools-actionlint
+# The licence of every Python pin, on every platform, from PyPI (the Rust
+# crates' licences are cargo-deny's part of ci-deps).
+ci-licences:
+	$(GATE_PY) scripts/ci/gate.py licences
+	$(GATE_PY) scripts/ci/check_notices.py
+
+# Each target installs only the tools it needs (offline).
+ci-tools-check:
 	@sh scripts/ci/test_tools.sh
-	$(TOOLS_BIN)/actionlint
-	$(TPY)/zizmor --no-progress --min-severity low .github
-	$(TPY)/python scripts/ci/gate.py workflows
 
 ci-leaks:
 	$(LEAK_SCAN)

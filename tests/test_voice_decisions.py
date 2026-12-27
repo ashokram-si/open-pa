@@ -6,8 +6,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from freefall.audio import FakeSTT, VoicePipeline
-from freefall.decide import Answer
+from openpa.audio import FakeSTT, VoicePipeline
+from openpa.decide import Answer
 
 ADDRESSED = Answer("addressed_to_agent", "predicate", probability=0.95)
 COMPLETE = Answer("intent_complete", "predicate", probability=0.8)

@@ -21,8 +21,8 @@ from pathlib import Path
 
 import pytest
 
-import freefall.server as server
-from freefall.config import Config
+import openpa.server as server
+from openpa.config import Config
 
 from ws_test_server import socket_dir
 

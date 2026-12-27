@@ -6,7 +6,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from freefall.mcp import Bridge
+from openpa.mcp import Bridge
 
 
 class _FakeReader:
@@ -48,8 +48,8 @@ def test_bridge_call_rejects_empty_or_malformed_response(monkeypatch, payload):
 
     monkeypatch.setattr(Bridge, "_open_windows", staticmethod(fake_open))
     # Take the Windows path in this module only, not for the whole process.
-    monkeypatch.setattr("freefall.mcp.sys", SimpleNamespace(platform="win32"))
-    monkeypatch.setattr("freefall.mcp.socket_path", Mock(return_value="unused"))
+    monkeypatch.setattr("openpa.mcp.sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr("openpa.mcp.socket_path", Mock(return_value="unused"))
 
     bridge = Bridge()
     with pytest.raises(ValueError, match="brain"):

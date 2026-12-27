@@ -4,11 +4,11 @@ import sys
 from contextlib import closing
 from threading import Thread
 
-from freefall import cli
-from freefall.act.quartz import DryRunBackend
-from freefall.brain.prompt import system_prompt
-from freefall.providers.fake import FakeProvider
-from freefall.tasks import TaskStore
+from openpa import cli
+from openpa.act.quartz import DryRunBackend
+from openpa.brain.prompt import system_prompt
+from openpa.providers.fake import FakeProvider
+from openpa.tasks import TaskStore
 from test_voice_local import _fake_capture
 
 
@@ -34,7 +34,7 @@ def pin_cli_platform(monkeypatch, platform="linux"):
 def run_request(monkeypatch, tmp_path, title, script, *, max_turns=3):
     _fake_capture(monkeypatch)
     planner = script if isinstance(script, FakeProvider) else FakeProvider(script=script)
-    monkeypatch.setattr("freefall.providers.get_provider", lambda *_: planner)
+    monkeypatch.setattr("openpa.providers.get_provider", lambda *_: planner)
     cfg = cli.Config(
         provider="fake:scripted",
         decider="fake",
@@ -78,7 +78,7 @@ def test_another_cli_process_cannot_redirect_a_pending_note(monkeypatch, tmp_pat
 
 
 def test_a_job_that_runs_during_startup_does_not_duplicate_the_request(monkeypatch, tmp_path):
-    from freefall.brain import Brain
+    from openpa.brain import Brain
 
     run = Brain._run
 
@@ -174,7 +174,7 @@ def run_live_with_a_second_run_during_it(monkeypatch, tmp_path, second_args):
     the first run goes on. Nothing real is injected: the input backend only records."""
     _fake_capture(monkeypatch)
     pin_cli_platform(monkeypatch)
-    monkeypatch.setattr("freefall.act.backend.make_input_backend", lambda live: DryRunBackend())
+    monkeypatch.setattr("openpa.act.backend.make_input_backend", lambda live: DryRunBackend())
     seen = []
 
     class DuringFirstReply(FakeProvider):
@@ -193,7 +193,7 @@ def run_live_with_a_second_run_during_it(monkeypatch, tmp_path, second_args):
                 yield chunk
 
     planner = DuringFirstReply(script=['done "ok"\n'])
-    monkeypatch.setattr("freefall.providers.get_provider", lambda *_: planner)
+    monkeypatch.setattr("openpa.providers.get_provider", lambda *_: planner)
     cfg = cli.Config(  # a real model's spec: a scripted one is refused before the lock is asked for
         provider="ollama:test",
         decider="fake",

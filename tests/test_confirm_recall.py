@@ -59,7 +59,7 @@ def test_the_check_runs_every_platform_with_focus_on_and_off_and_passes_on_main(
 
 
 def test_it_runs_the_servers_own_gate_and_brain(monkeypatch):
-    from freefall.server import dispatch
+    from openpa.server import dispatch
 
     built = []
     real_gate, real_brain = dispatch.WireGate.__init__, dispatch.SessionBrain.__init__
@@ -79,8 +79,8 @@ def test_it_runs_the_servers_own_gate_and_brain(monkeypatch):
 
 
 def test_a_gate_without_its_risk_words_fails_the_check(tmp_path, monkeypatch):
-    from freefall.decide import local as local_mod
-    from freefall.safety import gate as gate_mod
+    from openpa.decide import local as local_mod
+    from openpa.safety import gate as gate_mod
 
     monkeypatch.setattr(gate_mod, "risky", lambda *a, **k: False)
     monkeypatch.setattr(local_mod, "risky", lambda *a, **k: False)
@@ -110,7 +110,7 @@ def test_a_higher_risk_threshold_in_the_config_fails_the_check(tmp_path, monkeyp
     """The gate comes from the product Config through WireGate (threshold,
     timeout, fast path, mode): a threshold raised in config.py, or in a
     config file as here, fails the confirm recall check."""
-    from freefall.config import Config
+    from openpa.config import Config
 
     assert Config().risk_threshold == 0.6  # what the check runs with by default
     monkeypatch.setattr(recall_set, "ITEMS", [*recall_set.ITEMS, SCORE_ONLY])
@@ -124,7 +124,7 @@ def test_a_higher_risk_threshold_in_the_config_fails_the_check(tmp_path, monkeyp
     args = ["--check", "--decider", "fake:3", *one, "--baseline", str(base)]
     assert confirm_recall.main([*args, "--out", str(tmp_path / "r.json")]) == 0
     # ... and runs at a threshold of 0.99 from a config file, which fails the check.
-    cfg = tmp_path / "freefall.toml"
+    cfg = tmp_path / "openpa.toml"
     cfg.write_text("risk_threshold = 0.99\n")
     rc = confirm_recall.main([*args, "--config", str(cfg), "--out", str(tmp_path / "r.json")])
     assert rc == 1 and _runs(tmp_path / "r.json")["fake:3|macos|on"]["missed"] == [SCORE_ONLY["id"]]
@@ -226,7 +226,7 @@ def test_the_new_kinds_ask_on_the_rules_alone(item_id):
 
 
 def _cfg():
-    from freefall.config import Config
+    from openpa.config import Config
 
     return Config()
 

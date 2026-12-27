@@ -20,7 +20,7 @@ import brain_host  # noqa: E402
 from e2e import agent_sim, cases, runner, wire  # noqa: E402
 from e2e.sim import seeded  # noqa: E402
 
-from freefall.commands import parse_line  # noqa: E402
+from openpa.commands import parse_line  # noqa: E402
 
 CASES = {c["id"]: c for c in cases.load()}
 SEED = cases.load_seed()

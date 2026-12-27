@@ -19,14 +19,14 @@ import pytest
 from brain_host import as_brain_host
 from test_brain import make
 
-from freefall.commands import parse_line
-from freefall.config import Config
-from freefall.decide.fake import FakeDecider
-from freefall.elements import parse_table
-from freefall.safety import system_items
-from freefall.safety.gate import SafetyGate
-from freefall.server.dispatch import WireGate
-from freefall.server.session import Session
+from openpa.commands import parse_line
+from openpa.config import Config
+from openpa.decide.fake import FakeDecider
+from openpa.elements import parse_table
+from openpa.safety import system_items
+from openpa.safety.gate import SafetyGate
+from openpa.server.dispatch import WireGate
+from openpa.server.session import Session
 
 ROLES = {
     "macos": {"menuitem": "AXMenuItem", "button": "AXButton", "field": "AXTextField", "text": "AXStaticText"},
@@ -517,7 +517,7 @@ def test_windows_and_linux_chords(monkeypatch, platform, keys, action, confirmat
 
 
 def test_power_chords_are_listed_for_a_client_that_has_the_keys():
-    # Freefall's own key table has no Power or Eject key, so such a line is
+    # Open PA's own key table has no Power or Eject key, so such a line is
     # refused as an unknown key before it reaches the gate.
     for keys, action in (
         ({"control", "cmd", "power"}, "restart"),

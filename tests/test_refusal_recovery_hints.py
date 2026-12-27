@@ -24,8 +24,8 @@ import asyncio
 
 import pytest
 
-from freefall.safety.gate import SafetyGate
-from freefall.server.dispatch import (
+from openpa.safety.gate import SafetyGate
+from openpa.server.dispatch import (
     DRIVE_HINTS,
     DRIVE_RECOVERABLE,
     RECOVERY_HINTS,
@@ -507,7 +507,7 @@ def test_a_routine_step_refused_as_not_found_keeps_the_link_block_after_the_hand
     # routine only presses, focuses and types, so this is a client reply the
     # server must still fail closed on). The planner that takes over may not
     # turn the miss into a link: carry_not_found at the hand-off keeps the block.
-    from freefall.server.session import Session
+    from openpa.server.session import Session
     from test_routines import app
 
     as_brain_host(monkeypatch, "macos")

@@ -3,7 +3,7 @@
 //! (which the brain runs without a model) still runs. The real Python brain
 //! with a hosted model spec and no key, the fake OS backends, any OS.
 //!
-//! Runs when FREEFALL_PYTHON points at a Python with the brain installed
+//! Runs when OPENPA_PYTHON points at a Python with the brain installed
 //! (`make test-clients` sets it); skipped otherwise.
 
 use std::cell::RefCell;
@@ -12,9 +12,9 @@ use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::rc::Rc;
 
-use freefall_client_core::consent;
-use freefall_client_core::fakes;
-use freefall_client_core::runner::{self, RunHooks};
+use openpa_client_core::consent;
+use openpa_client_core::fakes;
+use openpa_client_core::runner::{self, RunHooks};
 
 struct Brain(Child);
 
@@ -28,8 +28,8 @@ impl Drop for Brain {
 
 /// The real brain with `provider` and no key in its environment.
 fn brain(provider: &str, name: &str) -> Option<(Brain, String)> {
-    let Ok(python) = std::env::var("FREEFALL_PYTHON") else {
-        eprintln!("skipped: set FREEFALL_PYTHON to a Python with the brain installed");
+    let Ok(python) = std::env::var("OPENPA_PYTHON") else {
+        eprintln!("skipped: set OPENPA_PYTHON to a Python with the brain installed");
         return None;
     };
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("..");
@@ -41,7 +41,7 @@ fn brain(provider: &str, name: &str) -> Option<(Brain, String)> {
         .arg("--data-dir")
         .arg(&data)
         .current_dir(&root)
-        // Its own home: the acting lock (~/.freefall) is per user, and
+        // Its own home: the acting lock (~/.openpa) is per user, and
         // these brains run side by side.
         .env("HOME", &data)
         .env("USERPROFILE", &data)
@@ -69,7 +69,7 @@ fn brain(provider: &str, name: &str) -> Option<(Brain, String)> {
 /// A real run (consent gate answering Enter) of `text` as `client`: whether
 /// it ended ok, and every printed line with "QUESTION" where it asked.
 fn run(url: &str, client: &str, name: &str, text: &str) -> (Result<(), String>, Vec<String>) {
-    let dir = std::env::temp_dir().join(format!("freefall-keyless-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("openpa-keyless-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let seen = Rc::new(RefCell::new(Vec::<String>::new()));
     let asked = seen.clone();
@@ -101,7 +101,7 @@ fn run(url: &str, client: &str, name: &str, text: &str) -> (Result<(), String>, 
 
 #[test]
 fn a_keyless_instant_command_still_runs_on_windows_and_linux_after_the_key_fix() {
-    for (client, name) in [("freefall-windows/0.2", "windows"), ("freefall-linux/0.2", "linux")] {
+    for (client, name) in [("openpa-windows/0.2", "windows"), ("openpa-linux/0.2", "linux")] {
         let Some((_b, url)) = brain("openrouter:test", name) else {
             return;
         };
@@ -127,7 +127,7 @@ fn a_keyless_planner_request_still_ends_with_the_brains_key_error() {
     };
     let (result, lines) = run(
         &url,
-        "freefall-linux/0.2",
+        "openpa-linux/0.2",
         "planner",
         "write a poem about the sea in Notes",
     );

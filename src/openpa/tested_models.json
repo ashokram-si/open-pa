@@ -1,0 +1,8 @@
+{
+  "about": "Models that passed the Open PA benchmark. openpa models marks them 'tested with Open PA'. Add an id only after it passes the benchmark.",
+  "updated": "2026-12-15",
+  "models": {
+    "openrouter": [],
+    "vercel": []
+  }
+}

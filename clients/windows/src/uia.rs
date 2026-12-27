@@ -3,9 +3,9 @@
 //! a cache request scoped to the target's top-level windows) and hands them
 //! here, so the mapping and the privacy rules are tested on any OS.
 
-use freefall_client_core::backend::AxAction;
-use freefall_client_core::privacy::{AxNode, SECURE_BACKGROUND_FOCUS, SECURE_ROLE, TargetBinding};
-use freefall_client_core::protocol::AxElement;
+use openpa_client_core::backend::AxAction;
+use openpa_client_core::privacy::{AxNode, SECURE_BACKGROUND_FOCUS, SECURE_ROLE, TargetBinding};
+use openpa_client_core::protocol::AxElement;
 
 /// UIA_*ControlTypeId values.
 pub mod control {
@@ -497,7 +497,7 @@ pub fn plan_act(e: &UiaElement, action: &AxAction, current: Option<&str>, backgr
 #[cfg(test)]
 mod tests {
     use super::*;
-    use freefall_client_core::privacy::element_table;
+    use openpa_client_core::privacy::element_table;
 
     #[test]
     fn a_document_is_not_a_text_field() {
@@ -709,7 +709,7 @@ mod tests {
         window.children[1].native_window = 0x5678;
         let start = |pid: u32| (pid == 10).then_some(99);
         let typing_secure =
-            |w: &UiaElement| freefall_client_core::privacy::types_into_secure(&[to_ax(w, &start)], me, None);
+            |w: &UiaElement| openpa_client_core::privacy::types_into_secure(&[to_ax(w, &start)], me, None);
         assert!(!typing_secure(&window));
         let mut plain = window.clone();
         mark_focus_window(&mut plain, 0x5678);
@@ -718,7 +718,7 @@ mod tests {
         // own focus is inside it: never reported to the gate as the focus.
         assert!(!plain.children[1].has_keyboard_focus);
         assert_eq!(
-            freefall_client_core::privacy::focused_element(&[to_ax(&plain, &start)], me),
+            openpa_client_core::privacy::focused_element(&[to_ax(&plain, &start)], me),
             None
         );
         mark_focus_window(&mut window, 0x1234);
@@ -1348,7 +1348,7 @@ mod tests {
             pid: 10,
             start_time: 99,
         };
-        freefall_client_core::privacy::types_into_secure(&[to_ax(e, &|_| Some(99))], me, clicked)
+        openpa_client_core::privacy::types_into_secure(&[to_ax(e, &|_| Some(99))], me, clicked)
     }
 
     #[test]
@@ -1465,7 +1465,7 @@ mod tests {
             };
             let tree = [to_ax(&e, &|_| Some(99))];
             let (table, _) = element_table(&tree, me, [400, 300]);
-            let gate = freefall_client_core::privacy::gate_table(&tree, me, [400, 300], &table);
+            let gate = openpa_client_core::privacy::gate_table(&tree, me, [400, 300], &table);
             let names: Vec<_> = gate
                 .iter()
                 .map(|r| (r.n, r.role.as_str(), r.title.as_deref()))

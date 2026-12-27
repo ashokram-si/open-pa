@@ -13,14 +13,14 @@ from mcp.shared.memory import create_connected_server_and_client_session
 from brain_host import as_brain_host
 from ws_test_server import APP_OWNER_TOKEN, owner_fields, socket_dir, ws_connection
 
-from freefall.config import Config
-from freefall.mcp import build
-from freefall.decide.fake import FakeDecider
-from freefall.providers.fake import FakeProvider
-from freefall.server import Hub
-from freefall.server.session import HEADER, Session
-from freefall.server.dispatch import WireGate, WireSink, stale
-from freefall.commands import parse_line
+from openpa.config import Config
+from openpa.mcp import build
+from openpa.decide.fake import FakeDecider
+from openpa.providers.fake import FakeProvider
+from openpa.server import Hub
+from openpa.server.session import HEADER, Session
+from openpa.server.dispatch import WireGate, WireSink, stale
+from openpa.commands import parse_line
 
 # Use a shortcut that triggers the real platform's confirmation rule.
 # A Mac delete shortcut the gate always asks about; the tests using it run as a
@@ -70,7 +70,7 @@ async def client(mode="dry-run", **create):
                 modes=["dry-run", "background", "drive"],
                 **create,
             )
-            await until(ws, "session.created", brain="freefall/0.2")
+            await until(ws, "session.created", brain="openpa/0.2")
             await until(ws, "computer.label.updated", label="Listening")
             await ws.send(frame())
             await send(ws, "media.frame.meta", seq=17, display=7)
@@ -97,7 +97,7 @@ def test_streaming_and_audio(monkeypatch):
             await ready.wait()
             yield 'done "ok"'
 
-    monkeypatch.setattr("freefall.server.session.get_provider", lambda *_: Planner())
+    monkeypatch.setattr("openpa.server.session.get_provider", lambda *_: Planner())
 
     async def run():
         async with client() as (ws, s):
@@ -215,7 +215,7 @@ def test_drive_consent_omitted_from_planner_hints():
 
 def test_stale_replans(monkeypatch):
     planner = FakeProvider(script=["click 2 3\npress space\n", 'done "new"'])
-    monkeypatch.setattr("freefall.server.session.get_provider", lambda *_: planner)
+    monkeypatch.setattr("openpa.server.session.get_provider", lambda *_: planner)
 
     async def run():
         async with client() as (ws, s):
@@ -453,7 +453,7 @@ def test_brain_rejects_browser_origins_and_bad_handshakes(monkeypatch):
     from websockets.asyncio.client import connect
     from websockets.asyncio.server import serve as listen
     from websockets.exceptions import InvalidStatus, ConnectionClosedError
-    from freefall import server
+    from openpa import server
 
     async def run():
         ready = asyncio.get_running_loop().create_future()
@@ -490,11 +490,11 @@ def test_http_auth(monkeypatch):
     import httpx
     import secrets
 
-    monkeypatch.delenv("FREEFALL_MCP_TOKEN", raising=False)
-    with pytest.raises(ValueError, match="FREEFALL_MCP_TOKEN"):
+    monkeypatch.delenv("OPENPA_MCP_TOKEN", raising=False)
+    with pytest.raises(ValueError, match="OPENPA_MCP_TOKEN"):
         build(http=True).streamable_http_app()
     token = secrets.token_hex(32)
-    monkeypatch.setenv("FREEFALL_MCP_TOKEN", token)
+    monkeypatch.setenv("OPENPA_MCP_TOKEN", token)
 
     async def run():
         app = build(http=True).streamable_http_app()
@@ -510,7 +510,7 @@ def test_http_auth(monkeypatch):
                 headers=[auth, ("Accept", "application/json, text/event-stream")],
                 json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
             )
-            assert response.status_code == 200 and "freefall_observe" in response.text
+            assert response.status_code == 200 and "openpa_observe" in response.text
 
     asyncio.run(run())
 
@@ -523,18 +523,18 @@ def test_sdk_tools():
         ):
             tools = (await c.list_tools()).tools
             assert len(tools) == 9 and all(t.description and t.inputSchema for t in tools)
-            assert (await c.call_tool("freefall_observe", {})).content[1].mimeType == "image/jpeg"
-            assert (await c.call_tool("freefall_set_mode", {"mode": "drive"})).isError
+            assert (await c.call_tool("openpa_observe", {})).content[1].mimeType == "image/jpeg"
+            assert (await c.call_tool("openpa_set_mode", {"mode": "drive"})).isError
             q = dict(name="ok", kind="predicate", instructions="Ready?")
-            assert "probability" in (await c.call_tool("freefall_decide", {"questions": [q]})).content[0].text
-            assert "denied" in (await c.call_tool("freefall_act", {"lines": ['type "sudo test"']})).content[0].text
-            assert (await c.call_tool("freefall_act", {"lines": ["click 500 500"]})).isError
-            result = await c.call_tool("freefall_run_task", {"text": "hello"})
+            assert "probability" in (await c.call_tool("openpa_decide", {"questions": [q]})).content[0].text
+            assert "denied" in (await c.call_tool("openpa_act", {"lines": ['type "sudo test"']})).content[0].text
+            assert (await c.call_tool("openpa_act", {"lines": ["click 500 500"]})).isError
+            result = await c.call_tool("openpa_run_task", {"text": "hello"})
             key = json.loads(result.content[0].text)["task_id"]
             await until(ws, "computer.commands")
-            assert not (await c.call_tool("freefall_stop", {})).isError
-            assert "stopped" in (await c.call_tool("freefall_task_status", {"id": key})).content[0].text
-            assert "hello" in (await c.call_tool("freefall_tasks", {})).content[0].text
+            assert not (await c.call_tool("openpa_stop", {})).isError
+            assert "stopped" in (await c.call_tool("openpa_task_status", {"id": key})).content[0].text
+            assert "hello" in (await c.call_tool("openpa_tasks", {})).content[0].text
 
     asyncio.run(run())
 
@@ -542,9 +542,9 @@ def test_sdk_tools():
 def test_local_observe_uses_capture_settings(monkeypatch):
     from base64 import b64decode
 
-    from freefall.capture.capturer import Capturer
-    from freefall.capture.gate import downscale
-    from freefall.types import DisplayGeometry
+    from openpa.capture.capturer import Capturer
+    from openpa.capture.gate import downscale
+    from openpa.types import DisplayGeometry
 
     screen = Image.new("RGB", (128, 96), "white")
     display = DisplayGeometry(1, 0, 0, 128, 96, 1)
@@ -559,8 +559,8 @@ def test_local_observe_uses_capture_settings(monkeypatch):
         self.capture_once()
         return self
 
-    monkeypatch.setattr("freefall.capture.displays.pick_display", lambda _: display)
-    monkeypatch.setattr("freefall.capture.backends.make_backend", lambda *_: Backend())
+    monkeypatch.setattr("openpa.capture.displays.pick_display", lambda _: display)
+    monkeypatch.setattr("openpa.capture.backends.make_backend", lambda *_: Backend())
     monkeypatch.setattr(Capturer, "start", capture_one)
 
     async def run():
@@ -573,7 +573,7 @@ def test_local_observe_uses_capture_settings(monkeypatch):
         )
         session = Session(cfg)
         async with create_connected_server_and_client_session(build(session)) as client:
-            result = await client.call_tool("freefall_observe", {})
+            result = await client.call_tool("openpa_observe", {})
         assert not result.isError
         with Image.open(BytesIO(b64decode(result.content[1].data))) as image:
             assert image.size == (64, 48)
@@ -586,16 +586,16 @@ def test_local_observe_uses_capture_settings(monkeypatch):
 
 
 def test_fallback_starts_capture_and_simulates(monkeypatch, tmp_path):
-    from freefall.mcp import Bridge
-    from freefall.capture.capturer import Capturer
-    from freefall.types import DisplayGeometry, Frame
+    from openpa.mcp import Bridge
+    from openpa.capture.capturer import Capturer
+    from openpa.types import DisplayGeometry, Frame
 
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr("freefall.mcp.socket_path", lambda _: "unused")
-    monkeypatch.setattr("freefall.mcp.load_config", lambda: Config(provider="fake", decider="fake"))
+    monkeypatch.setattr("openpa.mcp.socket_path", lambda _: "unused")
+    monkeypatch.setattr("openpa.mcp.load_config", lambda: Config(provider="fake", decider="fake"))
     display = DisplayGeometry(1, 0, 0, 128, 96, 1)
-    monkeypatch.setattr("freefall.capture.displays.pick_display", lambda _: display)
-    monkeypatch.setattr("freefall.capture.backends.make_backend", lambda *_: None)
+    monkeypatch.setattr("openpa.capture.displays.pick_display", lambda _: display)
+    monkeypatch.setattr("openpa.capture.backends.make_backend", lambda *_: None)
 
     def fake_start(self):
         self.ring.push(Frame(frame()[13:], 128, 96, 0, display=display))
@@ -621,7 +621,7 @@ def test_confirmation_approval_and_task_events(monkeypatch):
     as_brain_host(monkeypatch, "macos")
     # A background task needs a non-scripted planner (fake: runs in dry-run only),
     # so stand one in under a real-looking spec.
-    monkeypatch.setattr("freefall.server.session.get_provider", lambda *_: FakeProvider())
+    monkeypatch.setattr("openpa.server.session.get_provider", lambda *_: FakeProvider())
     monkeypatch.setenv(
         "OPENROUTER_API_KEY", "test-key"
     )  # stand-in planner: no real key, but a task's start checks that one is set (missing_key)
@@ -691,7 +691,7 @@ def test_port_probes_do_not_log_handshake_tracebacks(monkeypatch):
     import logging
     from pathlib import Path
     from websockets.asyncio.server import serve as listen
-    from freefall import server
+    from openpa import server
 
     records: list[logging.LogRecord] = []
 
@@ -775,7 +775,7 @@ def test_missing_speech_key_names_the_configured_vendor(monkeypatch, stt, label)
 def test_failed_transcription_is_logged_with_keys_scrubbed(monkeypatch, capsys):
     """The app shows a short line (it fits the overlay); the full reason must
     reach brain.log (the brain's stderr), without the key."""
-    from freefall.audio import stt as stt_mod
+    from openpa.audio import stt as stt_mod
 
     secret = "sk-test-" + "9" * 24
 
@@ -786,7 +786,7 @@ def test_failed_transcription_is_logged_with_keys_scrubbed(monkeypatch, capsys):
             raise RuntimeError(f"STT HTTP 500: upstream echoed {secret}")
 
     monkeypatch.setattr(stt_mod, "make_stt", lambda *_a, **_k: Failing())
-    monkeypatch.setattr("freefall.server.session.make_stt", lambda *_a, **_k: Failing())
+    monkeypatch.setattr("openpa.server.session.make_stt", lambda *_a, **_k: Failing())
     monkeypatch.setenv("OPENAI_API_KEY", secret)
 
     async def run():
@@ -807,7 +807,7 @@ def test_push_to_talk_over_the_cap_says_so_and_sends_nothing(monkeypatch):
     used to answer every extra chunk with "Invalid event or busy session".
     Now the rest is dropped quietly, the end says so plainly, and no audio
     leaves the Mac."""
-    from freefall.audio import stt as stt_mod
+    from openpa.audio import stt as stt_mod
 
     sent = []
     monkeypatch.setattr(stt_mod, "client", lambda *_a, **_k: sent.append(1))  # any request would land here
@@ -847,7 +847,7 @@ def test_serve_says_listening_only_after_the_bind(monkeypatch):
     """#1048: the listening word comes after the port and the control channel are up."""
     from pathlib import Path
 
-    from freefall import server
+    from openpa import server
 
     async def run(directory):
         monkeypatch.setattr(server, "socket_path", lambda port: Path(directory) / "t.sock")
@@ -903,9 +903,9 @@ def test_serve_disables_keepalive_pings_on_loopback(monkeypatch):
 
     from websockets.asyncio.client import connect
 
-    from freefall import server
+    from openpa import server
 
-    monkeypatch.delenv("FREEFALL_OWNER_TOKEN", raising=False)
+    monkeypatch.delenv("OPENPA_OWNER_TOKEN", raising=False)
     real_listen = server.listen
     bound_port: list[int] = []
     seen_kwargs: list[dict] = []
@@ -941,7 +941,7 @@ def test_serve_disables_keepalive_pings_on_loopback(monkeypatch):
                 proxy=None,
             ) as ws:
                 await send(ws, "session.create", mode="dry-run", modes=["dry-run"])
-                await until(ws, "session.created", brain="freefall/0.2")
+                await until(ws, "session.created", brain="openpa/0.2")
                 await until(ws, "computer.label.updated", label="Listening")
                 await ws.send(frame())
                 await send(ws, "media.frame.meta", seq=17, display=7)
@@ -983,11 +983,11 @@ def test_serve_keeps_keepalive_pings_off_loopback(monkeypatch, host, loopback):
     to notice a dead network peer (public #3291)."""
     from pathlib import Path
 
-    from freefall import server
+    from openpa import server
 
-    monkeypatch.delenv("FREEFALL_OWNER_TOKEN", raising=False)
+    monkeypatch.delenv("OPENPA_OWNER_TOKEN", raising=False)
     # Off loopback, serve may also require the MCP token; a valid one keeps this test about pings.
-    monkeypatch.setenv("FREEFALL_MCP_TOKEN", "k" * 40)
+    monkeypatch.setenv("OPENPA_MCP_TOKEN", "k" * 40)
     seen_kwargs: list[dict] = []
 
     @asynccontextmanager

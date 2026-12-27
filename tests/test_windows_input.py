@@ -12,10 +12,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from freefall.act import executor
-from freefall.act.quartz import DryRunBackend
-from freefall.clock import SessionClock
-from freefall.commands import parse_line
+from openpa.act import executor
+from openpa.act.quartz import DryRunBackend
+from openpa.clock import SessionClock
+from openpa.commands import parse_line
 
 windows_only = pytest.mark.skipif(sys.platform != "win32", reason="Windows-only")
 
@@ -26,9 +26,9 @@ def signed32(value: int) -> int:
 
 @pytest.fixture
 def backend(monkeypatch):
-    from freefall.act.windows import WindowsBackend
+    from openpa.act.windows import WindowsBackend
 
-    monkeypatch.setattr("freefall.act.windows.time", SimpleNamespace(sleep=lambda _s: None))
+    monkeypatch.setattr("openpa.act.windows.time", SimpleNamespace(sleep=lambda _s: None))
     instance = WindowsBackend.__new__(WindowsBackend)
     instance._user32 = SimpleNamespace(MapVirtualKeyW=lambda vk, mode: 30)
     instance._virtual_screen = lambda: (0, 0, 1920, 1080)
@@ -39,15 +39,15 @@ def backend(monkeypatch):
 
 @windows_only
 def test_input_struct_layout_matches_win32():
-    from freefall.act import windows as W
+    from openpa.act import windows as W
 
     expected = 40 if ctypes.sizeof(ctypes.c_void_p) == 8 else 28
     assert ctypes.sizeof(W.INPUT) == expected
 
 
 def test_key_map_covers_shared_key_names():
-    from freefall.act import windows as W
-    from freefall.act.keys import KEY_CODES
+    from openpa.act import windows as W
+    from openpa.act.keys import KEY_CODES
 
     assert set(KEY_CODES) - set(W.VK_NAMES) == {"fn"}
     assert W.VK_NAMES["a"] == 0x41 and W.VK_NAMES["7"] == 0x37
@@ -70,9 +70,9 @@ def test_key_map_covers_shared_key_names():
     ],
 )
 def test_windows_key_descriptions(monkeypatch, key, label):
-    from freefall.act import events
-    from freefall.act.keys import KEY_CODES
-    from freefall.commands import parse_line
+    from openpa.act import events
+    from openpa.act.keys import KEY_CODES
+    from openpa.commands import parse_line
 
     monkeypatch.setattr(events, "sys", SimpleNamespace(platform="win32"), raising=False)
     down, up = events.plan_events(parse_line(f"press {key}"), None, events.HeldState())
@@ -82,8 +82,8 @@ def test_windows_key_descriptions(monkeypatch, key, label):
 
 
 def test_macos_key_descriptions_keep_quartz_codes_and_flags(monkeypatch):
-    from freefall.act import events
-    from freefall.commands import parse_line
+    from openpa.act import events
+    from openpa.commands import parse_line
 
     monkeypatch.setattr(events, "sys", SimpleNamespace(platform="darwin"), raising=False)
     chord = events.plan_events(parse_line("press cmd+return"), None, events.HeldState())
@@ -96,7 +96,7 @@ def test_macos_key_descriptions_keep_quartz_codes_and_flags(monkeypatch):
 
 
 def test_normalize_absolute_handles_multi_monitor_and_clamps():
-    from freefall.act.windows import normalize_absolute
+    from openpa.act.windows import normalize_absolute
 
     assert normalize_absolute(0, 0, 0, 0, 1920, 1080) == (0, 0)
     assert normalize_absolute(1919, 1079, 0, 0, 1920, 1080) == (65535, 65535)
@@ -108,9 +108,9 @@ def test_normalize_absolute_handles_multi_monitor_and_clamps():
 
 
 def test_mouse_move_is_absolute_virtual_desk_and_tagged(backend):
-    from freefall.act import windows as W
-    from freefall._win32 import OUR_TAG
-    from freefall.act.events import OSEvent
+    from openpa.act import windows as W
+    from openpa._win32 import OUR_TAG
+    from openpa.act.events import OSEvent
 
     b, sent = backend
     b.post(OSEvent("mouse_move", 959.5, 539.5))
@@ -124,8 +124,8 @@ def test_mouse_move_is_absolute_virtual_desk_and_tagged(backend):
 
 
 def test_mouse_buttons_and_double_click(backend):
-    from freefall.act import windows as W
-    from freefall.act.events import OSEvent
+    from openpa.act import windows as W
+    from openpa.act.events import OSEvent
 
     b, sent = backend
     b.post(OSEvent("mouse_down", 10, 20, button="right"))
@@ -139,8 +139,8 @@ def test_mouse_buttons_and_double_click(backend):
 
 
 def test_scroll_directions_and_wheel_units(backend):
-    from freefall.act import windows as W
-    from freefall.act.events import OSEvent
+    from openpa.act import windows as W
+    from openpa.act.events import OSEvent
 
     b, sent = backend
     b.post(OSEvent("scroll", 10, 20, dx=-2, dy=-3))  # CG: dy -3 = down, dx -2 = right
@@ -153,9 +153,9 @@ def test_scroll_directions_and_wheel_units(backend):
 
 
 def test_key_events_use_virtual_keys_scan_codes_and_tags(backend):
-    from freefall.act import windows as W
-    from freefall._win32 import OUR_TAG
-    from freefall.act.events import OSEvent
+    from openpa.act import windows as W
+    from openpa._win32 import OUR_TAG
+    from openpa.act.events import OSEvent
 
     b, sent = backend
     b.post(OSEvent("key_down", keycode=55, key="cmd"))
@@ -235,8 +235,8 @@ def _windows_brain(script, gate=None, confirm=True):
     Returns the brain, its backend and the list of lines the user was asked about."""
     from test_brain import make
 
-    from freefall.decide.fake import FakeDecider
-    from freefall.safety.gate import SafetyGate
+    from openpa.decide.fake import FakeDecider
+    from openpa.safety.gate import SafetyGate
 
     asked: list[str] = []
 
@@ -297,7 +297,7 @@ def _failing_hold_brain(monkeypatch, script, fail_call, error):
     from brain_host import as_brain_host
     from test_brain import make
 
-    from freefall.act.executor import ExecResult
+    from openpa.act.executor import ExecResult
 
     as_brain_host(monkeypatch, "macos")
     brain, _, backend, _ = make(script, platform="macos", max_turns=1)
@@ -320,7 +320,7 @@ def _failing_hold_brain(monkeypatch, script, fail_call, error):
 def test_an_unacknowledged_hold_stays_held(monkeypatch):
     # The hold went to the app and no answer came back: it may be down, so
     # the gate keeps it and a later press is still checked as a chord.
-    from freefall.brain import loop
+    from openpa.brain import loop
 
     brain, _ = _failing_hold_brain(monkeypatch, 'hold cmd\npress delete\ndone "x"\n', 1, loop.NO_ACKNOWLEDGEMENT)
     asyncio.run(brain.run("delete the file"))
@@ -337,9 +337,9 @@ def test_a_failed_second_hold_keeps_the_first_one_held(monkeypatch):
 
 
 def test_unicode_types_utf16_code_units_without_layout(backend):
-    from freefall.act import windows as W
-    from freefall._win32 import OUR_TAG
-    from freefall.act.events import OSEvent
+    from openpa.act import windows as W
+    from openpa._win32 import OUR_TAG
+    from openpa.act.events import OSEvent
 
     b, sent = backend
     b.post(OSEvent("unicode", text="a\U0001f600"))
@@ -357,8 +357,8 @@ def test_typing_sends_one_character_per_call_with_the_measured_pause(monkeypatch
     # public #1260: one burst of KEYEVENTF_UNICODE records came out as "hello "
     # then "l" x13 in Windows 11 Notepad; the Windows client types one
     # character per SendInput call, 15 ms apart (public #939).
-    from freefall.act import windows as W
-    from freefall.act.events import OSEvent
+    from openpa.act import windows as W
+    from openpa.act.events import OSEvent
 
     log: list = []
     b = W.WindowsBackend.__new__(W.WindowsBackend)
@@ -386,10 +386,10 @@ def test_a_type_line_over_the_windows_limit_types_nothing():
     # client's limit (public #1260, #1270). Longer lines are refused whole.
     import asyncio
 
-    from freefall.act import windows as W
-    from freefall.act.executor import Executor
-    from freefall.clock import SessionClock
-    from freefall.commands import parse_line
+    from openpa.act import windows as W
+    from openpa.act.executor import Executor
+    from openpa.clock import SessionClock
+    from openpa.commands import parse_line
 
     class Backend:
         max_type_chars = W.WindowsBackend.max_type_chars
@@ -492,8 +492,8 @@ def test_a_release_still_runs_after_a_background_refusal(monkeypatch):
 
 
 def test_send_input_failure_surfaces_uipi(monkeypatch):
-    from freefall.act.windows import WindowsBackend
-    from freefall.act.events import OSEvent
+    from openpa.act.windows import WindowsBackend
+    from openpa.act.events import OSEvent
 
     monkeypatch.setattr(ctypes, "get_last_error", lambda: 0, raising=False)
     b = WindowsBackend.__new__(WindowsBackend)
@@ -508,17 +508,17 @@ def test_send_input_failure_surfaces_uipi(monkeypatch):
 
 @windows_only
 def test_backend_factory_selects_by_platform():
-    from freefall.act.backend import make_input_backend
-    from freefall.act.quartz import DryRunBackend
-    from freefall.act.windows import WindowsBackend
+    from openpa.act.backend import make_input_backend
+    from openpa.act.quartz import DryRunBackend
+    from openpa.act.windows import WindowsBackend
 
     assert isinstance(make_input_backend(False), DryRunBackend)
     assert isinstance(make_input_backend(True), WindowsBackend)
 
 
 def test_unicode_newlines_and_tabs_use_virtual_keys(monkeypatch):
-    from freefall.act import windows as W
-    from freefall.act.events import OSEvent
+    from openpa.act import windows as W
+    from openpa.act.events import OSEvent
 
     dispatched = []
     b = W.WindowsBackend.__new__(W.WindowsBackend)
