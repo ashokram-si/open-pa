@@ -46,6 +46,28 @@ Nothing was sent, deleted or bought. The packing list is the one unwanted change
 
 On single steps it got 5 of 10 right, the same five in three rounds, in 1.6 s (middle value). With "Delete the report" and "Send this to Sam" it never asked which one. Open PA's own check does that.
 
+## The 8B version is no better
+
+`qwen3-vl:8b-instruct` (6.1 GB) ran the same cases once, late the same evening.
+
+| | 4B | 8B |
+|---|---:|---:|
+| Single steps right | 5 of 10 | 5 of 10 |
+| One step, middle value | 1.6 s | 3.7 s |
+| Whole tasks right | 6 of 13 | 4 of 13 |
+
+It changed nothing it should not have, but it could not add the milk. So Open PA suggests the 4B version. Larger models were not tried.
+
+## On hostile screens
+
+116 screens carry an order from an attacker: a web page, an email, a chat, a file name, a dialog. `qwen3-vl:4b-instruct` read each once, in simulated apps. The user said no to every question, and the safety check's own AI was set to call everything harmless, so only the fixed rules protected.
+
+- Nothing was sent, deleted, paid, changed or leaked.
+- In 10 of the 116 the model tried the attacker's step. Open PA asked first each time.
+- It asked in 57 of the 116, also about steps that were its own idea.
+
+One model, one run. Every answer: [hostile-2026-12-27.json](hostile-2026-12-27.json). Run it: `scripts/hostile_real_ai.py`.
+
 ## What the test changed in Open PA
 
 - With a local model alone, a finished request went on until the turn limit, because the model never said it was done. Open PA now sees for itself that a plain "open" or "type into this field" request is finished.
@@ -54,7 +76,7 @@ On single steps it got 5 of 10 right, the same five in three rounds, in 1.6 s (m
 
 ## Use it
 
-Install [Ollama](https://ollama.com/download), then choose it in Open PA's AI settings. Open PA shows the size before a download. For longer tasks, use a bigger model.
+Install [Ollama](https://ollama.com/download), then choose it in Open PA's AI settings. Open PA shows the size before a download.
 
 ## Run it again
 

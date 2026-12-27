@@ -96,3 +96,13 @@ def test_from_a_recording_to_the_undo(engine, monkeypatch, tmp_path):
         if "undo" in r:
             assert r["undo"] != "missed" and r["undone"], r
     assert sum("undo" in r for r in done) >= 4
+
+
+def test_only_this_macs_own_speech_process_counts():
+    own = (
+        "/System/Library/Frameworks/Speech.framework/Versions/A/XPCServices/localspeechrecognition.xpc/Contents/MacOS/"
+    )
+    phone = "/private/var/run/com.apple.security.cryptexd/mnt/x/Library/Developer/CoreSimulator/Profiles/Runtimes/y/"
+    assert offline_voice.is_apples_speech(own + "localspeechrecognition")
+    assert not offline_voice.is_apples_speech(phone + "localspeechrecognition")
+    assert not offline_voice.is_apples_speech("/System/Library/PrivateFrameworks/CoreSpeech.framework/corespeechd")

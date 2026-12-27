@@ -246,7 +246,7 @@ def test_installed_models_without_the_cloud_ones(ai, tmp_path):
 
 @pytest.mark.parametrize(
     "ram, name",
-    [(0, None), (4, None), (8, "2b"), (12, "4b"), (16, "8b"), (32, "8b"), (64, "30b-a3b")],
+    [(0, None), (4, None), (8, "2b"), (12, "4b"), (16, "4b"), (32, "4b"), (64, "30b-a3b")],
 )
 def test_a_model_that_fits_this_computer(ram, name):
     model, ready = ollama.suggest([], ram)
@@ -276,22 +276,22 @@ async def pulled(cfg, name, agreed):
 
 def test_a_download_needs_the_agreed_size_and_a_suggested_model(ai, tmp_path):
     cfg = ai.config(tmp_path)
-    for name, agreed in [("qwen3-vl:8b-instruct", None), ("qwen3-vl:8b-instruct", 3.3), ("other:70b", 99)]:
+    for name, agreed in [("qwen3-vl:4b-instruct", None), ("qwen3-vl:4b-instruct", 1.9), ("other:70b", 99)]:
         with pytest.raises(OllamaError):
             run(pulled(cfg, name, agreed))
     assert ai.asked == []
     ai.script = [PULL]
-    assert run(pulled(cfg, "qwen3-vl:8b-instruct", 6.2)) == [
+    assert run(pulled(cfg, "qwen3-vl:4b-instruct", 3.3)) == [
         ("pulling manifest", None), ("pulling abc", 0.25), ("success", None),
     ]  # fmt: skip
-    assert ai.posts[0][2] == {"model": "qwen3-vl:8b-instruct"}
+    assert ai.posts[0][2] == {"model": "qwen3-vl:4b-instruct"}
 
 
 @pytest.mark.parametrize("answer", [PULL[:2], [{"error": "no space left"}], (500, {"error": "boom"})])
 def test_a_download_that_stops_says_so(answer, ai, tmp_path):
     ai.script = [answer]
     with pytest.raises(OllamaError, match="ended early|could not download"):
-        run(pulled(ai.config(tmp_path), "qwen3-vl:8b-instruct", 6.2))
+        run(pulled(ai.config(tmp_path), "qwen3-vl:4b-instruct", 3.3))
 
 
 def test_the_size_warning_names_the_size_and_a_small_computer():
@@ -315,3 +315,9 @@ def test_a_key_that_cannot_be_checked_is_saved_not_checked(ai, tmp_path, monkeyp
     cfg = ai.config(tmp_path)
     c = run(key_check.check("vercel", cfg, route_settings.open_settings(cfg)))
     assert c.status == "unknown" and c.message.startswith("Saved, not checked: ") and ai.asked == []
+
+
+def test_a_model_we_tested_comes_before_a_larger_one():
+    small, large = LocalModel("qwen3-vl:4b-instruct", 3.3, True), LocalModel("qwen3-vl:8b-instruct", 6.1, True)
+    assert ollama.suggest([large, small], 24) == (small, True)
+    assert ollama.suggest([large], 24) == (large, True)

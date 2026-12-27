@@ -35,11 +35,11 @@ class LocalModel:
     vision: bool
 
 
-# Vision models we suggest, largest first, with their download size in GB
+# Vision models we suggest, largest first, with their download size in GB. No 8B:
+# it was slower than the 4B and no better (benchmarks/models/LOCAL-MODELS.md).
 # (ollama.com/library/qwen3-vl/tags, checked 2026-12-27).
 SUGGESTED = (
     LocalModel("qwen3-vl:30b-a3b-instruct", 20.0, True),
-    LocalModel("qwen3-vl:8b-instruct", 6.2, True),
     LocalModel("qwen3-vl:4b-instruct", 3.3, True),
     LocalModel("qwen3-vl:2b-instruct", 1.9, True),
 )
@@ -97,10 +97,12 @@ def fits(model: LocalModel, ram_gb: float) -> bool:
 
 def suggest(have: list[LocalModel], ram_gb: float) -> tuple[LocalModel | None, bool]:
     """(model, is it installed): the largest installed vision model that fits,
-    else the largest suggested one that fits, else None."""
+    one we suggest before any other, else the largest suggested one that fits,
+    else None."""
     ready = [m for m in have if m.vision and fits(m, ram_gb)]
     if ready:
-        return max(ready, key=lambda m: m.size_gb), True
+        ours = {m.name for m in SUGGESTED}
+        return max(ready, key=lambda m: (m.name in ours, m.size_gb)), True
     return next((m for m in SUGGESTED if fits(m, ram_gb)), None), False
 
 
