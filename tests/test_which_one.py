@@ -86,6 +86,9 @@ def test_a_yes_for_one_person_is_none_for_another(monkeypatch, tmp_path):
                 a.els = [{**e, "value": "eve@example.com"} if e["title"] == "To:" else e for e in a.els]
                 await a.list()  # the picture is as it was
                 await a.answer(c)
+                await asyncio.sleep(0.2)
+                assert not a.lines()
+                await a.look()  # the next picture, for the new plan
                 return True
             await a.answer(c, False)
             return True
