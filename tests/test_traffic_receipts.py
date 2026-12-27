@@ -352,7 +352,13 @@ def test_a_stopped_task_says_what_it_sent(monkeypatch, tmp_path, net):
         await a.s.stop()
         receipt = (await shown)["receipt"]
         assert receipt["outcome"] == "stopped"
-        check(net, receipt)
+        # A request is counted just before it goes out, so a stop at that moment
+        # may leave one too many (OPA-sec-53). Never one too few.
+        sent = [r for r in net.requests if r.method == "POST"]
+        named = {k for k, v in NAMES.items() if v.lower() in receipt["provider"].lower()}
+        assert named >= {net.company(r) for r in sent} and not receipt["local"]
+        assert len(sent) <= receipt["sent"]["requests"] <= len(sent) + 1
+        assert sum(r.images for r in sent) <= receipt["sent"]["screenshots"]
 
     go(monkeypatch, tmp_path, net, body)
 

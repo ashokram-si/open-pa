@@ -6,7 +6,7 @@ Open PA has no server, no account and no usage statistics. The app and the brain
 
 ## During a task
 
-Each receipt names these and counts what they got.
+Each receipt names these and counts what they got. If you stop a task just as a request goes out, the receipt may count one that never left. It never counts too few.
 
 | Address | What for | Who starts it |
 |---|---|---|
