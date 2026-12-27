@@ -27,6 +27,8 @@ def _leave_the_real_trash_clean():
 
         for left in (Path(pwd.getpwuid(os.getuid()).pw_dir) / ".Trash").glob(f"*{TAG}*"):
             shutil.rmtree(left) if left.is_dir() else left.unlink()
+
+
 desktop = pytest.mark.skipif(sys.platform not in ("darwin", "win32"), reason="needs a Trash")
 
 
