@@ -63,7 +63,7 @@ async def app_session(hub, tmp, name):
         await send(ws, "session.create", mode="dry-run", modes=["dry-run"], **owner_fields())
         await until(ws, "session.created", brain=f"openpa/{__version__}")
         (s,) = set(hub.sessions) - before
-        s.tool.allowed.add("no name given")  # the user let the program in (test_claude_tool.py)
+        s.tool.allowed.add(("no name given", ""))  # the user let the program in (test_claude_tool.py)
         yield ws, s
     for _ in range(100):  # the brain drops the session when the socket closes
         if s not in hub.sessions:
