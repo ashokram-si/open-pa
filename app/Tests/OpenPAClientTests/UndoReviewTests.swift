@@ -3,7 +3,8 @@ import Testing
 @testable import OpenPAClient
 @testable import OpenPACore
 
-/// Attacks on undo from the second review: another window with the same text.
+/// Attacks on undo from the second review: another window with the same text,
+/// and a selection the user makes between the look and the typing.
 @Suite(.serialized) @MainActor struct UndoReviewTests {
     /// Two windows with one title and the same field, as two new mails have.
     func twins() -> (FakeMac, [FakeControl], UndoDesk<FakeControl>, (Int) -> Void) {
@@ -80,5 +81,17 @@ import Testing
             #expect(await undo(desk, step.0, step.1).outcome == "undone")
             #expect(f[0].value == "")
         }
+    }
+
+    @Test func aSelectionMadeMeanwhileIsNotTypedOver() async throws {
+        let d = try await UndoFormattedTextTests.Desk(UndoFormattedTextTests.letter(), caret: 6)
+        defer { d.window.close() }
+        let typing = Command.type(text: "new ")
+        #expect(await d.prepare("1", typing).restorable)
+        #expect(d.undo.changed(id: "1", command: typing, element: nil, point: nil) == nil)
+        d.view.setSelectedRange(NSRange(location: 0, length: 10))  // bold words that could not come back
+        #expect(d.undo.changed(id: "1", command: typing, element: nil, point: nil) != nil)
+        d.view.setSelectedRange(NSRange(location: 2, length: 0))
+        #expect(d.undo.changed(id: "1", command: typing, element: nil, point: nil) != nil)
     }
 }
