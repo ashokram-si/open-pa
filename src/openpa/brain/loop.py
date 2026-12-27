@@ -263,6 +263,11 @@ START_KEPT_OPEN_FEEDBACK = (
     "Type the search text next; it goes to the Start search."
 )
 # Told after an app opened in Background mode (the client said `open: app`).
+GROUND_TYPED_WORDS = 15  # a typed task longer than this is not about the thing under the pointer
+DRIVE_OPENED = (
+    "{line} ran, so {app} should be in front now. Do not open it again: write done if opening it was the whole task, "
+    "else go on with the next step."
+)
 BACKGROUND_OPENED = (
     "{line} ran. In Background mode the app opens but stays behind the window in front, so the screenshot "
     "may still show another app in front: that is expected. Keys and typing now go to it. Do not open it "
@@ -1052,6 +1057,7 @@ class Brain:
         # when this changes while it types (Executor.user_event_count).
         self.takeovers = 0
         self.task_from_partial = False
+        self.typed_task = False  # the task came from a text box, not from speech
         self._done_summary: str | None = None
         self._last_dispatch_t: float | None = None
         self._last_dispatch_client_t: float | None = None  # the client's own clock (ack `at`)
@@ -1373,7 +1379,11 @@ class Brain:
 
     # --------------------------------------------------------------- grounding
     async def ground_target(self, utterance: str, frame: Frame) -> None:
-        """Resolve 'this/that' to an AX element near the cursor via `target`."""
+        """Resolve 'this/that' to an AX element near the cursor via `target`.
+        Not for a long typed task: "fill this application" with a resume after
+        it means the page, not the button that happens to be under the pointer."""
+        if self.typed_task and not self.transcript and len(utterance.split()) > GROUND_TYPED_WORDS:
+            return
         if not DEICTIC.search(utterance) or not self.ax_chain or not self.cursor or frame.display is None:
             return
         try:
@@ -2986,6 +2996,10 @@ class Brain:
                 # model opened the app again and again ("switch to safari"
                 # repeated for 23 s, public benchmark).
                 self.feedback.append(BACKGROUND_OPENED.format(line=cmd.as_written))
+            elif self._opened and not self.cfg.background and res.opened_kind in (None, "app"):
+                # Its caret or clock moves after each open, which counts as a
+                # change: only the model can end the repetition.
+                self.feedback.append(DRIVE_OPENED.format(line=cmd.as_written, app=self._opened))
         if res.error:
             timing.extra["error"] = res.error
             self._not_run(cmd)
@@ -3280,6 +3294,9 @@ class Brain:
             ):
                 t.feedback_t = request_t
         if self.extra_images:
+            # An area looked at twice (A, B, A) is one picture, at its last place.
+            last = {(f.label, f.t, f.jpeg): i for i, f in enumerate(self.extra_images)}
+            self.extra_images = [self.extra_images[i] for i in sorted(last.values())]
             # The number of full screenshots is only known on this turn.
             zooms = ". ".join(
                 f"Image {i} shows {crop.label}" for i, crop in enumerate(self.extra_images, len(frames) + 1)
@@ -3299,7 +3316,7 @@ class Brain:
             confirmed=self._planner_history(),
             confirmed_names=self._names_in_history(),
             feedback=self.feedback,
-            tasks_summary=self.tasks.summary(),
+            tasks_summary=self.tasks.summary(current=getattr(self, "task", "") or ""),
             notes=self.tasks.notes(a.id) if a and a.status != "done" else [],  # notes(None) includes every task
             transcript=self.transcript,
             cursor_px=cursor_px,
@@ -3409,7 +3426,8 @@ class Brain:
         # A rejected line stops the rest of its reply: the lines after it were
         # written on the assumption that it ran (`type #7 "..."` refused, then
         # `press return` submits what the field already held). They are
-        # skipped like lines after `done`; the turn goes on.
+        # skipped like lines after `done`; the turn goes on. A release still
+        # runs, so a key held before the rejected line is not left down.
         rejected = False
         skipped: list[str] = []
 
@@ -3423,7 +3441,7 @@ class Brain:
                     self.print(f"ignored after done: {p.raw}")
                     self._log("after_done", turn=turn, raw=p.raw)
                     continue
-                if rejected:
+                if rejected and not (isinstance(p, Command) and self._lets_go(p)):
                     self.print(f"skipped after a rejected line: {p.raw}")
                     self._log("after_rejected", turn=turn, raw=p.raw)
                     skipped.append(p.raw)
@@ -4811,9 +4829,7 @@ class Brain:
 
         Returns the result to end the run with, or None to go on."""
         await self._let_go_before_exit("interrupted")
-        released = self.executor.release_all()
-        if released:
-            self.print(f"released held input: {' '.join(e.describe() for e in released)}")
+        self._release_held_input()
         # Read only after letting go of a held button: a key pressed while it
         # went back and let go is a takeover too, and is cleared below.
         reasons = self._interrupted_reasons()
@@ -4864,10 +4880,16 @@ class Brain:
                     w.cancel()
                 self._watchers = []
                 await self._let_go_bounded("run ended with an error or a cancel")
-                released = self.executor.release_all()
-                if released:
-                    self.print(f"released held input: {' '.join(e.describe() for e in released)}")
+                self._release_held_input()
                 raise
+
+    def _release_held_input(self) -> None:
+        released = self.executor.release_all()
+        if released:
+            self.print(f"released held input: {' '.join(e.describe() for e in released)}")
+        if errors := getattr(self.executor, "release_errors", None):
+            self.print(f"could not release held input: {'; '.join(errors)}")
+            self._log("release_failed", errors=list(errors))
 
     def acting(self):
         """The acting lock when this brain posts real input (not Dry-run or
@@ -5076,6 +5098,7 @@ class Brain:
                     turn -= 1  # the same turn again
                     continue
                 result.status, result.error = "error", error_text(exc)
+                result.commands += self._turn_commands  # those that ran before it failed
                 if self._model_failed and (step := next_step(exc)):
                     tried = " after one retry" if blip_retried else ""
                     result.error = f"{step} (the model call failed{tried}: {error_text(exc, limit=200)})"
@@ -5235,9 +5258,7 @@ class Brain:
         await asyncio.gather(*self._watchers, return_exceptions=True)
         self._watchers = []
         await self._let_go_before_exit(f"run ended: {result.status}")
-        released = self.executor.release_all()
-        if released:
-            self.print(f"released held input: {' '.join(e.describe() for e in released)}")
+        self._release_held_input()
         result.timings = self.timings
         for t in self.timings:
             self._log("timing", **t.to_dict())
