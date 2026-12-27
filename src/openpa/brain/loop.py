@@ -87,6 +87,8 @@ from ..safety.gate import (
     pastes,
     presses_focus,
     prompt_label,
+    search_or_address_field,
+    submits_one_line,
     text_field,
     text_input,
     typed_key,
@@ -1006,6 +1008,7 @@ class Brain:
         # Return and Space floors never read it.
         self._edit_focus: list[dict] | None = None
         self._client_stale = False  # a line planned this turn moves focus: the client's report is old
+        self._bar_return: Command | None = None  # a Return planned after the focus report that follows typing
         self._planned_held: set[str] = set()  # keys held once the planned lines have run
         # Bundle id of the app in front when the turn began, until a planned
         # line may bring another forward (`_plan`); None = unknown.
@@ -1746,6 +1749,41 @@ class Brain:
     async def await_focus(self) -> None:
         """Wait briefly for a focus report that is due (SessionBrain)."""
         return None
+
+    async def await_typed_focus(self) -> None:
+        """Wait for the focus report that follows typing (SessionBrain)."""
+        await self.await_focus()
+
+    def _bar_takes(self, cmd: Command) -> bool:
+        """One plain line is about to be typed into a search field or an
+        address bar that the client reports as focused right now: the Return
+        after it is checked on the report that follows the typing
+        (_settle_bar_return) instead of on none (freefall 2048)."""
+        return (
+            cmd.verb == "type"
+            and not self._client_stale
+            and not self._planned_held
+            and submits_one_line(cmd.args["text"] + "\n")
+            and self._bar_focused()
+        )
+
+    def _bar_focused(self) -> bool:
+        f = self.client_focus()
+        return f is not None and search_or_address_field(f) and not f.get("dialog")
+
+    async def _settle_bar_return(self, cmd: Command) -> None:
+        """Before a Return right after typing into a search field or address
+        bar: wait for the client's report from after the typing. The gate then
+        reads that report, never the one from before. No report, another
+        element, or a typed line that would run code: focus stays unknown and
+        the Return asks, as before."""
+        if self._bar_return is not cmd:
+            return
+        self._bar_return = None
+        await self.await_typed_focus()
+        line = self.gate.typed_line
+        if not self.gate.typed_overflow and submits_one_line(line + "\n") and self._bar_focused():
+            self._client_stale = False
 
     def needs_focus(self, cmd: Command) -> bool:
         """The gate reads keyboard focus for this line (_plan's focus
@@ -2738,6 +2776,7 @@ class Brain:
         self._showed = True
         if cmd.verb == "inspect":
             self._inspected = True
+        await self._settle_bar_return(cmd)
         # Focus as planned when this line streamed in, not after the lines
         # planned since (a later click may already have moved it).
         focused = self._focus_at.pop(id(cmd), None)
@@ -3493,10 +3532,12 @@ class Brain:
         # skipped like lines after `done`; the turn goes on. A release still
         # runs, so a key held before the rejected line is not left down.
         rejected = False
+        bar_typed = False  # the line before this one typed into a search field or address bar
+        self._bar_return = None
         skipped: list[str] = []
 
         def handle(parsed: list, now: float, ls: float | None) -> None:
-            nonlocal n_cmds, done_queued, rejected, unfinished, deferred
+            nonlocal n_cmds, done_queued, rejected, unfinished, deferred, bar_typed
             pt = getattr(self.provider, "timing", None)
             headers_t = _mono_to_session(self.clock, getattr(pt, "headers_at", None))
             for p in parsed:
@@ -3531,6 +3572,10 @@ class Brain:
                 )
                 self.print(f"cmd {turn}.{n_cmds}  {p.raw}")
                 context = f"Task: {self.task}\nRecent: {'; '.join(self.confirmed[-4:])}"
+                if bar_typed and not deferred and p.verb == "press" and list(p.args["keys"]) == ["return"]:
+                    self._bar_return = p
+                    deferred = True  # planned in the dispatcher, once the typing has run
+                bar_typed = not deferred and self._bar_takes(p)
                 if deferred or (not self._client_stale and self.needs_focus(p) and self.focus_due()):
                     # A focus report for the last line that ran is on its way:
                     # the dispatcher waits for it briefly (await_focus), then
