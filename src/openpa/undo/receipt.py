@@ -105,22 +105,27 @@ class Receipt:
 
 
 def _name(path: Any) -> str:
-    return Path(str(path)).name
+    # A name that looked like a secret is not in the journal.
+    return Path(str(path)).name if path else "(hidden name)"
+
+
+def _folder(path: Any) -> str:
+    return _name(Path(str(path)).parent) if path else "(hidden name)"
 
 
 def describe(a: Action) -> str:
     d = a.data
+    src, dst = d.get("src"), d.get("dst")
     if a.kind == "file.mkdir":
-        return f"Created the folder {_name(d['dst'])}"
+        return f"Created the folder {_name(dst)}"
     if a.kind == "file.move":
-        src, dst = Path(d["src"]), Path(d["dst"])
-        if src.parent == dst.parent:
-            return f"Renamed {src.name} to {dst.name}"
-        return f"Moved {src.name} to {dst.parent.name}"
+        if src and dst and Path(src).parent == Path(dst).parent:
+            return f"Renamed {_name(src)} to {_name(dst)}"
+        return f"Moved {_name(src)} to {_folder(dst)}"
     if a.kind == "file.copy":
-        return f"Copied {_name(d['src'])} to {_name(Path(d['dst']).parent)}"
+        return f"Copied {_name(src)} to {_folder(dst)}"
     if a.kind == "file.trash":
-        return f"Moved {_name(d['src'])} to the Trash"
+        return f"Moved {_name(src)} to the Trash"
     where = d.get("label") or d.get("role") or "the screen"
     app = f" in {d['app']}" if d.get("app") else ""
     if a.kind == "ui.type":
