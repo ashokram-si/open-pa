@@ -706,7 +706,7 @@ impl Bridge {
             reason: if answer.is_some() { "answered" } else { "timeout" },
         });
         self.emit_overlay();
-        answer.map(|yes| if yes { "\n".to_string() } else { "n\n".to_string() })
+        answer.map(|yes| if yes { "y\n".to_string() } else { "n\n".to_string() })
     }
 
     fn name_voice_task(&self, id: u64, title: &str) {
@@ -899,6 +899,26 @@ mod tests {
         assert_eq!(b.undo("demo").unwrap_err().code, "restarting");
         b.release();
         assert!(b.ask("hello", "dry-run", None).is_ok());
+    }
+
+    /// The card's buttons, through the gate that reads their answer.
+    #[test]
+    fn the_cards_yes_is_a_yes_and_its_no_is_a_no() {
+        for yes in [true, false] {
+            let (b, _) = bridge("ws://127.0.0.1:1/v1/session");
+            let click = b.clone();
+            let clicker = std::thread::spawn(move || {
+                while !click.shared.lock().unwrap().overlay.confirm.is_some() {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                click.answer_confirm(CONSENT_ID, yes, By::Click);
+            });
+            let ask = Box::new(move |q: &str, idle: &mut dyn FnMut()| b.ask_consent(q, false, idle));
+            let mut gate = consent::Gate::new(None, false, ask);
+            let sent = gate.check(&["Google".to_string()], &mut |_| {}, &mut || {});
+            assert_eq!(sent.is_ok(), yes, "{sent:?}");
+            clicker.join().unwrap();
+        }
     }
 
     fn wait_not_running(b: &Bridge, id: u64) -> TaskInfo {

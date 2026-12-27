@@ -1092,9 +1092,9 @@ mod tests {
         assert!(asked.borrow()[0].contains("to Anthropic"), "{:?}", asked.borrow());
         assert!(!path.exists());
 
-        // Enter: the frame and the request go out, and the yes is kept.
+        // y: the frame and the request go out, and the yes is kept.
         let (url, brain) = stub_brain(anthropic_brain());
-        let (hooks, _) = real_hooks(&path, &[Some("\n")]);
+        let (hooks, _) = real_hooks(&path, &[Some("y\n")]);
         let mut out = Vec::new();
         run_with_output("test", &args(&url), fakes::backends(None).0, hooks, |l| out.push(l)).unwrap();
         let got = brain.join().unwrap();
@@ -1104,7 +1104,7 @@ mod tests {
         // The same recipients on the next run: only about the brain, which
         // this run did not start.
         let (url, brain) = stub_brain(anthropic_brain());
-        let (hooks, asked) = real_hooks(&path, &[Some("\n")]);
+        let (hooks, asked) = real_hooks(&path, &[Some("y\n")]);
         run_with_output("test", &args(&url), fakes::backends(None).0, hooks, |_| {}).unwrap();
         assert!(brain.join().unwrap().frames >= 1);
         assert_eq!(asked.borrow().len(), 1);
@@ -1234,7 +1234,7 @@ mod tests {
         assert_eq!(err, crate::session::NOT_OURS);
         assert_eq!(brain.join().unwrap().kinds, [crate::protocol::ev::SESSION_CREATE]);
         // After the yes it works as before.
-        let (asked, got, posted, _) = run(Some("\n"), false);
+        let (asked, got, posted, _) = run(Some("y\n"), false);
         assert_eq!(asked.len(), 1);
         assert!(got.frames >= 1 && posted >= 1, "{} frames, {posted} posted", got.frames);
     }
@@ -1357,7 +1357,7 @@ mod tests {
                     idle();
                     std::thread::sleep(Duration::from_millis(5));
                 }
-                Some("\n".into())
+                Some("y\n".into())
             }),
         );
         let hooks = RunHooks {
@@ -1513,7 +1513,7 @@ mod tests {
                 false,
                 Box::new(move |_q: &str, _idle: &mut dyn FnMut()| {
                     asked.borrow_mut().push("QUESTION".into());
-                    Some("\n".into())
+                    Some("y\n".into())
                 }),
             );
             let hooks = RunHooks {
