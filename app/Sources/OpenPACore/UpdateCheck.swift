@@ -226,38 +226,26 @@ public enum UpdateCheck {
             p.standardOutput = out
             p.standardError = err
             p.standardInput = FileHandle.nullDevice
-            var collected = Data()
-            let lock = NSLock()
-            out.fileHandleForReading.readabilityHandler = { h in
-                let d = PipeRead.available(h)  // never availableData: it raises on EAGAIN (#591)
-                lock.lock(); collected.append(d); lock.unlock()
-            }
-            var pending = ""
-            func lines(_ d: Data, flush: Bool) {
-                lock.lock()
-                pending += String(decoding: d, as: UTF8.self)
-                if flush { pending += "\n" }
-                var found: [(Int64, Int64)] = []
-                while let nl = pending.firstIndex(of: "\n") {
-                    let line = String(pending[..<nl])
-                    pending = String(pending[pending.index(after: nl)...])
-                    if let pr = UpdateCheck.progress(line) { found.append((pr.done, pr.total)) }
+            var collected = Data(), pending = Data()
+            func lines(flush: Bool) {
+                if flush { pending.append(10) }
+                while let nl = pending.firstIndex(of: 10) {
+                    let line = String(decoding: pending[..<nl], as: UTF8.self)
+                    pending.removeSubrange(...nl)
+                    if let pr = UpdateCheck.progress(line) { progress(pr.done, pr.total) }
                 }
-                lock.unlock()
-                for (d, t) in found { progress(d, t) }
             }
-            err.fileHandleForReading.readabilityHandler = { h in lines(PipeRead.available(h), flush: false) }
             do { try p.run() } catch { return nil }
-            let deadline = Date().addingTimeInterval(timeout)
-            while p.isRunning && Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
-            if p.isRunning { p.terminate(); p.waitUntilExit(); return nil }
-            p.waitUntilExit()
-            out.fileHandleForReading.readabilityHandler = nil
-            err.fileHandleForReading.readabilityHandler = nil
-            let rest = out.fileHandleForReading.readDataToEndOfFile()
-            lines(err.fileHandleForReading.readDataToEndOfFile(), flush: true)
-            lock.lock(); defer { lock.unlock() }
-            return collected + rest
+            let over = ToolRun.follow(p, [out, err], until: Date().addingTimeInterval(timeout)) { which, d in
+                if which == 0 { collected.append(d) } else { pending.append(d); lines(flush: false) }
+            }
+            guard over else {
+                p.terminate()
+                if !ToolRun.ends(p, within: 3) { kill(p.processIdentifier, SIGKILL) }
+                return nil
+            }
+            lines(flush: true)
+            return collected
         }
 
         public func check(current: String, timeout: TimeInterval = 60) -> Outcome {

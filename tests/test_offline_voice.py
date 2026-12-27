@@ -36,6 +36,15 @@ def test_the_block_refuses_what_must_fail():
     assert done.returncode == 0 and done.stdout.strip() == "blocked", done.stderr
 
 
+def test_a_speech_process_that_is_still_starting_is_asked_again():
+    answers = iter([0, 0, 1])
+    assert offline_voice.settled(lambda: next(answers)) == 1
+
+
+def test_a_speech_process_that_stays_open_is_still_reported():
+    assert offline_voice.settled(lambda: 0, limit=0.1) == 0
+
+
 @pytest.mark.parametrize("rules", ["(version 1)(allow default)", LEAKY])
 def test_the_proof_notices_a_missing_block(rules):
     done = prove(rules)

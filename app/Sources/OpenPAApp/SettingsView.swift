@@ -109,6 +109,7 @@ struct SettingsView: View {
                 .pickerStyle(.segmented)
             }
             startupSection
+            AwayNoticeSection(away: state.away)
             safetySection
             brainSection
             Section(header: FormHeader("Setup")) {
