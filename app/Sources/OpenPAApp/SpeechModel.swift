@@ -147,7 +147,7 @@ struct SpeechRecognitionSection: View {
                         .font(T.callout).foregroundStyle(P.ink2)
                 }
                 if let error = models.statusError {
-                    Text(error).font(T.callout).foregroundStyle(.red)
+                    Text(error).font(T.callout).foregroundStyle(P.cutaway)
                     Button("Retry model check") { models.refresh() }
                 }
                 ForEach(LocalSpeechModel.all) { row($0) }
@@ -185,8 +185,8 @@ struct SpeechRecognitionSection: View {
                 }
             }
             Text(m.note).font(T.callout).foregroundStyle(P.ink2)
-            if case .failed(let why) = models.state(m.id) { Text(why).font(T.callout).foregroundStyle(.red) }
-            if let why = models.removalErrors[m.id] { Text(why).font(T.callout).foregroundStyle(.red) }
+            if case .failed(let why) = models.state(m.id) { Text(why).font(T.callout).foregroundStyle(P.cutaway) }
+            if let why = models.removalErrors[m.id] { Text(why).font(T.callout).foregroundStyle(P.cutaway) }
         }
     }
 

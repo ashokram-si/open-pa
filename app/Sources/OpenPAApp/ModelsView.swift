@@ -236,9 +236,9 @@ struct AITag: View {
     let text: String
     var strong = false
     var body: some View {
-        Text(text).font(T.caption).foregroundStyle(strong ? .white : P.ink)
+        Text(text).font(T.caption).foregroundStyle(strong ? P.onCanopy : P.ink)
             .padding(.horizontal, 6).padding(.vertical, 1)
-            .background(Capsule().fill(strong ? P.canopyDeep : P.surfaceSunken))
+            .background(Capsule().fill(strong ? P.canopyFill : P.surfaceSunken))
     }
 }
 
@@ -247,7 +247,7 @@ struct AISwitch: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
         Button { configuration.isOn.toggle() } label: {
             ZStack(alignment: configuration.isOn ? .trailing : .leading) {
-                Capsule().fill(configuration.isOn ? P.canopy : P.ink.opacity(0.18)).frame(width: 32, height: 19)
+                Capsule().fill(configuration.isOn ? P.canopyFill : P.ink.opacity(0.18)).frame(width: 32, height: 19)
                 Circle().fill(.white).shadow(color: .black.opacity(0.2), radius: 1, y: 0.5).frame(width: 17, height: 17).padding(1)
             }
         }

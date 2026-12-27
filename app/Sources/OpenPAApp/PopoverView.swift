@@ -169,10 +169,10 @@ struct PopoverView: View {
         HStack(spacing: 8) {
             Button { state.listening ? state.stopListening() : state.startListening() } label: {
                 ZStack {
-                    Circle().fill(state.listening ? P.canopy : Color.clear)
+                    Circle().fill(state.listening ? P.canopyFill : Color.clear)
                     Circle().stroke(state.listening ? Color.clear : P.canopy, lineWidth: 1.2)
                     Image(systemName: "mic.fill").font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(state.listening ? .white : P.canopy)
+                        .foregroundStyle(state.listening ? P.onCanopy : P.canopy)
                 }
                 .frame(width: 28, height: 28)
             }

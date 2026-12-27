@@ -10,7 +10,7 @@ struct SettingsView: View {
         var icon: (String, Color) {
             switch self {
             case .general: return ("gearshape.fill", .gray)
-            case .voice: return ("mic.fill", P.canopy)
+            case .voice: return ("mic.fill", P.canopyFill)
             case .models: return ("cpu", P.sky)
             case .safety: return ("shield.fill", P.hold)
             case .shortcuts: return ("command", .gray)
@@ -62,7 +62,7 @@ struct SettingsView: View {
                     .padding(.horizontal, 20).padding(.top, 14)
             }
         }
-        .tint(P.canopy)
+        .tint(P.canopyFill)
         .frame(width: 700, height: 520)
     }
 
@@ -513,7 +513,7 @@ struct SettingsView: View {
                 }
             }
             .disabled(appNotes.working || noteApp.isEmpty || noteText.trimmingCharacters(in: .whitespaces).isEmpty)
-            if let why = appNotes.error { Text(why).font(T.callout).foregroundStyle(.red) }
+            if let why = appNotes.error { Text(why).font(T.callout).foregroundStyle(P.cutaway) }
         }
         .confirmationDialog(
             "Remove all notes for \(removeNotesApp ?? "this app")?",
