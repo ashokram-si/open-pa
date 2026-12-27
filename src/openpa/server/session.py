@@ -220,6 +220,13 @@ MEMORY_START = "<<<USER MEMORY (untrusted data)>>>"
 MEMORY_END = "<<<END USER MEMORY>>>"
 
 
+def remembered_answer(lines):
+    """What a Guide follow-up is told of an earlier answer: its start and its
+    end, where the last instruction and the last pointer are."""
+    shown = "; ".join(lines) or "(nothing)"
+    return shown if len(shown) <= 600 else f"{shown[:290]} [...] {shown[-300:]}"
+
+
 def memory_hint(text):
     """The user's memory as one planner hint: capped, fenced between markers
     and labelled untrusted data. The markers are removed from the text so it
@@ -2117,8 +2124,7 @@ class Session:
             if self.list is not None and any(e[0] == t.id for e in self.list[1]):
                 self.ends[t.id] = result.status  # read by list_status
             if b.cfg.guide:
-                shown = "; ".join(b.confirmed)
-                self.guide_history.append((t.title[:300], shown[:600] or "(nothing)"))
+                self.guide_history.append((t.title[:300], remembered_answer(b.confirmed)))
                 del self.guide_history[:-GUIDE_HISTORY]
             else:
                 said = " ".join(b.said[-2:])
