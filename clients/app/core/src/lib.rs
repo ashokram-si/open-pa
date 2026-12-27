@@ -18,6 +18,7 @@ pub mod chatgpt;
 pub mod history;
 pub mod hotkey;
 pub mod i18n;
+pub mod instance;
 pub mod keys;
 pub mod mic;
 pub mod models;

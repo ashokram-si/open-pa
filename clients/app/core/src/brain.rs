@@ -104,6 +104,9 @@ pub struct StartedBrain {
     child: Child,
     output: Arc<Mutex<Vec<String>>>,
     readers: Vec<JoinHandle<()>>,
+    /// Ends what the brain started as well, also when this program crashes.
+    #[cfg(windows)]
+    _job: Option<openpa_windows::win::job::Job>,
 }
 
 impl StartedBrain {
@@ -123,7 +126,19 @@ impl StartedBrain {
         if let Some(err) = child.stderr.take() {
             readers.push(read_lines(err, output.clone()));
         }
-        let mut brain = StartedBrain { child, output, readers };
+        // Without the job the brain still ends when its stdin closes; only
+        // what it started could stay.
+        #[cfg(windows)]
+        let job = openpa_windows::win::job::Job::around(&child)
+            .map_err(|e| eprintln!("brain: {e}"))
+            .ok();
+        let mut brain = StartedBrain {
+            child,
+            output,
+            readers,
+            #[cfg(windows)]
+            _job: job,
+        };
         let start = Instant::now();
         loop {
             if let Ok(Some(status)) = brain.child.try_wait() {
@@ -179,6 +194,8 @@ impl StartedBrain {
     fn stop_within(&mut self, wait: Duration) -> Option<String> {
         drop(self.child.stdin.take());
         let _ = self.child.kill();
+        #[cfg(windows)]
+        drop(self._job.take()); // ends the rest, which could hold the output open
         let deadline = Instant::now() + wait;
         while let Ok(None) = self.child.try_wait() {
             if Instant::now() >= deadline {

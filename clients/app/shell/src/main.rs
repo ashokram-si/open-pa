@@ -24,6 +24,7 @@ use openpa_app_core::bridge::{AppError, Bridge, BridgeConfig, EventSink, MODES, 
 use openpa_app_core::history::History;
 use openpa_app_core::hotkey::HotkeySupport;
 use openpa_app_core::i18n::{self, Lang};
+use openpa_app_core::instance;
 use openpa_app_core::keys::KeyStore;
 use openpa_app_core::mic;
 use openpa_app_core::onboarding::Flow;
@@ -430,6 +431,11 @@ fn quit(app: &AppHandle) {
 
 fn main() {
     let fake = std::env::args().any(|a| a == "--fake");
+    // One app per user session: a second start shows the first one's window.
+    let running = match instance::first(fake) {
+        instance::Start::First(held) => held,
+        instance::Start::Second => return,
+    };
     let lang = Lang::from_env(&|k| std::env::var(k).ok());
 
     let app = tauri::Builder::default()
@@ -564,6 +570,11 @@ fn main() {
                 tray = tray.icon(icon.clone());
             }
             tray.build(&handle)?;
+            let shown = handle.clone();
+            running.on_second_start(move || {
+                let app = shown.clone();
+                let _ = shown.run_on_main_thread(move || show_popover(&app));
+            });
 
             // The popover hides when it loses focus or is closed; only Quit exits.
             if let Some(w) = tauri_app.get_webview_window(POPOVER) {
