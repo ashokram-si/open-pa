@@ -1,0 +1,206 @@
+"""Can this action be undone? Decided here, by fixed rules, never by the AI.
+
+The model's opinion can only make a class stricter. Anything the rules do not
+know is UNSURE, and UNSURE asks. Treating unknown tools as changing things
+follows NOCA `executor.py` (Apache-2.0).
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any
+
+from .journal import FINAL, NO_EFFECT, UNDOABLE, UNSURE
+
+ORDER = [NO_EFFECT, UNDOABLE, UNSURE, FINAL]
+
+LOOK = {
+    "move", "scroll", "wait", "inspect", "say", "done", "task", "note", "focus", "el_focus",
+    "point", "point_at", "el_point", "circle", "arrow", "highlight", "clear", "box", "ellipse",
+    "line", "stroke", "step", "label", "card", "text", "pen", "marker", "erase", "answer", "ink",
+}  # fmt: skip
+FILES = {"mkdir", "move", "rename", "copy", "trash"}
+
+# Reaches other people, moves money or removes something for good.
+FINAL_WORDS = re.compile(
+    r"(?<![a-z])(send|sent|reply|reply all|forward|post|tweet|publish|share|submit|pay|buy|purchase|"
+    r"order|checkout|check out|subscribe|unsubscribe|donate|transfer|withdraw|deposit|book|reserve|"
+    r"delete|erase|remove|discard|empty|wipe|reset|format|uninstall|destroy|revoke|deactivate|"
+    r"sign|agree|accept|authori[sz]e|approve|confirm|grant|allow|invite|call|dial|apply|"
+    r"log ?out|sign ?out|shut ?down|restart|merge|deploy|release|place order|don.t save)(?![a-z])",
+    re.I,
+)
+# Changes something, though maybe not for good. A link with one of these asks:
+# a page can put any action behind a link.
+ACT_WORDS = re.compile(
+    r"(?<![a-z])(re-?send|unsend|follow|unfollow|like|unlike|vote|upvote|downvote|join|leave|block|unblock|report|"
+    r"archive|install|update|upgrade|downgrade|download|upload|enable|disable|turn (?:on|off)|activate|rate|renew|"
+    r"cancel|mark|save|import|export|connect|disconnect|link|unlink|add|move|clear|start|stop|run|create|"
+    r"edit|change|set|switch|sign ?in|sign ?up|log ?in|register|continue|proceed|yes|ok|claim|redeem|bid|offer|"
+    r"trash|bin|spam|mute|snooze|schedule|undo|redo|retry|"
+    # German, French, Spanish, Portuguese, Italian, Dutch, Polish, Turkish
+    r"senden|antworten|löschen|entfernen|kaufen|bezahlen|bestellen|teilen|bestätigen|abonnieren|kündigen|"
+    r"envoyer|répondre|supprimer|effacer|acheter|payer|commander|partager|publier|confirmer|valider|s.abonner|"
+    r"enviar|responder|eliminar|borrar|comprar|pagar|pedir|compartir|publicar|confirmar|aceptar|suscribir\w*|"
+    r"excluir|apagar|compartilhar|partilhar|aceitar|assinar|remover|"
+    r"invia|rispondi|elimina|cancella|acquista|compra|paga|ordina|condividi|pubblica|conferma|accetta|rimuovi|"
+    r"verzenden|versturen|verwijderen|wissen|kopen|betalen|bestellen|delen|bevestigen|akkoord|"
+    r"wyślij|odpowiedz|usuń|kup|zapłać|zamów|udostępnij|potwierdź|"
+    r"gönder|yanıtla|sil|kaldır|satın al|öde|paylaş|onayla|"
+    # Russian, Ukrainian
+    r"отправить|ответить|удалить|стереть|купить|оплатить|заказать|поделиться|опубликовать|подтвердить|"
+    r"надіслати|видалити|купити|оплатити)(?!\w)",
+    re.I,
+)
+# Scripts written without spaces, or with endings joined on: matched anywhere.
+ACT_PARTS = re.compile(
+    "送信|返信|削除|消去|購入|支払|注文|共有|投稿|公開|確認|同意|登録|発送|发送|發送|回复|回覆|删除|刪除|移除|购买|購買|支付|付款|"
+    "下单|下單|分享|发布|發布|确认|確認|同意|订阅|訂閱|보내기|전송|답장|삭제|구매|결제|주문|공유|게시|확인|동의|구독|"
+    "भेज|हटा|मिटा|खरीद|भुगतान|साझा|पुष्टि|அனுப்ப|நீக்க|வாங்க|செலுத்த|பகிர|உறுதி|పంప|తొలగించ|కొన|ಕಳುಹ|ಅಳಿಸ|അയയ്ക്ക|ഇല്ലാതാക്ക|পাঠান|মুছ|কিন|"
+    "إرسال|أرسل|حذف|شراء|دفع|مشاركة|نشر|تأكيد|موافق|ارسال|خرید|پرداخت|שלח|מחק|קנה|שלם|שתף|פרסם|אישור|"
+    "ส่ง|ลบ|ซื้อ|ชำระ|แชร์|ยืนยัน|gửi|xóa|mua|thanh toán|chia sẻ",
+    re.I,
+)
+VIEW_THINGS = (
+    r"(?:the )?(?:(?:navigation |main |side ?|tool|status|tab )?(?:menu|bar|panel|sidebar|toolbar|drawer)|navigation|full ?screen|"
+    r"preview|details|outline|table of contents|search|link|image|folder|file|page|tab|in (?:a )?new (?:tab|window))"
+)
+# Buttons that only change what is shown.
+SHOW_WORDS = re.compile(
+    r"^(back|forward|next|previous|prev|search|find|open|show|hide|view|more|less|expand|collapse|"
+    r"cancel|refresh|reload|home|menu|sidebar|zoom (in|out)|filter|sort|details|help|"
+    r"(show|hide|view) [\w ]{1,30}|(open|toggle) " + VIEW_THINGS + r"|new tab|page \d+|go (back|forward)|"
+    r"play|pause|mute|unmute)$",
+    re.I,
+)
+SHOW_ROLES = {"tab", "row", "cell", "outlinerow", "disclosuretriangle", "treeitem", "listitem",
+              "menubaritem", "scrollbar", "statictext", "heading"}  # fmt: skip
+VALUE_ROLES = {"checkbox", "switch", "toggle", "radiobutton", "radio", "popupbutton", "combobox",
+               "slider", "incrementor", "stepper", "togglebutton"}  # fmt: skip
+TEXT_ROLES = {"textfield", "textarea", "searchfield", "combobox", "field", "document", "edit"}
+QUIET_KEYS = {"up", "down", "left", "right", "tab", "escape", "pageup", "pagedown", "home", "end"}
+MODS = {"cmd", "control", "option", "shift", "win"}
+QUIET_CHORDS = {
+    frozenset(x.split("+"))
+    for x in ("cmd+c", "control+c", "cmd+f", "control+f", "cmd+l", "control+l", "cmd+a", "control+a",
+              "cmd+t", "control+t", "cmd+r", "control+r", "control+tab", "control+shift+tab",
+              "cmd+shift+[", "cmd+shift+]", "cmd+[", "cmd+]", "cmd+=", "cmd+-", "cmd+0",
+              "control+=", "control+-", "control+0")
+}  # fmt: skip
+
+
+@dataclass(frozen=True)
+class Facts:
+    """What the app reported about the target. Never what the model said."""
+
+    role: str = ""
+    label: str = ""
+    captured: bool = False  # the old value was read and can be put back
+    rich: bool = False  # formatted text: plain text would lose the formatting
+    password: bool = False
+    search: bool = False  # a search or address field: Return only looks something up
+    editor: bool = False  # a document's own text: Return adds a line
+    was_running: bool | None = None  # for `open`
+
+
+def _role(role: str) -> str:
+    role = role.lower().replace(" ", "").replace("_", "").replace("-", "")
+    return role[2:] if role.startswith("ax") else role
+
+
+def stricter(a: str, b: str) -> str:
+    return max(a, b, key=ORDER.index)
+
+
+def classify(verb: str, args: Mapping[str, Any], facts: Facts | None = None, model_says: str | None = None) -> str:
+    ruled = _rules(verb, args, facts or Facts())
+    return stricter(ruled, model_says) if model_says in ORDER else ruled
+
+
+def _edit(facts: Facts) -> str:
+    ok = facts.captured and not facts.rich and not facts.password and _role(facts.role) in TEXT_ROLES
+    return UNDOABLE if ok else UNSURE
+
+
+def _rules(verb: str, args: Mapping[str, Any], facts: Facts) -> str:
+    if verb.startswith("file."):
+        return UNDOABLE if verb[5:] in FILES else UNSURE
+    if verb in LOOK:
+        return NO_EFFECT
+    if verb == "open":
+        return {True: NO_EFFECT, False: UNDOABLE}.get(facts.was_running, UNSURE)
+    if verb in ("type", "el_type"):
+        return stricter(_edit(facts), _return(facts) if re.search(r"[\r\n]", str(args.get("text", ""))) else NO_EFFECT)
+    if verb == "press":
+        return _keys(args, facts)
+    if verb in ("click", "double", "el_press"):
+        if verb != "el_press" and args.get("button", "left") == "right":
+            return NO_EFFECT  # a context menu; choosing from it is its own action
+        return _press(facts)
+    return UNSURE  # drag, hold, release, copy (replaces the clipboard) and anything new
+
+
+def _return(facts: Facts) -> str:
+    if facts.search:
+        return NO_EFFECT
+    return _edit(facts) if facts.editor else FINAL
+
+
+def _keys(args: Mapping[str, Any], facts: Facts) -> str:
+    keys = args.get("keys") or args.get("key") or ()
+    keys = frozenset(str(k).lower() for k in (keys.split("+") if isinstance(keys, str) else keys))
+    if not keys:
+        return UNSURE
+    if keys <= QUIET_KEYS | {"shift"} or keys in QUIET_CHORDS:
+        return NO_EFFECT
+    if keys & {"return", "enter"}:
+        return (
+            FINAL if keys & (MODS - {"shift"}) else _return(facts) if _role(facts.role) in TEXT_ROLES else _press(facts)
+        )
+    if keys == {"space"} and _role(facts.role) not in TEXT_ROLES:
+        return _press(facts)
+    if keys <= {"space", "delete", "forwarddelete"}:
+        return _edit(facts)
+    return UNSURE
+
+
+def _label(text: str) -> str:
+    """The label as a person reads it: no invisible marks, one width, "SendNow"
+    as two words."""
+    text = unicodedata.normalize("NFKC", text)
+    text = "".join(c for c in text if unicodedata.category(c) != "Cf")
+    return " ".join(re.sub(r"(?<=[a-z])(?=[A-Z])", " ", text).split())
+
+
+def _disguised(label: str) -> bool:
+    """One word that mixes alphabets that look alike, such as a Cyrillic S."""
+    scripts = [{unicodedata.name(c, "?").split()[0] for c in w if c.isalpha()} for w in label.split()]
+    return any(len(s & {"LATIN", "CYRILLIC", "GREEK"}) > 1 for s in scripts)
+
+
+def _acts(label: str) -> bool:
+    """A short label with an acting word, or a longer one that starts with it.
+    A headline that only mentions the word is still a link to read."""
+    m = ACT_WORDS.search(label)
+    return bool(ACT_PARTS.search(label) or (m and (len(label.split()) <= 4 or m.start() == 0)))
+
+
+def _press(facts: Facts) -> str:
+    role, label = _role(facts.role), _label(facts.label)
+    if FINAL_WORDS.search(label):
+        return FINAL
+    if role in TEXT_ROLES or role in SHOW_ROLES:
+        return NO_EFFECT  # puts the cursor there or picks what is shown
+    if role in VALUE_ROLES:
+        return UNDOABLE if facts.captured else UNSURE
+    if label and SHOW_WORDS.match(label):
+        return NO_EFFECT
+    safe = role == "link" and label and not _acts(label) and not _disguised(label)
+    return NO_EFFECT if safe else UNSURE
+
+
+def must_ask(klass: str) -> bool:
+    return klass in (UNSURE, FINAL)
