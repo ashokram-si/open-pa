@@ -79,6 +79,32 @@ def _text(value: Any, most: int = 1000) -> bool:
     return isinstance(value, str) and len(value) <= most
 
 
+NAMES = ("app", "bundle", "window", "role", "label", "identifier", "path")
+
+
+def _target(t: Any) -> bool:
+    """Is `t` a well-formed target: which control, or which app?"""
+    if not isinstance(t, dict) or not t.keys() <= {*NAMES, "pid", "started"}:
+        return False
+    pid, started = t.get("pid"), t.get("started")
+    return (
+        all(_text(t.get(k), 4096) for k in NAMES)
+        and (pid is None or type(pid) is int and pid > 0)
+        and (started is None or type(started) in (int, float) and 0 < started < float("inf"))
+    )
+
+
+def launched(before: Any, now: Any) -> dict | None:
+    """The app a line opened, with its process number and start time, or None.
+    Only those two may be new: everything else must be what was read before
+    the app started, so a result can't point undo at another app."""
+    if not _target(before) or not _target(now) or now.get("pid") is None or now.get("started") is None:
+        return None
+    if before.get("pid") is not None or before.get("started") is not None or not now["identifier"]:
+        return None
+    return dict(now) if all(now[k] == before[k] for k in NAMES) else None
+
+
 def checked(d: Any) -> dict | None:
     """An undo.prepared answer, or None when any part of it is wrong. The
     class of an action rests on it, so nothing in it is guessed."""
@@ -92,12 +118,8 @@ def checked(d: Any) -> dict | None:
             return None
         if not isinstance(facts.get("was_running"), (bool, type(None))):
             return None
-    if target is not None:
-        names = ("app", "bundle", "window", "role", "label", "identifier", "path")
-        if not isinstance(target, dict) or not all(_text(target.get(k), 4096) for k in names):
-            return None
-        if not all(isinstance(target.get(k), (int, float, type(None))) for k in ("pid", "started")):
-            return None
+    if target is not None and not _target(target):
+        return None
     if not isinstance(before, (str, bool, type(None))) or (isinstance(before, str) and len(before) > MAX_VALUE):
         return None
     if facts and facts["password"]:
@@ -563,34 +585,40 @@ class SessionUndo:
         line = self.line(cmd_id)
         if line is None or line.row is None or line.state != j.RUNNING:
             return None
-        state, after = j.UNKNOWN, None
+        state, found = j.UNKNOWN, {}
         error = ""
         if isinstance(reply, dict):
             error = str(reply.get("error") or "")
-            state, after = self._result(line.row, reply)
+            state, found = self._result(line.row, reply)
             if state is None:
                 state = j.DONE if reply.get("ok") is True else j.FAILED if nothing else j.UNKNOWN
-        self._mark(line, state, after, error)
+        self._mark(line, state, found, error)
         if state == j.UNKNOWN:
             self.late[line.row] = None
         return state
 
-    @staticmethod
-    def _result(row: str, reply: dict) -> tuple[str | None, Any]:
+    def _result(self, row: str, reply: dict) -> tuple[str | None, dict]:
+        """How it ended, and what to save with it: the new value and, for an
+        app it opened, which process that is."""
         said = reply.get("undo")
         if not isinstance(said, dict) or said.get("id") != row:
-            return None, None
+            return None, {}
         if reply.get("ok") is True and said.get("outcome") == "failed":
-            return j.UNKNOWN, None  # it says two things
-        after = said.get("after")
-        if not isinstance(after, (str, bool)) or (isinstance(after, str) and len(after) > MAX_VALUE):
-            after = None
-        return {"done": j.DONE, "failed": j.FAILED}.get(said.get("outcome"), j.UNKNOWN), after
+            return j.UNKNOWN, {}  # it says two things
+        state = {"done": j.DONE, "failed": j.FAILED}.get(said.get("outcome"), j.UNKNOWN)
+        action = self.journal.get(row)
+        if action.klass != j.UNDOABLE:
+            return state, {}
+        found, after = {}, said.get("after")
+        if isinstance(after, bool) or _text(after, MAX_VALUE):
+            found["after"] = after
+        if state == j.DONE and after is True and action.data.get("restore") == "app":
+            if app := launched(action.data.get("target"), said.get("target")):
+                found["target"] = app
+        return state, found
 
-    def _mark(self, line: Line, state: str, after: Any = None, error: str = "") -> None:
-        data: dict[str, Any] = {}
-        if after is not None and line.klass == j.UNDOABLE:
-            data["after"] = after
+    def _mark(self, line: Line, state: str, found: dict | None = None, error: str = "") -> None:
+        data: dict[str, Any] = dict(found or {})
         if error.startswith((AX_FOCUS_FAILED, SECURE_FIELD)) and state == j.FAILED:
             data["again"] = True  # the brain asks and sends it as a new row
         try:
@@ -606,11 +634,11 @@ class SessionUndo:
         row = said.get("id") if isinstance(said, dict) else None
         if not isinstance(row, str) or row not in self.late or self.journal is None:
             return
-        state, after = self._result(row, reply)
+        state, found = self._result(row, reply)
         if state in (j.DONE, j.FAILED):
             del self.late[row]
             with suppress(Exception):
-                self.journal.mark(row, state, **({"after": after} if after is not None and state == j.DONE else {}))
+                self.journal.mark(row, state, **(found if state == j.DONE else {}))
 
     def finish(self) -> None:
         """The line is over. One that never went out changed nothing."""
@@ -670,7 +698,16 @@ class SessionUndo:
         put the old value where the old value must already be, so it can
         change nothing."""
         d = action.data
-        if "target" not in d or d.get("restore") not in ("text", "toggle", "choice"):
+        if "target" not in d or "before" not in d:
+            return j.UNKNOWN
+        if d.get("restore") == "app":
+            if d["target"].get("pid") is None:
+                return j.UNKNOWN  # nobody knows which copy it opened
+            reply = await self._restore(action, True, True)
+            if reply.get("outcome") == "undone":
+                return j.DONE  # that very process still runs
+            return j.FAILED if reply.get("outcome") == "gone" and reply.get("now") is False else j.UNKNOWN
+        if d.get("restore") not in ("text", "toggle", "choice"):
             return j.UNKNOWN
         reply = await self._restore(action, d["before"], d["before"])
         now = reply.get("now")

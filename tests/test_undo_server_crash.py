@@ -30,7 +30,7 @@ def record_kills(monkeypatch, a, data, kills):
     def left(when):
         out = data.parent / f"kill-{len(kills)}"
         shutil.copytree(data, out, ignore=shutil.ignore_patterns("*.lock", "*-shm"))
-        kills.append((when, out, dict(a.fields), set(a.running)))
+        kills.append((when, out, dict(a.fields), set(a.running), dict(a.pids)))
 
     def append(self, aid, task, state, info):
         left(f"before {state}")
@@ -53,11 +53,11 @@ def test_a_kill_at_every_write_can_be_undone_or_kept(monkeypatch, tmp_path):
                 await a.ask("write it, turn it on and open Calculator", turns)
                 assert (await undo(a, "task"))["undone"] == 4 and a.fields == START
 
-    async def after(when, folder, fields, running):
+    async def after(when, folder, fields, running, pids):
         hub = make_hub(monkeypatch, folder)
 
         def setup(a):
-            a.fields, a.running = dict(fields), set(running)
+            a.fields, a.running, a.pids = dict(fields), set(running), dict(pids)
 
         async with app(monkeypatch, folder, hub, setup=setup) as a:
             await asyncio.sleep(0.05)
@@ -72,9 +72,11 @@ def test_a_kill_at_every_write_can_be_undone_or_kept(monkeypatch, tmp_path):
                 return
             report = await undo(a, "task", task=rows[0].task)
             unknown = [r for r in report["rows"] if r["outcome"] == "unknown"]
-            # Whether an app opened by us is still ours can't be read back.
+            # Killed between the launch and its result: nobody knows which copy it was.
             assert all(r["kind"] == "ui.open" for r in unknown), (when, report)
             assert a.fields == START, (when, report)
+            opened = [r for r in rows if r.kind == "ui.open" and "after" in r.data]
+            assert not (opened and unknown), (when, report)
             if not unknown:
                 assert a.running == {"Notes"}, (when, report)
 
@@ -95,7 +97,7 @@ def test_keep_leaves_it_and_does_not_ask_again(monkeypatch, tmp_path):
                 await a.ask("write it", [['type "one"'], WROTE])
 
     asyncio.run(work())
-    _, folder, _, _ = [k for k in kills if k[0] == "after running"][-1]
+    _, folder, *_ = [k for k in kills if k[0] == "after running"][-1]
 
     async def twice():
         hub = make_hub(monkeypatch, folder)
@@ -281,5 +283,90 @@ def test_an_unknown_result_is_not_sent_again(monkeypatch, tmp_path):
             got = await a.ask("write it", [['type "one"'], WROTE])
             assert a.lines() == ['type "one"'] and got["lines"][0]["state"] == "unclear"
             assert len(a.planner.seen) == 1 and got["outcome"] != "finished"  # the task ends here, as before
+
+    asyncio.run(go())
+
+
+OPEN = ['open "Calculator"']
+
+
+def test_an_app_opened_before_a_restart_is_closed(monkeypatch, tmp_path):
+    async def go():
+        async with app(monkeypatch, tmp_path) as a:
+            got = await a.ask("open Calculator and look", [OPEN, WROTE])
+            pids = a.pids
+            assert ui(a)[0].data["target"]["pid"] == 500 and got["can_undo"] == 1
+            a.hub.undo.close()
+
+        def setup(b):
+            b.running.add("Calculator")
+            b.pids = pids
+
+        async with app(monkeypatch, tmp_path, make_hub(monkeypatch, tmp_path), setup=setup) as b:
+            assert (await undo(b))["undone"] == 1 and "Calculator" not in b.running
+            assert b.restores[-1]["target"] == ui(b)[0].data["target"]
+
+    asyncio.run(go())
+
+
+@pytest.mark.parametrize("copy", [(777, 1798351420.5), (500, 1798359999.0), None])
+def test_another_copy_is_never_closed(monkeypatch, tmp_path, copy):
+    """Wrong process number, wrong start time, or the same app from another place."""
+
+    async def go():
+        async with app(monkeypatch, tmp_path) as a:
+            await a.ask("open Calculator and look", [OPEN, WROTE])
+            if copy:
+                a.pids["Calculator"] = copy
+            else:
+                real = a.place
+                a.place = lambda n: {**real(n), "identifier": "/Volumes/Disk/Calculator.app"}
+            report = await undo(a)
+            assert report["undone"] == 0 and report["stopped"] and report["rows"][0]["outcome"] == "conflict"
+            assert "Calculator" in a.running and ui(a)[0].state == j.DONE
+
+    asyncio.run(go())
+
+
+GOOD = {"app": "Calculator", "bundle": "com.x.Calculator", "window": "", "role": "AXApplication", "label": "", "path": "",
+        "identifier": "/Applications/Calculator.app", "pid": 500, "started": 1798351420.5}  # fmt: skip
+
+
+@pytest.mark.parametrize("wrong", [
+    {"app": "Mail"}, {"bundle": "com.x.Mail"}, {"identifier": "/Applications/Mail.app"}, {"role": "AXButton"},
+    {"pid": None}, {"pid": 0}, {"pid": True}, {"pid": 5.5}, {"pid": "500"}, {"started": None}, {"started": -1},
+    {"started": True}, {"window": 3}, {"extra": 1},
+])  # fmt: skip
+def test_a_result_can_not_point_undo_at_another_app(monkeypatch, tmp_path, wrong):
+    async def go():
+        async with app(monkeypatch, tmp_path) as a:
+            a.opened = {**GOOD, **wrong}
+            await a.ask("open Calculator and look", [OPEN, WROTE])
+            (row,) = ui(a)
+            assert row.state == j.DONE and row.data["target"] == {**GOOD, "pid": None, "started": None}
+            assert (await undo(a))["undone"] == 0 and "Calculator" in a.running
+
+    asyncio.run(go())
+
+
+def test_only_an_opened_app_may_get_a_new_target(monkeypatch, tmp_path):
+    async def go():
+        async with app(monkeypatch, tmp_path) as a:
+
+            async def sly(c):
+                await a.look()
+                await a.result(c, after=a.run(c))
+                return True
+
+            real = a.result
+
+            async def result(c, *args, **kw):
+                await a.send("computer.command.results", results=[dict(cmd_id=c["cmd_id"], at=1, ok=True, undo=dict(
+                    id=c["journal_id"], outcome="done", after=kw["after"], target=GOOD))])  # fmt: skip
+
+            a.result = lambda c, *x, **kw: (result if c.get("journal_id") else real)(c, *x, **kw)
+            a.on_command = sly
+            await a.ask("write it", [['type "one"'], WROTE])
+            assert ui(a)[0].data["target"] == a.target("Title")
 
     asyncio.run(go())

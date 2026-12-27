@@ -120,14 +120,19 @@ extension UndoOutcome {
     static let words: Set<String> = ["done", "failed", "unknown"]
 
     public init(from decoder: Decoder) throws {
-        let f = try StrictFields(decoder, only: ["id", "after", "outcome"])
+        let f = try StrictFields(decoder, only: ["id", "after", "outcome", "target"])
         id = try f.name("id")
         after = try f.maybe("after")
         outcome = try f.word("outcome", Self.words)
+        target = try f.maybe("target")
     }
 
     public func encode(to encoder: Encoder) throws {
-        try writeAll(encoder, ["id": text(id), "after": after ?? .null, "outcome": text(outcome)])
+        var c = encoder.container(keyedBy: StrictFields.Key.self)
+        try c.encode(id, forKey: .init("id"))
+        try c.encode(after ?? .null, forKey: .init("after"))
+        try c.encode(outcome, forKey: .init("outcome"))
+        try c.encodeIfPresent(target, forKey: .init("target"))
     }
 }
 

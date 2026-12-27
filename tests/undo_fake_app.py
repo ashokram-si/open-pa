@@ -38,11 +38,13 @@ class App:
         self.button = {"role": "AXButton", "label": "Next"}  # what a click lands on
         self.facts = {}  # over the ones a field would give
         self.running = {"Notes"}
+        self.pids = {}  # name: (process number, start time) of a copy opened here
         self.app = "Notes"
         self.events, self.sent, self.confirms, self.prepared, self.restores = [], [], [], [], []
         self.yes, self.by = True, "click"
         # A test may answer these itself: return True when it did.
         self.on_prepare = self.on_command = self.on_confirm = self.on_restore = lambda _d: None
+        self.opened = None  # what a result says about the app it opened, over the truth
         self.seq = 17
         self.waiting = []
 
@@ -104,6 +106,12 @@ class App:
         return dict(app=app, bundle="com.x." + app, pid=4, started=1.5, window="Note", role=role, label=label,
                     identifier="", path="0.1")  # fmt: skip
 
+    def place(self, name):
+        """An app as a target: its path on disk says which one, and its process which copy."""
+        pid, started = self.pids.get(name, (None, None))
+        return {**self.target(name, "AXApplication", name), "window": "", "label": "", "path": "", "pid": pid,
+                "started": started, "identifier": f"/Applications/{name}.app"}  # fmt: skip
+
     def on(self, cmd):
         """(facts, target, before) for a line."""
         c = parse_line(cmd["line"], width=128, height=96)
@@ -112,7 +120,7 @@ class App:
         if c.verb == "open":
             name = c.args["text"]
             up = name in self.running
-            return {**base, "label": name, "role": "", "was_running": up}, self.target(name, "", name), up
+            return {**base, "label": name, "role": "", "was_running": up}, self.place(name), up
         if c.verb in ("click", "double"):
             value = self.fields.get(self.button["label"])
             return {**base, **self.button}, self.target(self.button["label"], self.button["role"]), value
@@ -130,7 +138,9 @@ class App:
             self.fields[self.focus] = self.fields.get(self.focus, "") + cmd.args["text"]
             return self.fields[self.focus]
         if cmd.verb == "open":
-            self.running.add(cmd.args["text"])
+            name = cmd.args["text"]
+            self.running.add(name)
+            self.pids[name] = (500 + len(self.pids), 1798351420.5)
             return True
         if cmd.verb == "click" and isinstance(self.fields.get(self.button["label"]), bool):
             self.fields[self.button["label"]] = not self.fields[self.button["label"]]
@@ -155,16 +165,26 @@ class App:
             r["error"] = error
         if c.get("journal_id"):
             r["undo"] = dict(id=c["journal_id"], outcome=outcome, **({} if after is None else {"after": after}))
+            cmd = parse_line(c["line"], width=128, height=96)
+            if cmd.verb == "open" and outcome == "done" and after is True:
+                r["undo"]["target"] = self.opened or self.place(cmd.args["text"])
         await self.send("computer.command.results", results=[r])
 
     def put_back(self, d):
         label, out = d["target"]["label"], dict(id=d["id"])
         if d["kind"] == "app":
-            if label not in self.running:
+            t = d["target"]
+            label, now = t["app"], self.place(t["app"])
+            if label not in self.running or now["identifier"] != t["identifier"]:
+                return {**out, "outcome": "gone", "now": False}
+            if t["pid"] is None or t["started"] is None:
+                return {**out, "outcome": "conflict", "now": True}
+            if (t["pid"], t["started"]) != (now["pid"], now["started"]):
                 return {**out, "outcome": "gone"}
             if d["value"] is False:
                 self.running.discard(label)
-            return {**out, "outcome": "undone"}
+                self.pids.pop(label)
+            return {**out, "outcome": "undone", "now": d["value"]}
         if label not in self.fields:
             return {**out, "outcome": "gone"}
         if self.fields[label] != d["expect"]:

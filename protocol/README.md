@@ -12,8 +12,7 @@ validates against the schema; binary frames carry media with a 13-byte header
   schema each type uses. Brain frames always carry `id`, `session` and `ts`.
 - One `$defs` entry per payload, with `x-events` (the event names that use it),
   `x-direction` (`client-to-brain` or `brain-to-client`), `x-swift` (the
-  Swift type) and `examples`. `x-swift-pending` names a Swift type that is
-  checked as soon as `Protocol.swift` has it.
+  Swift type) and `examples`.
 - `x-media`, `x-modes` (`dry-run` is the default), `x-capabilities`,
   `x-client-errors` and `x-observed-via`: the enumerations clients share.
 - `x-draw`: drawing on screen (shapes, ink, the answer card): the lines, options,
@@ -71,7 +70,7 @@ none of them, and works as before. The design is in `docs/architecture.md`.
 | Message | Direction | When |
 |---|---|---|
 | `undo.prepare` / `undo.prepared` | brain asks | Before a line that may change something. Read only. Answer within 300 ms, or it counts as "can't be put back". It comes again with the same id after the user said yes, to check that nothing moved. |
-| `computer.commands` with `journal_id` | brain to client | The result then carries `undo`: `{id, outcome, after}`. |
+| `computer.commands` with `journal_id` | brain to client | The result then carries `undo`: `{id, outcome, after}`. For an app it opened also `target`, now with `pid` and `started`. |
 | `confirm.request` with `action_class`, `action`, `target`, `content` | brain to client | Show exactly this. |
 | `confirm.reply` with `by` | client to brain | `click`, `key` or `voice`. Missing counts as voice, which is not enough for `not_undoable`. |
 | `undo.request` | client to brain | `last`, or a whole `task`. A running task stops first. |

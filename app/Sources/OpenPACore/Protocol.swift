@@ -951,8 +951,16 @@ public struct UndoOutcome: Codable, Equatable, Sendable {
     public var after: JSONValue?
     /// done, failed (nothing changed) or unknown.
     public var outcome: String
+    /// For an app the line opened: its target again, now with the process
+    /// number and start time, so undo knows this copy after a restart.
+    public var target: UndoTarget?
 
-    public init(id: String, after: JSONValue? = nil, outcome: String) { self.id = id; self.after = after; self.outcome = outcome }
+    public init(id: String, after: JSONValue? = nil, outcome: String, target: UndoTarget? = nil) {
+        self.id = id
+        self.after = after
+        self.outcome = outcome
+        self.target = target
+    }
 }
 
 public struct UndoRestore: Codable, Equatable, Sendable {
