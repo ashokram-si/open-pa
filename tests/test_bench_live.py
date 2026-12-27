@@ -2,6 +2,7 @@
 
 import asyncio
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -313,3 +314,31 @@ def test_bench_refuses_an_unknown_client_before_any_run(monkeypatch, tmp_path):
         ]
     )
     assert asyncio.run(bench_live.bench_live(args, Config())) == 2
+
+
+@pytest.mark.parametrize("same", [True, False])
+def test_the_results_may_be_asked_for_where_they_already_are(monkeypatch, tmp_path, same):
+    """freefall 3165: `--json` naming the bench's own results file failed at the
+    end of the whole run, as shutil refuses to copy a file onto itself."""
+    run = AsyncMock(return_value=bench_live.RunResult("chat", 1, "headless", ok=True))
+    monkeypatch.setattr(
+        bench_live,
+        "Bench",
+        lambda *a, **k: SimpleNamespace(
+            start_brain=AsyncMock(), run_one=run, server=SimpleNamespace(close=lambda: None)
+        ),
+    )
+    monkeypatch.setattr(bench_live.subprocess, "run", lambda *a, **k: None)
+    monkeypatch.setattr(bench_live, "table", lambda results: "")
+    monkeypatch.setattr(bench_live, "summary", lambda results: {})
+    wav = tmp_path / "request.wav"
+    write_wav(wav, b"\x00\x10" * 24_000, 24_000)
+    # Another spelling of the same path.
+    wanted = tmp_path / "x" / ".." / "results.json" if same else tmp_path / "copy.json"
+    (tmp_path / "x").mkdir()
+    args = SimpleNamespace(
+        openpa=str(tmp_path), fixture=str(tmp_path), out_dir=str(tmp_path), wav=str(wav), clients="headless",
+        live_provider="fake", planner="fake", decider=None, modes="chat", runs=1, timeout=1, pause=0, json=str(wanted),
+    )  # fmt: skip
+    assert asyncio.run(bench_live.bench_live(args, Config())) == 0
+    assert '"runs"' in wanted.read_text(encoding="utf-8")
