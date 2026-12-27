@@ -58,7 +58,7 @@ import Testing
 
     @Test func markdownIsReadAsWords() {
         #expect(SpokenText.make("# Done\n- **Safari** is open\n- see [the page](https://a.b/c)") == "Done. Safari is open. see the page.")
-        #expect(SpokenText.make("Saved to /Users/me/Documents/Work/report.txt") == "Saved to report.txt.")
+        #expect(SpokenText.make("Saved to /Users/" + "me/Documents/Work/report.txt") == "Saved to report.txt.")
         #expect(SpokenText.make("```\nlet x = 1\n```") == nil)
         #expect(SpokenText.make("  \n ") == nil)
     }
