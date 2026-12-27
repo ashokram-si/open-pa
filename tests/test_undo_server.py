@@ -35,7 +35,9 @@ def test_type_then_undo(monkeypatch, tmp_path):
             assert a.fields["Title"] == "hello" and not a.confirms
             assert got["outcome"] == "finished" and got["can_undo"] == 1 and not got["local"]
             assert got["lines"][0]["text"] == "Typed 5 characters into Title in Notes"
-            assert got["provider"] == "OpenRouter test/planner" and got["sent"]["requests"] >= 1
+            # The planner first, then the hosted check that this task also asked.
+            assert got["provider"] == "OpenRouter test/planner and OpenRouter test/judge"
+            assert got["sent"]["requests"] >= 2
             (row,) = ui(a)
             assert (row.klass, row.state) == (j.UNDOABLE, j.DONE)
             assert a.sent[0]["journal_id"] == row.id == a.prepared[0]["id"]
