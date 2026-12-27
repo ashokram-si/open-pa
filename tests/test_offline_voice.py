@@ -31,6 +31,29 @@ def prove(rules):
     )
 
 
+@pytest.mark.parametrize("answers, fine", [([0, 0, 1], True), ([0], False), ([-1], True)])
+def test_a_new_speech_process_gets_a_moment_for_its_sandbox(monkeypatch, answers, fine):
+    class Proc:
+        def proc_listallpids(self, pids, _size):
+            pids[0] = 7
+            return 1
+
+        def proc_name(self, _pid, name, _size):
+            name.value = b"localspeechrecognition"
+            return 22
+
+    class System:
+        def sandbox_check(self, *_):
+            return answers.pop(0) if len(answers) > 1 else answers[0]
+
+    monkeypatch.setattr(offline_voice.ctypes, "CDLL", lambda path: Proc() if "proc" in path else System())
+    if fine:
+        assert offline_voice.apples_speech() == ({7} if answers[-1] == 1 else set())
+    else:
+        with pytest.raises(SystemExit, match="may use the network"):
+            offline_voice.apples_speech()
+
+
 def test_the_block_refuses_what_must_fail():
     done = prove(no_network.profile())
     assert done.returncode == 0 and done.stdout.strip() == "blocked", done.stderr

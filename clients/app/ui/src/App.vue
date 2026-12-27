@@ -60,6 +60,7 @@ const tail = computed(() => latest.value?.lines.slice(-6).join('\n') ?? '')
 const BARS = 28
 const scales = ref<number[]>(Array(BARS).fill(0.12))
 const silent = ref(false)
+const examples = ref(false)
 let poll: ReturnType<typeof setInterval> | null = null
 let frame = 0
 let target = 0
@@ -403,7 +404,12 @@ onBeforeUnmount(() => {
             <button v-if="mode !== 'drive' && !text.trim()" type="button" class="chip" data-testid="live-voice"
               :title="t('bar.live_status')" :disabled="submitting" @click="mic(true)">{{ t('bar.live') }}</button>
             <button type="button" class="chip" data-nav="history" @click="page = 'history'">{{ t('nav.history') }}</button>
+            <button type="button" class="chip" data-testid="say" :aria-expanded="examples" @click="examples = !examples">{{ t('say.title') }}</button>
           </div>
+          <section v-if="examples && !listening" class="task" data-testid="say-list" :aria-label="t('say.title')">
+            <div v-for="n in 6" :key="n" class="row"><span>“{{ t('say.' + n) }}”</span> <small class="muted">{{ t('say.does.' + n) }}</small></div>
+            <small class="muted">{{ t('say.note') }}</small>
+          </section>
           <ScopePicker v-if="!listening" v-model:scope="scope" v-model:app="appName" :api="props.api" />
           <AiNext v-if="!listening" :api="props.api" :ai="ai" @open="page = 'settings'" />
           <p v-if="error" class="error" role="alert">

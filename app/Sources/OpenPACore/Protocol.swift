@@ -1418,6 +1418,14 @@ public enum OpenPA {
     /// `focus.bundle`: every `ax_focus` names the app it was read in.
     /// `undo`: the old value is read before a change and can be put back.
     public static let capabilities = ["ax.query", "ax.elements", "ax.front", "live", "focus.bundle", "undo", "providers", "task.outcome"] + (liveVoiceOutput ? ["voice.out"] : [])
-    /// Instant commands that need no model or key (src/openpa/instant.py).
-    public static let instantExamples = ["scroll down", "next tab", "zoom in", "open Safari", "again"]
+    /// "What can I say?": only phrases that were measured (benchmarks/speech/README.md,
+    /// SHOWN in more_sets.py). They need no model or key. The Windows app has the same.
+    public static let sayExamples = [
+        (say: "Scroll down", does: "Moves the page"),
+        (say: "Open calculator", does: "Opens an app by its name"),
+        (say: "Take a screenshot", does: "Saves a picture of your screen"),
+        (say: "Turn the volume down", does: "Changes the sound"),
+        (say: "Type sounds good", does: "Types those words where your cursor is"),
+        (say: "Roll back the last task", does: "Asks, then undoes what it can"),
+    ]
 }

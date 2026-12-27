@@ -211,7 +211,10 @@ def apples_speech() -> set[int]:
     found = set()
     for p in pids[: max(0, lib.proc_listallpids(pids, ctypes.sizeof(pids)))]:
         if lib.proc_name(p, name, 64) > 0 and name.value == b"localspeechrecognition":
-            denied = check(p, b"network-outbound", 0)
+            # macOS closes a new one's sandbox some 25 ms after it starts.
+            until = time.monotonic() + 1
+            while (denied := check(p, b"network-outbound", 0)) == 0 and time.monotonic() < until:
+                time.sleep(0.005)
             if denied == 0:
                 raise SystemExit(f"macOS speech recognition (process {p}) may use the network")
             if denied == 1:  # -1: it ended meanwhile
