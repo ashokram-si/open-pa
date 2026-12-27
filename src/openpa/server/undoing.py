@@ -216,6 +216,10 @@ class CountedSpeech:
             raise
 
 
+SAVED_S = 12.0  # a late row is written, or given up, within journal.BUSY_S
+HELD = "Another program is using the undo history, so nothing was undone. Please try again."
+
+
 class SessionUndo:
     def __init__(self, session, service=None):
         self.s = session
@@ -889,15 +893,20 @@ class SessionUndo:
     def _save(self, write, then=None) -> bool:
         """Write down how something ended. While another process holds the
         history it is written a little later, off the loop: stop can't wait.
-        `then`: a coroutine function to run after a late write."""
-        try:
-            write()
-            return True
-        except Exception as exc:
-            if not is_busy(exc):
-                raise
+        `then`: a coroutine function to run after a late write. A write never
+        overtakes a late one: the receipt has every row, and in order."""
+        before = set(self._saving)
+        if not before:
+            try:
+                write()
+                return True
+            except Exception as exc:
+                if not is_busy(exc):
+                    raise
 
         async def later() -> None:
+            if before:
+                await asyncio.wait(before)
             try:
                 await asyncio.to_thread(write)
             except Exception as exc:  # noqa: BLE001 - it stays open: "unclear", settled later
@@ -906,9 +915,18 @@ class SessionUndo:
                 await then()
 
         task = asyncio.create_task(later())
-        self._saving.add(task)
-        task.add_done_callback(self._saving.discard)
+        for pending in (self._saving, self.service.saving):
+            pending.add(task)
+            task.add_done_callback(pending.discard)
         return False
+
+    async def saved(self) -> bool:
+        """Wait until every late row is written, also those of another app:
+        an undo must not read or change a row while it changes. False: another
+        process still holds the history."""
+        if late := set(self.service.saving):
+            await asyncio.wait(late, timeout=SAVED_S)
+        return not self.service.saving
 
     def late_result(self, reply: dict) -> None:
         """A result that came after a stop or a time-out: the only change it
@@ -1013,20 +1031,27 @@ class SessionUndo:
     async def run(self, scope: str, task: str | None = None) -> str:
         """undo.request: stop what runs, undo, report. Uses no AI. Returns
         the sentence for the user."""
-        s, report = self.s, None
+        s, report, busy = self.s, None, False
         if self.journal is not None:
             await s.label("Working")
             try:
                 async with self.service.turn:
                     with acting():
-                        engine = self.engine()
-                        report = await (engine.undo_last(task) if scope == "last" else engine.undo_task(task))
+                        if await self.saved():
+                            engine = self.engine()
+                            report = await (engine.undo_last(task) if scope == "last" else engine.undo_task(task))
+                        else:
+                            busy = True
             except AgentActing as exc:
                 await s.emit("error", code="busy_agent", message=str(exc))
             finally:
                 await s.label("Listening")
         if report is None:
-            await s.emit("undo.report", task=task or "none", undone=0, stopped=False, rows=[])
+            if busy:
+                await s.emit("error", code="undo", message=HELD)
+            await s.emit("undo.report", task=task or "none", undone=0, stopped=busy, rows=[])
+            if busy:
+                return HELD
             return "There is nothing of mine to undo."
         rows = [{k: v for k, v in r.__dict__.items() if v is not None and v != ""} for r in report.rows]
         await s.emit("undo.report", task=report.task, undone=report.undone, stopped=report.stopped, rows=rows)

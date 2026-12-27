@@ -44,6 +44,8 @@ class UndoService:
         # One undo or crash check at a time, over all connected apps: each
         # would settle the rows the other is working on.
         self.turn = asyncio.Lock()
+        # Rows of any app that are still to be written: an undo waits for them.
+        self.saving: set[asyncio.Future] = set()
         self._opened = False
         self._lock = threading.Lock()
         self._held: int | None = None
