@@ -27,7 +27,7 @@ log = logging.getLogger("openpa.undo")
 
 def is_secret(text: str, *, file_name: bool = False) -> bool:
     """`text` must never reach the disk. `file_name`: it is the path of a file
-    or folder, where a time in milliseconds is an ordinary name."""
+    or folder, where a date or a time is an ordinary name."""
     if holds_secret(text, file_name=file_name) or hide_secrets(text, file_name=file_name) != text:
         return True
     # Pieces overlap, so a key across a cut is seen whole in one of them.

@@ -28,6 +28,7 @@ import re
 import sys
 import threading
 from collections import OrderedDict
+from datetime import datetime
 from typing import Any, TextIO
 
 MAX_VALUES = 512
@@ -96,15 +97,28 @@ def kind_of(value: str, hint: str = "text") -> str:
     return hint if hint in KINDS else "text"
 
 
-# A time in milliseconds, 2001 to 2033, as many apps name photos. No card has
-# 13 digits starting with 1: those that start with 1 have 15 or more.
+# How apps name photos: a time in milliseconds, 2001 to 2033, or a date and a
+# time of day, with up to three digits after it. Cards that start with 1 have
+# 15 or more digits. None starts with 2001 to 2033, but for enRoute: 2014, 15 digits.
 _TIME_NAME = re.compile(r"1\d{12}")
+_DATE_NAME = re.compile(r"(20\d\d)[ -]?(\d\d)[ -]?(\d\d)[ -]?(\d\d)[ -]?(\d\d)[ -]?(\d\d)(?:[ -]?\d{1,3})?")
+_ENROUTE = re.compile(r"2014\d{11}")
+
+
+def _is_time(run: str) -> bool:
+    if _TIME_NAME.fullmatch(run):
+        return True
+    m = _DATE_NAME.fullmatch(run)
+    if m is None or _ENROUTE.fullmatch(re.sub(r"[ -]", "", run)):
+        return False
+    try:
+        return 2001 <= datetime(*map(int, m.groups())).year <= 2033
+    except ValueError:
+        return False
 
 
 def _is_card(digits: str, file_name: bool) -> bool:
-    if file_name and _TIME_NAME.fullmatch(digits):
-        return False
-    return kind_of(digits) == "card number"
+    return kind_of(digits) == "card number" and not (file_name and _is_time(digits))
 
 
 def _luhn(digits: str) -> bool:
@@ -179,7 +193,7 @@ def _line(m: re.Match[str]) -> str:
 def hide_secrets(text: str, *, file_name: bool = False) -> str:
     """`text` without card numbers and what follows "password is": for what
     is written down and may hold the user's own words. `file_name`: it is the
-    path of a file, where a time in milliseconds is not a card number."""
+    path of a file, where a date or a time is not a card number."""
     text = _SAID_SECRET.sub(lambda m: f"{m.group(1) or m.group(2)}[hidden]", text)
     text = _ENTER_SECRET.sub(r"\1[hidden]", text)
     text = _SAID_NUMBER.sub(r"\1[hidden]", text)
