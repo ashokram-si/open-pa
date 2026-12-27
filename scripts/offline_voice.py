@@ -22,7 +22,8 @@ There each phrase goes through:
    yes, and a check that the app is as it was.
 
 macOS does its own dictation in a system process that this command did not
-start, so the block does not cover that one.
+start. Apple runs that one in a sandbox of its own; the command asks macOS
+whether it may use the network, and stops when it may.
 """
 
 from __future__ import annotations
@@ -203,20 +204,45 @@ class Ollama:
 # -- one phrase
 
 
-def mac_speech(exe: str, clips: list[dict], real_time: bool) -> None:
-    child = subprocess.Popen(
-        [exe, "transcribe", *([] if real_time else ["--fast"]), *(c["path"] for c in clips)],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
-    all_blocked(child.pid)
-    out, err = child.communicate(timeout=1200)
+def apples_speech() -> set[int]:
+    """The macOS processes that write the words; raises when one may use the network."""
+    lib, pids, name = ctypes.CDLL("/usr/lib/libproc.dylib"), (ctypes.c_int * 8192)(), ctypes.create_string_buffer(64)
+    check = ctypes.CDLL("/usr/lib/libSystem.dylib").sandbox_check
+    found = set()
+    for p in pids[: max(0, lib.proc_listallpids(pids, ctypes.sizeof(pids)))]:
+        if lib.proc_name(p, name, 64) > 0 and name.value == b"localspeechrecognition":
+            denied = check(p, b"network-outbound", 0)
+            if denied == 0:
+                raise SystemExit(f"macOS speech recognition (process {p}) may use the network")
+            if denied == 1:  # -1: it ended meanwhile
+                found.add(p)
+    return found
+
+
+def mac_speech(exe: str, clips: list[dict], real_time: bool, folder: Path) -> int:
+    """How many of macOS's own speech processes were checked."""
+    seen: set[int] = set()
+    with open(folder / "heard.jsonl", "w+") as out_file, open(folder / "heard.err", "w+") as err_file:
+        child = subprocess.Popen(
+            [exe, "transcribe", *([] if real_time else ["--fast"]), *(c["path"] for c in clips)],
+            stdout=out_file,
+            stderr=err_file,
+        )
+        all_blocked(child.pid)
+        while child.poll() is None:
+            seen |= apples_speech()
+            time.sleep(0.05)
+        out_file.seek(0)
+        err_file.seek(0)
+        out, err = out_file.read(), err_file.read()
     if child.returncode:
         raise SystemExit("speech to text: " + err.strip()[-300:])
+    if not seen:
+        raise SystemExit("macOS's own speech process was not seen, so nobody knows whether it may use the network")
     rows = {r["path"]: r for r in map(json.loads, out.splitlines())}
     for c in clips:
         c.update({k: rows[c["path"]].get(k) for k in ("heard", "alternatives", "confidence", "clipped", "ms")})
+    return len(seen)
 
 
 class Run:
@@ -406,8 +432,9 @@ def summary(rows: list[dict], clips: list[dict]) -> dict:
 def inside(args, folder: Path) -> dict:
     no_network.prove()
     clips = json.loads((folder / "clips.json").read_text())
+    apples = 0
     if args.engine == "mac":
-        mac_speech(args.client, clips, real_time=not args.quick)
+        apples = mac_speech(args.client, clips, not args.quick, folder)
     elif why := __import__("openpa.audio.local_speech", fromlist=["problem"]).problem("parakeet:v3"):
         raise SystemExit(why)
     else:
@@ -470,6 +497,7 @@ def inside(args, folder: Path) -> dict:
         voices=len(voices),
         network="blocked and proven before and after",
         processes_checked=max(processes),
+        apple_speech_processes_checked=apples,
         **summary(rows, clips),
         rows=rows,
     )

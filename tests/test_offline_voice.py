@@ -72,6 +72,7 @@ def test_from_a_recording_to_the_undo(engine, monkeypatch, tmp_path):
     assert done.returncode == 0, done.stderr
     got = json.loads(out.read_text())
     assert got["network"].startswith("blocked") and got["processes_checked"] >= 1
+    assert (got["apple_speech_processes_checked"] >= 1) == (engine == "mac")
     assert {r["by"] for r in got["rows"]} == {"instant", "model"}
     for r in got["rows"]:
         assert r["did"] and r["receipt"], r
