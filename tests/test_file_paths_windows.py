@@ -242,7 +242,7 @@ def test_typing_a_network_name_asks(text):
 
 @pytest.mark.parametrize(
     "text",
-    [r"C:\Users\me\a.txt", r'"C:\\Users\\me"', r"^\\d+\\s\\w$", r"a & b \\ \hline", r"\frac{a}{b} \\[2pt]", "// x"],
+    [r"C:\Work\a.txt", r'"C:\\Work\\me"', r"^\\d+\\s\\w$", r"a & b \\ \hline", r"\frac{a}{b} \\[2pt]", "// x"],
 )
 def test_other_backslashes_do_not_ask(text):
     assert not Boundary.from_request("write hello in the note").news(text)

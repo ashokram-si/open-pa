@@ -57,9 +57,9 @@ import Testing
 @Test func openNeverLooksAtAnotherComputer() {
     var looked: [String] = []
     for name in ["/net/files.example.com/a", "/Network/Servers/x", "/System/Volumes/Data/net/x", "//files.example.com/a", "/NET/x"] {
-        let t = OpenTarget.resolve(name, home: "/Users/me", isFolder: { looked.append($0); return true }, list: { _ in [] })
+        let t = OpenTarget.resolve(name, home: "/Homes/me", isFolder: { looked.append($0); return true }, list: { _ in [] })
         #expect(t == nil, "\(name)")
     }
     #expect(looked.isEmpty)
-    #expect(OpenTarget.resolve("/Users/me/net", home: "/Users/me", isFolder: { _ in true }, list: { _ in [] }) == .folder(path: "/Users/me/net"))
+    #expect(OpenTarget.resolve("/Homes/me/net", home: "/Homes/me", isFolder: { _ in true }, list: { _ in [] }) == .folder(path: "/Homes/me/net"))
 }
