@@ -262,3 +262,20 @@ def test_a_file_name_cannot_write_its_own_receipt_line(monkeypatch, tmp_path, ho
         assert got["lines"] and not [x for x in got["lines"] if "\u2028" in x["text"] or "\u202e" in x["text"]]
 
     go(monkeypatch, tmp_path, body)
+
+
+def test_a_change_without_a_known_new_value_is_not_called_undoable(monkeypatch, tmp_path):
+    """An older or lying app leaves the new value out."""
+
+    async def body(a):
+        async def bare(c):
+            a.run(c)
+            await a.look()
+            await a.send("computer.command.results", results=[dict(cmd_id=c["cmd_id"], at=1, ok=True)])
+            return True
+
+        a.on_command = bare
+        got = await a.ask("write it", [['type "one"'], WROTE])
+        assert got["can_undo"] == 0
+
+    run(monkeypatch, tmp_path, body)

@@ -140,6 +140,17 @@ def describe(a: Action) -> str:
     return f"{'Set' if a.klass == UNDOABLE else 'Pressed'} {where}{app}"
 
 
+def _can_undo(a: Action) -> bool:
+    if a.state != DONE or a.klass != UNDOABLE:
+        return False
+    # A screen change goes back only from a known new value; an app only when
+    # it is known which copy was opened.
+    d = a.data
+    if "restore" not in d:
+        return True
+    return "after" in d and (d["restore"] != "app" or d.get("target", {}).get("pid") is not None)
+
+
 def build(journal: Journal, task: str) -> Receipt:
     actions = journal.task(task)
     info = next((a for a in actions if a.kind == TASK), None)
@@ -160,6 +171,6 @@ def build(journal: Journal, task: str) -> Receipt:
             continue  # the same line went out again as its own row
         state = words.get(a.state, "unclear")
         receipt.lines.append(
-            Line(one_line(describe(a), 400), state, a.state == DONE and a.klass == UNDOABLE, bool(a.data.get("approved")))
+            Line(one_line(describe(a), 400), state, _can_undo(a), bool(a.data.get("approved")))
         )
     return receipt
