@@ -46,6 +46,7 @@ def test_note_waits_for_acknowledgement(reply, status):
     async def run():
         async with session() as s:
             task = s.tasks.add("first")
+            s.tool.tasks.add(task.id)  # its own: a direct line never writes on the user's task
             s.tasks.note("existing")
             before = []
 
@@ -69,6 +70,8 @@ def test_note_keeps_the_original_target_while_waiting(active):
     async def run():
         async with session() as s:
             first = s.tasks.add("first") if active else None
+            if first:
+                s.tool.tasks.add(first.id)
 
             async def request(*args, **kwargs):
                 s.tasks.add("second", activate=True)

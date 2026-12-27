@@ -83,9 +83,38 @@ public enum AXSearch {
     /// front: a slow one must not hold up the reads that follow.
     static func collect(of a: NSRunningApplication?, mapping: Mapping?, limit: Int, maxNodes: Int,
                         until: Date? = nil) -> (String?, [(AXNode, AXElementInfo)]) {
-        guard let a, let m = mapping else { return (nil, []) }
+        let (name, _, found) = walk(of: a, mapping: mapping, limit: limit, maxNodes: maxNodes, until: until)
+        return (name, found.map { ($0.node, $0.info) })
+    }
+
+    /// Where the walk started: a window, or an open menu, sheet or popover.
+    struct Root {
+        var frame: CGRect
+        var title: String
+        var transient: Bool
+    }
+
+    /// An element, and what tells whether the picture shows it.
+    struct Found {
+        var node: AXNode
+        var info: AXElementInfo
+        var frame: CGRect
+        /// Its whole value; `info` has the first characters only.
+        var value: String
+        var root: Int
+        /// What the scroll areas around it leave visible.
+        var clip: CGRect
+        /// Its middle lies outside something it is in: a web page's own
+        /// scrolling box, or a menu that hangs out of its button.
+        var loose: Bool
+    }
+
+    /// `roots` is read only with `until` (the list for a shared screen).
+    static func walk(of a: NSRunningApplication?, mapping: Mapping?, limit: Int, maxNodes: Int,
+                     until: Date? = nil) -> (name: String?, roots: [Root], found: [Found]) {
+        guard let a, let m = mapping else { return (nil, [], []) }
         let root = AXNode.application(pid: a.processIdentifier)
-        var out: [(AXNode, AXElementInfo)] = []
+        var out: [Found] = []
         if until != nil { AXUIElementSetMessagingTimeout(root.element, 0.1) }
         let windows = root.allWindows
         // Open menus, popovers, sheets and dialogs are walked first, so the
@@ -96,13 +125,27 @@ public enum AXSearch {
         // inherits (ElementContext), for the brain's safety gate, and the
         // open container it sits in (`layer`).
         // The last field is true only for an open container's own entry.
-        var stack: [(AXNode, String, String, String?, Bool)] = windows.map { ($0, "", "", nil, false) }
+        // Then what is left visible around it, and the smallest box it is in.
+        typealias Step = (node: AXNode, ancestor: String, dialog: String, layer: String?, isRoot: Bool, root: Int, clip: CGRect, inside: CGRect)
+        let all = CGRect.infinite
+        var stack: [Step] = []
+        for (i, w) in windows.enumerated() { stack.append((w, "", "", nil, false, i, all, all)) }
         // An open container starts with the dialog text of the dialog it sits
         // in (a popover in a "Delete account?" dialog window), as it would
         // have had walked from its window: the gate reads it.
-        stack += transient.reversed().map { ($0.node, "", ElementContext.inheritedDialogText($0.node), $0.layer, true) }
+        for (i, t) in transient.enumerated().reversed() {
+            stack.append((t.node, "", ElementContext.inheritedDialogText(t.node), t.layer, true, windows.count + i, all, all))
+        }
+        var roots: [Root] = []
+        if until != nil {
+            for (i, n) in (windows + transient.map(\.node)).enumerated() {
+                AXUIElementSetMessagingTimeout(n.element, 0.1)
+                defer { AXUIElementSetMessagingTimeout(n.element, 0) }
+                roots.append(Root(frame: n.frame ?? .null, title: n.title, transient: i >= windows.count))
+            }
+        }
         var seen = 0
-        while let (n, ancestor, dialog, inherited, isRoot) = stack.popLast(), seen < maxNodes, out.count < limit {
+        while let (n, ancestor, dialog, inherited, isRoot, from, clip, inside) = stack.popLast(), seen < maxNodes, out.count < limit {
             seen += 1
             if let until {
                 if Date() >= until { break }
@@ -118,12 +161,17 @@ public enum AXSearch {
             // Two batched reads per node (NodeRead), not one per attribute.
             let read = NodeRead(n, listed: { roles.contains($0) }, walk: { !AXNode.textRoles.contains($0) })
             let role = read.role, subrole = read.subrole
+            func add(_ info: AXElementInfo, _ f: CGRect, value: String = "") {
+                let centre = CGPoint(x: f.midX, y: f.midY)
+                out.append(Found(node: n, info: info, frame: f, value: value, root: from, clip: clip,
+                                 loose: !inside.contains(centre)))
+            }
             if read.isSecure {
                 // Listed by role and frame only (never a name or value), so
                 // the brain's gate can tell a click or typing lands in a
                 // password field; nothing under it is walked.
                 if let f = read.frame, f.width > 1, f.height > 1, let r = shotRect(f, m) {
-                    out.append((n, AXElementInfo(role: "AXSecureTextField", x: r.x, y: r.y, w: r.w, h: r.h)))
+                    add(AXElementInfo(role: "AXSecureTextField", x: r.x, y: r.y, w: r.w, h: r.h), f)
                 }
                 continue
             }
@@ -137,11 +185,11 @@ public enum AXSearch {
                 let named = !(title.isEmpty && label.isEmpty && id.isEmpty && placeholder.isEmpty && value.isEmpty)
                 if named || ElementContext.listsUnnamed(pressable: AXNode.pressRoles.contains(role), help: help, ancestor: ancestor) {
                     let unnamed = title.isEmpty && label.isEmpty && placeholder.isEmpty && help.isEmpty && id.isEmpty
-                    out.append((n, AXElementInfo(role: reportedRole(role: role, subrole: subrole), title: title.nilIfEmpty, label: label.nilIfEmpty, placeholder: placeholder.nilIfEmpty,
+                    add(AXElementInfo(role: reportedRole(role: role, subrole: subrole), title: title.nilIfEmpty, label: label.nilIfEmpty, placeholder: placeholder.nilIfEmpty,
                                                  id: id.nilIfEmpty, value: value.nilIfEmpty,
                                                  x: r.x, y: r.y, w: r.w, h: r.h,
                                                  help: help.nilIfEmpty, ancestor: unnamed ? ancestor.nilIfEmpty : nil,
-                                                 dialog: dialog.nilIfEmpty, layer: layer)))
+                                                 dialog: dialog.nilIfEmpty, layer: layer), f, value: read.value ?? "")
                 }
             }
             // Text fields and buttons rarely hold more actionable children.
@@ -149,10 +197,18 @@ public enum AXSearch {
                 let own = title.isEmpty ? label : title
                 let childAncestor = ElementContext.ancestor(role: role, ownName: own, inherited: ancestor)
                 let childDialog = ElementContext.isDialog(role: role, subrole: subrole, title: own) ? dialogText(n, title: own) : dialog
-                stack.append(contentsOf: read.children.reversed().map { ($0, childAncestor, childDialog, layer, false) })
+                var childClip = clip, childInside = inside
+                if let f = read.frame, f.width > 1, f.height > 1 {
+                    if role == "AXScrollArea" { childClip = clip.intersection(f) }
+                    // Once outside a box, never counted as inside again.
+                    childInside = inside.intersection(f)
+                }
+                for child in read.children.reversed() {
+                    stack.append((child, childAncestor, childDialog, layer, false, from, childClip, childInside))
+                }
             }
         }
-        return (a.localizedName, out)
+        return (a.localizedName, roots, out)
     }
 
     /// An AX frame (global points) in screenshot pixels, clipped to the

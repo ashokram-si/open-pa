@@ -1,0 +1,16 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "receipt",
+  "description": "The receipt: reads what a task changed, and undoes or keeps it (the only window that can). It cannot answer a confirmation.",
+  "windows": [
+    "receipt"
+  ],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-boot",
+    "allow-receipts-model",
+    "allow-receipt-action",
+    "allow-fit-card"
+  ]
+}

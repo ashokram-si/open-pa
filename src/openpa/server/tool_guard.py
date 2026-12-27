@@ -26,7 +26,8 @@ SEEN_ONLY = {"say", "done", "note", "task", "wait", "inspect", "move", "release"
 
 _TERMINALS = (
     r"(?:windows |gnome[- ])?terminal|iterm ?2?|warp|ghostty|kitty|alacritty|wezterm|hyper|tabby|konsole|xterm|tilix|"
-    r"terminator|rio|wave|console|conhost|conemu|cmder|mintty|git bash|msys2?|wsl|cmd|command prompt|"
+    r"terminator|rio|wave|console|conhost|conemu|cmder|mintty|git bash|msys2?|wsl|cmd|(?:.* )?command prompt(?: for .*)?|(?:ana|mini)conda prompt.*|"
+    r"(?:ubuntu|debian|kali|opensuse|fedora|arch)(?: .*)?|registry editor|regedit|task scheduler|"
     r"(?:windows )?powershell(?: ise| 7)?|pwsh|bash|zsh|fish|wt|putty|termius|run|"
     r"eingabeaufforderung|invite de commandes|s[ií]mbolo del sistema|prompt dei comandi|prompt de comando|"
     r"script editor|skripteditor|automator|shortcuts"
@@ -67,7 +68,13 @@ _RUNS = re.compile(
 # Spotlight, the Run box, the power menu, Linux's terminal shortcut, and the
 # terminal panel of an editor.
 _LAUNCHERS = ({"cmd", "space"}, {"control", "option", "t"}, {"control", "`"})
-_WINDOWS_LAUNCHERS = ({"cmd", "r"}, {"cmd", "x"}, {"cmd", "s"}, {"cmd"})  # the Win key is named cmd
+_WINDOWS_LAUNCHERS = (
+    {"cmd", "r"},
+    {"cmd", "x"},
+    {"cmd", "s"},
+    {"cmd"},
+    {"control", "escape"},
+)  # the Win key is named cmd
 _OUT_OF_BOUNDS = {"library", "appdata", "programdata", "start menu", "startup"}
 
 

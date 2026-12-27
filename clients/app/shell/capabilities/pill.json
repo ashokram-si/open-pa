@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "pill",
-  "description": "The confirm pill: reads the overlay model and the language, and answers a confirmation (the only window that can).",
+  "description": "The confirm pill: reads the overlay model and the language, answers a confirmation (the only window that can) and sets its own height.",
   "windows": [
     "pill"
   ],
@@ -10,6 +10,7 @@
     "core:event:allow-unlisten",
     "allow-boot",
     "allow-overlay-model",
-    "allow-confirm-answer"
+    "allow-confirm-answer",
+    "allow-fit-card"
   ]
 }

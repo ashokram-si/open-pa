@@ -29,6 +29,8 @@ public struct CapturedFrame: Sendable {
     public var captured: Double?
     /// The `ScreenCapturer.onComing` call this frame followed.
     public var coming: Int? = nil
+    /// A shared screen as it was then, for the list of elements.
+    var view: FrontView? = nil
 
     public var mapping: Mapping { Mapping(shotW: width, shotH: height, display: display) }
     public var meta: FrameMeta {
@@ -78,8 +80,12 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
     /// Its pixels are here and are about to be masked and encoded: what goes
     /// out with the frame can be read meanwhile. Called on the capture queue,
     /// with a number the frame carries too; the frame may still be held back.
-    var onComing: ((Int, Mapping) -> Void)?
+    var onComing: ((Int, Mapping, FrontView?) -> Void)?
     private var coming = 0
+    private var view: FrontView?
+    var screenWindows: () -> [[String: Any]] = {
+        CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+    }
     public var onError: ((String) -> Void)?
     /// The stream stopped: the system stopped it (its display slept, was
     /// unplugged or replaced) or the user did (`stoppedByUser`). Not called
@@ -738,6 +744,7 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
         let id: ProcessIdentity?
         let fields: [CGRect]
         let shown: [(x: Double, y: Double, w: Double, h: Double)]?
+        view = nil
         if options.guardsFrames {
             // Private mode: only while the bound process instance is
             // alive, and only the pixels inside its own window rectangles,
@@ -747,13 +754,15 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
             fields = f + hiddenWindows()
             shown = appWindows(b.pid)
         } else {
-            guard let f = maskFields(.screen(front: Apps.frontmost?.processIdentifier)) else { return }
+            let front = Apps.frontmost?.processIdentifier
+            guard let f = maskFields(.screen(front: front)) else { return }
             id = nil
             fields = f + hiddenWindows()
+            if onComing != nil { view = FrontView(front: front, windows: screenWindows(), masks: fields) }
             shown = nil
         }
         coming += 1
-        onComing?(coming, Mapping(shotW: width, shotH: height, display: area))
+        onComing?(coming, Mapping(shotW: width, shotH: height, display: area), view)
         let layout = FrameLayout(width: width, height: height, area: area, hidden: fields,
                                  shown: shown?.map { CGRect(x: $0.x, y: $0.y, width: $0.w, height: $0.h) })
         let heartbeatDigest = changed?.isEmpty == true ? pixelDigest(pb) : nil
@@ -948,7 +957,7 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
         let rects = !full && changed?.isEmpty == false ? gate.changedRects : nil
         onFrame(CapturedFrame(jpeg: jpeg, seq: seq, ts: ts, width: layout.width, height: layout.height, display: layout.area,
                               changedRect: box, changedRects: rects, cropped: layout.area != fullDisplay,
-                              windows: windows, captured: captured, coming: coming))
+                              windows: windows, captured: captured, coming: coming, view: view))
     }
 
     static func jpeg(_ pb: CVPixelBuffer, quality: Double, context: CIContext) -> Data? {

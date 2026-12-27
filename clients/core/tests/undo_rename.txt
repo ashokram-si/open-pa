@@ -1,0 +1,3 @@
+rename "~/Documents/tax.pdf" "zzz.pdf"
+---
+done "did it"

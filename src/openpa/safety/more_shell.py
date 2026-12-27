@@ -23,7 +23,7 @@ ASK_REASON = "changes services, permissions or a file's whole content"
 _FETCH = re.compile(r"\b(?:curl|wget)\b", re.I)
 # Expands to nothing in a shell started without arguments: rm$@ is rm.
 _EMPTY = re.compile(r"\$[@*]|\$\{[@*]\}|``")
-_QUOTED_PAREN = re.compile(r"""(['"])[()]\1""")
+_QUOTED_PAREN = re.compile(r"""'[()]'|["][()]["]""")
 _INNER_SUBSTITUTION = re.compile(r"\$\([^()\r\n`]*+\)")
 
 # Other programs that fetch a URL, and other shells, named as the patterns in
@@ -80,22 +80,21 @@ _WIN_AT = (
     r"(?:^|[;&|({'\"\r\n]|\b(?:cmd|powershell|pwsh)(?:\.exe)?[\"']?(?:\s+[-/][\w:]+)*\s+|\b(?:start|call)\s+)"
     r"\s*+[@'\"]?(?:[^\s;&|(){}<>'\":]*[\\/])?"
 )
-# Short aliases are also words, so they need an argument that is a path or a switch.
-_PATHLIKE = r"\s+['\"]?(?:-\w|[a-z]:|\.{0,2}[\\/]|\$|%|hk[a-z]+:)"
-WINDOWS_DENY = re.compile(
-    rf"{_WIN_AT}(?:"
+# What deletes or ends something, one list for two command positions: the one
+# above and the one of WINDOWS_DENY_MORE in gate.py. No blanks, since that
+# pattern is compiled with re.X. Short aliases are also words, so they need an
+# argument that is a path or a switch.
+WINDOWS_DATA_LOSS = (
     r"spps(?:\.exe)?\s"
-    r"|cipher(?:\.exe)?\s+/w"
+    r"|cipher(?:\.exe)?[\"']?\s+/w"
     r"|kill(?:\.exe)?\s+(?:-(?:id|name|inputobject|force|f)\b|\d+\s*(?:$|[;&|)'\"\r\n]))"
     r"|remove-itemproperty\b"
-    rf"|(?:rp|clc|cli){_PATHLIKE}"
     r"|clear-(?:content|item|itemproperty|recyclebin)\b"
-    r"|robocopy(?:\.exe)?\s[^;&|\r\n]*?\s/(?:mir|purge)\b"
-    r"|wmic(?:\.exe)?\s[^;&|\r\n]*?\bcall\s+(?:terminate|uninstall)\b"
-    r"|\[(?:system\.)?io\.(?:file|directory)\]::delete\s*\("
-    r")",
-    re.I | re.M,
+    r"|(?:rp|clp|clc|cli)(?=\s++[\"']?(?:-\w|[a-z]++:|[\\/.$%~*]|[\w*?-]++\.\w))"
+    r"|robocopy(?:\.exe)?[\"']?\s[^;&|\r\n]*?\s/(?:mir|purge|move?)\b"
+    r"|wmic(?:\.exe)?[\"']?\s[^;&|\r\n]*?\b(?:delete\b|call\s++[\"']?(?:terminate|uninstall|delete|reboot|shutdown|win32shutdown)\b)"
 )
+WINDOWS_DENY = re.compile(rf"{_WIN_AT}(?:{WINDOWS_DATA_LOSS})", re.I | re.M)
 WINDOWS_ASK = re.compile(
     rf"{_WIN_AT}(?:"
     r"(?:stop|restart|suspend|remove|set)-service\b|spsv\s"
@@ -109,7 +108,7 @@ WINDOWS_ASK = re.compile(
     re.I | re.M,
 )
 
-_PS_CONCAT = re.compile(r"""(['"])\s*\+\s*\1""")
+_PS_CONCAT = re.compile(r"""'\s*\+\s*'|["]\s*\+\s*["]""")
 _PS_GET_COMMAND = re.compile(r"&\s*\(\s*(?:get-command|gcm)\s+(?:-name\s+)?['\"]?([\w-]+)['\"]?\s*\)", re.I)
 _PS_ASSIGN = re.compile(r"\$(?:\{[^\r\n{}]+\}|[\w:]+)\s*=(?!=)\s*")
 # `& $name` or `& (...)` runs a command whose name is built in the text. Only
@@ -121,8 +120,17 @@ _CMD_IF = re.compile(
     r"|\S+\s+(?:equ|neq|lss|leq|gtr|geq)\s+\S+)\s+",
     re.I,
 )
-_QUOTED_EXE = re.compile(r"""(["'])(?:[^"'\r\n]*[\\/])([\w-]+(?:\.exe|\.com)?)\1""")
+_QUOTED_EXE = re.compile(
+    r"""(?:"[^"'\r\n]*[\\/](?=[^"'\r\n]*")|'[^"'\r\n]*[\\/](?=[^"'\r\n]*'))([\w-]+(?:\.exe|\.com)?)["']"""
+)
 _DOUBLE_DASH = re.compile(r"(?<=\s)--(?=[a-z])", re.I)
+
+# Exported to the Rust gate (clients/brain/gate/src/pypatterns.rs, more_shell.rs).
+PATTERNS = (
+    "_FETCH", "_EMPTY", "_QUOTED_PAREN", "_INNER_SUBSTITUTION", "_OTHER_FETCH", "_OTHER_SHELL", "_INTERPRETER",
+    "_VALUE_OPTIONS", "_FLAG", "UNIX_DENY", "WINDOWS_DENY", "WINDOWS_ASK", "_PS_CONCAT", "_PS_GET_COMMAND",
+    "_PS_ASSIGN", "_PS_CALLS_NAME", "_CMD_FOR", "_CMD_IF", "_QUOTED_EXE", "_DOUBLE_DASH",
+)  # fmt: skip
 
 
 def _bare_interpreters(text: str) -> str:
@@ -165,7 +173,7 @@ def plain_windows(text: str) -> str:
     calls = bool(_PS_CALLS_NAME.search(text))
     out = _PS_CONCAT.sub("", text) if calls else text
     out = _PS_GET_COMMAND.sub(r"; \1", out)
-    out = _QUOTED_EXE.sub(r"\2", out)
+    out = _QUOTED_EXE.sub(r"\1", out)
     out = _PS_ASSIGN.sub(lambda m: "; " if calls or out[m.end() : m.end() + 1] not in ("'", '"') else m[0], out)
     out = _CMD_FOR.sub("; ", out)
     out = _CMD_IF.sub("; ", out)

@@ -13,6 +13,8 @@ from openpa.server import tool_guard
 NEVER = [
     'open "Terminal"', 'open "terminal.app"', 'open "/System/Applications/Utilities/Terminal.app"', 'open "iTerm"',
     'open "Warp"', 'open "Windows Terminal"', 'open "powershell.exe"', 'open "cmd"', 'open "Eingabeaufforderung"',
+    'open "Developer Command Prompt for VS 2022"', 'open "Anaconda Prompt"', 'open "Node.js command prompt"',
+    'open "Ubuntu"', 'open "Ubuntu 24.04 LTS"', 'open "Registry Editor"', 'open "Task Scheduler"',
     'open "Script Editor"', 'open "Visual Studio Code"', 'open "Cursor"', 'open "Claude"',
     'open "Open PA"', 'open "OpenPA.app"', 'open "openpa"',
     'open "~/.claude"', 'open "~/.claude/settings.json"', 'open "~/.openpa"', 'open "~/.config/openpa"',
@@ -46,7 +48,7 @@ def test_ordinary_lines_pass(line):
 
 
 def test_the_run_box_and_start_menu_are_windows_keys():
-    for line in ("press win+r", "press win+x", "press win"):
+    for line in ("press win+r", "press win+x", "press win", "press ctrl+esc"):
         assert why(line, windows=True)
     assert not why("press cmd+r") and not why("press win+c", windows=True)  # reload on a Mac; copy
 
@@ -129,7 +131,7 @@ def test_a_task_its_plan_adds_is_not_the_users(monkeypatch, tmp_path):
         await a.look()
         await c.finished(started["task_id"])
         added = [t for t in a.s.tasks.list() if t.id != started["task_id"]]
-        assert added and {t.id for t in added} <= a.s.tool.tasks
+        assert added and {t.id for t in added} <= set(a.s.tool.tasks)
 
     run(monkeypatch, tmp_path, body)
 

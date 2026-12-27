@@ -8,14 +8,16 @@ the machine to transcribe.
 
 Needs the `local-stt` extra (onnx-asr, onnxruntime, numpy). OpenPA.dmg's
 brain ships with it (hashed in scripts/brain-lock.txt) and install.sh adds it
-on Python 3.12 or 3.13. Nothing installs Python packages at runtime: only
-the model files are downloaded, each checked against its SHA-256.
+on Python 3.12 or 3.13. Only the model files are downloaded at runtime, each
+checked against its SHA-256. One exception, on Windows: the installer leaves
+numpy out (see NUMPY), and the first model the user downloads brings it.
 """
 
 from __future__ import annotations
 
 import asyncio
 import hashlib
+import importlib
 import importlib.metadata
 import json
 import math
@@ -24,12 +26,14 @@ import re
 import shutil
 import stat
 import sys
+import sysconfig
 import tempfile
 import threading
 import time
+import zipfile
 from dataclasses import dataclass
 from itertools import chain
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import TYPE_CHECKING, Callable, Iterable
 
 from .languages import normalize_language
@@ -51,6 +55,37 @@ UNSUPPORTED = (
 NO_RUNTIME = (
     "On-device speech is not part of this brain (the local-stt extra). OpenPA.dmg includes it; "
     "for a source install with Python 3.12 or 3.13, run in the Open PA folder: make app"
+)
+
+
+TYPING = "You can type your request."
+# Windows (public pages of Microsoft; read before changing): the engine's DLLs
+# need Microsoft's Visual C++ runtime, which Open PA does not ship because only
+# licensed Visual Studio users may pass it on.
+VC_RUNTIME_URL = "https://aka.ms/vc14/vc_redist.x64.exe"
+# state (what `openpa speech-model status` says) -> the user's words.
+LOAD_PROBLEMS = {
+    "needs-vc-runtime": "On-device speech needs the Microsoft Visual C++ runtime, and this PC doesn't have it. Get it "
+    f"from Microsoft at {VC_RUNTIME_URL}, install it, then restart Open PA. {TYPING}",
+    "blocked": "Windows blocked the on-device speech engine (Smart App Control or a rule of your organisation), so "
+    f"voice is off and nothing was sent. Open PA does not get around that. {TYPING}",
+    "broken": f"The on-device speech engine could not start on this PC, so voice is off and nothing was sent. {TYPING}",
+}
+VC_RUNTIME = ("msvcp140.dll", "msvcp140_1.dll")
+# ERROR_ACCESS_DISABLED_BY_POLICY, ERROR_VIRUS_INFECTED, ERROR_INVALID_IMAGE_HASH,
+# ERROR_SYSTEM_INTEGRITY_POLICY_VIOLATION.
+BLOCKED_CODES = {1260, 225, 577, 4551}
+
+# numpy for the Windows app: address, bytes, SHA-256, the same file as in
+# scripts/brain-lock-windows.txt (tests/test_local_speech.py compares them).
+# This wheel holds a copy of Microsoft's msvcp140.dll that numpy's licence
+# does not mention, so Open PA does not pass it on: each user gets it from
+# PyPI, where numpy publishes it (THIRD_PARTY_NOTICES.md).
+NUMPY = (
+    "https://files.pythonhosted.org/packages/45/74/bb9161943fb65caf24e4bb04c788f5c7815e6cb78ac595e7f46781033c82/"
+    "numpy-2.5.5-cp313-cp313-win_amd64.whl",
+    12_573_354,
+    "e0608d1585557b68dcb6a70a41654f7536567960afad79d91752d2863b242b68",
 )
 
 
@@ -255,26 +290,149 @@ def python_supported() -> bool:
     return (3, 12) <= sys.version_info[:2] < (3, 14)
 
 
-def runtime_available() -> bool:
-    """Whether the `local-stt` extra is installed. pip and uv write INSTALLER
-    after a package's files, so an interrupted install does not count."""
+def _has(name: str) -> bool:
+    """INSTALLER is written after a package's files, here too, so one that
+    was interrupted does not count."""
     try:
-        return all(
-            importlib.metadata.distribution(d).read_text("INSTALLER") for d in ("onnx-asr", "onnxruntime", "numpy")
-        )
+        return bool(importlib.metadata.distribution(name).read_text("INSTALLER"))
     except importlib.metadata.PackageNotFoundError:
         return False
+
+
+def runtime_available() -> bool:
+    """Whether the `local-stt` extra is installed, or all of it but the numpy
+    that comes with the first model (Windows)."""
+    return _has("onnx-asr") and _has("onnxruntime") and (_has("numpy") or numpy_to_fetch())
+
+
+def _numpy_fits() -> bool:
+    """Whether NUMPY is made for this Python."""
+    return sys.version_info[:2] == (3, 13) and sysconfig.get_platform() == "win-amd64"
+
+
+def _numpy_dir() -> Path:
+    return models_root() / "engine" / NUMPY[0].rpartition("/")[2].removesuffix(".whl")
+
+
+def numpy_to_fetch() -> bool:
+    """Whether the first model still has to bring numpy. Uses the copy an
+    earlier download left; last on the path, so it can replace nothing."""
+    if sys.platform != "win32" or _has("numpy") or not _numpy_fits():
+        return False
+    folder = str(_numpy_dir())
+    if folder not in sys.path:
+        sys.path.append(folder)
+        importlib.invalidate_caches()
+    return not _has("numpy")
+
+
+def _install_numpy(client: httpx.Client, progress: Callable[[int], None]) -> None:
+    url, size, sha = NUMPY
+    folder = _numpy_dir()
+    folder.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=folder.parent) as temp:
+        wheel, digest, got = Path(temp) / "numpy.whl", hashlib.sha256(), 0
+        with client.stream("GET", url) as resp, wheel.open("wb") as f:
+            resp.raise_for_status()
+            for chunk in resp.iter_bytes(CHUNK):
+                got += len(chunk)
+                if got > size:
+                    break
+                f.write(chunk)
+                digest.update(chunk)
+                progress(got)
+        if digest.hexdigest() != sha:  # checked before anything is unpacked
+            raise LocalSpeechError(
+                "The downloaded numpy, a part of the speech engine, is not the expected one. Try again."
+            )
+        new = Path(temp) / "new"
+        with zipfile.ZipFile(wheel) as z:
+            z.extractall(new)
+        info = next(new.glob("numpy-*.dist-info"))
+        (info / "INSTALLER").write_text("openpa\n", encoding="utf-8")
+        if folder.exists():  # incomplete, or it would have been used
+            shutil.rmtree(folder)
+        new.replace(folder)
+    importlib.invalidate_caches()
+
+
+def _dll_error(path: str) -> int:
+    """The Windows error of loading a DLL, 0 when it loads."""
+    import ctypes
+
+    try:
+        ctypes.WinDLL(path)
+    except OSError as exc:
+        return getattr(exc, "winerror", None) or -1
+    return 0
+
+
+def _import_engine() -> None:
+    import numpy  # noqa: F401
+    import onnxruntime  # noqa: F401
+    import onnx_asr  # noqa: F401  isort: skip
+
+
+_load: tuple[str, str] | None = None
+
+
+def load_problem() -> tuple[str, str]:
+    """Why the installed engine cannot be loaded on Windows: a state of
+    LOAD_PROBLEMS and its words, or two empty strings. Tried once per process
+    (it imports the engine). Elsewhere the wheels need nothing else."""
+    global _load
+    if sys.platform != "win32":
+        return "", ""
+    if numpy_to_fetch():  # not all there yet: only what Windows itself must have
+        state = "needs-vc-runtime" if _needs_vc_runtime() else ""
+        return state, LOAD_PROBLEMS.get(state, "")
+    if _load is None:
+        try:
+            _import_engine()
+            _load = "", ""
+        except (ImportError, OSError) as exc:
+            state = _load_state(exc)
+            _load = state, LOAD_PROBLEMS[state]
+    return _load
+
+
+def _needs_vc_runtime() -> bool:
+    return any(_dll_error(dll) == 126 for dll in VC_RUNTIME)  # ERROR_MOD_NOT_FOUND
+
+
+def _load_state(exc: BaseException | None) -> str:
+    if _needs_vc_runtime():
+        return "needs-vc-runtime"
+    return "blocked" if refused_file(exc) else "broken"
+
+
+def refused_file(exc: BaseException | None) -> str:
+    """The file Windows itself refused to load in a failed import, or ""."""
+    # The import's text is in the user's language: ask Windows for the number,
+    # with the file that failed (numpy wraps the first error in its own).
+    seen = set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        codes = {getattr(exc, "winerror", None)}
+        path = getattr(exc, "path", None) or ""
+        if path:
+            codes.add(_dll_error(path))
+        if codes & BLOCKED_CODES:
+            return PureWindowsPath(path).name or "a file"
+        exc = exc.__cause__ or exc.__context__
+    return ""
 
 
 def problem(spec: str) -> str | None:
     """Why this model cannot run now and what to do about it, or None."""
     run = f"un: openpa speech-model install {spec}"
-    # The Windows app has no Settings window.
-    fix = f"Download it in Settings > Voice, or r{run}" if sys.platform == "darwin" else f"R{run}"
+    fix = f"Download it in Settings > Voice, or r{run}" if sys.platform in ("darwin", "win32") else f"R{run}"
     if not python_supported():
         return UNSUPPORTED
     if not runtime_available():
         return NO_RUNTIME
+    if why := load_problem()[1]:
+        return why
     if not installed(spec):
         return f"The speech model {spec} is not downloaded. {fix}"
     return None
@@ -297,6 +455,8 @@ def downloaded(*exclude: str, language: str = "") -> str | None:
 
 def installed(spec: str) -> bool:
     """Sizes only: the hashes were checked when the files were written."""
+    if numpy_to_fetch():
+        return False
     folder = model_dir(spec)
     for name, (_, size, _) in MODELS[spec].files.items():
         # A concurrent removal can race separate checks for type and size.
@@ -350,11 +510,12 @@ def install(
         except OSError:
             return 0
 
-    needed = sum(size for name, (_, size, _) in model.files.items() if size_of(folder / name) != size)
+    numpy = NUMPY[1] if numpy_to_fetch() else 0
+    needed = numpy + sum(size for name, (_, size, _) in model.files.items() if size_of(folder / name) != size)
     if shutil.disk_usage(folder).free < needed:
         raise LocalSpeechError(f"Not enough free space: the speech model needs {needed / 1e6:.0f} MB.")
-    total = model.size
-    done = 0
+    total = model.size + numpy
+    done = numpy
     client = http
 
     def connect() -> httpx.Client:
@@ -380,6 +541,16 @@ def install(
     if copies is not None:
         copies = tuple(copies)  # read for every file, so a one-shot iterator must not run out
     try:
+        if numpy:
+            try:
+                _install_numpy(connect(), lambda got: progress(got / total))
+            except httpx.HTTPError as exc:
+                raise LocalSpeechError(
+                    f"Download failed ({type(exc).__name__}). Check your connection and try again."
+                ) from exc
+            # Now the engine can be tried, before the much bigger model.
+            if why := load_problem()[1]:
+                raise LocalSpeechError(why)
         for name, (remote, size, sha) in model.files.items():
             target = folder / name
             if target.is_file() and target.stat().st_size == size:

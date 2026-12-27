@@ -1,6 +1,7 @@
 //! The first-run flow as a pure state machine, so its gates are tested. Ported
-//! from `app/Sources/OpenPACore/Onboarding.swift`: Agent, What is sent,
-//! Permissions, Voice, Practice, then a closing Done page.
+//! from `app/Sources/OpenPACore/Onboarding.swift`: our own demo before any
+//! choice (sample files, no AI, key or permission), then Agent, What is sent,
+//! Permissions, Voice, Practice and a closing Done page.
 //!
 //! Two pages are gates that Skip never passes:
 //! - `Share`: the disclosure (what is sent, and to whom). Nothing moves past it
@@ -17,6 +18,7 @@ use serde::Serialize;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Step {
+    Demo,
     Agent,
     Share,
     Permissions,
@@ -25,7 +27,8 @@ pub enum Step {
     Done,
 }
 
-pub const STEPS: [Step; 6] = [
+pub const STEPS: [Step; 7] = [
+    Step::Demo,
     Step::Agent,
     Step::Share,
     Step::Permissions,
@@ -37,6 +40,7 @@ pub const STEPS: [Step; 6] = [
 impl Step {
     pub fn key(self) -> &'static str {
         match self {
+            Step::Demo => "demo",
             Step::Agent => "agent",
             Step::Share => "share",
             Step::Permissions => "permissions",
@@ -82,8 +86,8 @@ pub struct Flow {
 impl Default for Flow {
     fn default() -> Self {
         Flow {
-            step: Step::Agent,
-            seen: vec![Step::Agent],
+            step: Step::Demo,
+            seen: vec![Step::Demo],
             finished: false,
         }
     }
@@ -98,13 +102,14 @@ impl Flow {
     }
 
     pub fn can_go_back(&self) -> bool {
-        self.step != Step::Agent && !self.finished
+        self.step != Step::Demo && !self.finished
     }
 
-    /// Skip is offered on the agent page (it lands on the disclosure) and on
+    /// Skip is offered on the demo (it lands on the agent page), on the agent
+    /// page (it lands on the disclosure) and on
     /// Voice (it lands on Practice). Never on a gate.
     pub fn can_skip(&self) -> bool {
-        matches!(self.step, Step::Agent | Step::Voice) && !self.finished
+        matches!(self.step, Step::Demo | Step::Agent | Step::Voice) && !self.finished
     }
 
     pub fn can_finish(&self, f: Facts) -> bool {
@@ -166,6 +171,9 @@ impl Flow {
 
     /// Where Skip goes: the next gate, else Practice. Never past a gate.
     pub fn skip_target(&self) -> Option<Step> {
+        if self.step == Step::Demo && self.can_skip() {
+            return Some(Step::Agent);
+        }
         self.can_skip().then(|| {
             STEPS
                 .into_iter()
@@ -210,8 +218,22 @@ mod tests {
     };
 
     #[test]
-    fn the_disclosure_is_a_gate_nothing_passes_without_consent() {
+    fn a_first_run_starts_with_the_demo_and_it_may_send_nothing() {
         let mut f = Flow::default();
+        assert_eq!((f.step, STEPS[1]), (Step::Demo, Step::Agent));
+        assert!(!f.can_go_back() && !f.may_send(OK) && !f.can_finish(OK));
+        assert_eq!(f.skip_target(), Some(Step::Agent));
+        assert!(f.skip(NO_CONSENT));
+        assert_eq!(f.step, Step::Agent);
+        assert!(f.back());
+        assert_eq!(f.step, Step::Demo);
+        assert!(f.next(NO_CONSENT));
+        assert_eq!(f.step, Step::Agent);
+    }
+
+    #[test]
+    fn the_disclosure_is_a_gate_nothing_passes_without_consent() {
+        let mut f = Flow::resume(Some("agent"), NO_CONSENT);
         assert!(f.next(NO_CONSENT)); // agent -> share
         assert_eq!(f.step, Step::Share);
         assert!(!f.next(NO_CONSENT));
@@ -224,7 +246,7 @@ mod tests {
 
     #[test]
     fn skip_lands_on_the_next_gate_and_never_past_one() {
-        let mut f = Flow::default();
+        let mut f = Flow::resume(Some("agent"), NO_CONSENT);
         assert_eq!(f.skip_target(), Some(Step::Share));
         assert!(f.skip(NO_CONSENT));
         assert_eq!(f.step, Step::Share);
@@ -242,7 +264,7 @@ mod tests {
             consent_covered: true,
             permissions_ok: true,
         };
-        let mut f = Flow::default();
+        let mut f = Flow::resume(Some("agent"), ok);
         f.next(ok);
         assert!(f.next(ok));
         assert_eq!(f.step, Step::Voice);
@@ -275,8 +297,8 @@ mod tests {
     fn resume_stops_at_the_disclosure_without_consent() {
         assert_eq!(Flow::resume(Some("practice"), NO_CONSENT).step, Step::Share);
         assert_eq!(Flow::resume(Some("practice"), OK).step, Step::Practice);
-        assert_eq!(Flow::resume(Some("nonsense"), OK).step, Step::Agent);
-        assert_eq!(Flow::resume(None, OK).step, Step::Agent);
+        assert_eq!(Flow::resume(Some("nonsense"), OK).step, Step::Demo);
+        assert_eq!(Flow::resume(None, OK).step, Step::Demo);
     }
 
     #[test]

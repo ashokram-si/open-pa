@@ -94,6 +94,33 @@ Not in this repository and not in the app. A model is downloaded from its publis
 
 The licence is the one its maker gives the model. The two `onnx-community` repositories do not name one of their own. macOS dictation is part of macOS and is not listed here.
 
+## On-device speech engine
+
+Both apps' brains use the same pinned versions (`local-stt` in `pyproject.toml`) and ship them, except numpy on Windows (below). Each package's licence file is inside its folder in the installed brain.
+
+| Package | Made by | Licence |
+|---|---|---|
+| [onnxruntime](https://github.com/microsoft/onnxruntime) 1.23.2 | Microsoft Corporation | MIT; its `ThirdPartyNotices.txt` lists what it contains |
+| [onnx-asr](https://github.com/istupakov/onnx-asr) 0.13.0 | Ilya Stupakov | MIT |
+| [numpy](https://github.com/numpy/numpy) 2.5.5 | NumPy Developers | BSD-3-Clause, with 0BSD, MIT, Zlib and CC0-1.0 parts and OpenBLAS (BSD-3-Clause) |
+| [protobuf](https://github.com/protocolbuffers/protobuf) 7.37.0 | Google | BSD-3-Clause |
+| [flatbuffers](https://github.com/google/flatbuffers) 26.12.11 | Google | Apache-2.0 |
+| [sympy](https://github.com/sympy/sympy) 1.14.0, [mpmath](https://github.com/mpmath/mpmath) 1.3.0 | SymPy Development Team; Fredrik Johansson and contributors | BSD-3-Clause |
+| [coloredlogs](https://github.com/xolox/python-coloredlogs) 15.0.1, [humanfriendly](https://github.com/xolox/python-humanfriendly) 10.1 | Peter Odding | MIT |
+| [packaging](https://github.com/pypa/packaging) 26.4 | Donald Stufft and contributors | Apache-2.0 or BSD-2-Clause |
+
+### Microsoft's Visual C++ runtime on Windows
+
+Microsoft allows [passing these files on](https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files) only to licensed Visual Studio users, under the Visual Studio licence terms. Three places need them, and each is handled apart:
+
+| Files | Needed by | What Open PA does |
+|---|---|---|
+| `vcruntime140.dll`, `vcruntime140_1.dll` | Python | Ships them inside python.org's embeddable Python, unchanged. [Python's documentation](https://docs.python.org/3.13/using/windows.html#the-embeddable-package) offers that package for use in another program's installer. Its `LICENSE.txt` ("Additional Conditions for this Windows binary build") allows passing it on if the notices stay, nothing suggests Microsoft made or endorses the program, it goes only to Windows, and the program is not harmful. The installer shows that text before you accept, and it stays in `brain\python\LICENSE.txt` |
+| A renamed copy of `msvcp140.dll` | numpy, whose Windows wheel carries it | Does not ship it: numpy's licence file does not mention this Microsoft file, so nothing says we may pass it on. The first speech model you download also gets numpy's own wheel from PyPI, checked against a fixed SHA-256 |
+| `msvcp140.dll`, `msvcp140_1.dll` | onnxruntime | Does not ship them. If the PC lacks them the app names Microsoft's own [download](https://aka.ms/vc14/vc_redist.x64.exe) |
+
+This is our reading of the published terms, not legal advice.
+
 ## Packages fetched at build time
 
 Python packages are pinned in `scripts/brain-lock.txt` and `scripts/brain-lock-windows.txt`, Rust crates in `clients/Cargo.lock` and `clients/app/shell/Cargo.lock`, and npm packages in `clients/app/ui/package-lock.json`. They are not copied into this repository. Each keeps its own licence.

@@ -6,6 +6,8 @@
 //! time (GetProcessTimes); a process counts as alive only while a zero-timeout
 //! wait on its handle times out (win/probe.rs), never from its exit time.
 
+use std::net::SocketAddr;
+
 use openpa_client_core::privacy::{TargetBinding, WindowInfo, is_password_manager, visible_vaults_for};
 
 /// Which monitor streams a re-enumerated layout invalidates (#748), pure:
@@ -501,6 +503,13 @@ fn refusal(name: &str) -> Option<String> {
 
 /// The most windows a no-match report lists.
 const MAX_CONSIDERED: usize = 40;
+/// The windows of other programs. Open PA is never the app to work in: the
+/// agent could press the approval and undo buttons in our own windows.
+pub fn not_ours(raws: &[RawWindow]) -> Vec<RawWindow> {
+    let me = std::process::id();
+    raws.iter().filter(|w| owner(w).0 != me).cloned().collect()
+}
+
 /// The most characters of a window title a no-match report shows.
 const MAX_TITLE: usize = 60;
 
@@ -519,6 +528,7 @@ pub fn find_target_in(
     if let Some(refused) = refusal(name) {
         return Err(refused);
     }
+    let raws = &not_ours(raws);
     find_target(&window_infos(raws, start_time), name, image).map_err(|missing| {
         let lines = considered(raws, start_time, image, title);
         if lines.is_empty() {
@@ -578,6 +588,24 @@ fn considered(
     lines
 }
 
+/// The process at the other end of a loopback connection, from the system's
+/// table of connections (state, address, port, remote address, remote port, pid;
+/// addresses and ports in network byte order). `me` is this client's end.
+pub fn far_end_pid(rows: &[[u32; 6]], me: SocketAddr, far: SocketAddr) -> Option<u32> {
+    let raw = |a: SocketAddr| match a {
+        SocketAddr::V4(v) => Some((u32::from_ne_bytes(v.ip().octets()), v.port())),
+        SocketAddr::V6(_) => None,
+    };
+    let port = |p: u32| u16::from_be(p as u16);
+    let (me, far) = (raw(me)?, raw(far)?);
+    let mut found = rows
+        .iter()
+        .filter(|r| (r[1], port(r[2])) == far && (r[3], port(r[4])) == me)
+        .map(|r| r[5]);
+    let pid = found.next()?;
+    (pid != 0 && found.next().is_none()).then_some(pid)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -590,6 +618,27 @@ mod tests {
             bounds,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn the_brains_process_is_the_far_end_of_our_own_connection() {
+        let a = |s: &str| s.parse::<SocketAddr>().unwrap();
+        let row = |from: &str, to: &str, pid: u32| {
+            let raw = |x: &str| {
+                let SocketAddr::V4(v) = a(x) else { panic!() };
+                (u32::from_ne_bytes(v.ip().octets()), u32::from(v.port().to_be()))
+            };
+            [5, raw(from).0, raw(from).1, raw(to).0, raw(to).1, pid]
+        };
+        let rows = [
+            row("127.0.0.1:50000", "127.0.0.1:8765", 1), // this client
+            row("127.0.0.1:8765", "127.0.0.1:50001", 2), // another client's
+            row("127.0.0.1:8765", "127.0.0.1:50000", 3),
+        ];
+        let (me, brain) = (a("127.0.0.1:50000"), a("127.0.0.1:8765"));
+        assert_eq!(far_end_pid(&rows, me, brain), Some(3));
+        assert_eq!(far_end_pid(&rows[..2], me, brain), None);
+        assert_eq!(far_end_pid(&rows, a("[::1]:50000"), a("[::1]:8765")), None);
     }
 
     #[test]
@@ -938,6 +987,27 @@ mod tests {
             }
             .to_string(),
         )
+    }
+
+    #[test]
+    fn our_own_windows_are_never_the_app_to_work_in() {
+        let mut raws = store_desktop();
+        let own = std::process::id();
+        raws.push(RawWindow {
+            hwnd: 77,
+            pid: own,
+            visible: true,
+            bounds: [0, 0, 640, 400],
+            ..Default::default()
+        });
+        let start = |pid: u32| Some(pid as u64 * 10);
+        let image = |pid: u32| match pid {
+            p if p == own => Some(r"C:\Program Files\Open PA\openpa.exe".to_string()),
+            p => store_image(p),
+        };
+        assert!(find_target(&window_infos(&raws, &start), "openpa.exe", &image).is_ok());
+        assert!(find_target_in(&raws, "openpa.exe", &start, &image, &|_| String::new()).is_err());
+        assert_eq!(not_ours(&raws).len(), raws.len() - 1);
     }
 
     #[test]

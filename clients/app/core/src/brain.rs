@@ -82,10 +82,38 @@ pub fn command(python: &Path, addr: SocketAddr, env: &[(String, Secret)], extra:
     // to stdin: other programs of this user can read a process's environment
     // (freefall 2275).
     cmd.arg("--owner-token-stdin").env_remove(TOKEN_ENV);
+    for k in crate::keys::inherited() {
+        cmd.env_remove(k);
+    }
     for (k, v) in env {
         cmd.env(k, v.expose());
     }
     cmd
+}
+
+/// How the brain ends when Windows refuses to load one of its files
+/// (`BLOCKED_EXIT` in src/openpa/cli.py). Its error line is the whole reason.
+const BLOCKED_EXIT: i32 = 5;
+/// Windows refused a program or file: ERROR_VIRUS_INFECTED,
+/// ERROR_INVALID_IMAGE_HASH, ERROR_ACCESS_DISABLED_BY_POLICY and
+/// ERROR_SYSTEM_INTEGRITY_POLICY_VIOLATION (`BLOCKED_CODES` in
+/// src/openpa/audio/local_speech.py).
+const BLOCKED_CODES: [i32; 4] = [225, 577, 1260, 4551];
+
+fn cannot_start(program: &std::ffi::OsStr, e: &std::io::Error) -> String {
+    if e.raw_os_error()
+        .is_some_and(|c| cfg!(windows) && BLOCKED_CODES.contains(&c))
+    {
+        return blocked_program();
+    }
+    // The program path only: never the environment.
+    format!("cannot start the brain ({}): {e}", program.to_string_lossy())
+}
+
+fn blocked_program() -> String {
+    "Windows blocked a part of Open PA (python.exe): Smart App Control, or a rule of your organisation. \
+     Open PA can't start without it and does not get around that. Nothing was sent."
+        .into()
 }
 
 pub fn listening(addr: SocketAddr) -> bool {
@@ -97,6 +125,9 @@ pub struct StartedBrain {
     child: Child,
     output: Arc<Mutex<Vec<String>>>,
     readers: Vec<JoinHandle<()>>,
+    /// Ends what the brain started as well, also when this program crashes.
+    #[cfg(windows)]
+    _job: Option<openpa_windows::win::job::Job>,
 }
 
 impl StartedBrain {
@@ -112,8 +143,7 @@ impl StartedBrain {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            // The program path only: never the environment.
-            .map_err(|e| format!("cannot start the brain ({}): {e}", cmd.get_program().to_string_lossy()))?;
+            .map_err(|e| cannot_start(cmd.get_program(), &e))?;
         if let (Some(t), Some(stdin)) = (token, child.stdin.as_mut()) {
             // A brain that is gone already is reported below, with its reason.
             let _ = stdin.write_all(format!("{}\n", t.expose()).as_bytes());
@@ -126,11 +156,26 @@ impl StartedBrain {
         if let Some(err) = child.stderr.take() {
             readers.push(read_lines(err, output.clone()));
         }
-        let mut brain = StartedBrain { child, output, readers };
+        // Without the job the brain still ends when its stdin closes; only
+        // what it started could stay.
+        #[cfg(windows)]
+        let job = openpa_windows::win::job::Job::around(&child)
+            .map_err(|e| eprintln!("brain: {e}"))
+            .ok();
+        let mut brain = StartedBrain {
+            child,
+            output,
+            readers,
+            #[cfg(windows)]
+            _job: job,
+        };
         let start = Instant::now();
         loop {
             if let Ok(Some(status)) = brain.child.try_wait() {
                 brain.stop();
+                if let (Some(BLOCKED_EXIT), Some(why)) = (status.code(), brain.error_line()) {
+                    return Err(why);
+                }
                 return Err(format!(
                     "the brain exited ({}) before it listened on {addr}.{}",
                     describe(status),
@@ -182,6 +227,8 @@ impl StartedBrain {
     fn stop_within(&mut self, wait: Duration) -> Option<String> {
         drop(self.child.stdin.take());
         let _ = self.child.kill();
+        #[cfg(windows)]
+        drop(self._job.take()); // ends the rest, which could hold the output open
         let deadline = Instant::now() + wait;
         while let Ok(None) = self.child.try_wait() {
             if Instant::now() >= deadline {
@@ -200,6 +247,15 @@ impl StartedBrain {
         rx.recv_timeout(deadline.saturating_duration_since(Instant::now()))
             .err()
             .map(|_| "its output stayed open after it stopped".into())
+    }
+
+    /// The brain's own last `error: ` line.
+    fn error_line(&self) -> Option<String> {
+        let lines = self.output.lock().unwrap_or_else(|e| e.into_inner());
+        lines
+            .iter()
+            .rev()
+            .find_map(|l| l.strip_prefix("error: ").map(str::to_string))
     }
 
     fn printed(&self) -> String {
@@ -269,6 +325,9 @@ pub struct BrainManager {
     owner: Option<OwnerToken>,
     /// Said when the asked port was held by another program and the brain moved.
     moved: Option<String>,
+    /// The app starts its own brain, so one it did not start is not used. Off
+    /// only when the user turned "Start the brain automatically" off.
+    own_only: bool,
 }
 
 impl BrainManager {
@@ -281,7 +340,31 @@ impl BrainManager {
             last_error: None,
             owner: None,
             moved: None,
+            own_only: true,
         })
+    }
+
+    pub fn set_own_only(&mut self, on: bool) {
+        self.own_only = on;
+    }
+
+    /// An Open PA brain answers at our address: is it one to talk to? One this
+    /// app did not start could be another user's process, and gets nothing.
+    fn answering(&self) -> BrainStatus {
+        if self.started.is_some() {
+            BrainStatus::Started
+        } else if self.own_only {
+            BrainStatus::Disconnected {
+                detail: format!(
+                    "An Open PA brain this app did not start is using port {}, so Open PA did not connect to it. \
+                     Quit that brain, or to use a brain you started yourself, turn off \"Start the brain \
+                     automatically\" in Settings.",
+                    self.addr.port()
+                ),
+            }
+        } else {
+            BrainStatus::Connected
+        }
     }
 
     /// The owner token, while the brain this app started is the one answering.
@@ -316,13 +399,7 @@ impl BrainManager {
             Err(e) => return self.down(&e),
         };
         match place {
-            owner::Place::Use(_) => {
-                return if self.started.is_some() {
-                    BrainStatus::Started
-                } else {
-                    BrainStatus::Connected
-                };
-            }
+            owner::Place::Use(_) => return self.answering(),
             owner::Place::Start { addr, moved } => {
                 if addr != self.addr {
                     self.addr = addr;
@@ -364,13 +441,7 @@ impl BrainManager {
             }
         }
         match owner::listener(self.addr, PROBE_WAIT) {
-            owner::Listener::OpenPA => {
-                if self.started.is_some() {
-                    BrainStatus::Started
-                } else {
-                    BrainStatus::Connected
-                }
-            }
+            owner::Listener::OpenPA => self.answering(),
             owner::Listener::Other => BrainStatus::Disconnected {
                 detail: format!(
                     "another program (not an Open PA brain) answers on {}; Open PA does not talk to it",
@@ -508,11 +579,27 @@ mod tests {
         (l, t)
     }
 
+    /// It could be another user's process: only a brain with our token gets the
+    /// screen. As the Mac app (ForeignBrainTests.swift).
+    #[test]
+    fn a_brain_we_did_not_start_is_not_used_while_the_app_starts_its_own() {
+        let (l, t) = stand_in_brain();
+        let url = format!("ws://{}/v1/session", l.local_addr().unwrap());
+        let mut m = BrainManager::new(&url).unwrap();
+        match m.ensure(None, || panic!("no key is read for it"), &[], START_WAIT) {
+            BrainStatus::Disconnected { detail } => assert!(detail.contains("did not start"), "{detail}"),
+            other => panic!("{other:?}"),
+        }
+        drop(l);
+        let _ = t.join();
+    }
+
     #[test]
     fn a_running_openpa_brain_is_used_and_not_stopped() {
         let (l, t) = stand_in_brain();
         let url = format!("ws://{}/v1/session", l.local_addr().unwrap());
         let mut m = BrainManager::new(&url).unwrap();
+        m.set_own_only(false); // the user turned automatic start off
         let st = m.ensure(
             None,
             || panic!("keys are not read when a brain already answers"),
@@ -589,6 +676,36 @@ mod tests {
             "{err}"
         );
         assert!(err.contains("\nbrain: oops"), "{err}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_brain_windows_blocked_says_only_why() {
+        let start = |script: &str| {
+            StartedBrain::start(sh(script), free_addr(), START_WAIT, None)
+                .err()
+                .unwrap()
+        };
+        let line = "Windows blocked a part of Open PA (_imaging.pyd)";
+        assert_eq!(start(&format!("echo noise; echo 'error: {line}' >&2; exit 5")), line);
+        assert!(start("exit 5").contains("exit code 5"), "no reason was printed");
+    }
+
+    #[test]
+    fn the_numbers_are_the_brains() {
+        let read = |p: &str| std::fs::read_to_string(format!("{}/../../../{p}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        assert!(read("src/openpa/cli.py").contains(&format!("\nBLOCKED_EXIT = {BLOCKED_EXIT}\n")));
+        let speech = read("src/openpa/audio/local_speech.py");
+        let codes = speech
+            .split("\nBLOCKED_CODES = {")
+            .nth(1)
+            .unwrap()
+            .split('}')
+            .next()
+            .unwrap();
+        let mut codes: Vec<i32> = codes.split(", ").map(|c| c.parse().unwrap()).collect();
+        codes.sort();
+        assert_eq!(codes, BLOCKED_CODES);
     }
 
     #[cfg(unix)]

@@ -78,7 +78,7 @@ fn run(url: &str, client: &str, name: &str, text: &str) -> (Result<(), String>, 
         false,
         Box::new(move |_q: &str, _idle: &mut dyn FnMut()| {
             asked.borrow_mut().push("QUESTION".into());
-            Some("\n".into())
+            Some("y\n".into())
         }),
     );
     let hooks = RunHooks {

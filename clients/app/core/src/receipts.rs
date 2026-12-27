@@ -1,0 +1,336 @@
+//! What the receipt window shows: the newest receipt, tasks that were cut off,
+//! a running undo and how it went. The same rules as the Mac app's
+//! ReceiptModel.swift; the words are in the locale files. Pure data, tested
+//! without a window.
+
+use openpa_client_core::protocol::undo::{LineState, Receipt, UndoReport};
+use openpa_client_core::runner::{UndoAsk, UndoError};
+use openpa_client_core::ui::UiEvent;
+use serde::Serialize;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Working {
+    Last,
+    Everything,
+    Demo,
+}
+
+/// Why an undo ended without its report. `detail` is the brain's own sentence.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Problem {
+    pub code: &'static str,
+    pub detail: Option<String>,
+}
+
+/// Why "Undo last" is off while older changes can still be undone: it is about
+/// the newest change and never undoes an older one instead.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Blocked {
+    Final,
+    Unclear,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct ReceiptsModel {
+    /// The newest finished task that changed something.
+    pub receipt: Option<Receipt>,
+    pub blocked: Option<Blocked>,
+    /// Tasks a crash or a quit cut off, first question first.
+    pub interrupted: Vec<Receipt>,
+    pub working: Option<Working>,
+    pub report: Option<UndoReport>,
+    pub problem: Option<Problem>,
+    /// What the demo said while it ran, for the first-run page.
+    pub said: Vec<String>,
+    /// The brain is ours, so it keeps a journal for us.
+    pub available: bool,
+    /// The window is open.
+    pub visible: bool,
+    pub rev: u64,
+    #[serde(skip)]
+    undoing: Option<String>,
+}
+
+pub fn blocked(r: &Receipt) -> Option<Blocked> {
+    let newest = r
+        .lines
+        .iter()
+        .rfind(|l| !matches!(l.state, LineState::Undone | LineState::NotDone))?;
+    match (r.can_undo > 0 && !newest.can_undo, newest.state) {
+        (false, _) => None,
+        (true, LineState::Unclear) => Some(Blocked::Unclear),
+        (true, _) => Some(Blocked::Final),
+    }
+}
+
+impl ReceiptsModel {
+    pub fn has_card(&self) -> bool {
+        !self.interrupted.is_empty()
+            || self.receipt.is_some()
+            || self.working.is_some()
+            || self.report.is_some()
+            || self.problem.is_some()
+    }
+
+    pub fn can_undo(&self) -> bool {
+        self.available && self.working.is_none() && self.receipt.as_ref().is_some_and(|r| r.can_undo > 0)
+    }
+
+    pub fn can_undo_last(&self) -> bool {
+        self.can_undo() && self.blocked.is_none()
+    }
+
+    /// True: something changed.
+    pub fn apply(&mut self, e: &UiEvent) -> bool {
+        match e {
+            UiEvent::Receipt { receipt } => self.received(receipt),
+            UiEvent::UndoReport { report } => {
+                if let Some(task) = self.undoing.take()
+                    && !report.stopped
+                {
+                    self.interrupted.retain(|r| r.task != task);
+                }
+                self.working = None;
+                self.problem = None;
+                self.report = Some(report.clone());
+                self.visible = true;
+            }
+            UiEvent::UndoRecover { tasks } => {
+                self.interrupted = tasks.clone();
+                self.visible |= !tasks.is_empty();
+            }
+            UiEvent::Say { text } if self.working == Some(Working::Demo) => self.said.push(text.clone()),
+            _ => return false,
+        }
+        self.rev += 1;
+        true
+    }
+
+    fn received(&mut self, r: &Receipt) {
+        let same = self.receipt.as_ref().is_some_and(|old| old.task == r.task);
+        // A task that changed nothing needs no card, unless it is the one shown.
+        if r.lines.is_empty() && !same {
+            return;
+        }
+        // A cut-off task that was partly undone: its card shows what is left.
+        if let Some(old) = self.interrupted.iter_mut().find(|old| old.task == r.task) {
+            *old = r.clone();
+        }
+        if !same {
+            // The demo reports first.
+            if self.report.as_ref().is_some_and(|p| p.task != r.task) {
+                self.report = None;
+            }
+            self.problem = None;
+        }
+        self.blocked = blocked(r);
+        self.receipt = Some(r.clone());
+        self.visible = true;
+    }
+
+    /// A task starts: the card makes way, unless something is still open in it.
+    pub fn task_started(&mut self) {
+        if self.working.is_none() && self.interrupted.is_empty() {
+            self.visible = false;
+            self.rev += 1;
+        }
+    }
+
+    pub(crate) fn begin(&mut self, ask: &UndoAsk, of_interrupted: bool) {
+        self.working = match ask {
+            UndoAsk::Last => Some(Working::Last),
+            UndoAsk::Task(_) => Some(Working::Everything),
+            UndoAsk::Demo => Some(Working::Demo),
+            _ => None,
+        };
+        self.undoing = match ask {
+            UndoAsk::Task(t) if of_interrupted => Some(t.clone()),
+            _ => None,
+        };
+        if self.working.is_some() {
+            self.report = None;
+            self.problem = None;
+            self.said.clear();
+            self.visible = true;
+        }
+        if let UndoAsk::Keep(task) = ask {
+            self.interrupted.retain(|r| r.task != *task);
+            self.visible &= self.has_card();
+        }
+        self.rev += 1;
+    }
+
+    pub(crate) fn end(&mut self, ask: &UndoAsk, result: Result<(), UndoError>) {
+        let was = self.working.take().is_some();
+        self.undoing = None;
+        if let Err(e) = result
+            && was
+        {
+            let (code, detail) = match e {
+                UndoError::Unavailable(why) => ("unavailable", Some(why)),
+                UndoError::Refused(why) => ("refused", Some(why)),
+                UndoError::Dropped(_) => ("dropped", None),
+                UndoError::NoAnswer => ("no_answer", None),
+                UndoError::Stopped => ("stopped", None),
+            };
+            self.problem = Some(Problem { code, detail });
+            self.visible = true;
+        } else if *ask == UndoAsk::Demo {
+            self.problem = None;
+        }
+        self.rev += 1;
+    }
+
+    pub(crate) fn set_visible(&mut self, on: bool) {
+        self.visible = on && self.has_card();
+        self.rev += 1;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use openpa_client_core::protocol::undo::ReceiptLine;
+
+    fn line(state: LineState, can_undo: bool) -> ReceiptLine {
+        ReceiptLine {
+            text: "Typed 3 characters into Title in Notes".into(),
+            state,
+            can_undo,
+            approved: false,
+        }
+    }
+
+    fn receipt(task: &str, lines: Vec<ReceiptLine>) -> Receipt {
+        Receipt {
+            task: task.into(),
+            request: "do it".into(),
+            outcome: "finished".into(),
+            provider: "no AI".into(),
+            local: true,
+            sent: None,
+            started: 1.0,
+            can_undo: lines.iter().filter(|l| l.can_undo).count() as u32,
+            lines,
+        }
+    }
+
+    fn report(task: &str, stopped: bool) -> UiEvent {
+        UiEvent::UndoReport {
+            report: UndoReport {
+                task: task.into(),
+                undone: 1,
+                stopped,
+                rows: vec![],
+            },
+        }
+    }
+
+    fn show(r: Receipt) -> UiEvent {
+        UiEvent::Receipt { receipt: r }
+    }
+
+    #[test]
+    fn undo_last_is_about_the_newest_change_only() {
+        use LineState::*;
+        for (lines, want) in [
+            (vec![line(Done, true), line(Done, false)], Some(Blocked::Final)),
+            (vec![line(Done, true), line(Unclear, false)], Some(Blocked::Unclear)),
+            (vec![line(Done, false), line(Done, true)], None),
+            (vec![line(Done, true), line(Undone, false), line(NotDone, false)], None),
+            (vec![line(Done, false)], None), // nothing can be undone at all
+        ] {
+            assert_eq!(blocked(&receipt("t", lines.clone())), want, "{lines:?}");
+        }
+        let mut m = ReceiptsModel {
+            available: true,
+            ..Default::default()
+        };
+        m.apply(&show(receipt("t", vec![line(Done, true), line(Done, false)])));
+        assert!(m.can_undo() && !m.can_undo_last());
+    }
+
+    #[test]
+    fn a_task_without_changes_shows_no_card_and_a_new_task_puts_the_card_away() {
+        let mut m = ReceiptsModel::default();
+        m.apply(&show(receipt("t1", vec![])));
+        assert!(!m.has_card() && !m.visible);
+        m.apply(&show(receipt("t2", vec![line(LineState::Done, true)])));
+        assert!(m.visible);
+        m.task_started();
+        assert!(!m.visible && m.has_card());
+        m.set_visible(true);
+        assert!(m.visible);
+    }
+
+    #[test]
+    fn a_cut_off_task_stays_until_it_is_undone_or_kept() {
+        let mut m = ReceiptsModel::default();
+        let tasks = vec![
+            receipt("a", vec![line(LineState::Done, true)]),
+            receipt("b", vec![line(LineState::Done, true)]),
+        ];
+        m.apply(&UiEvent::UndoRecover { tasks });
+        m.task_started();
+        assert!(m.visible, "a question that is still open");
+        m.begin(&UndoAsk::Task("a".into()), true);
+        assert_eq!(m.working, Some(Working::Everything));
+        m.apply(&report("a", true)); // stopped halfway: still a question
+        assert_eq!(m.interrupted.len(), 2);
+        m.begin(&UndoAsk::Task("a".into()), true);
+        m.apply(&report("a", false));
+        assert_eq!(m.interrupted.len(), 1);
+        m.begin(&UndoAsk::Keep("b".into()), false);
+        assert!(m.interrupted.is_empty() && m.working.is_none());
+    }
+
+    #[test]
+    fn an_undo_that_did_not_report_says_so() {
+        let mut m = ReceiptsModel::default();
+        for (e, code) in [
+            (UndoError::Stopped, "stopped"),
+            (UndoError::NoAnswer, "no_answer"),
+            (UndoError::Dropped("eof".into()), "dropped"),
+            (UndoError::Refused("Another undo is running.".into()), "refused"),
+        ] {
+            m.begin(&UndoAsk::Last, false);
+            assert!(m.problem.is_none());
+            m.end(&UndoAsk::Last, Err(e));
+            assert!(m.working.is_none());
+            assert_eq!(m.problem.as_ref().unwrap().code, code);
+        }
+        // Looking for cut-off tasks is not something the user asked for.
+        m.problem = None;
+        m.begin(&UndoAsk::Recover, false);
+        m.end(&UndoAsk::Recover, Err(UndoError::NoAnswer));
+        assert!(m.problem.is_none());
+    }
+
+    #[test]
+    fn what_the_demo_says_is_kept_for_the_first_page() {
+        let say = |text: &str| UiEvent::Say { text: text.into() };
+        let mut m = ReceiptsModel::default();
+        assert!(!m.apply(&say("a task's words")));
+        m.begin(&UndoAsk::Demo, false);
+        assert!(m.apply(&say("Made 7 folders.")) && m.apply(&say("Undid it.")));
+        m.end(&UndoAsk::Demo, Ok(()));
+        assert_eq!(m.said, ["Made 7 folders.", "Undid it."]);
+        m.begin(&UndoAsk::Demo, false);
+        assert!(m.said.is_empty());
+    }
+
+    #[test]
+    fn the_demo_keeps_its_report_beside_its_receipt() {
+        let mut m = ReceiptsModel::default();
+        m.begin(&UndoAsk::Demo, false);
+        m.apply(&report("demo", false));
+        m.apply(&show(receipt("demo", vec![line(LineState::Undone, false)])));
+        m.end(&UndoAsk::Demo, Ok(()));
+        assert!(m.report.is_some() && m.receipt.is_some() && m.problem.is_none());
+        // The next task's receipt replaces both.
+        m.apply(&show(receipt("t", vec![line(LineState::Done, true)])));
+        assert!(m.report.is_none());
+    }
+}

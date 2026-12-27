@@ -10,6 +10,7 @@ use openpa_client_core::backend::Backends;
 use openpa_client_core::fakes;
 use openpa_client_core::protocol::Mode;
 use openpa_client_core::runner::{FAKE_TARGET, RunHooks};
+use openpa_client_core::transport::Sockets;
 
 pub struct Prepared {
     pub backends: Backends,
@@ -33,6 +34,11 @@ pub trait BackendFactory: Send + Sync {
     fn build(&self, mode: Mode, private: Option<&str>) -> Result<Prepared, String>;
     /// Running apps with a window, for the Private mode picker.
     fn list_apps(&self) -> Result<Vec<AppEntry>, String>;
+    /// Which program holds the brain's end of a connection, as the system
+    /// says. None: not known, so the user is asked about it again.
+    fn which_program(&self, _sockets: Sockets) -> Option<String> {
+        None
+    }
 }
 
 /// The fake backends: a fixture frame, a scripted tree, an input recorder.
@@ -74,6 +80,11 @@ impl BackendFactory for OsFactory {
         if cfg!(windows) { "windows" } else { "unsupported" }
     }
 
+    #[cfg(windows)]
+    fn which_program(&self, sockets: Sockets) -> Option<String> {
+        openpa_windows::win::probe::far_end(sockets)
+    }
+
     // Unverified: written against clients/windows/src/lib.rs `real`, type-checked
     // only (never run on Windows).
     #[cfg(windows)]
@@ -99,6 +110,9 @@ impl BackendFactory for OsFactory {
         let mut out: Vec<AppEntry> = Vec::new();
         for (_, w) in probe::windows() {
             let pid = w.owner.pid;
+            if pid == std::process::id() {
+                continue; // never our own windows (winlist::not_ours)
+            }
             let name = probe::image_path(pid).and_then(|p| {
                 std::path::Path::new(&p)
                     .file_stem()

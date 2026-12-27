@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from contextvars import ContextVar
 
 from ..undo import journal as j
 from ..undo import receipt
@@ -31,6 +32,13 @@ SAID_NO = "The user did not allow other programs to use Open PA. They are asked 
 NO_ANSWER = "Nobody answered Open PA's question on the screen, so nothing was done. Ask the user to look at Open PA."
 
 
+NO_WAY_BACK = "Other programs can't use Open PA here, because this app keeps no way back. The user can update Open PA."
+NOT_RUNNING = "This program has nothing running in Open PA. It can only stop its own work."
+
+# The program a call came from. The jobs a call starts keep it.
+CALLER: ContextVar[tuple[str, str] | None] = ContextVar("openpa_caller", default=None)
+
+
 def check_mode(wanted: str | None, current: str) -> None:
     if wanted is not None and REACH.get(wanted, 9) > REACH[current]:
         raise ValueError(
@@ -44,18 +52,84 @@ def _name(client) -> str:
     return "".join(c for c in name if c.isprintable() and c not in '"“”') or "no name given"
 
 
+class Started(dict[int, tuple[str, str] | None]):
+    """The tasks other programs started: task id -> which program."""
+
+    def add(self, task_id: int, who: tuple[str, str] | None = None) -> None:
+        self.setdefault(task_id, who or CALLER.get())
+
+    def add_all(self, ids) -> None:
+        for task_id in ids:
+            self.add(task_id)
+
+
+class OwnTasks:
+    """The task list as another program's lines and its AI see it: only that
+    program's tasks. A task they add is that program's too."""
+
+    def __init__(self, store, door: ToolDoor):
+        self._store, self._door = store, door
+
+    @property
+    def _ids(self) -> set[int]:
+        return self._door.ids(self._door.at_work())
+
+    def __getattr__(self, name):
+        return getattr(self._store, name)
+
+    def add(self, *args, **kw):
+        task = self._store.add(*args, **kw)
+        self._door.tasks.add(task.id, self._door.at_work())
+        return task
+
+    def get(self, task_id):
+        return self._store.get(task_id) if task_id in self._ids else None
+
+    def active(self):
+        task = self._store.active()
+        return task if task is not None and task.id in self._ids else None
+
+    def activate(self, task_id):
+        return self._store.activate(task_id) if task_id in self._ids else None
+
+    def done(self, task_id, **kw):
+        return self._store.done(task_id, **kw) if task_id in self._ids else None
+
+    def list(self, status=None):
+        return [t for t in self._store.list(status) if t.id in self._ids]
+
+    def summary(self, current=""):
+        return self._store.summary(current, only=self._ids)
+
+
 class ToolDoor:
     """One per app session, so a yes ends when the app or its brain restarts."""
 
     def __init__(self, session):
         self.s = session
-        self.allowed: set[str] = set()
+        # (name, proof) of each program the user said yes to. Any program can
+        # give any name; the proof is a random secret only that one knows.
+        self.allowed: set[tuple[str, str]] = set()
         self.refused = False
         self.asks = 0
-        self.asking: dict[str, asyncio.Task] = {}
+        self.asking: dict[tuple[str, str], asyncio.Task] = {}
         self._one = asyncio.Lock()
-        self.tasks: set[int] = set()  # started by another program
-        self.kept: list[str] = []  # their entries in the undo history, oldest first
+        self.tasks = Started()
+        self.kept: list[tuple[str, tuple[str, str] | None]] = []  # their entries in the undo history, oldest first
+        self.direct: tuple[str, str] | None = None  # the program whose direct lines run now
+
+    # -- whose work it is: one program never sees, stops or undoes another's
+
+    def ids(self, who) -> set[int]:
+        return {i for i, owner in self.tasks.items() if owner == who}
+
+    def at_work(self) -> tuple[str, str] | None:
+        """The program whose task or direct lines run now."""
+        return self.tasks.get(self.s.current) or CALLER.get()
+
+    def keep(self, name: str) -> None:
+        """`name`: the undo history's name of the work that starts now."""
+        self.kept.append((name, self.at_work()))
 
     # -- the user's yes
 
@@ -63,50 +137,52 @@ class ToolDoor:
         """True, False, or None when nobody answered. Only a hand counts: a
         voice can come from a video, or from the program itself."""
         s, key = self.s, uuid.uuid4().hex
-        more = {}
-        if s.undo.wanted:
-            # Not "can't be undone": the card would say so, and an undo is the opposite.
-            more = dict(action_class=j.UNSURE, action=action, target="This computer", content=content)
+        # Not "can't be undone": the card would say so, and an undo is the opposite.
+        more = dict(action_class=j.UNSURE, action=action, target="This computer", content=content)
         async with self._one:
             yes = await s.request(
                 key, "confirm.request", ASK_S, confirm_id=key, cmd_id=None, summary=summary, countdown_s=ASK_S, **more
             )
-        if s.undo.wanted and s.undo.confirm_by.pop(key, None) not in HANDS and yes:
+        if s.undo.confirm_by.pop(key, None) not in HANDS and yes:
             await s.emit(
                 "error", code="needs_click", message="Please click the button. A spoken yes is not enough here."
             )
             return None
         return yes
 
-    async def _may_enter(self, name: str) -> None:
+    async def _may_enter(self, who: tuple[str, str]) -> None:
+        name = who[0]
         self.asks += 1
         what = f'Let another program use Open PA? It calls itself "{name}"'
         means = (
             "It gets pictures of your screen, and they go to the AI it uses. It can ask for work here, and see and "
             "undo only its own. Open PA still asks you before a risky step. It can't say yes for you, change "
-            "settings or turn undo off. This holds until Open PA restarts."
+            "settings or turn undo off. This holds until that program or Open PA restarts."
         )
         yes = await self._ask(f"{what}. {means}", what, means)
         if yes:
-            self.allowed.add(name)
+            self.allowed.add(who)
+            self.asks = 0  # the user is there
         elif yes is False:
             self.refused = True
 
-    async def enter(self, op: str, client) -> None:
-        name = _name(client)
-        if name in self.allowed:
+    async def enter(self, op: str, client, proof) -> None:
+        who = _name(client), proof if isinstance(proof, str) and len(proof) <= 200 else ""
+        if not self.s.undo.wanted:
+            raise ValueError(NO_WAY_BACK)
+        if who in self.allowed:
             return
         if self.refused:
             raise ValueError(SAID_NO)
         if op == "stop":
-            raise ValueError("This program has nothing running in Open PA.")
-        asking = self.asking.get(name)
+            raise ValueError(NOT_RUNNING)
+        asking = self.asking.get(who)
         if asking is None or asking.done():
             if self.asks >= MAX_ASKS:
                 raise ValueError(NO_ANSWER)
-            asking = self.asking[name] = asyncio.create_task(self._may_enter(name))
+            asking = self.asking[who] = asyncio.create_task(self._may_enter(who))
         await asyncio.wait([asking], timeout=5 if op in QUERIES else ASK_S + 10)
-        if name in self.allowed:
+        if who in self.allowed:
             return
         if not asking.done():
             raise ValueError(WAITING)
@@ -119,7 +195,7 @@ class ToolDoor:
 
     # -- the operations
 
-    async def call(self, op: str, client=None, **args):
+    async def call(self, op: str, client=None, proof=None, **args):
         if op not in OPS:
             raise ValueError(NOT_ALLOWED)
         s = self.s
@@ -128,7 +204,12 @@ class ToolDoor:
                 raise ValueError(NOT_ALLOWED)
             check_mode(args.get("mode"), s.mode)
             args = {"text": args["text"], "mode": args.get("mode"), "outside": True}
-        await self.enter(op, client)
+        await self.enter(op, client, proof)
+        who = (_name(client), proof if isinstance(proof, str) else "")
+        CALLER.set(who)
+        if op in ("act", "run_task") and self._one.locked():
+            # A real click could land on that question (both apps refuse it too).
+            raise ValueError("busy: Open PA is asking the user something. Wait for their answer.")
         match op:
             case "observe":
                 seen = await s.call("observe")
@@ -145,31 +226,43 @@ class ToolDoor:
             case "act":
                 # File commands too: the user knows this program, and each one
                 # asks, because its words name no folder for the limits.
-                return await s.call("act", lines=args["lines"], files=True)
+                s.idle()
+                self.direct = who
+                try:
+                    return await s.call("act", lines=args["lines"], files=True)
+                finally:
+                    self.direct = None
             case "decide":
                 return await s.call("decide", questions=args["questions"])
             case "run_task":
                 return await s.call("run_task", **args)
             case "stop":
+                own = self.ids(who)
+                waiting = {e[0] for e in s.list[1]} if s.list is not None else set()
+                # A stop ends all that runs and waits, so all of it has to be this program's.
+                if not (self.direct == who or s.current in own) or waiting - own:
+                    raise ValueError(NOT_RUNNING)
                 return await s.call("stop")
 
     def _mine(self, tasks: list[dict]) -> list[dict]:
-        return [t for t in tasks if t["task_id"] in self.tasks]
+        own = self.ids(CALLER.get())
+        return [t for t in tasks if t["task_id"] in own]
 
     def _own(self, task_id) -> None:
-        if task_id not in self.tasks:
+        if task_id not in self.ids(CALLER.get()):
             # The user's own too: never say that it exists.
             raise ValueError("unknown task: not started in this app session")
 
     def _entry(self, task_id) -> str:
         """The undo history's name for a task, or for the last thing done.
         A task that ran again has a newer entry, `<id>-2`."""
+        kept = [name for name, who in self.kept if who == CALLER.get()]
         if task_id is None:
-            if not self.kept:
+            if not kept:
                 raise ValueError("no receipt yet: this program has changed nothing in this app session")
-            return self.kept[-1]
+            return kept[-1]
         self._own(task_id)
-        for name in reversed(self.kept):
+        for name in reversed(kept):
             if name.split("-")[0] == str(task_id):
                 return name
         raise ValueError("this task has no receipt: it has not started, or this app keeps none")

@@ -72,6 +72,9 @@ pub struct StartedBrain {
     child: Child,
     output: Arc<Mutex<Vec<String>>>,
     readers: Vec<JoinHandle<()>>,
+    /// Ends what the brain started as well, also when this program crashes.
+    #[cfg(windows)]
+    _job: Option<crate::win::job::Job>,
 }
 
 impl StartedBrain {
@@ -117,7 +120,19 @@ impl StartedBrain {
             readers.push(read_lines(err, output.clone(), news.clone()));
         }
         drop(news);
-        let mut brain = StartedBrain { child, output, readers };
+        // Without the job the brain still ends when its stdin closes; only
+        // what it started could stay.
+        #[cfg(windows)]
+        let job = crate::win::job::Job::around(&child)
+            .map_err(|e| eprintln!("openpa: {e}"))
+            .ok();
+        let mut brain = StartedBrain {
+            child,
+            output,
+            readers,
+            #[cfg(windows)]
+            _job: job,
+        };
         let start = Instant::now();
         loop {
             if let Ok(Some(status)) = brain.child.try_wait() {
@@ -185,6 +200,8 @@ impl StartedBrain {
         let pid = self.child.id();
         drop(self.child.stdin.take());
         let _ = self.child.kill();
+        #[cfg(windows)]
+        drop(self._job.take()); // ends the rest, which could hold the output open
         let deadline = Instant::now() + wait;
         loop {
             match self.child.try_wait() {

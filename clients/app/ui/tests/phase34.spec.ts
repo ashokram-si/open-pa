@@ -10,8 +10,10 @@ import TalkButton from '../src/components/TalkButton.vue'
 import { dayGroup, filterEntries, groupEntries } from '../src/history'
 import { setLang } from '../src/i18n'
 import { comboFromEvent, displayCombo } from '../src/shortcut'
-import type { HistoryEntry } from '../src/types'
-import { mockApi, view } from './fixtures'
+import { emptyAi, emptyReceipts, type AiRoute, type BrainStatus, type HistoryEntry } from '../src/types'
+import { aiView, mockApi, route, view } from './fixtures'
+
+const brain: BrainStatus = { state: 'started' }
 
 beforeEach(() => setLang('en'))
 
@@ -84,7 +86,7 @@ describe('TalkButton', () => {
 describe('SettingsView', () => {
   const mountIt = (over: Record<string, unknown> = {}, v = view()) => {
     const m = mockApi(over)
-    return { ...m, w: mount(SettingsView, { props: { api: m.api, view: v } }) }
+    return { ...m, w: mount(SettingsView, { props: { api: m.api, view: v, ai: aiView(), brain } }) }
   }
 
   it('records a new talk shortcut from the next key combination', async () => {
@@ -112,12 +114,13 @@ describe('SettingsView', () => {
     expect(w.find('input[type="range"]').exists()).toBe(false)
     await box.setValue(true)
     expect(api.settingsSet).toHaveBeenCalledWith({ voice_on: true })
-    const on = mount(SettingsView, { props: { api, view: view({}, { voice_on: true }) } })
+    const on = mount(SettingsView, { props: { api, view: view({}, { voice_on: true }), ai: aiView(), brain } })
     expect(on.find('input[type="range"]').exists()).toBe(true)
   })
 
   it('says where the voice goes', () => {
-    const { w } = mountIt()
+    const m = mockApi()
+    const w = mount(SettingsView, { props: { api: m.api, view: view(), ai: emptyAi, brain } })
     expect(w.get('[data-testid="stt-note"]').text()).toContain('speech service')
     const local = mountIt({}, view({ voice_local: true }, { stt: 'parakeet:v3' }))
     expect(local.w.get('[data-testid="stt-note"]').text()).toContain('stays on this computer')
@@ -146,18 +149,33 @@ describe('SettingsView', () => {
     expect(w.text()).toContain('speech runtime is not installed')
   })
 
-  it('the ChatGPT plan is chosen only with a ChatGPT sign-in', async () => {
-    const m = mockApi({ chatgptCheck: vi.fn(async () => 'signed-out') })
-    const w = mount(SettingsView, { props: { api: m.api, view: view() } })
-    await w.get('#provider').setValue('chatgpt')
+  it.each([
+    ['needs-vc-runtime', 'Microsoft Visual C++ runtime'],
+    ['blocked', 'Windows blocked'],
+    ['broken', 'could not start'],
+  ])('speech engine %s: says so, offers typing and no download', async (state, words) => {
+    const { w } = mountIt({ speechStatus: vi.fn(async () => ({ runtime: { state }, models: [['whisper:small', false]] })) as never })
     await flushPromises()
-    expect(m.api.settingsSet).not.toHaveBeenCalled()
-    expect(w.get('[data-testid="chatgpt-status"]').text()).toContain('not signed in')
-    const ok = mockApi({ chatgptCheck: vi.fn(async () => 'chatgpt') })
-    const w2 = mount(SettingsView, { props: { api: ok.api, view: view() } })
-    await w2.get('#provider').setValue('chatgpt')
+    const said = w.get('[data-testid="speech-problem"]').text()
+    expect(said).toContain(words)
+    expect(said).toContain('you can type'.slice(4))
+    expect(w.find('[data-action="download"]').exists()).toBe(false)
+  })
+
+  it('says before the first download that numpy comes from PyPI, and not after it', async () => {
+    for (const ready of [false, true]) {
+      const { w } = mountIt({ speechStatus: vi.fn(async () => ({ runtime: { state: 'ready' }, models: [['whisper:small', ready]] })) as never })
+      await flushPromises()
+      const said = w.find('[data-testid="speech-first"]')
+      expect(said.exists()).toBe(!ready)
+      if (!ready) expect(said.text()).toContain('pypi.org')
+    }
+  })
+
+  it('shows the size before a download', async () => {
+    const { w } = mountIt()
     await flushPromises()
-    expect(ok.api.settingsSet).toHaveBeenCalledWith({ provider: 'chatgpt', model: '' })
+    expect(w.get('[data-model="parakeet:v3"]').text()).toContain('670 MB')
   })
 
   it('app notes: add and remove go to the brain, the app never stores them', async () => {
@@ -176,8 +194,7 @@ describe('SettingsView', () => {
 
   it('a refused setting shows the reason', async () => {
     const { w } = mountIt({ settingsSet: vi.fn(async () => { throw 'unknown talk shortcut' }) })
-    await w.get('#model').setValue('x')
-    await w.get('#model').trigger('change')
+    await w.get('#lang').setValue('nl')
     await flushPromises()
     expect(w.get('[data-testid="settings-message"]').text()).toContain('unknown talk shortcut')
   })
@@ -220,21 +237,22 @@ describe('HistoryView', () => {
 })
 
 describe('ShareView', () => {
-  it('names who receives data and accepts', async () => {
-    const m = mockApi({ acceptConsent: vi.fn(async () => view({ recipients: ['OpenAI'], consent_covered: true })) })
-    const v = view({ recipients: ['OpenAI'], consent_covered: false })
-    const w = mount(ShareView, { props: { api: m.api, view: v } })
-    expect(w.text()).toContain('OpenAI')
+  it('names every company that is on and allowed, and accepts', async () => {
+    const m = mockApi()
+    const v = view({}, { consent_given: false })
+    const w = mount(ShareView, { props: { api: m.api, view: v, ai: aiView() } })
+    expect(w.text()).toContain('OpenRouter, and the company that runs the model')
     await w.get('[data-testid="accept"]').trigger('click')
     await flushPromises()
     expect(m.api.acceptConsent).toHaveBeenCalled()
     expect(w.emitted('accepted')).toHaveLength(1)
   })
-  it('a model that runs here sends nothing and needs no acceptance', () => {
-    const w = mount(ShareView, { props: { api: mockApi().api, view: view() } })
-    expect(w.text()).toContain('No one')
-    expect(w.text()).toContain('nothing leaves this computer')
-    expect(w.find('[data-testid="accept"]').exists()).toBe(false)
+  it('says no one before a yes, and that a local AI sends nothing', () => {
+    const show = (r: AiRoute) => mount(ShareView, { props: { api: mockApi().api, view: view(), ai: aiView([r]) } })
+    expect(show(route('openai', { enabled: true })).text()).toContain('No one')
+    const local = show(route('ollama', { enabled: true, ready: true, leaves_computer: false }))
+    expect(local.text()).toContain('nothing leaves it')
+    expect(local.find('[data-testid="accept"]').exists()).toBe(false)
   })
 })
 
@@ -244,13 +262,56 @@ describe('OnboardingView', () => {
     skip_target: 'share', may_send: step === 'practice', can_finish: false, consent_covered: true, permissions_ok: true, ...over,
   })
 
+  it('starts with the demo: what it will do, what it said, and the way on', async () => {
+    const m = mockApi({ onboarding: vi.fn(async (a: string) => state(a === 'next' ? 'agent' : 'demo', { can_back: false, can_skip: true })),
+      receiptsModel: vi.fn(async () => ({ ...emptyReceipts, available: true })) })
+    const w = mount(OnboardingView, { props: { api: m.api, view: view(), ai: aiView(), brain } })
+    await flushPromises()
+    expect(w.text()).toContain('See it work first')
+    expect(w.text()).toContain('No AI, no key and no permission needed')
+    expect(w.text()).toContain('Your files are not touched. Nothing is sent to an AI service.')
+    expect(w.findAll('.demo-lines li')).toHaveLength(3)
+    const go = w.get('[data-action="next"]')
+    expect(go.text()).toBe('Tidy and undo')
+    await go.trigger('click')
+    expect(m.api.undoOpen).toHaveBeenCalledWith(true)
+    const push = m.handlers.receipts as (x: unknown) => void
+    push({ ...emptyReceipts, available: true, working: 'demo', said: ['Here is a sample folder with 12 mixed files.'], rev: 2 })
+    await flushPromises()
+    expect(w.get('.demo-lines').text()).toContain('12 mixed files')
+    expect(w.get('[data-action="next"]').attributes('disabled')).toBeDefined()
+    push({ ...emptyReceipts, available: true, said: ['a', 'b'], report: { task: 't', undone: 19, stopped: false, rows: [] }, rev: 3 })
+    await flushPromises()
+    expect(w.text()).toContain('a receipt that says what changed')
+    expect(w.get('[data-action="next"]').text()).toBe('Continue')
+    await w.get('[data-action="next"]').trigger('click')
+    await flushPromises()
+    expect(w.find('[data-testid="page-agent"]').exists()).toBe(true)
+  })
+
+  it('a demo that fails says why and can be tried again or passed', async () => {
+    const m = mockApi({ onboarding: vi.fn(async () => state('demo', { can_back: false, can_skip: true })),
+      receiptsModel: vi.fn(async () => ({ ...emptyReceipts, available: true, problem: { code: 'unavailable', detail: 'x' } })) })
+    const w = mount(OnboardingView, { props: { api: m.api, view: view(), ai: aiView(), brain } })
+    await flushPromises()
+    expect(w.get('[role="alert"]').text()).toContain('Nothing was changed')
+    expect(w.get('[data-action="next"]').text()).toBe('Try again')
+    expect(w.find('[data-action="skip"]').exists()).toBe(true)
+    // A brain the app did not start: no demo, and nothing in the way.
+    const other = mockApi({ onboarding: vi.fn(async () => state('demo')), receiptsModel: vi.fn(async () => emptyReceipts) })
+    const w2 = mount(OnboardingView, { props: { api: other.api, view: view(), ai: aiView(), brain } })
+    await flushPromises()
+    expect(w2.text()).toContain('You can go on without it')
+    expect(w2.get('[data-action="next"]').text()).toBe('Continue')
+  })
+
   it('shows step n of 6 and the pages in order, calling the backend for every move', async () => {
     const onboarding = vi.fn(async (a: string) => (a === 'next' ? state('share') : state('agent')))
     const m = mockApi({ onboarding })
-    const w = mount(OnboardingView, { props: { api: m.api, view: view() } })
+    const w = mount(OnboardingView, { props: { api: m.api, view: view(), ai: aiView(), brain } })
     await flushPromises()
     expect(w.get('[data-testid="onb-step"]').text()).toContain('Step 1 of 6')
-    expect(w.findAll('.pills li')).toHaveLength(6)
+    expect(w.findAll('.pills li')).toHaveLength(7)
     await w.get('[data-action="next"]').trigger('click')
     await flushPromises()
     expect(onboarding).toHaveBeenLastCalledWith('next')
@@ -259,22 +320,18 @@ describe('OnboardingView', () => {
 
   it('the disclosure gate: Continue is off until it is accepted, and Skip is not offered', async () => {
     const m = mockApi({ onboarding: vi.fn(async () => state('share', { can_continue: false, can_skip: false })) })
-    const w = mount(OnboardingView, { props: { api: m.api, view: view({ recipients: ['OpenAI'], consent_covered: false }) } })
+    const w = mount(OnboardingView, { props: { api: m.api, view: view({}, { consent_given: false }), ai: aiView(), brain } })
     await flushPromises()
     expect(w.get('[data-action="next"]').attributes('disabled')).toBeDefined()
     expect(w.find('[data-action="skip"]').exists()).toBe(false)
     expect(w.text()).toContain('Accept what is sent to continue')
   })
 
-  it('picks the Demo model and pastes a key through the credential store, never showing it', async () => {
+  it('the agent page is the same AI list as in Settings', async () => {
     const m = mockApi()
-    const w = mount(OnboardingView, { props: { api: m.api, view: view({}, { provider: 'openai' }) } })
+    const w = mount(OnboardingView, { props: { api: m.api, view: view(), ai: aiView(), brain } })
     await flushPromises()
-    await w.get('[data-provider="demo"]').trigger('click')
-    expect(m.api.settingsSet).toHaveBeenCalledWith({ provider: 'demo', model: '' })
-    await w.get('input[type="password"]').setValue('<TEST_KEY>')
-    await w.findAll('.key button')[0]!.trigger('click')
-    expect(m.api.keySet).toHaveBeenCalledWith('OPENAI_API_KEY', '<TEST_KEY>')
+    expect(w.findAll('[data-ai]').map((r) => r.attributes('data-ai'))).toEqual(['openrouter', 'openai', 'ollama'])
   })
 
   it('the permissions page shows this OS rows with their notes', async () => {
@@ -284,19 +341,19 @@ describe('OnboardingView', () => {
         { id: 'screen', state: 'info' }, { id: 'microphone', state: 'unknown' }, { id: 'elevated', state: 'info' },
       ]),
     })
-    const w = mount(OnboardingView, { props: { api: m.api, view: view() } })
+    const w = mount(OnboardingView, { props: { api: m.api, view: view(), ai: aiView(), brain } })
     await flushPromises()
     expect(w.get('[data-perm="elevated"]').text()).toContain('Esc twice may not reach Open PA')
     expect(w.get('[data-perm="microphone"]').text()).toContain('Windows Settings')
     setLang('nl')
-    const nl = mount(OnboardingView, { props: { api: m.api, view: view() } })
+    const nl = mount(OnboardingView, { props: { api: m.api, view: view(), ai: aiView(), brain } })
     await flushPromises()
     expect(nl.get('[data-perm="elevated"]').text()).toContain('Beheerdersvensters')
   })
 
   it('the practice dry run is allowed only when sending is, and reports the planned steps', async () => {
     const m = mockApi({ onboarding: vi.fn(async () => state('practice')) })
-    const w = mount(OnboardingView, { props: { api: m.api, view: view() } })
+    const w = mount(OnboardingView, { props: { api: m.api, view: view(), ai: aiView(), brain } })
     await flushPromises()
     await w.get('[data-testid="practice-run"]').trigger('click')
     expect(m.api.ask).toHaveBeenCalledWith('show me a dry run', 'dry-run', null)
@@ -304,14 +361,14 @@ describe('OnboardingView', () => {
     await flushPromises()
     expect(w.get('[data-testid="practice-result"]').text()).toBe('Planned 2 steps. Nothing was clicked.')
     const blocked = mockApi({ onboarding: vi.fn(async () => state('practice', { may_send: false })) })
-    const w2 = mount(OnboardingView, { props: { api: blocked.api, view: view() } })
+    const w2 = mount(OnboardingView, { props: { api: blocked.api, view: view(), ai: aiView(), brain } })
     await flushPromises()
     expect(w2.get('[data-testid="practice-run"]').attributes('disabled')).toBeDefined()
   })
 
   it('says finished when the backend does', async () => {
     const m = mockApi({ onboarding: vi.fn(async (a: string) => (a === 'next' ? { ...state('done'), flow: { step: 'done', seen: [], finished: true } } : state('done'))) })
-    const w = mount(OnboardingView, { props: { api: m.api, view: view() } })
+    const w = mount(OnboardingView, { props: { api: m.api, view: view(), ai: aiView(), brain } })
     await flushPromises()
     await w.get('[data-action="next"]').trigger('click')
     await flushPromises()
@@ -329,7 +386,7 @@ describe('App shell for phases 3 and 4', () => {
   })
 
   it('a refusal for the missing disclosure opens What is sent', async () => {
-    const m = mockApi({ ask: vi.fn(async () => { throw { code: 'consent', detail: null } }), settingsGet: vi.fn(async () => view({ recipients: ['OpenAI'], consent_covered: false })) })
+    const m = mockApi({ ask: vi.fn(async () => { throw { code: 'consent', detail: null } }), settingsGet: vi.fn(async () => view({}, { consent_given: false })) })
     const w = mount(App, { props: { api: m.api } })
     await flushPromises()
     await w.get('input[type="text"]').setValue('hi')
@@ -366,7 +423,7 @@ describe('Drive mode consent', () => {
   it('is locked where this version does not offer it, even with a stored consent', async () => {
     const stored = view({ drive_available: false }, { drive_consent: true })
     const m = mockApi({ settingsGet: vi.fn(async () => stored) })
-    const w = mount(SettingsView, { props: { api: m.api, view: stored } })
+    const w = mount(SettingsView, { props: { api: m.api, view: stored, ai: aiView(), brain } })
     expect(w.get('[data-testid="drive-state"]').text()).toContain('locked in this version')
     expect(w.find('[data-testid="drive-ask"]').exists()).toBe(false)
     expect(w.find('[data-testid="drive-allow"]').exists()).toBe(false)
@@ -377,7 +434,7 @@ describe('Drive mode consent', () => {
 
   it('is off by default, explains itself, needs an explicit second step and is revocable', async () => {
     const m = mockApi()
-    const w = mount(SettingsView, { props: { api: m.api, view: view({ drive_available: true }) } })
+    const w = mount(SettingsView, { props: { api: m.api, view: view({ drive_available: true }), ai: aiView(), brain } })
     expect(w.get('[data-testid="drive-state"]').text()).toBe('Drive mode is off.')
     expect(w.get('[data-testid="drive"]').text()).toContain('real mouse and keyboard')
     expect(w.get('[data-testid="drive"]').text()).toContain('Esc twice')
@@ -389,7 +446,7 @@ describe('Drive mode consent', () => {
     await w.get('[data-testid="drive-ask"]').trigger('click')
     await w.get('[data-testid="drive-allow"]').trigger('click')
     expect(m.api.settingsSet).toHaveBeenCalledWith({ drive_consent: true })
-    const on = mount(SettingsView, { props: { api: m.api, view: view({ drive_available: true }, { drive_consent: true }) } })
+    const on = mount(SettingsView, { props: { api: m.api, view: view({ drive_available: true }, { drive_consent: true }), ai: aiView(), brain } })
     await on.get('[data-testid="drive-revoke"]').trigger('click')
     expect(m.api.settingsSet).toHaveBeenLastCalledWith({ drive_consent: false })
   })

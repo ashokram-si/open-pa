@@ -10,7 +10,7 @@ import time
 import unicodedata
 import uuid
 from collections import deque
-from contextlib import AsyncExitStack, contextmanager, suppress
+from contextlib import AsyncExitStack, asynccontextmanager, contextmanager, suppress
 from dataclasses import asdict, replace
 from io import BytesIO
 from pathlib import Path
@@ -41,7 +41,7 @@ from ..elements import ElementStore
 from ..types import Frame
 from ..undo import phrases
 from . import providers_api
-from .tool_calls import ToolDoor, check_mode
+from .tool_calls import OwnTasks, ToolDoor, check_mode
 
 # The task path: the safety gate's rules, the planner loop, the speech and
 # model HTTP clients, image decoding. A session answers session.created
@@ -605,7 +605,7 @@ class Session:
         self.capabilities = set()
         # The Drive ask (drive.request): the one open request id, how it was
         # answered (voice or text, when the brain heard it), the request
-        # counter, and the running task's deadline (the ask's wait is added).
+        # counter, and the running task's deadline (user_wait stops it).
         self.drive_open = None
         self.drive_by = {}
         self.drive_serial = 0
@@ -690,6 +690,34 @@ class Session:
         if value != self.status:
             self.status = value
             await self.emit("computer.label.updated", label=value)
+
+    @asynccontextmanager
+    async def task_clock(self):
+        """The running task's time limit, which user_wait can stop."""
+        async with asyncio.timeout(self.cfg.max_seconds) as self.task_deadline:
+            try:
+                yield
+            finally:
+                self.task_deadline = None
+
+    @contextmanager
+    def user_wait(self, brain):
+        """While a question is open the wait is the user's: the task's time
+        limit (the session's and the brain's own turn clock) stops, and goes
+        on with what was left after it. Each question keeps its own limit."""
+        loop = asyncio.get_running_loop()
+        deadline, left = self.task_deadline, None
+        if deadline is not None and not deadline.expired() and deadline.when() is not None:
+            left = max(0.0, deadline.when() - loop.time())
+            deadline.reschedule(None)
+        asked_at = loop.time()
+        try:
+            yield
+        finally:
+            if left is not None and not deadline.expired():
+                deadline.reschedule(loop.time() + left)
+            if brain is not None:
+                brain.cfg.max_seconds += loop.time() - asked_at  # this task's brain only
 
     async def request(self, key, kind, timeout, /, **data):
         future = self.pending[key] = asyncio.get_running_loop().create_future()
@@ -1587,12 +1615,14 @@ class Session:
             ring=self.ring,
             executor=sink,
             clock=self.clock,
-            tasks=self.tasks,
+            tasks=OwnTasks(self.tasks, self.tool) if outside else self.tasks,
             gate=WireGate(self, decision),
             printer=lambda _: None,
             pointer=None if guide else self.pointer(),  # the pointer lane clicks: never in Guide
             elements=self.elements if self.reads_elements else None,
-            app_notes=AppNotes.in_data_dir(cfg.data_dir) if self.app_notes and getattr(cfg, "data_dir", "") else None,
+            app_notes=AppNotes.in_data_dir(cfg.data_dir)
+            if self.app_notes and not outside and getattr(cfg, "data_dir", "")
+            else None,
             telemetry=self.telemetry,
             frames_held=lambda: self.frames_held,
             frame_ready=lambda f: self.frame_hold(f) is None and (self.fresh_after is None or f.t > self.fresh_after),
@@ -1848,7 +1878,7 @@ class Session:
         ids = [t.id for t in self.tasks.add_many(listed.items)]
         entries = [(tid, mode, provider, decider, user) for tid in ids]
         if outside:
-            self.tool.tasks.update(ids)
+            self.tool.tasks.add_all(ids)
         if typed:
             self.typed_tasks.update(ids)
         if user:
@@ -2123,8 +2153,7 @@ class Session:
                 self._log_task_start(t.id)
             await self.publish_tasks()
             await self.label("Thinking")
-            async with asyncio.timeout(self.cfg.max_seconds) as deadline:
-                self.task_deadline = deadline  # a Drive ask's wait is added to it
+            async with self.task_clock():
                 await self.fresh(allow_held=True)
                 self.planning = b
                 try:
@@ -2150,11 +2179,6 @@ class Session:
                             result = await b.run(routine.request)
                 finally:
                     self.planning = None
-                    self.task_deadline = None
-                    if t.id in self.tool.tasks:  # what its planner put on the list is no request of the user's either
-                        self.tool.tasks.update(
-                            x.id for x in self.tasks.list() if x.id > t.id and x.id not in self.user_tasks
-                        )
                     self.last_planned = (t.id, b)  # also when stopped: what it sent was sent
                     await self.end_drive_grant(b)
                 if result.status == "done":
@@ -2163,7 +2187,8 @@ class Session:
             if self.list is not None and any(e[0] == t.id for e in self.list[1]):
                 self.ends[t.id] = result.status  # read by list_status
             if b.cfg.guide:
-                self.guide_history.append((t.title[:300], remembered_answer(b.confirmed)))
+                if t.id not in self.tool.tasks:  # the hint calls them the user's questions
+                    self.guide_history.append((t.title[:300], remembered_answer(b.confirmed)))
                 del self.guide_history[:-GUIDE_HISTORY]
             else:
                 said = " ".join(b.said[-2:])
@@ -2525,7 +2550,7 @@ class Session:
         not_front = None  # why an opened app is not shown in front
         try:
             self._log_task_start(t.id, instant=intent.kind)
-            async with asyncio.timeout(self.cfg.max_seconds):
+            async with self.task_clock():
                 await self.fresh(allow_held=True)
                 b = self.brain(decider=decider, model=NoModel(), outside=t.id in self.tool.tasks)
                 # Frames held by the app: the newest is from before the hold.
@@ -2816,7 +2841,7 @@ class Session:
         self.ax_frame = reply.get("frame")
         if self.frame_guard is not None:
             self.frame_guard.learn(self.ax_frame, self.ax_windows)
-        return [e for e in reply.get("elements", []) if isinstance(e, dict)]
+        return redact_value([e for e in reply.get("elements", []) if isinstance(e, dict)])
 
     async def window_query(self, timeout: float = 0.5):
         """Window rects of the target app (the frontmost app's without one),

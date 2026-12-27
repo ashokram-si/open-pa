@@ -434,14 +434,18 @@ def windows_deny_v1(text: str) -> bool:
 # -ControlledFolderAccessAllowedApplications), its registry policy keys
 # through reg add, Set-ItemProperty or New-ItemProperty, its WMI or CIM class
 # MSFT_MpPreference, and stopping or reconfiguring its service WinDefend.
+# The service's name may be quoted or its display name, sc may name another
+# computer first, and the program may be a quoted path.
+_DEFENDER_SERVICE = r"(?:windefend\b|wdnissvc\b|(?:windows|microsoft)\s++defender)"
+_SC = r"""\bsc(?:\.exe)?["']?\s++(?:["']?\\\\[^\s"']++["']?\s++)?"""
 WINDOWS_ASK_TEXT = re.compile(
     r"\b(?:set|add)-mppreference\b"
-    r"|\breg(?:\.exe)?\s++add\b[^;&|\r\n]*windows\s*+defender"
+    r"""|\breg(?:\.exe)?["']?\s++add\b[^;&|\r\n]*windows\s*+defender"""
     r"|\b(?:set|new)-itemproperty\b[^;&|\r\n]*windows\s*+defender"
     r"|\bmsft_mppreference\b"
-    r"|\bsc(?:\.exe)?\s++(?:stop|config|delete)\s++windefend\b"
-    r"|\b(?:stop|set|suspend)-service\b[^;&|\r\n]*\bwindefend\b"
-    r"|\bnet(?:\.exe)?\s++stop\s++windefend\b",
+    rf"""|{_SC}(?:stop|config|delete)\s++["']?{_DEFENDER_SERVICE}"""
+    rf"|\b(?:(?:stop|set|suspend|restart|remove)-service|spsv)\b[^;&|\r\n]*\b{_DEFENDER_SERVICE}"
+    rf"""|\bnet1?(?:\.exe)?["']?\s++stop\s++(?:/y\s++)?["']?{_DEFENDER_SERVICE}""",
     re.I,
 )
 DEFENDER_REASON = "changes Microsoft Defender's protection"
@@ -679,7 +683,68 @@ WINDOWS_DENY_LAUNCH = re.compile(
             {_WIN_PS_TAIL}""",
     re.I | re.X,
 )
-# Cheap literal checks before the two patterns above, on each reading. A
+# A third pattern, for command positions and programs the ones above miss
+# (upstream #3091 to #3103 and #3206). It too only adds denies. What can be
+# put back (stopping a service, changing permissions) is not here.
+# Positions: the start of a line, after ; & | ( { and after cmd /c or a
+# PowerShell command switch (also --command); after cmd's `for ... in (...)
+# do`, `if <test>`, `else` and `call`, each in cmd's own grammar so "if you
+# format it" in prose stays text; and the right side of a PowerShell
+# assignment. The program may be a quoted path with spaces. The run of
+# brackets before it is bounded: a longer one is read from a later bracket.
+_WIN_QUOTED = r"""(?:"[^"\r\n]*+"|'[^'\r\n]*+'|[^\s"';&|()]++)"""
+_WIN_AFTER = rf"""(?:
+            for\s++(?:/\w\s++(?:"[^"\r\n]*+"\s++|(?!%)[^\s%]++\s++)?+)*+%%?+\w\s++in\s*+\([^)\r\n]*+\)\s*+do\s++
+          | if\s++(?:/i\s++)?+(?:not\s++)?+(?:
+                (?:exist|defined|errorlevel|cmdextversion)\s++{_WIN_QUOTED}
+              | {_WIN_QUOTED}\s*+==\s*+{_WIN_QUOTED}
+              | (?:"[^"\r\n]*+"|[^\s"'=;&|()]++)==\s*+{_WIN_QUOTED}
+              | {_WIN_QUOTED}\s++(?:equ|neq|lss|leq|gtr|geq)\s++{_WIN_QUOTED}
+            )\s++
+          | else\s++
+          | call\s++
+          | start\s++(?:/\w++(?::\w++)?\s++|"[^"\r\n]*+"\s++(?=[^\s/]))*+
+        )"""
+_WIN_POSITION = rf"""(?:
+            (?:^|[;&|({{\r\n]|\$[\w:]++\s*+=|\bcmd(?:\.exe)?["']?(?:\s*+/\w(?::\w++)?)*+
+              |(?>\b(?:powershell|pwsh)(?:\.exe)?["']?[^;&|\r\n]{{0,256}}?\s-{{1,2}}c(?:o\w*+)?(?=[\s"'])))\s*+["']?
+            (?:@?{_WIN_AFTER})*+
+          | (?:\b(?=for\s|if\s)|(?<=\))\s*+(?=else\s)){_WIN_AFTER}++
+        )[@(\s]{{0,64}}+(?:&\s*+)?+"""
+# The folder of the program, quoted (then with spaces) or not; never a web
+# address. Bounded, so a long run without a slash stays cheap.
+_WIN_DRIVE = r"(?:[a-z]:|\$env:\w++)?"
+_WIN_FOLDER = (
+    rf"""(?:["']{_WIN_DRIVE}(?:[^"':\r\n\\/]{{0,255}}+[\\/]){{1,24}}"""
+    rf"""|{_WIN_DRIVE}(?:[^\s;&|(){{}}<>'":\\/]{{0,255}}+[\\/]){{1,24}})?["']?"""
+)
+WINDOWS_DENY_MORE = re.compile(
+    rf"""{_WIN_POSITION}{_WIN_FOLDER}(?:
+            (?:del|erase|rd|rmdir|deltree|diskpart|shutdown|taskkill|bcdedit|
+               remove-item|ri|rm|clear-disk|initialize-disk|format-volume|remove-partition|
+               remove-volume|stop-computer|restart-computer|stop-process|invoke-expression|iex)
+               (?:\.exe)?(?=["']?(?:[\s/;&]|$))
+          | format(?:\.com|\.exe)?["']?\s++(?:[a-z]:|/)
+          | {more_shell.WINDOWS_DATA_LOSS}
+          | sc(?:\.exe)?["']?\s++(?:["']?\\\\[^\s"']++["']?\s++)?+delete\b
+          | reg(?:\.exe)?["']?\s++(?:delete|import|restore)\b
+          | vssadmin(?:\.exe)?["']?\s++delete\b
+        )
+      | \[(?:system\.)?io\.(?:file|directory)\]::(?:delete|move|replace|writeall\w*+)\s*+\(
+      | \[(?:system\.)?io\.file\]::create(?:text)?\s*+\(
+      | \[microsoft\.visualbasic\.fileio\.filesystem\]::delete\w*+\s*+\(
+      | (?:\$_|\((?:get-item|get-childitem|gi|gci|ls|dir)\s[^;&|\r\n()]*+\))\.delete\s*+\(
+      | \b(?:powershell|pwsh)(?:\.exe)?["']?\s(?:(?!\s-{{1,2}}f(?:ile)?\s)[^;&|\r\n]){{0,512}}?--{_WIN_ENCODED}(?=[\s:"',])""",
+    re.I | re.X,
+)
+# A match of WINDOWS_DENY_MORE holds one of these; without one it is not run.
+WIN_MORE_WORD = re.compile(
+    r"del|erase|rd|rm|ri|diskpart|shutdown|taskkill|bcdedit|cipher|disk|format|volume|partition|computer|"
+    r"process|expression|iex|content|item|recycle|spps|kill|rp|cl[cip]|sc|reg|vssadmin|wmic|robocopy|"
+    r"io\.|fileio|powershell|pwsh",
+    re.I,
+)
+# Cheap literal checks before the first two patterns above, on each reading. A
 # match of either pattern ends in a command word other than powershell or
 # pwsh, or in an encoded-command switch, which starts with a dash or slash
 # and e (-e, -ec, -enc, /e, -EncodedCommand ...): _WIN_COMMAND's PowerShell
@@ -775,7 +840,8 @@ def windows_deny(text: str) -> bool:
     same without invisible marks (_windows_search); or main's start-anywhere
     reading (WINDOWS_DENY_TEXT_ANYWHERE) unless start sits in prose. Then
     WINDOWS_DENY_TEXT on _windows_caret_reading, and WINDOWS_DENY_COMMAND and
-    WINDOWS_DENY_LAUNCH on windows_deny_texts: these only add denies."""
+    WINDOWS_DENY_LAUNCH and WINDOWS_DENY_MORE on windows_deny_texts: these
+    only add denies."""
     if _windows_search(WINDOWS_DENY_TEXT, text) or (
         _windows_search(WINDOWS_DENY_TEXT_ANYWHERE, text) and not prose_start(text)
     ):
@@ -790,6 +856,7 @@ def windows_deny(text: str) -> bool:
     return any(
         WIN_COMMAND_WORD.search(t)
         and (WINDOWS_DENY_COMMAND.search(t) or (WIN_SHELL_WORD.search(t) and WINDOWS_DENY_LAUNCH.search(t)))
+        or (WIN_MORE_WORD.search(t) and WINDOWS_DENY_MORE.search(t))
         for t in windows_deny_texts(text)
     )
 
@@ -818,8 +885,9 @@ _OPENPA_AGENT = re.compile(
 )
 # The launchers the pattern above does not read: `py -3.12-64`, pythonw, a
 # quoted folder with a space, dashed options, and openpa.cmd (Freefall PR 2355).
+# The folder is bounded, so a long run of brackets stays cheap (OPA-win-15).
 _AGENT_LAUNCHER = re.compile(
-    r"""(?<![^\s"'`;&|(])(?:"[^"\r\n]*[\\/]|'[^'\r\n]*[\\/]|(?:[^\s"'`;&|\\/]*+[\\/])*+)"""
+    r"""(?<![^\s"'`;&|(])(?:"[^"\r\n]*[\\/]|'[^'\r\n]*[\\/]|(?:[^\s"'`;&|\\/]{0,255}+[\\/]){0,64}+)"""
     r"""(?:pythonw?[\d.]*|pyw?)(?:\.exe)?["']?(?:\s+-(?!m\s)[\w.-]++)*+\s+(?=-m\s+openpa)""",
     re.I,
 )
@@ -3010,7 +3078,7 @@ class SafetyGate:
         # After the agent deny: "sc stop WinDefend && openpa run
         # --yes-live x" is refused, not asked.
         if self.platform == "windows" and windows_asks(text):
-            return Verdict("confirm", DEFENDER_REASON)
+            return Verdict("confirm", DEFENDER_REASON, force=True)
         if self.platform == "windows" and more_shell.windows_asks(more_shell.plain_windows(text)):
             return Verdict("confirm", more_shell.ASK_REASON, force=True)
         if agent == "confirm":
