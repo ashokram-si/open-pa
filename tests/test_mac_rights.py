@@ -7,7 +7,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 RESOURCES = ROOT / "app/Resources"
 # Quitting an app Open PA opened is NSRunningApplication.terminate(), which needs no such right.
-SENDS = re.compile(r"NSAppleScript|NSAppleEvent|NSUserAppleScriptTask|AESend|AECreate|ScriptingBridge|SBApplication|osascript")
+SENDS = re.compile(
+    r"NSAppleScript|NSAppleEvent|NSUserAppleScriptTask|AESend|AECreate|ScriptingBridge|SBApplication|osascript"
+)
 
 
 def test_the_app_has_only_the_rights_it_uses():
