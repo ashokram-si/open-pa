@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 import pytest
 
 from brain_host import as_brain_host
-from net_record import recorded
+from net_record import HOSTS, recorded
 from undo_fake_app import app
 from ws_test_server import APP_OWNER_TOKEN
 
@@ -31,7 +31,9 @@ def net(monkeypatch):
         yield t
 
 
-def go(monkeypatch, tmp_path, net, body, app_kw=None, **cfg):
+def go(monkeypatch, tmp_path, net, body, app_kw=None, cut_off=(), **cfg):
+    """`cut_off`: companies that a stop may have reached after the name was looked up, before the request."""
+
     async def main():
         hub = Hub(net.config(tmp_path, **cfg), owner_token=APP_OWNER_TOKEN)
         try:
@@ -43,7 +45,8 @@ def go(monkeypatch, tmp_path, net, body, app_kw=None, **cfg):
     asyncio.run(main())
     assert not net.refused, net.refused
     assert not net.programs, net.programs
-    assert {r.host for r in net.requests} == set(net.names), "a connection that made no request"
+    asked = {r.host for r in net.requests}
+    assert asked == set(net.names) - ({HOSTS[c] for c in cut_off} - asked), "a connection that made no request"
 
 
 def check(net, receipt, since=0):
@@ -354,8 +357,10 @@ def test_a_stopped_task_says_what_it_sent(monkeypatch, tmp_path, net):
         assert named >= {net.company(r) for r in sent} and not receipt["local"]
         assert len(sent) <= receipt["sent"]["requests"] <= len(sent) + 1
         assert sum(r.images for r in sent) <= receipt["sent"]["screenshots"]
+        # A company whose name was looked up is on the receipt, also when the stop came before its request.
+        assert named >= {k for k, host in HOSTS.items() if host in net.names}
 
-    go(monkeypatch, tmp_path, net, body)
+    go(monkeypatch, tmp_path, net, body, cut_off=("openai",))
 
 
 # -- without a task
