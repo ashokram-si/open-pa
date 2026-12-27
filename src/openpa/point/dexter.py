@@ -143,7 +143,8 @@ def lit_bbox(img: Image.Image) -> tuple[int, int, int, int] | None:
 
 @dataclass
 class _Steps:
-    """Request pacing, ported from Dexter's step player."""
+    """Request pacing, ported from Dexter's step player
+    (https://github.com/Steelman-Labs/dexter, Apache-2.0) and changed."""
 
     stride: int
     last_request: int | None = None
