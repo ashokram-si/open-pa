@@ -327,6 +327,7 @@ mod tests {
 
     /// For a brain that must never listen: nothing listens on port 1, and no
     /// other test can take it, as it can a port free_addr gave back.
+    #[cfg(unix)]
     const SILENT: &str = "127.0.0.1:1";
 
     #[test]
