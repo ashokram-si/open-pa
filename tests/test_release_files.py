@@ -1,11 +1,10 @@
 """scripts/ci/release_files.py: only installers, the cask, the SBOM and
-SHA256SUMS reach a release, and release.yml checks dist/ before uploading it."""
+SHA256SUMS reach a release (macOS and Windows only)."""
 
 from __future__ import annotations
 
 import hashlib
 import importlib.util
-import re
 from pathlib import Path
 
 import pytest
@@ -28,7 +27,6 @@ def make(dist: Path, names: list[str], sums: dict[str, str] | None = None) -> Pa
 
 RELEASE = [
     "Freefall-macOS.dmg",
-    "Freefall-linux-x86_64.AppImage",
     "Freefall-windows-x64.msi",
     "freefall-sbom.spdx.json",
 ]
@@ -46,7 +44,14 @@ def test_one_installer_is_enough(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "extra", ["freefall-logo-light.png", "freefall-hook-talk-small.gif", "build.log", "Freefall.dmg"]
+    "extra",
+    [
+        "freefall-logo-light.png",
+        "freefall-hook-talk-small.gif",
+        "build.log",
+        "Freefall.dmg",
+        "Freefall-linux-x86_64.AppImage",
+    ],
 )
 def test_any_other_file_fails(tmp_path, extra):
     dist = make(tmp_path / "dist", RELEASE + [extra])
@@ -98,14 +103,3 @@ def test_binary_mode_lines_are_read(tmp_path):
     text = (dist / "SHA256SUMS").read_text().replace("  ", " *")
     (dist / "SHA256SUMS").write_text(text)
     assert release_files.problems(dist) == []
-
-
-def test_release_yml_releases_dist_only_after_the_check():
-    job = (ROOT / ".github" / "workflows" / "release.yml").read_text().split("\n  release:\n", 1)[1]
-    assert not re.search(r"(?<![\w/.-])assets/", job.replace("assets/ folder", "")), (
-        "the release job must not use assets/"
-    )
-    check = job.index("python3 scripts/ci/release_files.py dist")
-    for use in ("subject-path: dist/*", 'gh release upload "$TAG" dist/*', 'gh release create "$TAG" dist/*'):
-        assert check < job.index(use), use
-    assert "path: dist" in job

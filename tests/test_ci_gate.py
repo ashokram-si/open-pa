@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import ast
 import importlib.util
+import re
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -71,32 +73,6 @@ def test_each_policy_rule_is_enforced(gate, tmp_path, change, expected):
     assert any(expected in p for p in problems), problems
 
 
-PR_TARGET = GOOD.replace("  pull_request:", "  pull_request_target:  # zizmor: ignore[dangerous-triggers]")
-
-
-def test_only_the_pr_quality_workflow_may_use_pull_request_target(gate, tmp_path):
-    assert problems_of(gate, tmp_path, PR_TARGET, "pr-quality.yml") == []
-    assert any("pull_request_target is not allowed" in p for p in problems_of(gate, tmp_path, PR_TARGET, "ci.yml"))
-
-
-@pytest.mark.parametrize(
-    "line",
-    [
-        "        with:\n          ref: ${{ github.event.pull_request.head.sha }}\n",
-        "        with:\n          ref: refs/pull/1/merge\n",
-        "        with:\n          repository: ${{ github.event.pull_request.head.repo.full_name }}\n",
-        "      - run: git fetch origin ${{ github.head_ref }}\n",
-    ],
-)
-def test_the_pr_quality_workflow_may_never_check_out_the_pull_request(gate, tmp_path, line):
-    text = PR_TARGET.replace("  # v7.0.1\n", "  # v7.0.1\n" + line)
-    assert any("may not check out" in p for p in problems_of(gate, tmp_path, text, "pr-quality.yml"))
-
-
-def test_the_real_pr_quality_workflow_passes_the_policy(gate):
-    assert gate.workflow_problems(ROOT / ".github" / "workflows" / "pr-quality.yml") == []
-
-
 def test_local_actions_need_no_pin(gate, tmp_path):
     assert (
         problems_of(
@@ -110,6 +86,99 @@ def test_local_actions_need_no_pin(gate, tmp_path):
 
 def test_the_repo_workflows_pass_the_policy(gate):
     assert gate.workflows() == []
+
+
+CI = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+
+
+def ci_jobs() -> dict[str, str]:
+    parts = re.split(r"(?m)^  ([\w-]+):\n", CI.split("\njobs:\n", 1)[1])
+    return dict(zip(parts[1::2], parts[2::2]))
+
+
+def test_ci_ok_waits_for_every_other_job():
+    """Branch protection requires ci-ok alone: a job it does not wait for would gate nothing."""
+    jobs = ci_jobs()
+    needs = re.search(r"(?m)^    needs:\n((?:      - [\w-]+\n)+)", jobs["ci-ok"]).group(1)
+    assert sorted(re.findall(r"- ([\w-]+)", needs)) == sorted(set(jobs) - {"ci-ok"})
+    assert "    if: always()\n" in jobs["ci-ok"], "a skipped required check counts as passed"
+
+
+def test_every_shard_of_a_job_runs():
+    for name, job in ci_jobs().items():
+        if "matrix.shard" not in job:
+            continue
+        shards = [int(n) for n in re.search(r"shard: \[([\d, ]+)\]", job).group(1).split(",")]
+        assert shards == list(range(1, len(shards) + 1)), name
+        assert set(re.findall(r"\$\{\{ matrix\.shard \}\}/(\d+)", job)) == {str(len(shards))}, name
+
+
+def test_ci_uses_the_names_and_the_toolchain_of_this_tree():
+    env = dict(re.findall(r'(?m)^  ([A-Z_]+): "?([^"\n]+)"?$', CI.split("\njobs:\n", 1)[0]))
+    name = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["name"]
+    assert (env["CRATE_PREFIX"], env["ENV_PREFIX"]) == (name, name.upper())
+    windows = tomllib.loads((ROOT / "clients" / "windows" / "Cargo.toml").read_text(encoding="utf-8"))
+    assert windows["package"]["name"] == f"{env['CRATE_PREFIX']}-windows"
+    build = (ROOT / "clients" / "windows" / "packaging" / "build-msi.ps1").read_text(encoding="utf-8")
+    assert re.search(rf'"{re.escape(env["PRODUCT"])}-\$Version-x64\.msi"', build)
+    e2e = (ROOT / "clients" / "windows" / "tests" / "e2e_windows.rs").read_text(encoding="utf-8")
+    # A renamed variable would make every desktop test return at once, and pass.
+    assert f'"{env["ENV_PREFIX"]}_WINDOWS_E2E"' in e2e
+    toolchain = re.search(r"(?m)^RUST_TOOLCHAIN := (\S+)$", (ROOT / "Makefile").read_text(encoding="utf-8"))
+    assert env["RUST_TOOLCHAIN"] == toolchain.group(1)
+
+
+def test_nothing_is_published_and_no_secret_is_read():
+    """There is no release workflow yet. The one that comes must first run
+    scripts/ci/release_files.py on the folder it uploads and refuse a tag that
+    is not pyproject.toml's version; test both here and drop this test."""
+    for path in sorted((ROOT / ".github" / "workflows").glob("*.y*ml")):
+        text = path.read_text(encoding="utf-8")
+        for banned in ("secrets.", "secrets[", "gh release", "id-token: write", "contents: write", "attest-"):
+            assert banned not in text, (path.name, banned)
+
+
+@pytest.mark.parametrize("count", [1, 3, 5])
+def test_every_test_file_is_in_exactly_one_shard(count):
+    shard = load_script("shard")
+    files = shard.test_files()
+    assert "tests/test_ci_gate.py" in files and "tests/bench/everyday_requests/test_everyday_requests.py" in files
+    parts = [shard.shard(i, count, files) for i in range(1, count + 1)]
+    assert all(parts) and sorted(f for part in parts for f in part) == files
+
+
+def test_the_slow_files_exist_and_bad_shards_fail():
+    shard = load_script("shard")
+    assert set(shard.SLOW_S) <= {Path(f).name for f in shard.test_files()}
+    for bad in (["0/3"], ["4/3"], ["1"], []):
+        with pytest.raises(SystemExit):
+            shard.main(bad)
+
+
+@pytest.mark.parametrize(
+    "info, allowed",
+    [
+        ({"license_expression": "MIT"}, True),
+        ({"license_expression": "GPL-3.0-only OR Apache-2.0"}, True),
+        ({"license_expression": "MIT AND GPL-3.0-only"}, False),
+        ({"license_expression": "MIT", "classifiers": ["License :: OSI Approved :: BSD License"]}, True),
+        ({"classifiers": ["License :: OSI Approved :: MIT License"], "license": ""}, True),
+        ({"classifiers": ["License :: OSI Approved :: GNU Affero General Public License v3"]}, False),
+        ({"license": "Apache License                                 Version 2.0\n..."}, True),
+        ({"license": "GPLv3"}, False),
+        ({"license": None, "classifiers": []}, False),
+    ],
+)
+def test_licences(gate, info, allowed):
+    assert gate.licence_allowed(info)[0] is allowed
+    assert (gate.licences(lambda name, version: info) == []) is allowed
+
+
+def test_a_licence_that_cannot_be_read_fails(gate):
+    def offline(name, version):
+        raise OSError("offline")
+
+    assert all("cannot read its licence" in p for p in gate.licences(offline)) and gate.licences(offline)
 
 
 def test_every_python_dependency_is_pinned_exactly(gate, tmp_path):

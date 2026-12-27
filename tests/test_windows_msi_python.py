@@ -5,7 +5,7 @@ code runs), the unsigned _asyncio.pyd and _overlapped.pyd of the
 python-build-standalone CPython were blocked, so the brain could not start.
 The build script now pins the python.org embed-amd64 zip by version and
 SHA-256, checks every python.org binary's Authenticode signature, and the CI
-and release jobs provide a host Python of the same minor version for pip.
+msi job provides a host Python of the same minor version for pip.
 These checks read the files only; the MSI itself is built on Windows in CI.
 """
 
@@ -18,9 +18,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = (ROOT / "clients/windows/packaging/build-msi.ps1").read_text(encoding="utf-8")
 LAUNCHER = (ROOT / "clients/windows/packaging/freefall-brain.cmd").read_text(encoding="utf-8")
-WORKFLOWS = {
-    name: (ROOT / ".github/workflows" / name).read_text(encoding="utf-8") for name in ("ci.yml", "release.yml")
-}
+WORKFLOW = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
 
 
 def default(param: str) -> str:
@@ -107,14 +105,13 @@ def test_the_brain_starts_isolated():
     assert '"%~dp0brain\\python\\python.exe" -I -B -m freefall.cli serve %*' in LAUNCHER
 
 
-def test_ci_and_release_build_the_msi_with_a_host_python_of_the_same_minor():
+def test_ci_builds_the_msi_with_a_host_python_of_the_same_minor():
     minor = ".".join(default("PythonVersion").split(".")[:2])
-    for name, text in WORKFLOWS.items():
-        assert "FREEFALL_PY_URL" not in text and "FREEFALL_PY_SHA256" not in text, name
-        job = msi_job(text)
-        assert "actions/setup-python@" in job, name
-        assert f'python-version: "{minor}"' in job, name
-        assert "build-msi.ps1 -HostPython python" in job, name
+    assert "_PY_URL" not in WORKFLOW and "_PY_SHA256" not in WORKFLOW, "the URL and SHA-256 are in build-msi.ps1 only"
+    job = msi_job(WORKFLOW)
+    assert "actions/setup-python@" in job
+    assert f'python-version: "{minor}"' in job
+    assert "build-msi.ps1 -HostPython python" in job
 
 
 @pytest.fixture

@@ -10,11 +10,10 @@
                                                    advisory still names no fixed release
     python3 scripts/ci/gate.py leaks               no machine paths or personal emails in tracked text files
     python3 scripts/ci/gate.py conflicts           no merge conflict markers in any tracked text file
-    python3 scripts/ci/gate.py workflows           workflow policy: no pull_request_target (except the
-                                                   PR quality check, which never checks out the pull
-                                                   request), actions pinned by commit, read-only
-                                                   token by default, a timeout on every job, no
-                                                   continue-on-error
+    python3 scripts/ci/gate.py licences            every Python pin has a licence on LICENCES_OK (PyPI)
+    python3 scripts/ci/gate.py workflows           workflow policy: no pull_request_target, actions
+                                                   pinned by commit, read-only token by default, a
+                                                   timeout on every job, no continue-on-error
 
 Exit code 0 when the check passes, 1 with one line per problem otherwise.
 """
@@ -27,6 +26,7 @@ import re
 import subprocess
 import sys
 import tomllib
+import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
@@ -184,6 +184,72 @@ def audit_ignores(pip_audit: str | None) -> list[str]:
     return problems
 
 
+# ---------------------------------------------------------------- licences
+# Licences a dependency may have. All are compatible with shipping under
+# Apache-2.0; anything else (or no licence at all) needs a decision first.
+# The Rust crates are checked by cargo-deny (clients/deny.toml).
+LICENCES_OK = {
+    *("MIT", "MIT-0", "MIT-CMU", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "0BSD", "ISC"),
+    *("MPL-2.0", "PSF-2.0", "Zlib", "CC0-1.0"),
+}
+# How packages without an SPDX expression write the same licences.
+LICENCE_NAMES = {
+    "mit license": "MIT",
+    "apache 2.0": "Apache-2.0",
+    "apache license": "Apache-2.0",
+    "apache software license": "Apache-2.0",
+    "bsd": "BSD-3-Clause",
+    "bsd license": "BSD-3-Clause",
+    "psf": "PSF-2.0",
+    "psfl": "PSF-2.0",
+    "python software foundation license": "PSF-2.0",
+    "mozilla public license 2.0 (mpl 2.0)": "MPL-2.0",
+}
+
+
+def licence_allowed(info: dict) -> tuple[bool, str]:
+    """(allowed, what it says) from PyPI's `info` for one release: the SPDX expression,
+    else the classifiers, else the first line of the free text."""
+    said = [info.get("license_expression") or ""]
+    if not said[0]:
+        said = [
+            c.rsplit(" :: ", 1)[1] for c in info.get("classifiers") or [] if c.startswith("License :: OSI Approved ::")
+        ]
+    if not said:
+        text = (info.get("license") or "").strip().splitlines()
+        said = [re.split(r"\s{2,}", text[0].strip())[0]] if text else []
+    if not said:
+        return False, "no licence"
+
+    def ok(expression: str) -> bool:
+        # One OR choice is enough, every AND part counts. Brackets are not read: they fail.
+        return any(
+            all(LICENCE_NAMES.get(t.strip().lower(), t.strip()) in LICENCES_OK for t in choice.split(" AND "))
+            for choice in expression.split(" OR ")
+        )
+
+    return all(ok(s) for s in said), ", ".join(said)
+
+
+def pypi_info(name: str, version: str) -> dict:
+    with urllib.request.urlopen(f"https://pypi.org/pypi/{name}/{version}/json", timeout=30) as res:
+        return json.load(res)["info"]
+
+
+def licences(info_of=pypi_info) -> list[str]:
+    problems, lines = pyproject_pins()
+    for line in lines:
+        name, version = line.split("==")
+        try:
+            allowed, said = licence_allowed(info_of(name, version))
+        except (OSError, ValueError, KeyError) as e:
+            problems.append(f"{line}: cannot read its licence from PyPI: {e}")
+            continue
+        if not allowed:
+            problems.append(f"{line}: licence not on the list in gate.py LICENCES_OK: {said}")
+    return problems
+
+
 # ---------------------------------------------------------------- leaks
 # A home folder of a real machine, and an email that is not a placeholder or
 # a GitHub noreply address. The same rules the public tree is exported under.
@@ -258,14 +324,6 @@ PINNED = re.compile(r"^[\w.-]+/[\w./-]+@[0-9a-f]{40}$")
 TOP_KEY = re.compile(r"^([A-Za-z_][\w-]*):")
 JOB_KEY = re.compile(r"^  ([A-Za-z_][\w-]*)\s*:(?:\s*(?:#.*)?)$")
 READ_ONLY = re.compile(r"^permissions:\s*(\{\s*\}|read-all)?\s*$")
-# pull_request_target hands a write token to runs for pull requests from forks,
-# so only these workflows may use it, and they may never check out or name the
-# pull request's head: the one ref allowed is the default branch.
-PR_TARGET_OK = {"pr-quality.yml"}
-PR_HEAD = re.compile(
-    r"^\s*ref:(?!\s*\$\{\{\s*github\.event\.repository\.default_branch\s*\}\}\s*$)|"
-    r"head[._](?:ref|sha|repo)|github\.head_ref|pull_request\.merge|refs/pull/"
-)
 
 
 def workflow_problems(path: Path) -> list[str]:
@@ -278,10 +336,9 @@ def workflow_problems(path: Path) -> list[str]:
     for i, line in enumerate(lines, start=1):
         if line.strip().startswith("#") or not line.strip():
             continue
-        if "pull_request_target" in line and path.name not in PR_TARGET_OK:
+        # It hands a write token to runs for pull requests from forks.
+        if "pull_request_target" in line:
             problems.append(f"{rel}:{i}: pull_request_target is not allowed")
-        if path.name in PR_TARGET_OK and PR_HEAD.search(line):
-            problems.append(f"{rel}:{i}: a pull_request_target workflow may not check out the pull request's head")
         if re.match(r"^\s*continue-on-error:", line):
             problems.append(f"{rel}:{i}: continue-on-error is not allowed (skip the one test instead)")
         m = USES.match(line)
@@ -332,6 +389,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--out", type=Path)
     a = sub.add_parser("audit-ignores")
     a.add_argument("--pip-audit", help="also ask this pip-audit whether an ignored advisory has a fix")
+    sub.add_parser("licences")
     sub.add_parser("leaks")
     sub.add_parser("conflicts")
     sub.add_parser("workflows")
@@ -340,6 +398,8 @@ def main(argv: list[str] | None = None) -> int:
         problems = pins(args.out)
     elif args.cmd == "audit-ignores":
         problems = audit_ignores(args.pip_audit)
+    elif args.cmd == "licences":
+        problems = licences()
     elif args.cmd == "leaks":
         problems = leaks()
     elif args.cmd == "conflicts":

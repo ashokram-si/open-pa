@@ -144,6 +144,8 @@ warn_unused_configs = true
 source = ["freefall"]
 branch = false
 data_file = ".scratch/coverage/.coverage"
+# CI combines the Mac shards' data on another machine.
+relative_files = true
 
 [tool.coverage.report]
 precision = 2
