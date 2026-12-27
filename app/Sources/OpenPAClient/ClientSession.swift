@@ -1430,10 +1430,12 @@ public final class ClientSession {
     }
 
     /// Undo buttons: the last change, or everything the task did.
-    public func requestUndo(task: String?) {
+    public func requestUndo(task: String?, askOld: Bool = false) {
         resumeInput()
-        send(EventType.undoRequest, UndoRequest(scope: task == nil ? "last" : "task", task: task))
+        send(EventType.undoRequest, UndoRequest(scope: task == nil ? "last" : "task", task: task, askOld: askOld))
     }
+    /// The undo shortcut: the last task's receipt, and nothing is undone.
+    public func previewUndo() { send(EventType.undoPreview, [String: String]()) }
     public func keepTask(_ task: String) { send(EventType.undoKeep, UndoTaskRef(task)) }
     public func getReceipt(_ task: String) { send(EventType.receiptGet, UndoTaskRef(task)) }
     public func startDemo() {

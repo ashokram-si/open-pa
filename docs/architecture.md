@@ -78,6 +78,7 @@ brain -> app  receipt.show   {receipt}                       when a task ends, a
 app -> brain  receipt.get    {task}                          answered with receipt.show
 brain -> app  undo.recover   {tasks}                         at start, if a task was cut off
 app -> brain  undo.keep      {task}
+app -> brain  undo.preview   {}                              show the last task's receipt, undo nothing
 app -> brain  demo.start     {}                              the demo, without AI or network
 ```
 

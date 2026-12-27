@@ -516,6 +516,7 @@ pub enum ClientEvent {
     UndoRequest(UndoRequest),
     UndoKeep(UndoTaskRef),
     ReceiptGet(UndoTaskRef),
+    UndoPreview,
     DemoStart,
 }
 
@@ -567,6 +568,7 @@ impl ClientEvent {
             ev::UNDO_REQUEST => ClientEvent::UndoRequest(d(kind, data)?),
             ev::UNDO_KEEP => ClientEvent::UndoKeep(d(kind, data)?),
             ev::RECEIPT_GET => ClientEvent::ReceiptGet(d(kind, data)?),
+            ev::UNDO_PREVIEW => d::<Empty>(kind, data).map(|_| ClientEvent::UndoPreview)?,
             ev::DEMO_START => d::<Empty>(kind, data).map(|_| ClientEvent::DemoStart)?,
             other if BRAIN_TO_CLIENT.contains(&other) => return Err(format!("{other} goes brain to client")),
             other => return Err(format!("unknown event {other}")),
@@ -607,6 +609,7 @@ impl ClientEvent {
             ClientEvent::UndoRequest(_) => ev::UNDO_REQUEST,
             ClientEvent::UndoKeep(_) => ev::UNDO_KEEP,
             ClientEvent::ReceiptGet(_) => ev::RECEIPT_GET,
+            ClientEvent::UndoPreview => ev::UNDO_PREVIEW,
             ClientEvent::DemoStart => ev::DEMO_START,
         }
     }

@@ -1353,7 +1353,12 @@ class Session:
                 scope, task = d["scope"], d.get("task")
                 if scope not in ("last", "task") or not isinstance(task, (str, type(None))):
                     raise ValueError("invalid undo request")
-                await self.start_undo(scope, task)
+                ask_old = d.get("ask_old", False)
+                if not isinstance(ask_old, bool):
+                    raise ValueError("invalid undo request")
+                await self.start_undo(scope, task, ask_if_old=ask_old)
+            case "undo.preview":
+                await self.undo.preview()
             case "undo.keep":
                 self.undo.keep(_task_name(d))
             case "receipt.get":
@@ -2833,8 +2838,10 @@ class Session:
 
         async def run():
             try:
-                if ask_if_old and await self.undo.too_old(scope):
+                if ask_if_old and await self.undo.too_old(scope, task):
                     text = "Nothing was undone."
+                    if not say:  # the app waits for the end of what it asked for
+                        await self.emit("error", code="undo", message=text)
                 else:
                     text = await self.undo.run(scope, task)
                 if say:

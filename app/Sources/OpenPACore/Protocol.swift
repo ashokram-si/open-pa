@@ -35,6 +35,7 @@ public enum EventType {
     public static let undoKeep = "undo.keep"
     public static let receiptGet = "receipt.get"
     /// Run the sample-files demo: no AI, only its own folder.
+    public static let undoPreview = "undo.preview"
     public static let demoStart = "demo.start"
     /// The AI list (protocol/README.md, "AI providers"): Settings > Models.
     public static let providersList = "providers.list"
@@ -1272,8 +1273,14 @@ public struct UndoRequest: Codable, Equatable, Sendable {
     /// last or task
     public var scope: String
     public var task: String?
+    /// Ask first when the change is more than an hour old (the undo shortcut).
+    public var ask_old: Bool?
 
-    public init(scope: String, task: String? = nil) { self.scope = scope; self.task = task }
+    public init(scope: String, task: String? = nil, askOld: Bool = false) {
+        self.scope = scope
+        self.task = task
+        ask_old = askOld ? true : nil
+    }
 }
 
 public struct UndoReportRow: Codable, Equatable, Sendable {

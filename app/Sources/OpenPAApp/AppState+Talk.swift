@@ -59,7 +59,7 @@ extension AppState {
         talkWork?.cancel()
         heardWaiting = nil
         heard = nil
-        if correcting { draft = draftBeforeQuestion ?? ""; correcting = false; draftBeforeQuestion = nil }
+        if correcting { draft = ""; correcting = false }
         talkByKey = byKey
         sawTalkKeyDown = false
         // The microphone first: everything after it can take a moment (a
@@ -229,9 +229,9 @@ extension AppState {
     func showHeard(_ h: SpeechHeard) {
         heard = h
         guard h.status != .run else { return }
-        if h.heard != nil, !correcting, !draft.isEmpty { draftBeforeQuestion = draft }
-        if draft.isEmpty || h.heard != nil { editHeard() }  // one key answers the question, whatever was in the box
-        let short = h.heard != nil ? Self.question(h.text) : h.status == .cut ? "That was cut short: check it" : "Not sure I heard that: check it"
+        if h.heard != nil { return askQuietly(h) }
+        if draft.isEmpty { editHeard() }
+        let short = h.status == .cut ? "That was cut short: check it" : "Not sure I heard that: check it"
         if overlay.model.confirm == nil {
             overlay.model.set(state: .error, text: short)  // never over a question the user has to answer
         }
@@ -240,13 +240,48 @@ extension AppState {
 
     func editHeard() {
         guard let h = heard else { return }
-        draft = h.text
+        draft = h.heard ?? h.text
         correcting = true
     }
 
-    /// "undo the last one" -> "Undo the last one? Press Return"
-    static func question(_ text: String) -> String {
-        text.prefix(1).uppercased() + text.dropFirst() + "? Press Return"
+    /// Words that only sound like an undo: a few words beside the pointer,
+    /// which go away by themselves. Most of the time it was not one, so the
+    /// box does not open, and the keyboard and what is being typed stay as
+    /// they are. The undo shortcut, or Undo in the box, is the yes.
+    private func askQuietly(_ h: SpeechHeard) {
+        questionTurn += 1
+        let mine = questionTurn
+        let text = Self.question(h.text, keys: workingUndoShortcut?.display)
+        if overlay.model.confirm == nil { overlay.model.set(state: .error, text: text) }
+        questionTimer(Self.questionStays) { [weak self] in
+            guard let self, self.questionTurn == mine, self.heard?.heard != nil, !self.correcting else { return }
+            self.heard = nil
+            if self.overlay.model.confirm == nil, self.overlay.model.labelText == text { self.overlay.model.set(state: .idle) }
+        }
+    }
+
+    static let questionStays: Double = 8
+
+    /// The button beside the question in the command box.
+    func answerHeard() {
+        guard let h = heard, h.heard != nil else { return }
+        let typed = draft
+        correcting = true
+        ask(h.text)
+        if draft.isEmpty { draft = typed }  // half typed words are not part of the answer
+    }
+
+    /// The undo shortcut: shows what the last task changed. Undoes nothing.
+    func undoShortcutPressed() {
+        if heard?.heard != nil { heard = nil }
+        receipts.askUndo()
+    }
+
+    /// "undo the last one" -> "Undo the last one? ⌃⇧⌘Z shows it"
+    static func question(_ text: String, keys: String? = nil) -> String {
+        let q = text.prefix(1).uppercased() + text.dropFirst() + "?"
+        guard text.hasPrefix("undo"), let keys else { return q }
+        return "\(q) \(keys) shows it"
     }
 
     static func heardNote(_ h: SpeechHeard) -> String {

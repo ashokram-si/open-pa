@@ -420,7 +420,11 @@ struct HeardRow: View {
                     .textSelection(.enabled)
             }
             Spacer(minLength: 0)
-            if heard.status == .run || state.draft != heard.text {
+            if heard.heard != nil {
+                Button(heard.text.hasPrefix("undo") ? "Undo" : "Yes") { state.answerHeard() }.buttonStyle(LinkButton())
+                    .accessibilityHint("Does what the question asks.")
+            }
+            if heard.status == .run || state.draft != (heard.heard ?? heard.text) {
                 Button("Edit") { state.editHeard() }.buttonStyle(LinkButton())
                     .accessibilityHint("Puts what was heard in the box. Return stops the request it started and runs the fixed one.")
             }

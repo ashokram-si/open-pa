@@ -315,29 +315,73 @@ import Testing
         #expect(w.state.draft == "my own words" && w.state.heard?.text == "Open the")
     }
 
-    /// One key: Return answers the question, also over something half typed, which comes back.
-    @Test func anUnclearUndoIsAQuestionReturnAnswers() {
-        let w = world()
-        w.state.draft = "my own words"
+    private func question(_ w: World, _ heard: String = "I'll do that", _ text: String = "undo that") {
         w.state.session!.handle(Envelope(type: EventType.speechHeard, ts: 0, data: [
-            "text": .string("undo that"), "status": .string("unsure"), "heard": .string("I'll do that"),
+            "text": .string(text), "status": .string("unsure"), "heard": .string(heard),
         ]))
-        #expect(w.texts.isEmpty && w.opened == 1 && w.state.draft == "undo that")
-        #expect(w.state.overlay.model.labelText == "Undo that? Press Return")
+    }
+
+    /// Most of what sounds like an undo is not one: the question must not get in the way.
+    @Test func anUnclearUndoIsAskedWithoutTakingTheKeyboard() {
+        let w = world()
+        var end: [() -> Void] = []
+        w.state.questionTimer = { s, run in #expect(s <= 10); end.append(run) }
+        w.state.draft = "my own words"
+        question(w)
+        #expect(w.texts.isEmpty && w.opened == 0 && w.state.draft == "my own words" && !w.state.correcting)
+        #expect(w.state.overlay.model.labelText == "Undo that? ⌃⇧⌘Z shows it")
         #expect(AppState.heardNote(w.state.heard!).contains("I'll do that"))
-        w.state.ask(w.state.draft)
+        w.state.ask("my own words")  // Return in the box sends what is in the box, never the answer
+        #expect(w.texts.map { $0.data["text"]?.string } == ["my own words"] && w.texts[0].data["corrects"] == nil)
+        question(w)
+        end.forEach { $0() }
+        #expect(w.state.heard == nil && w.state.overlay.model.labelText != "Undo that? ⌃⇧⌘Z shows it", "it goes away by itself")
+        #expect(w.texts.count == 1)
+    }
+
+    @Test func anOlderQuestionsTimerDoesNotEndANewerOne() {
+        let w = world()
+        var end: [() -> Void] = []
+        w.state.questionTimer = { _, run in end.append(run) }
+        question(w)
+        question(w, "I do", "undo")
+        end[0]()
+        #expect(w.state.heard?.heard == "I do")
+        end[1]()
+        #expect(w.state.heard == nil)
+    }
+
+    @Test func theButtonAnswersTheUndoQuestionAndKeepsTheDraft() {
+        let w = world()
+        w.state.questionTimer = { _, _ in }
+        w.state.draft = "my own words"
+        question(w)
+        w.state.answerHeard()
         #expect(w.texts.map { $0.data["text"]?.string } == ["undo that"])
-        #expect(w.state.draft == "my own words" && !w.state.correcting)
+        #expect(w.state.draft == "my own words" && !w.state.correcting && w.state.heard == nil)
+        question(w)
+        w.state.editHeard()
+        #expect(w.state.draft == "I'll do that", "Edit gives the words that were heard")
     }
 
     @Test func talkingAgainDropsTheUndoQuestion() {
         let w = world()
+        w.state.questionTimer = { _, _ in }
         w.state.draft = "my own words"
-        w.state.session!.handle(Envelope(type: EventType.speechHeard, ts: 0, data: [
-            "text": .string("undo that"), "status": .string("unsure"), "heard": .string("I do"),
-        ]))
+        question(w, "I do")
         w.state.startListening()
-        #expect(w.state.draft == "my own words" && !w.state.correcting && w.texts.isEmpty)
+        #expect(w.state.heard == nil && w.state.draft == "my own words" && !w.state.correcting && w.texts.isEmpty)
+    }
+
+    /// The shortcut is the yes to look, not the yes to undo.
+    @Test func theUndoShortcutAsksTheBrainOnlyToShow() {
+        let w = world()
+        w.state.questionTimer = { _, _ in }
+        w.state.receipts.connected(undo: true)
+        question(w)
+        for _ in 0..<5 { w.state.undoShortcutPressed() }
+        #expect(w.state.heard == nil && w.sent.filter { $0.type == EventType.undoPreview }.count == 1)
+        #expect(!w.sent.contains { $0.type == EventType.undoRequest } && w.texts.isEmpty)
     }
 
     @Test func whatTheOtherRecognizerWroteGoesToTheBrain() async {
@@ -348,6 +392,17 @@ import Testing
         w.state.stopListening()
         await waitFor { !w.texts.isEmpty }
         #expect(w.texts.first?.data["alternatives"] == .array([.string("Undo that.")]))
+    }
+
+    /// An empty list, not nothing: it says that nobody else heard an undo.
+    @Test func theBrainIsToldThatThereWasOnlyOneRecognizer() async {
+        let w = world()
+        w.dictation.answer = .success(Heard("And do that", confidence: 0.9))
+        w.state.startListening()
+        w.mic.speak()
+        w.state.stopListening()
+        await waitFor { !w.texts.isEmpty }
+        #expect(w.texts.first?.data["alternatives"] == .array([]))
     }
 
     // MARK: - Spoken replies

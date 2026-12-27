@@ -924,11 +924,24 @@ class SessionUndo:
             text += f". The newest: {left[0].reason}" if left[0].reason else "."
         return text.strip() or "There is nothing left to undo there."
 
-    async def too_old(self, scope: str) -> bool:
+    async def preview(self) -> None:
+        """undo.preview, the undo shortcut: what the last task changed, and
+        nothing else. A newer change that is final is shown as that, never
+        replaced by an older task that can be undone."""
+        action = self.journal.last_change() or self.journal.last_undoable() if self.journal is not None else None
+        if action is None:
+            await self.s.emit("error", code="undo", message="There is nothing to undo.")
+        else:
+            await self.show(action.task)
+
+    async def too_old(self, scope: str, task: str | None = None) -> bool:
         """A spoken "undo" long after the last change probably means
         something else: say what it would undo, and ask."""
         find = self.journal and (self.journal.last_undoable if scope == "task" else self.journal.last_change)
         action = find() if find else None
+        if action is not None and task is not None and action.task != task:
+            left = [a for a in self.journal.task(task) if a.klass == j.UNDOABLE and a.state == j.DONE]
+            action = left[-1] if left else None
         if action is None or action.klass != j.UNDOABLE or time.time() - action.created < OLD_S:
             return False
         key = uuid.uuid4().hex
