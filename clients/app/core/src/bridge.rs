@@ -766,6 +766,7 @@ impl Bridge {
             fake: false,
             seconds: self.cfg.seconds,
             yes: false,
+            allow_other_brain: false,
             show_password_managers: false,
         };
         let name = self.factory.client_name();

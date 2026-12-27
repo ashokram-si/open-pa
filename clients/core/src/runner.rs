@@ -3,7 +3,7 @@
 //! ```text
 //! openpa-windows [--fake] [--brain ws://127.0.0.1:8765/v1/session] [--text "..."]
 //!                  [--mode dry-run|background|guide] [--private NAME] [--seconds N]
-//!                  [--yes] [--show-password-managers]
+//!                  [--yes] [--allow-other-brain] [--show-password-managers]
 //! ```
 //!
 //! Password manager windows are blacked out of every frame unless
@@ -40,6 +40,7 @@ pub struct Args {
     /// Accept the recipients the run names without being asked (real runs
     /// ask in the terminal before the first frame).
     pub yes: bool,
+    pub allow_other_brain: bool,
     /// Send password manager windows as they are (`--show-password-managers`);
     /// by default every frame blacks them out.
     pub show_password_managers: bool,
@@ -54,6 +55,7 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
         fake: false,
         seconds: 30,
         yes: false,
+        allow_other_brain: false,
         show_password_managers: false,
     };
     let mut it = args.iter();
@@ -73,6 +75,7 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
             "--seconds" => a.seconds = value()?.parse().map_err(|_| "seconds must be a number")?,
             "--fake" => a.fake = true,
             "--yes" => a.yes = true,
+            "--allow-other-brain" => a.allow_other_brain = true,
             "--show-password-managers" => a.show_password_managers = true,
             "--help" | "-h" => return Err(USAGE.into()),
             other => return Err(format!("unknown argument {other}\n{USAGE}")),
@@ -126,8 +129,9 @@ fn startup_private_display(
 const REPEATED_TEXT: &str = "--text was given more than once: this client takes one --text per run \
      (for several tasks, put them in one --text as a numbered list, one task per line)";
 
-pub const USAGE: &str = "usage: [--fake] [--brain URL] [--text TEXT] [--mode dry-run|background|guide] [--private NAME] [--seconds N] [--yes] [--show-password-managers]
+pub const USAGE: &str = "usage: [--fake] [--brain URL] [--text TEXT] [--mode dry-run|background|guide] [--private NAME] [--seconds N] [--yes] [--allow-other-brain] [--show-password-managers]
 Without --text, check the brain connection and exit. The default mode is dry-run.
+--yes accepts who gets the screen, without asking. It does not cover a brain Open PA did not start: add --allow-other-brain for one you started yourself.
 --fake uses a simulated desktop. It does not select an offline model.";
 
 /// Handle help and argument errors before opening any desktop backend.
@@ -201,7 +205,7 @@ pub fn main(client_name: &str, real: fn() -> Result<Backends, String>) -> i32 {
     };
     let mut hooks = RunHooks::fake();
     if !a.fake {
-        hooks.consent = Some(consent::Gate::terminal(a.yes));
+        hooks.consent = Some(consent::Gate::terminal(a.yes).allow_other_brain(a.allow_other_brain));
     }
     exit_code(run_with_output(client_name, &a, backends, hooks, |line| {
         println!("{line}")

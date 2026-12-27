@@ -47,6 +47,9 @@ pub struct Gate {
     path: Option<PathBuf>,
     /// `--yes`: the user accepted on the command line.
     yes: bool,
+    /// `--allow-other-brain`: `--yes` also covers a brain we did not start.
+    /// A `--yes` in a script is about the task, not about an unknown program.
+    other_yes: bool,
     /// Shows the question and reads the answer. None: no one can answer
     /// (no terminal, end of input).
     ask: Ask,
@@ -68,6 +71,7 @@ impl Gate {
         Gate {
             path,
             yes,
+            other_yes: false,
             ask,
             sharing: None,
             other: None,
@@ -80,6 +84,11 @@ impl Gate {
     /// `allowed` lives as long as the app.
     pub fn once_per_program(mut self, which: WhichProgram, allowed: AllowedBrain) -> Self {
         (self.which, self.allowed) = (Some(which), allowed);
+        self
+    }
+
+    pub fn allow_other_brain(mut self, on: bool) -> Self {
+        self.other_yes = on;
         self
     }
 
@@ -151,7 +160,7 @@ impl Gate {
         } else {
             recipients.join(", ")
         };
-        if self.yes {
+        if self.yes && (self.other.is_none() || self.other_yes) {
             output(format!("consent: accepted with --yes for {whom}"));
         } else {
             let changed = if before.is_some() && !new.is_empty() {
@@ -182,6 +191,10 @@ impl Gate {
             });
             if !yes {
                 return Err(match answer {
+                    None if self.other.is_some() => "no screen sent: Open PA did not start this brain, so it needs \
+                             your yes, and no one could answer (no terminal). Run it in a terminal, or, only if you \
+                             started that brain yourself, add --yes --allow-other-brain."
+                        .into(),
                     None => "no screen sent: Open PA needs your yes before the first frame, and no one could \
                              answer (no terminal). Run it in a terminal, or add --yes to accept the recipients \
                              it names."
@@ -373,6 +386,25 @@ mod tests {
             !std::fs::read_to_string(&path).unwrap().contains("pid"),
             "never on disk"
         );
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn yes_in_a_script_does_not_cover_a_brain_we_did_not_start() {
+        let d = dir("other-yes");
+        let path = d.join(FILE);
+        let at: Sockets = ("127.0.0.1:50000".parse().unwrap(), "127.0.0.1:8765".parse().unwrap());
+        let (mut g, asked) = gate(&path, true, &[None]);
+        g.other_brain(Some(at));
+        let err = g.check(&[], &mut |_| {}, &mut || {}).unwrap_err();
+        assert!(err.contains("--allow-other-brain"), "{err}");
+        assert_eq!(asked.borrow().len(), 1);
+        assert!(!path.exists());
+        let (g, asked) = gate(&path, true, &[]);
+        let mut g = g.allow_other_brain(true);
+        g.other_brain(Some(at));
+        g.check(&[], &mut |_| {}, &mut || {}).unwrap();
+        assert!(asked.borrow().is_empty());
         std::fs::remove_dir_all(&d).unwrap();
     }
 
