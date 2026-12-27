@@ -342,3 +342,40 @@ def test_a_toggle_that_tells_others_asks(monkeypatch, tmp_path, label):
         assert a.confirms and not a.lines()
 
     run(monkeypatch, tmp_path, body)
+
+
+def test_an_arrow_key_that_moves_a_slider_is_a_change(monkeypatch, tmp_path):
+    async def body(a):
+        a.facts = {"role": "AXSlider", "label": "Volume"}
+        a.fields[a.focus] = None
+        got = await a.ask("turn it up", [["press up"], WROTE])
+        assert a.confirms and len(got["lines"]) == 1
+
+    run(monkeypatch, tmp_path, body)
+
+
+def test_arrow_keys_elsewhere_never_ask():
+    for role in ("AXTextField", "AXTable", "AXWebArea", ""):
+        assert classify("press", {"keys": ["down"]}, Facts(role=role)) == j.NO_EFFECT
+
+
+@pytest.mark.parametrize("key", ["down", "space"])
+def test_a_choice_made_with_a_key_goes_back_as_a_choice(monkeypatch, tmp_path, key):
+    async def body(a):
+        a.facts = {"role": "AXRadioButton", "label": "Weekly"}
+        a.focus = "How often"
+        a.fields[a.focus] = "Weekly"
+        real = a.run
+
+        def pick(c):
+            if c["line"].startswith("press"):
+                a.fields[a.focus] = "Monthly"
+                return "Monthly"
+            return real(c)
+
+        a.run = pick
+        await a.ask("make it monthly", [[f"press {key}"], WROTE])
+        assert (await undo(a))["undone"] == 1 and a.fields[a.focus] == "Weekly"
+        assert a.restores[-1]["kind"] == "choice"
+
+    run(monkeypatch, tmp_path, body)

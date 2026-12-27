@@ -30,7 +30,7 @@ from ..undo import Journal, UndoEngine, receipt
 from ..undo import journal as j
 from ..undo.approval import Approvals, fingerprint
 from ..undo.boundary import Boundary
-from ..undo.classify import TEXT_ROLES, Facts, _role, classify, stricter
+from ..undo.classify import MOVE_KEYS, TEXT_ROLES, Facts, _role, classify, stricter
 from ..undo.engine import NOT_POSSIBLE, Conflict
 from ..undo.files import FileActions
 from ..undo.receipt import TaskHandler, TaskRecord
@@ -356,7 +356,9 @@ class SessionUndo:
         line = Line(cmd, self.s.cmd_id)
         try:
             args = self._args(cmd, brain.gate)
-            quiet = classify(cmd.verb, args) == j.NO_EFFECT
+            keys = args.get("keys") or [args.get("key")]
+            # An arrow key changes a slider or a choice: what has focus decides.
+            quiet = classify(cmd.verb, args) == j.NO_EFFECT and not MOVE_KEYS & {str(k).lower() for k in keys}
             item = brain.executor.item(cmd, frame, image=False)
             line.item = item if isinstance(item, dict) else None
             if line.item is not None and not quiet:
@@ -495,7 +497,8 @@ class SessionUndo:
                 else "toggle"
                 if isinstance(before, bool)
                 else "text"
-                if kind in ("type", "key") or _role(facts.get("role", "")) in TEXT_ROLES - {"combobox"}
+                if kind == "type"
+                or _role(facts.get("role", "")) in (TEXT_ROLES if kind == "key" else TEXT_ROLES - {"combobox"})
                 else "choice"
             )
             data |= {"before": before, "target": target, "restore": restore}

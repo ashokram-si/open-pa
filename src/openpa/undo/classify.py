@@ -90,6 +90,7 @@ VALUE_ROLES = {"checkbox", "switch", "toggle", "radiobutton", "radio", "popupbut
                "slider", "incrementor", "stepper", "togglebutton"}  # fmt: skip
 TEXT_ROLES = {"textfield", "textarea", "searchfield", "combobox", "field", "document", "edit"}
 QUIET_KEYS = {"up", "down", "left", "right", "tab", "escape", "pageup", "pagedown", "home", "end"}
+MOVE_KEYS = {"up", "down", "left", "right", "pageup", "pagedown", "home", "end"}
 MODS = {"cmd", "control", "option", "shift", "win"}
 QUIET_CHORDS = {
     frozenset(x.split("+"))
@@ -172,6 +173,8 @@ def _keys(args: Mapping[str, Any], facts: Facts) -> str:
     keys = frozenset(str(k).lower() for k in (keys.split("+") if isinstance(keys, str) else keys))
     if not keys:
         return UNSURE
+    if keys & MOVE_KEYS and _role(facts.role) in VALUE_ROLES - TEXT_ROLES:
+        return UNDOABLE if facts.captured else UNSURE  # moves a slider, picks another choice
     if keys <= QUIET_KEYS | {"shift"} or keys in QUIET_CHORDS:
         return NO_EFFECT
     if keys & {"return", "enter"}:
