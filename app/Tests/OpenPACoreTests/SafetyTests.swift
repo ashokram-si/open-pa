@@ -149,6 +149,14 @@ import Testing
         #expect(!h.isStale(seq: nil, now: 9.0))
     }
 
+    /// freefall 3007: a slow answer was planned on a picture no longer kept.
+    @Test func aPictureNoLongerKeptIsAsOldAsItGets() {
+        var h = FrameHistory(staleMs: 1500, capacity: 3)
+        for n in 1...5 { h.record(seq: UInt32(n), ts: Double(n), changedRect: n == 4 ? [0, 0, 50, 50] : []) }
+        #expect(h.isStale(seq: 1, now: 9, point: (20, 20)))
+        #expect(!h.isStale(seq: 1, now: 9, point: (900, 700)))  // nothing changed there
+    }
+
     @Test func changesAlignedWithTheTargetKeepTheBoundingBoxGuard() {
         for rects in [
             [[620, 0, 40, 40], [620, 760, 40, 40]],  // column

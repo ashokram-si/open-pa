@@ -887,7 +887,9 @@ fn usage(pid: u32) -> (f64, f64, usize, usize) {
     let mut words = ps.split_whitespace();
     let memory = words.next().unwrap().parse().unwrap();
     let time = words.next().unwrap().replace(',', ".");
-    let seconds = time.split(':').fold(0.0, |t, part| t * 60.0 + part.parse::<f64>().unwrap());
+    let seconds = time
+        .split(':')
+        .fold(0.0, |t, part| t * 60.0 + part.parse::<f64>().unwrap());
     let threads = run("ps", &["-M", "-p", &pid]).lines().count() - 1;
     (memory, seconds, threads, run("lsof", &["-p", &pid]).lines().count())
 }
@@ -904,7 +906,15 @@ fn a_long_run_leaves_nothing_behind() {
     let number = |name: &str, or: u64| std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(or);
     let Some(b) = brain() else { return };
     let (me, brain) = (std::process::id(), b.child.id());
-    let args = ["--fake", "--brain", &b.url, "--text", "show me a dry run", "--seconds", "20"];
+    let args = [
+        "--fake",
+        "--brain",
+        &b.url,
+        "--text",
+        "show me a dry run",
+        "--seconds",
+        "20",
+    ];
     let task = parse_args(&args.map(String::from)).unwrap();
     let mut first = None;
     let tasks = number("OPENPA_LONG_TASKS", 100);
@@ -918,7 +928,10 @@ fn a_long_run_leaves_nothing_behind() {
     }
     let (first, last) = (first.unwrap(), (usage(me), usage(brain)));
     for (who, a, z) in [("client", first.0, last.0), ("brain", first.1, last.1)] {
-        assert!(z.2 <= a.2 + 1 && z.3 <= a.3 + 2, "{who} left threads or files: {a:?} {z:?}");
+        assert!(
+            z.2 <= a.2 + 1 && z.3 <= a.3 + 2,
+            "{who} left threads or files: {a:?} {z:?}"
+        );
         assert!(z.0 - a.0 < 20_000.0, "{who} grew: {a:?} {z:?}");
     }
     // At rest with a session open, as while Open PA listens: a picture a second goes out.
@@ -939,7 +952,10 @@ fn a_long_run_leaves_nothing_behind() {
     let after = (usage(me), usage(brain));
     for (who, a, z) in [("client", before.0, after.0), ("brain", before.1, after.1)] {
         let share = 100.0 * (z.1 - a.1) / idle as f64;
-        println!("idle {idle} s: {who} {share:.2} % of one core, memory {} -> {} KB", a.0, z.0);
+        println!(
+            "idle {idle} s: {who} {share:.2} % of one core, memory {} -> {} KB",
+            a.0, z.0
+        );
         assert!(share < 1.0, "{who} is busy at rest");
     }
 }

@@ -232,8 +232,12 @@ public struct FrameHistory: Sendable {
     /// is the command's target in frame pixels; when given, only changes that
     /// touch a small box around it count.
     public func isStale(seq: UInt32?, now: Double, point: (x: Int, y: Int)? = nil, radius: Int = 48) -> Bool {
-        guard let seq, let base = entries.first(where: { $0.seq == seq }) else { return false }
-        guard (now - base.ts) * 1000 > staleMs else { return false }
+        guard let seq, let oldest = entries.first else { return false }
+        if let base = entries.first(where: { $0.seq == seq }) {
+            guard (now - base.ts) * 1000 > staleMs else { return false }
+        } else if seq > oldest.seq {
+            return false
+        }  // else older than all that is kept: every change since counts
         let later = entries.filter { $0.seq > seq }
         guard !later.isEmpty else { return false }
         guard let p = point else { return true }
