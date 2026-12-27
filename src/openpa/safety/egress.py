@@ -132,7 +132,7 @@ def keep_local(cfg: Config) -> list[str]:
     the default safety checker (an OpenAI model) and the default speech-to-text
     (OpenAI) are not used just because a key for them is in the environment.
     The safety check falls back to the offline 'local' checker, and push to
-    talk is off until a speech model on this computer is picked. A job the user
+    talk uses a speech model downloaded here, or is off until one is picked. A job the user
     named (config file, OPENPA_* variable or flag, `cfg.named`) keeps
     what they named. Changes `cfg`; returns what it changed, in plain words.
     """
@@ -145,7 +145,8 @@ def keep_local(cfg: Config) -> list[str]:
 
 def keep_unnamed_local(cfg: Config, why: str, voice_hint: str = "--stt parakeet:v3") -> list[str]:
     """The safety check and speech-to-text the user did not name stay on this
-    computer: the offline 'local' checker, and push to talk off. Used by
+    computer: the offline 'local' checker, and push to talk with a speech
+    model already downloaded here, else off. Used by
     keep_local, and by `serve --only-named-hosted` (the Windows client's
     bundled brain, which inherits the shell's keys: a key in the environment
     alone never sends anything to that company). `why` starts each note.
@@ -159,12 +160,18 @@ def keep_unnamed_local(cfg: Config, why: str, voice_hint: str = "--stt parakeet:
         )
         cfg.decider = "local"
     if "stt" not in cfg.named and not stt_is_local(cfg.stt, cfg):
-        notes.append(
-            f"{why}, so push to talk does not send your voice to "
-            f"{cfg.stt}: pick a speech model on this computer ({voice_hint}), "
-            "or set stt to choose a hosted one"
-        )
-        cfg.stt = "off"
+        from ..audio import local_speech
+
+        if spec := local_speech.downloaded(language=cfg.stt_language or ""):
+            notes.append(f"{why}, so push to talk uses {spec} on this computer instead of {cfg.stt}")
+            cfg.stt = spec
+        else:
+            notes.append(
+                f"{why}, so push to talk does not send your voice to "
+                f"{cfg.stt}: pick a speech model on this computer ({voice_hint}), "
+                "or set stt to choose a hosted one"
+            )
+            cfg.stt = "off"
     return notes
 
 

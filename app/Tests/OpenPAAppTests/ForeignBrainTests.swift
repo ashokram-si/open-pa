@@ -37,6 +37,10 @@ import Testing
 /// A brain on a free port of this Mac that never answers.
 private func quietListener() throws -> (fd: Int32, url: String) {
     let fd = socket(AF_INET, SOCK_STREAM, 0)
+    // Not for children: a process another test starts at this moment holds a
+    // copy of every open file for an instant, and still listens after close
+    // (OPA-mac-8: 8 of 600 with others starting, 0 of 600 with this).
+    try #require(fcntl(fd, F_SETFD, FD_CLOFORK | FD_CLOEXEC) == 0)
     var a = sockaddr_in()
     a.sin_family = sa_family_t(AF_INET)
     a.sin_addr.s_addr = inet_addr("127.0.0.1")

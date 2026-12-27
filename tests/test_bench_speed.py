@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import importlib.util
 import os
+import re
 import socket
 import sys
 from pathlib import Path
@@ -431,3 +432,10 @@ def test_launch_and_loop_files_say_what_they_are(bench):
     assert launch["not_a_real_model_run"] is True and "no model call" in launch["measures"]
     loop = bench.run_label(dict(loop=True, planner="fake", ttft_ms=1200, decide_ms=400, stt_ms=0))
     assert (loop["model"], loop["stub_delay_ms"]) == ("stub", 1200.0)
+
+
+def test_local_connections_never_go_through_a_system_proxy():
+    """freefall 3187: `connect` asks the system for a proxy unless it is told not to."""
+    text = (Path(__file__).resolve().parents[1] / "scripts" / "bench_speed.py").read_text(encoding="utf-8")
+    calls = re.findall(r"connect\(\s*f\"ws://127[^)]*\)", text)
+    assert len(calls) == 2 and all("proxy=None" in c for c in calls)

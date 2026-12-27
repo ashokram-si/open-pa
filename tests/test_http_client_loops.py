@@ -7,7 +7,9 @@ httpx fails with "Event loop is closed" before sending anything.
 """
 
 import asyncio
+import gc
 import threading
+import warnings
 from http.server import BaseHTTPRequestHandler
 
 from loopback_http import LoopbackHTTPServer
@@ -89,15 +91,23 @@ def test_pooled_client_is_not_reused_across_event_loops():
     url = f"http://127.0.0.1:{server.server_address[1]}/v1/chat"
     try:
 
-        async def call():
-            return await post_json(url, headers={}, payload={"q": 1})
+        async def call(last=False):
+            try:
+                return await post_json(url, headers={}, payload={"q": 1})
+            finally:
+                if last:
+                    await aclose_all()
 
         assert asyncio.run(call()) == {"ok": True}
         # A second asyncio.run() is a new loop: reusing the first client fails.
-        assert asyncio.run(call()) == {"ok": True}
+        assert asyncio.run(call(last=True)) == {"ok": True}
     finally:
         server.shutdown()
         server.server_close()
+        # The first client's loop is gone, so it can only be dropped here, not closed.
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", ResourceWarning)
+            gc.collect()
 
 
 def test_loopback_forms_that_skip_the_proxy():

@@ -32,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     /// Notes each app other than Open PA that becomes active (AppState.appActivated).
     var activationWatch: NSObjectProtocol?
     private var indicatorObserver: AnyCancellable?
+    private var questionWatch: AnyCancellable?  // a question on screen, for the notification
     /// Built-in updates (design: src/openpa/update.py): nothing is asked until the user clicks
     /// "Check for Updates…" or turns on the daily check.
     var updates: UpdateController?
@@ -73,6 +74,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         SecureFieldMask.manualStateFile = UpdateController.profile.appendingPathComponent("manual-accessibility.json")
         SecureFieldMask.restoreAfterCrash()
         state.watchLock()
+        state.away.center = .system()
+        state.away.check()
+        questionWatch = state.overlay.model.$confirm.map { $0 != nil }.removeDuplicates().dropFirst().sink { [weak self] asks in
+            if asks { self?.state.questionShown() } else { self?.state.questionOver() }
+        }
         let u = UpdateController(state: state)
         u.changed = { [weak self] in self?.refreshUpdateItem() }
         state.openUpdate = { [weak self, weak u] in
@@ -206,7 +212,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     func commandView(maximumHeight: CGFloat) -> PopoverView {
         PopoverView(state: state, openSettings: { [weak self] in self?.show("settings") },
-                    openHistory: { [weak self] in self?.show("history") }, openModels: { [weak self] in self?.showModels() },
+                    openHistory: { [weak self] in self?.showHistory() },
+                    openShortcuts: { [weak self] in self?.showShortcuts() }, openModels: { [weak self] in self?.showModels() },
                     maximumHeight: maximumHeight)
     }
 
@@ -469,6 +476,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     func showModels() {
         state.settingsPane = .models
         show("settings")
+    }
+
+    /// Settings, on the Shortcuts page (Change next to a shortcut conflict).
+    func showShortcuts() {
+        state.settingsPane = .shortcuts
+        show("settings")
+    }
+
+    /// History from the command box: every task, not the last search.
+    func showHistory() {
+        state.clearHistorySearch()
+        show("history")
     }
 
     /// The app menu's update item follows the update phase (title, progress, enabled).

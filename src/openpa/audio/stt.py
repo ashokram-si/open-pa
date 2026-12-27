@@ -43,6 +43,7 @@ from ..redact import redact
 # where the brain can read them at start without the HTTP clients.
 from .languages import LANGUAGES, language_name, normalize_language  # noqa: F401
 from .local_speech import LOCAL_VENDOR, SYSTEM, LocalSpeechError, LocalTranscription, is_local, voice_stays_local  # noqa: F401
+from .sources import resample
 
 LOCAL_RATE = 16000  # what Whisper models take; resampling here keeps the server simple
 LOCAL_DEFAULT_MODEL = "whisper-1"  # whisper.cpp ignores the name; faster-whisper servers want a real one
@@ -414,6 +415,8 @@ class DeepSeekTranscription:
     """The endpoint has no model field and detects the language itself."""
 
     MAX_SECONDS = 120.0  # DeepSeek's per-request audio cap
+    # The WAV rates its guide lists (Freefall issue 3320; not tried against the service).
+    RATES = frozenset({8000, 16000, 22050, 24000, 32000, 44100, 48000})
 
     def __init__(self, api_key: str | None, base_url: str):
         self.name = "deepseek:asr"
@@ -438,6 +441,8 @@ class DeepSeekTranscription:
         # error after leaving the Mac. (Push to talk can run past 2 minutes.)
         if (seconds := pcm_seconds(pcm, rate)) > self.MAX_SECONDS:
             raise AudioTooLong("DeepSeek", seconds, self.MAX_SECONDS)
+        if rate not in self.RATES:
+            pcm, rate = resample(pcm, rate, 16000), 16000
         t0 = time.perf_counter()
         resp = await client(self.base_url).post(
             self.endpoint(),

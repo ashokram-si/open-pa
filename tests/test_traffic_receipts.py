@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 import pytest
 
 from brain_host import as_brain_host
-from net_record import recorded
+from net_record import HOSTS, recorded
 from undo_fake_app import app
 from ws_test_server import APP_OWNER_TOKEN
 
@@ -358,7 +358,106 @@ def test_a_stopped_task_says_what_it_sent(monkeypatch, tmp_path, net):
     go(monkeypatch, tmp_path, net, body)
 
 
+def hold(monkeypatch, host, step):
+    """Requests to `host` wait at `step`: opening the connection ("connect_tcp"),
+    or reading the answer ("read"). Returns what is set once one waits."""
+    from httpcore._backends import anyio as net_io
+    from httpcore._backends.auto import AutoBackend
+
+    there = asyncio.Event()
+    connect, read, mine = AutoBackend.connect_tcp, net_io.AnyIOStream.read, []
+
+    async def wait():
+        there.set()
+        await asyncio.sleep(30)
+
+    async def connect_tcp(self, host_=None, *a, **kw):
+        name = kw.get("host", host_)
+        if name == host and step == "connect_tcp":
+            await wait()
+        stream = await connect(self, *([host_] if host_ else []), *a, **kw)
+        if name == host:
+            mine.append(stream)
+        return stream
+
+    async def answer(self, *a, **kw):
+        if self in mine and step == "read":
+            await wait()
+        return await read(self, *a, **kw)
+
+    monkeypatch.setattr(AutoBackend, "connect_tcp", connect_tcp)
+    monkeypatch.setattr(net_io.AnyIOStream, "read", answer)
+    return there
+
+
+@pytest.mark.parametrize("step", ["connect_tcp", "read"])
+def test_a_risk_check_stopped_on_its_way(monkeypatch, tmp_path, net, step):
+    """OPA-sec-53: stopped while the connection opens, nothing left. Stopped
+    while it waits for the answer, everything had left."""
+
+    async def body(a):
+        there = hold(monkeypatch, HOSTS["openai"], step)
+        a.button = {"role": "AXButton", "label": "Frobnicate"}
+        net.turns = ["click 30 30\n", 'done "ok"\n']
+        shown = a.until("receipt.show")
+        await a.send("input.text.append", text="press it")
+        await a.look()
+        await asyncio.wait_for(there.wait(), 10)
+        await a.s.stop()
+        receipt = (await shown)["receipt"]
+        assert receipt["outcome"] == "stopped"
+        assert ("OpenAI" in receipt["provider"]) == (step == "read"), receipt
+        left = 1 if step == "read" else 0
+        assert receipt["sent"]["requests"] == len(net.posts("anthropic")) + left
+
+    go(monkeypatch, tmp_path, net, body)
+
+
 # -- without a task
+
+
+QUESTION = {"name": "q", "kind": "predicate", "instructions": "Is a dialog open?"}
+
+
+def entries(a):
+    from openpa.undo import receipt
+
+    j = a.s.undo.journal
+    names = [n for (n,) in j._db.execute("SELECT DISTINCT task FROM events ORDER BY seq")]
+    return [r for t in names if (r := receipt.build(j, t)).request == "Another program had the screen checked"]
+
+
+def test_a_check_another_program_asks_for_is_in_the_history(monkeypatch, tmp_path, net):
+    """OPA-sec-52: the screen went to a company with no task and no record."""
+
+    async def body(a):
+        net.turns = ['type "hi"\n', 'done "ok"\n']
+        await a.ask("write hi")
+        since = len(net.requests)
+        await a.s.call("decide", questions=[QUESTION])
+        (r,) = entries(a)
+        check(net, r.as_dict(), since)
+        assert r.outcome == "finished" and r.sent["requests"] == 1 and "You asked" not in r.as_text()
+        assert len(a.kinds("receipt.show")) == 1, "no window for it"
+        await a.s.start("show receipt", user=True)
+        assert a.kinds("receipt.show")[-1]["receipt"]["request"] == "write hi"
+
+    go(monkeypatch, tmp_path, net, body)
+
+
+def test_a_check_that_never_left_names_nobody(monkeypatch, tmp_path, net):
+    async def body(a):
+        there = hold(monkeypatch, HOSTS["openai"], "connect_tcp")
+        await a.look()
+        job = asyncio.create_task(a.s.call("decide", questions=[QUESTION]))
+        await asyncio.wait_for(there.wait(), 10)
+        job.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await job
+        (r,) = entries(a)
+        assert r.outcome == "stopped" and r.local and r.sent["requests"] == 0
+
+    go(monkeypatch, tmp_path, net, body)
 
 
 def test_a_brain_with_nothing_to_do_talks_to_nobody(monkeypatch, tmp_path, net):

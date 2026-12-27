@@ -72,6 +72,12 @@ _ENTER_SECRET = re.compile(
     rf"[^\r\n]+?{_SECRET_END}",
     re.I,
 )
+# "Time my passcode 7139": "type" is misheard as almost any word, but a number
+# right after the name is the secret. Words there may be an ordinary sentence
+# ("remind me my password expired yesterday"), so those stay.
+_SAID_NUMBER = re.compile(
+    rf"\b((?:my|me|the|this) (?!secret){_SECRET_NAME}[\s,:]+)(?!\[)\d(?:[ ,.-]{{0,2}}\d){{2,}}", re.I
+)
 # A card number as speech recognizers write it: commas, words, a digit lost.
 # After "card" it goes without the checksum.
 _DIGIT = r"(?:\d|\b(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)\b)"
@@ -164,6 +170,7 @@ def hide_secrets(text: str) -> str:
     is written down and may hold the user's own words."""
     text = _SAID_SECRET.sub(lambda m: f"{m.group(1) or m.group(2)}[hidden]", text)
     text = _ENTER_SECRET.sub(r"\1[hidden]", text)
+    text = _SAID_NUMBER.sub(r"\1[hidden]", text)
     text = _SAID_CARD.sub(r"\1[hidden]", text)
     return _DIGITS.sub(lambda m: "[hidden]" if kind_of(m.group(0)) == "card number" else m.group(0), text)
 

@@ -201,6 +201,37 @@ Before, no undo in these languages ran as one. Parakeet often writes nonsense fo
 - The words end where an English sentence cannot ("Send an email to").
 - The voice is still loud in the last 30 ms. Keys let go right at the end of the last word: 0.5% asked for nothing. 30 ms too early: 10.8%. In the middle of the request: 61 to 70%.
 
+## From sound to action, with no network
+
+`python scripts/offline_voice.py` takes recordings through speech to text, an instant command or a planner, a simulated app, the receipt, and "Roll back the last task" in the same voice with one key as the yes. macOS refuses every connection of its processes but loopback; the command proves that first and last with calls that must fail, and asks macOS that its own speech process may not use the network either. `tests/test_offline_voice.py` runs a short form.
+
+**Synthetic voices, busy Mac**: 10 voices (US, UK, Australia, Ireland, South Africa, two Indian; Hindi, Tamil and Dutch voices reading English), 8 phrases each. All of these voices were used before to choose rules, so this is no unseen test.
+
+| | Mac dictation | Parakeet v3, as on Windows |
+|---|---|---|
+| Instant commands: right action | 48 of 60 | 47 of 60 |
+| Wrong action (another text typed: "pillow world") | 1 | 2 |
+| Shown to fix or confirm | 3 | 5 |
+| Went to the planner as other words | 8 | 6 |
+| Planned requests: the needed words heard, action done | 18 of 20 | 18 of 20 |
+| Receipt right, when the action was | 66 of 66 | 65 of 65 |
+| "Roll back the last task": change shown, asked | 42 of 48 | 43 of 47 |
+| The same, quiet "Undo that?" | 6 | 0 |
+| As before after the yes | 48 of 48 | 43 of 43 |
+
+| Median ms (most) | Mac dictation | Parakeet v3 |
+|---|---|---|
+| Release of the keys to text | 44 (235) | in the next line |
+| Text (Parakeet: end of sound) to an instant command | 8 (55) | 57 (606, the first one loads the model) |
+| To the undo question | 2 (4) | 66 (105) |
+| Yes to undone | 5 (9) | 5 (19) |
+
+**The planner here is a stand-in server that writes the right plan.** A planner must read pictures, and no such model was in Ollama on this Mac; nothing was downloaded. `--planner auto` uses one when it is there.
+
+The one local model there, gemma3:1b, reads no pictures. Run through a real Ollama without them, which the app does not offer, it got 0 of the 20 planned requests right: 11 stopped after 6 turns, 7 typed "1", 2 were asked about before. That is this model, not the way there.
+
+Dictation in Dutch, Hindi and Tamil is not measured: this Mac does not have their speech files, and nothing was downloaded.
+
 ## Run it again
 
 ```sh
@@ -210,4 +241,5 @@ ls OUT/*.wav | xargs .build/debug/openpa-client transcribe > results.jsonl
 python benchmarks/speech/evaluate.py OUT/set.json results.jsonl
 python benchmarks/speech/more_sets.py undo dev OUT2      # or close, task, ...; then transcribe the same way
 python benchmarks/speech/evaluate_more.py OUT2/set.json results2.jsonl
+python scripts/offline_voice.py --engine mac              # or parakeet; from sound to undo, no network
 ```

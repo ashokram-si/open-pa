@@ -175,6 +175,6 @@ def test_long_inputs_stay_fast():
     import time
 
     for text in ("share" + " my" * 20000 + " z", "share" + " " * 30000 + "z", "share-" * 8000, "allow us to " * 3000):
-        t0 = time.perf_counter()
+        t0 = time.process_time()  # not the clock on the wall: other programs count there
         risky(text)
-        assert time.perf_counter() - t0 < 1.0, text[:40]
+        assert time.process_time() - t0 < 1.0, text[:40]

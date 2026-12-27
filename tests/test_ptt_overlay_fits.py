@@ -144,6 +144,8 @@ def test_missing_speech_key_still_names_the_vendor(monkeypatch):
         stt=_Raises(stt_mod.MissingSTTKey("deepseek:asr")),
     )
     assert err["message"] == "No DeepSeek speech key. See Settings."
+    # freefall 3215: a Windows user read about "this Mac".
+    assert "this computer" in last_error and "Mac" not in last_error
     assert last_error.startswith("No key for DeepSeek speech to text. Add it in Settings > Models")
 
 

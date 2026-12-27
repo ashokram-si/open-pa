@@ -40,7 +40,7 @@ If an address of your own stands in front of a company, the receipt says "throug
 
 Speech recorded early, before a task begins, is on the receipt of the task it starts. If no task starts there is no receipt.
 
-A program you connect over MCP can see the screen it asks for and can have it checked by the risk check you chose. These single questions get no receipt.
+A program you connect over MCP can see the screen it asks for and can have it checked by the risk check you chose. Each check that goes to a company has its own entry in the history. Looking at the screen on its own has none.
 
 ## Opened in your browser
 

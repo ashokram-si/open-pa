@@ -4,6 +4,7 @@ this computer is read, clicked or typed into."""
 
 import asyncio
 import json
+import time
 from contextlib import asynccontextmanager
 
 from test_protocol_spec import errors
@@ -46,6 +47,7 @@ class App:
         self.on_prepare = self.on_command = self.on_confirm = self.on_restore = lambda _d: None
         self.opened = None  # what a result says about the app it opened, over the truth
         self.seq = 17
+        self.acted = None  # when the first command came
         self.waiting = []
 
     # -- the wire
@@ -62,6 +64,7 @@ class App:
                     if not await _maybe(self.on_prepare(d)):
                         await self.send("undo.prepared", **self.read(d))
                 case "computer.commands":
+                    self.acted = self.acted or time.perf_counter()
                     for c in d["cmds"]:
                         self.sent.append(c)
                         if not await _maybe(self.on_command(c)):

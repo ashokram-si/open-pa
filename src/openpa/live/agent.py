@@ -58,7 +58,7 @@ Tools:
     ""
     if sys.platform == "win32"
     else '''
-  To launch an app or bring it to the front: open "App Name" (open "Notes"). Never press cmd+space or cmd+tab: app search and the app switcher are refused in Background mode.'''
+  To launch an app or bring it to the front: open "App Name" (open "Notes"). To open a page or search the web: open "https://...". Never ask the user to open an app, a browser or a link. Never press cmd+space or cmd+tab: app search and the app switcher are refused in Background mode.'''
 }
 - find(target): check whether an element exists and where; returns a ref like t1.
 - check(question): yes/no question about the current screen, answered by a fast verifier. Use it to confirm an outcome instead of guessing.
@@ -117,7 +117,7 @@ TOOLS = [
     ToolSpec(
         "act",
         'Run Open PA command lines in order (click @"target", type "text", press KEY, scroll, wait; on a Mac open "App Name" '
-        'to launch or switch apps). Use @"description" or a find ref instead of coordinates.',
+        'to launch or switch apps, open "https://..." for a link). Use @"description" or a find ref instead of coordinates.',
         {
             "type": "object",
             "properties": {

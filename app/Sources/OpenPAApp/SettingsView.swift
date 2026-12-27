@@ -59,7 +59,7 @@ struct SettingsView: View {
             .safeAreaInset(edge: .top, spacing: 0) {
                 Text((state.settingsPane ?? .general).rawValue).font(T.title).foregroundStyle(P.ink)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 20).padding(.top, 14)
+                    .padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 8).background(.bar)
             }
         }
         .tint(P.canopyFill)
@@ -109,6 +109,7 @@ struct SettingsView: View {
                 .pickerStyle(.segmented)
             }
             startupSection
+            AwayNoticeSection(away: state.away)
             safetySection
             brainSection
             Section(header: FormHeader("Setup")) {

@@ -254,6 +254,10 @@ MACHINE_PATH = re.compile(
     r"/Users/(?!Shared\b)[A-Za-z0-9._-]+|/home/[a-z][a-z0-9._-]+|[A-Z]:\\{1,2}Users\\{1,2}(?!runneradmin\b)\w+"
 )
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[A-Za-z][\w.-]*")
+# The part after the name, and the name read back from it: EMAIL alone tries
+# every letter of a long line as a start, which takes minutes on a big one.
+EMAIL_AT = re.compile(r"@[\w-]+\.[A-Za-z][\w.-]*")
+EMAIL_NAME = re.compile(r"[\w.+-]")
 EMAIL_OK = re.compile(r"@(example\.(com|org|net)|users\.noreply\.github\.com)$", re.I)
 # Authors' own addresses inside licence texts we must pass on word for word.
 LICENCE_EMAILS = {
@@ -275,6 +279,19 @@ def tracked_text_files(skip: tuple[str, ...] = SKIP_DIRS) -> list[Path]:
     return files
 
 
+def emails(line: str) -> list[str]:
+    """What EMAIL.findall gives, in linear time."""
+    found, end = [], 0
+    for m in EMAIL_AT.finditer(line):
+        start = m.start()
+        while start > end and EMAIL_NAME.match(line[start - 1]):
+            start -= 1
+        if start < m.start():
+            found.append(line[start : m.end()])
+        end = m.end()
+    return found
+
+
 def leaks() -> list[str]:
     problems = []
     for p in tracked_text_files():
@@ -286,10 +303,9 @@ def leaks() -> list[str]:
         for i, line in enumerate(text.splitlines(), start=1):
             if MACHINE_PATH.search(line):
                 problems.append(f"{rel}:{i}: machine path: {line.strip()[:160]}")
-            for m in EMAIL.finditer(line):
-                if not EMAIL_OK.search(m.group(0)) and m.group(0).replace("@", " at ") not in LICENCE_EMAILS.get(
-                    rel.as_posix(), ()
-                ):
+            for address in emails(line):
+                known = LICENCE_EMAILS.get(rel.as_posix(), ())
+                if not EMAIL_OK.search(address) and address.replace("@", " at ") not in known:
                     problems.append(f"{rel}:{i}: email: {line.strip()[:160]}")
     return problems
 

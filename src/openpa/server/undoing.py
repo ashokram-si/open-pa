@@ -25,7 +25,8 @@ from typing import Any
 from ..commands import element_name
 from ..audio.stt import AudioTooLong, MissingSTTKey, SpeechOff
 from ..config import DEFAULT_BASE_URLS, Config, split_spec
-from ..safety import egress
+from ..providers._http import unless_sent
+from ..safety import egress, which
 from ..safety.acting import AgentActing, acting
 from ..safety.gate import AX_FOCUS_FAILED, SECURE_FIELD, Verdict, describe_command, typed_key
 from ..undo import Journal, UndoEngine, receipt
@@ -94,6 +95,8 @@ class Line:
     content: str = ""
     secret: bool = False
     where: str = ""
+    to: str = ""  # who gets it, from the app's own fields
+    which: str = ""  # another control fits the request as well
     outside: list[tuple[str, str, str]] = field(default_factory=list)
     print_: str = ""
     asked: bool = False
@@ -167,8 +170,9 @@ class Counted:
 
     async def decide(self, questions, *args, **kw):
         images = 0 if getattr(self._decider, "text_only", False) else len(kw.get("images") or ())
-        self._count(images)
-        return await self._decider.decide(questions, *args, **kw)
+        # Counted first: a crash may leave one too many, never one too few.
+        with unless_sent(self._count(images) or (lambda: None)):
+            return await self._decider.decide(questions, *args, **kw)
 
 
 def through(vendor: str, cfg) -> str:
@@ -225,6 +229,7 @@ class SessionUndo:
         self.approvals = Approvals()
         self.key: str | None = None  # the running task's name in the journal
         self.boundary = Boundary()
+        self.request, self.told_which = "", set()
         self.direct = False  # the user's own words are the command itself
         self.now: Line | None = None
         self._at: tuple[int, int] | None = None  # where the pointer is, when that is known
@@ -295,24 +300,39 @@ class SessionUndo:
             local = False
         return stt if local or not self.wanted else CountedSpeech(stt, self, self.label(spec))
 
-    def count(self, kind: str, spec: str, images: int) -> None:
-        """A request went out. What stays on this computer isn't counted."""
+    def count(self, kind: str, spec: str, images: int):
+        """A request goes out. What stays on this computer isn't counted.
+        Returns how to take it back, should it never leave."""
         if self.sent is None:
-            return
+            return None
         if self.is_local(kind, spec):
             if kind == "provider":
                 self.used = self.label(spec)
-            return
-        self.left(self.label(spec), images)
+            return None
+        return self.left(self.label(spec), images)
 
-    def left(self, name: str, images: int, what: str = "requests") -> None:
-        """Something went to `name`, a service that isn't on this computer."""
-        if self.sent is None:
-            return
-        if name not in self.receivers:
-            self.receivers.append(name)
-        self.sent[what] = self.sent.get(what, 0) + 1
-        self.sent["screenshots"] += images
+    def left(self, name: str, images: int, what: str = "requests"):
+        """Something goes to `name`, a service that isn't on this computer."""
+        sent, receivers = self.sent, self.receivers
+        if sent is None:
+            return None
+        new = name not in receivers
+        if new:
+            receivers.append(name)
+        sent[what] = sent.get(what, 0) + 1
+        sent["screenshots"] += images
+        before = dict(sent)
+
+        def take_back() -> None:
+            # Only when nothing else was counted since: the name could be another request's.
+            if sent != before:
+                return
+            sent[what] -= 1
+            sent["screenshots"] -= images
+            if new:
+                receivers.remove(name)
+
+        return take_back
 
     def count_turn(self, provider, spec: str, images: int) -> None:
         """A turn of the planner, counted at each request it really sends: the
@@ -377,6 +397,50 @@ class SessionUndo:
             return decider
         return Counted(decider, lambda images: self.count("decider", spec, images))
 
+    async def asked_by_program(self, decider, questions, images):
+        """One question another program had checked, outside any task. When it
+        goes to a company it gets its own entry in the history."""
+        spec = self.s.cfg.decider
+        if not self.wanted or self.is_local("decider", spec):
+            return await decider.decide(questions, images=images)
+        await asyncio.to_thread(self.service.open)
+        name, sent, there = f"check-{uuid.uuid4().hex[:12]}", {"requests": 0, "screenshots": 0}, [self.label(spec)]
+        record, outcome = None, "failed"
+        self.service.active.add(name)
+
+        def count(shown: int):
+            sent.update(requests=1, screenshots=shown)
+
+            def take_back() -> None:
+                sent.update(requests=0, screenshots=0)
+                there.clear()
+
+            return take_back
+
+        try:
+            if self.journal is not None:
+                with suppress(Exception):
+                    record = await asyncio.to_thread(
+                        TaskRecord,
+                        self.journal,
+                        name,
+                        f"{receipt.OTHER_PROGRAM} had the screen checked",
+                        receipt.NOT_KNOWN,
+                        local=False,
+                    )
+            answers = await Counted(decider, count).decide(questions, images=images)
+            outcome = "finished"
+            return answers
+        except asyncio.CancelledError:
+            outcome = "stopped"
+            raise
+        finally:
+            self.service.active.discard(name)
+            if record is not None:
+                who = {"provider": there[0] if there else "none", "local": not there}
+                with suppress(Exception):
+                    self._save(lambda: record.end(outcome, sent, **who))
+
     async def recorded(
         self,
         run,
@@ -424,6 +488,7 @@ class SessionUndo:
         front = s.target_app or s.state.get("frontmost_app")
         front = front if isinstance(front, str) and front.casefold() not in OURS else None
         self._start_apps = {front.casefold()} if front else set()
+        self.request, self.told_which = "" if outside else request, set()
         self.boundary = Boundary.from_request(request if user else "", front_app=front)
         record = None
         self.service.active.add(self.key)
@@ -631,7 +696,35 @@ class SessionUndo:
             line.secret = facts.password or self.service_secret(line.content)
         name = "a password field" if facts.password else raw.get("label") or target.get("label") or ""
         app = target.get("app") or ""
-        line.where = receipt.one_line(f"{name or raw.get('role') or 'the screen'}{f' in {app}' if app else ''}")
+        where_ = f"{name or raw.get('role') or 'the screen'}{f' in {app}' if app else ''}"
+        window = target.get("window") or ""
+        if window and window not in (name, app):
+            where_ += f', window "{receipt.one_line(window, 80).replace(chr(34), chr(39))}"'
+        if line.klass == j.FINAL or line.hand:
+            line.to = "" if cmd.verb == "open" else which.recipients(self._table())
+            if line.to:
+                where_ += f", {line.to}"
+            elif not window and cmd.verb != "open":
+                where_ += ". Open PA can't see which window or who gets it"
+        line.where = receipt.one_line(where_, 400)
+        if line.klass != j.NO_EFFECT and not self.direct and cmd.verb in ("click", "double", "el_press"):
+            self._which(line)
+
+    def _table(self):
+        """The app's newest list of controls, when it is for the screen shown now."""
+        frame = self.s.ring.newest()
+        elements = getattr(self.s, "elements", None)
+        return elements.for_frame(frame.width, frame.height) if elements is not None and frame is not None else None
+
+    def _which(self, line: Line) -> None:
+        table, a = self._table(), line.cmd.args
+        el = a.get("element")
+        if table is not None and not isinstance(el, dict):
+            el = which.at(table, a["x"], a["y"]) if "x" in a else None
+        elif table is not None:
+            el = table.get(a.get("el")) or el
+        why = which.unsure_which(table, el, self.request) if isinstance(el, dict) else ""
+        line.which = "" if why in self.told_which else why
 
     @staticmethod
     def service_secret(text: str) -> bool:
@@ -746,7 +839,7 @@ class SessionUndo:
         return self.now if self.on and self.now is not None and self.now.cmd_id == cmd_id else None
 
     def reasons(self, line: Line) -> list[str]:
-        why = [sentence for _, _, sentence in line.outside]
+        why = [sentence for _, _, sentence in line.outside] + [line.which] * bool(line.which)
         if line.klass == j.FINAL or (line.klass == j.UNSURE and (line.strange or not self.direct)):
             why.append(line.why)
         return why
@@ -786,6 +879,8 @@ class SessionUndo:
             await self.s.emit("error", code="needs_click", message=message)
             return False
         line.by = by or "voice"
+        if line.which:  # this one is not asked about again in this task; the other one is
+            self.told_which.add(line.which)
         for kind, value, _ in line.outside:
             if kind != "folder":  # a yes to show a folder is not one to change what is in it
                 self.widen(kind, value)
@@ -811,6 +906,8 @@ class SessionUndo:
                 # that yes was for less, and may have been spoken.
                 if classify(line.cmd.verb, line.cmd.args, Facts(**(late["facts"] or {}))) == j.FINAL:
                     return "changed"
+            if line.to and (which.recipients(self._table()) or line.to) != line.to:
+                return "changed"  # someone else would get it now
             if not self.approvals.use(line.id, self._print(line)):
                 return "changed"
         elif self.reasons(line):

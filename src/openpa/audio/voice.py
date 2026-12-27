@@ -43,6 +43,9 @@ INTENT_COMPLETE = dq.Question(
 )
 
 
+MAX_RECORDS = 500  # the latest speech events and failures a pipeline keeps
+
+
 @dataclass
 class VoiceEvent:
     kind: str  # partial | intent | final | ignored | stt_error
@@ -157,14 +160,14 @@ class VoicePipeline:
                 return
             stt_ms = (time.perf_counter() - t0) * 1000
             ev = VoiceEvent("partial", text, time.monotonic() - start, stt_ms=stt_ms)
-            self.events.append(ev)
+            self._record(ev)
             if self._fired or len(text.split()) < self.min_words_for_intent:
                 return
             p, dms = await self._addressed(text, partial=True)
             if accept_partials and p is not None and p >= self.act_threshold and not self._fired:
                 self._fired = True
                 pending_fired = True
-                self.events.append(VoiceEvent("intent", text, time.monotonic() - start, p, stt_ms, dms))
+                self._record(VoiceEvent("intent", text, time.monotonic() - start, p, stt_ms, dms))
                 await self._emit(self.on_intent, text)
 
         async def finish_utterance(pcm: bytes, rate: int) -> None:
@@ -236,6 +239,10 @@ class VoicePipeline:
             if early is not None:
                 early.cancel()
 
+    def _record(self, event: VoiceEvent) -> None:
+        self.events.append(event)
+        del self.events[:-MAX_RECORDS]  # the CLI can listen for days
+
     async def _final(self, pcm: bytes, rate: int, start: float, early: EarlyTranscriber | None = None) -> None:
         t0 = time.perf_counter()
         try:
@@ -246,7 +253,8 @@ class VoicePipeline:
         except Exception as exc:
             reason = stt_failure_reason(exc)
             self.stt_failures.append(reason)
-            self.events.append(VoiceEvent("stt_error", reason, time.monotonic() - start))
+            del self.stt_failures[:-MAX_RECORDS]
+            self._record(VoiceEvent("stt_error", reason, time.monotonic() - start))
             return
         stt_ms = (time.perf_counter() - t0) * 1000
         if not text:
@@ -258,7 +266,7 @@ class VoicePipeline:
         if p is None:
             self.had_final_decision_failure = True
         kind = "final" if (p is not None and p >= 0.5) else "ignored"
-        self.events.append(VoiceEvent(kind, text, time.monotonic() - start, p, stt_ms, dms))
+        self._record(VoiceEvent(kind, text, time.monotonic() - start, p, stt_ms, dms))
         if kind == "final":
             if not self._fired:
                 self._fired = True

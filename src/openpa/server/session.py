@@ -87,6 +87,9 @@ class NoUndo:
     async def recorded(self, run, request, **_):
         return await run()
 
+    async def asked_by_program(self, decider, questions, images):
+        return await decider.decide(questions, images=images)
+
     def counted(self, decider, _spec):
         return decider
 
@@ -1208,7 +1211,7 @@ class Session:
                     "No speech key. See Settings.",
                 ),
                 f"No key for {exc.vendor_label} speech to text. Add it in Settings > Models, or pick "
-                "a speech model on this Mac in Settings > Voice. You can still type.",
+                "a speech model on this computer in Settings > Voice. You can still type.",
                 fallback=True,
             )
         except SpeechOff:
@@ -3356,9 +3359,10 @@ class Session:
                     await self.label("Thinking")
                 try:
                     await self.fresh()
-                    answers = await get_decider(self.cfg.decider, self.cfg).decide(
+                    answers = await self.undo.asked_by_program(
+                        get_decider(self.cfg.decider, self.cfg),
                         [Question(**q) for q in args["questions"]],
-                        images=self.ring.latest(),
+                        self.ring.latest(),
                     )
                 finally:
                     if thinking and self.status == "Thinking":

@@ -157,6 +157,9 @@ SPOKEN = [
     ("My password is Hunter two", ["Hunter", "two"]),
     ("Type my password, Hunter 2.", ["Hunter"]),
     ("My pin is 40 417 and open mail", ["40 417 and", "417 and"]),
+    # "type" and "enter" misheard: the number after the name goes, whatever the verb.
+    ("Time my passcode 7139.", ["7139"]),
+    ("Answer my PIN 44, 12", ["44, 12"]),
     ("Pay with card 411-1111 1111 1111", ["411-1111", "1111 1111"]),
     ("Pay with card, 411, 1111, 1111, 1111.", ["411, 1111", "1111, 1111"]),
     ("My card number is 411, 11, 11, 11, one, one, one, one, one, one, one.", ["411, 11", "one, one"]),
@@ -316,6 +319,15 @@ def test_ordinary_words_are_not_hidden():
         "reset my password on that site",
         "pay with the card ending in 4417",
         "open card number 12",
+        "change my password every 90 days",
+        "reset my password 3 times",
+        "remind me my password expired yesterday",
+        "find my password manager",
+        "keep my passwords in 1Password",
+        "pin the 2026 budget",
+        "the pin 12 on the map",
+        "time my presentation 1200",
+        "email my password policy to the team",
     ):
         assert scrub(text) == text
     assert hide_secrets("type my password into the box") == "type my password into the box"

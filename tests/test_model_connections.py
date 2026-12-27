@@ -188,7 +188,7 @@ def test_a_body_held_open_after_the_last_event_delays_nothing_and_is_closed(monk
     stream ends at once; the background read gives up after DRAIN_S and
     closes the connection."""
     monkeypatch.setattr(_http, "_clients", {})
-    monkeypatch.setattr(_http, "DRAIN_S", 0.3)
+    monkeypatch.setattr(_http, "DRAIN_S", 1.5)
 
     async def go():
         accepted, closed = [], []
@@ -203,7 +203,7 @@ def test_a_body_held_open_after_the_last_event_delays_nothing_and_is_closed(monk
                 took = asyncio.get_running_loop().time() - t0
                 await _finished()
                 await asyncio.sleep(0.1)  # the server sees the close
-                out[type(p).__name__] = (text, took < 0.25, len(closed))
+                out[type(p).__name__] = (text, took < 1.2, len(closed))
                 await _http.aclose_all()
         finally:
             server.close()

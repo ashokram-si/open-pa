@@ -143,8 +143,8 @@ public enum UpdateInstall {
             p.standardOutput = out
             p.standardError = FileHandle.nullDevice
             do { try p.run() } catch { return (-1, Data()) }
-            let data = out.fileHandleForReading.readDataToEndOfFile()
-            p.waitUntilExit()
+            var data = Data()
+            _ = ToolRun.follow(p, [out]) { data.append($1) }
             return (p.terminationStatus, data)
         }
     }
