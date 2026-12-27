@@ -1,0 +1,157 @@
+"""Undo a task, newest action first. No AI and no network."""
+
+from __future__ import annotations
+
+import inspect
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+from .journal import (
+    DONE,
+    FAILED,
+    KEPT,
+    NO_EFFECT,
+    PREPARED,
+    RUNNING,
+    UNDOABLE,
+    UNDOING,
+    UNDONE,
+    UNKNOWN,
+    Action,
+    Journal,
+)
+
+CONFLICT, NOT_POSSIBLE = "conflict", "not_possible"
+
+
+@dataclass
+class RowResult:
+    action: str
+    kind: str
+    outcome: str  # undone | conflict | not_possible | unknown
+    reason: str = ""
+    ours: Any = None  # what we left there
+    now: Any = None  # what is there now
+
+
+@dataclass
+class Report:
+    task: str
+    rows: list[RowResult] = field(default_factory=list)
+    stopped: bool = False  # a conflict or unknown result: older actions were not touched
+
+    @property
+    def undone(self) -> int:
+        return sum(r.outcome == UNDONE for r in self.rows)
+
+
+class Conflict(Exception):
+    """The thing changed since we left it. Nothing was touched."""
+
+    def __init__(self, reason: str, ours: Any = None, now: Any = None):
+        super().__init__(reason)
+        self.reason, self.ours, self.now = reason, ours, now
+
+
+async def _call(fn: Callable, *args: Any) -> Any:
+    out = fn(*args)
+    return await out if inspect.isawaitable(out) else out
+
+
+class UndoEngine:
+    """`handlers` maps the first part of an action's kind (`file` in
+    `file.move`) to an object with:
+
+    undo(action)   put it back; raise Conflict before touching anything if the
+                   thing changed since
+    check(action)  look at the real state: DONE, FAILED (did not happen) or
+                   UNKNOWN, or (state, facts to save)
+    """
+
+    def __init__(self, journal: Journal, handlers: dict[str, Any]):
+        self.journal, self.handlers = journal, handlers
+
+    def _handler(self, action: Action) -> Any:
+        return self.handlers.get(action.kind.split(".", 1)[0])
+
+    async def undo_last(self) -> Report | None:
+        """Undo the newest action that can be undone."""
+        task = self.journal.last_task()
+        return await self._undo(task, 1) if task else None
+
+    async def undo_task(self, task: str | None = None) -> Report | None:
+        task = task or self.journal.last_task()
+        return await self._undo(task, None) if task else None
+
+    async def _undo(self, task: str, limit: int | None) -> Report:
+        report = Report(task)
+        for action in reversed(self.journal.task(task)):
+            if limit is not None and report.undone >= limit:
+                break
+            if action.state in (PREPARED, RUNNING, UNDOING, UNKNOWN):
+                action = await self.settle(action)
+            if action.state in (FAILED, UNDONE, KEPT) or action.klass == NO_EFFECT:
+                continue
+            if action.state == UNKNOWN:
+                report.rows.append(RowResult(action.id, action.kind, UNKNOWN, "We can't tell if this happened."))
+                report.stopped = True
+                break
+            handler = self._handler(action)
+            if action.klass != UNDOABLE or handler is None:
+                if limit is None:
+                    report.rows.append(RowResult(action.id, action.kind, NOT_POSSIBLE, "This can't be undone."))
+                continue
+            row = await self._undo_one(action, handler)
+            report.rows.append(row)
+            if row.outcome != UNDONE:
+                report.stopped = True
+                break
+        return report
+
+    async def _undo_one(self, action: Action, handler: Any) -> RowResult:
+        self.journal.mark(action.id, UNDOING)
+        try:
+            await _call(handler.undo, action)
+        except Conflict as e:
+            self.journal.mark(action.id, DONE)
+            return RowResult(action.id, action.kind, CONFLICT, e.reason, e.ours, e.now)
+        except Exception as e:  # noqa: BLE001 - look at the real state instead of guessing
+            settled = await self.settle(self.journal.get(action.id))
+            if settled.state != UNDONE:
+                return RowResult(action.id, action.kind, UNKNOWN, str(e) or type(e).__name__)
+            return RowResult(action.id, action.kind, UNDONE)
+        self.journal.mark(action.id, UNDONE)
+        return RowResult(action.id, action.kind, UNDONE)
+
+    # -- after a crash
+
+    async def settle(self, action: Action) -> Action:
+        """Bring an unfinished action in line with what is really there. It
+        never repeats the action."""
+        if action.state == PREPARED:
+            return self.journal.mark(action.id, FAILED, note="never started")
+        handler = self._handler(action)
+        real = await _call(handler.check, action) if handler else UNKNOWN
+        real, found = real if isinstance(real, tuple) else (real, {})
+        if action.state == UNDOING:
+            # check() speaks about the action: FAILED means its effect is gone.
+            state = {DONE: DONE, FAILED: UNDONE}.get(real, UNKNOWN)
+        else:
+            state = real
+        return action if state == action.state else self.journal.mark(action.id, state, **found)
+
+    async def recover(self) -> dict[str, list[Action]]:
+        """Run once at start. Returns the interrupted tasks and their actions,
+        so the user can choose to undo or keep each one."""
+        tasks: dict[str, list[Action]] = {}
+        for action in self.journal.unfinished():
+            await self.settle(action)
+            tasks.setdefault(action.task, [])
+        return {t: self.journal.task(t) for t in tasks}
+
+    def keep(self, task: str) -> None:
+        """Leave an interrupted task as it is."""
+        for action in self.journal.task(task):
+            if action.state == UNKNOWN:
+                self.journal.mark(action.id, KEPT)
