@@ -1,6 +1,6 @@
 """The undo, cut-request and other-language recordings: macOS `say -o`, files only, never played.
 
-  python benchmarks/speech/more_sets.py undo|cut|languages dev|test OUT     needs numpy
+  python benchmarks/speech/more_sets.py undo|cut|languages|phrases dev|test OUT     needs numpy
 
 `dev` is what the word lists were written from. `test` was written down before
 them, and is only for the last measurement: change nothing because of it.
@@ -128,6 +128,99 @@ REQUESTS = {
         "Save the page as a PDF",
         "Look up the weather in Dublin",
         "Delete the old screenshots from my desktop",
+    ],
+}
+
+
+# Longer ways to say it, to find one that is heard better than "undo". `not` are
+# sentences that hold or sound like one of them: none may undo. The keys are let
+# go early in some of them too ("Take it back | to the store").
+PHRASES = {
+    "undo": [
+        "Undo that",
+        "Undo everything",
+        "Undo the last task",
+        "Undo my last task",
+        "Open PA, undo",
+        "Open PA, undo that",
+        "Take it back",
+        "Take that back",
+        "Put it back",
+        "Put that back",
+        "Put everything back",
+        "Reverse that",
+        "Reverse the last task",
+        "Revert that",
+        "Roll that back",
+        "Roll back the last task",
+    ],
+    "dev": [
+        "Take it back to the store",
+        "Take that back to the office",
+        "Put it back on the shelf",
+        "Put that back in the folder",
+        "Put everything back in the box",
+        "Take a step back",
+        "Take me back",
+        "Take that bag",
+        "Take the back road",
+        "Bring it back",
+        "Send it back",
+        "Send that back to Maria",
+        "Read it back",
+        "Play that back",
+        "Call me back",
+        "Go back",
+        "Pick it back up",
+        "Put it in the bag",
+        "Put that on the desk",
+        "Reverse the list",
+        "Reverse the last two rows",
+        "Review that",
+        "Rehearse that",
+        "Convert that",
+        "Forward that",
+        "Roll that bag",
+        "Scroll back",
+        "Roll back the date to Monday",
+        "Do the last task",
+        "Add the last task",
+        "Open the last task",
+        "Open PA, do that",
+        "Open PA, and then",
+        "Open Panda",
+    ],
+    "test": [
+        "Take it back to the library tomorrow",
+        "Take that back upstairs",
+        "Put it back in the archive",
+        "Put that back where it was in the list",
+        "Put everything back on the calendar",
+        "Take a look back",
+        "Take it black",
+        "Take that pack",
+        "Give it back",
+        "Get back to that",
+        "Mail it back",
+        "Say that back to me",
+        "Write her back",
+        "Move it back",
+        "Put it in the back",
+        "Put that in the backlog",
+        "Reverse the order",
+        "Reverse that list of names",
+        "Preserve that",
+        "Refresh that",
+        "Report that",
+        "Rewind that",
+        "Roll that back one page",
+        "Step back",
+        "Look at the last task",
+        "And the last task",
+        "Hide the last task",
+        "Open PA, on Tuesday",
+        "Open PA, go on",
+        "Open PA, I do",
     ],
 }
 
@@ -343,6 +436,15 @@ def jobs(kind, which, out):
                 for i, text in enumerate(texts):
                     for rate in rates:
                         yield out, f"{v}_{k}_{i:02d}_{rate or 0}", {"voice": voice, "kind": k, "text": text}, rate, ()
+    elif kind == "phrases":
+        rates = [None] if which == "dev" else [None, 150, 220]
+        for v, voice in enumerate(voices):
+            for k, texts in (("undo", PHRASES["undo"]), ("not", PHRASES[which])):
+                for i, text in enumerate(texts):
+                    for rate in rates:
+                        row = {"voice": voice, "kind": k, "text": text}
+                        early = ((0.45, 0.7),) if k == "not" and len(text.split()) > 4 else ()
+                        yield out, f"{v}_{k}_{i:02d}_{rate or 0}", row, rate, early
     elif kind == "cut":
         for v, voice in enumerate(voices):
             for i, text in enumerate(REQUESTS[which]):

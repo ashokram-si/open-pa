@@ -9,6 +9,7 @@ import pytest
 from openpa.audio.heard import Control, UNSURE, clipped, control, judge, unfinished
 from openpa.config import Config
 from openpa.server.session import Session
+from openpa.undo import phrases
 
 RATE = 24_000
 
@@ -377,3 +378,37 @@ def test_and_do_that_is_an_undo_only_from_an_app_that_never_says_what_else_was_h
     assert control("And do that.", also=None) == Control("undo that", False)
     assert control("And do that.", also=(), just_done=True) == Control("undo that", False)
     assert control("I'll do that.", also=None, just_done=True) == Control("undo that", False)
+
+
+@pytest.mark.parametrize(
+    "heard",
+    ["Roll back the last task.", "Rollback the last task", "Rolled back my last task", "reverse the last task"]
+    + ["Undo the last task", "Undo my last task"],
+)
+def test_the_clear_phrases_undo_the_last_task(heard):
+    assert control(heard) == Control("undo the last task", True)
+    assert phrases.match("undo the last task").what == "task"
+    assert heard.startswith("Rolled") or phrases.match(heard).what == "task"
+
+
+@pytest.mark.parametrize(
+    "heard", ["Roll back to the last test.", "Roll back a last task", "Roll back", "Reverse the last"]
+)
+def test_a_near_miss_of_a_clear_phrase_is_asked_about(heard):
+    assert control(heard) == Control("undo the last task", False)
+
+
+def test_one_step_or_the_whole_task_is_asked_when_the_recognizers_differ():
+    assert control("Undo it", also=["Roll back the last task."]) == Control("undo it", False)
+    assert control("Roll back the last task", also=["Undo that."]) == Control("undo the last task", False)
+    assert control("Roll back the last task", also=["Where is the last task?"]) == Control("undo the last task", True)
+
+
+@pytest.mark.parametrize(
+    "said",
+    ["Take it back to the store", "Take it back", "Put everything back", "Roll that back", "Roll that bag"]
+    + ["Reverse the last two rows", "Reverse the list", "Roll back the date to Monday", "Do the last task"]
+    + ["Open the last task", "Where is the last task", "Roll back the last task in Jira"],
+)
+def test_words_that_only_look_like_the_clear_phrases_do_not_undo(said):
+    assert control(said) is None and phrases.match(said) is None

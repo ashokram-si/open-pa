@@ -45,6 +45,14 @@ _UNDO = (
     (re.compile(rf"^{_UNDO_SOUNDS} {_IT}$"), "undo it"),
     (re.compile(rf"^{_UNDO_SOUNDS} {_LAST}$"), "undo the last one"),
     (re.compile(rf"^{_UNDO_SOUNDS} {_ALL}$"), "undo everything"),
+    # Longer, and heard far more often (benchmarks/speech/README.md): what the app teaches.
+    (re.compile(rf"^(?:{_UNDO_SOUNDS}|roll(?:ed)? ?back|reverse) (?:the|my) last task$"), "undo the last task"),
+)
+_WHOLE = {"undo everything", "undo the last task"}
+# The same misheard, or its keys let go too early.
+_MAYBE_TASK = re.compile(
+    r"^(?:roll(?:ed)? ?back|reverse)(?: to)?(?: (?:the|a|my))? last (?:tasks?|test|app)$"
+    r"|^(?:roll(?:ed)? ?back|reverse)(?: (?:the|my))?(?: last)?$"
 )
 _CERTAIN = (
     (re.compile(r"^(?:cancel|cansel|cancell|cancelled|cabsol|council|pancil|cancil|kansel)$"), "cancel"),
@@ -125,13 +133,13 @@ def control(text: str, busy: bool = False, also: Sequence[str] | None = (), just
     if heard and (own or maybe):
         # Everything is more than one step: every recognizer that heard an undo has to say so.
         phrase = own or heard[0]
-        whole = {h == "undo everything" for h in heard} | (
-            {_undo(maybe["what"]) == "undo everything"} if maybe else set()
-        )
+        whole = {h in _WHOLE for h in heard} | ({_undo(maybe["what"]) in _WHOLE} if maybe else set())
         return Control(phrase, len(whole) == 1 and not any(_AND_DO.match(o) for o in (said, *others)))
     if heard:
         return Control(heard[0], False)
-    return Control(_undo(maybe["what"]), False) if maybe else None
+    if maybe:
+        return Control(_undo(maybe["what"]), False)
+    return Control("undo the last task", False) if _MAYBE_TASK.match(said) else None
 
 
 # A request never ends in one of these: something was still to come.

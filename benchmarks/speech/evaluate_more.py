@@ -1,6 +1,6 @@
 """What Open PA does with the recordings of more_sets.py.
 
-  python benchmarks/speech/evaluate_more.py SET.json RESULTS.jsonl [--voices]
+  python benchmarks/speech/evaluate_more.py SET.json RESULTS.jsonl [--voices | --texts]
 
 RESULTS is what `openpa-client transcribe` prints. "after a task" is a task
 finished in the last two minutes, when an undo is likely.
@@ -15,7 +15,7 @@ import sys
 from openpa.audio import heard
 from openpa.audio.utterance import clean_transcript, is_stop
 
-EVERYTHING = re.compile(r"every|todo|tout|alles|tutto|tudo", re.I)
+EVERYTHING = re.compile(r"every|last task|todo|tout|alles|tutto|tudo", re.I)
 
 
 def decide(row: dict, after_task: bool) -> tuple[str, str]:
@@ -24,7 +24,10 @@ def decide(row: dict, after_task: bool) -> tuple[str, str]:
     if not text:
         return "nothing", ""
     if control := heard.control(text, False, row.get("alternatives", ()), after_task):
-        return ("run" if control.sure else "ask"), control.text
+        # As session.py: an unsure undo asks, unless another recognizer heard one too.
+        unsure = (row.get("confidence") or 1) < heard.UNSURE and not heard.heard_undo(row.get("alternatives", ()))
+        ask = control.text.startswith("undo") and (unsure or row.get("clipped", False))
+        return ("run" if control.sure and not ask else "ask"), control.text
     also = [t for t in map(clean_transcript, row.get("alternatives", ())) if t]
     status = heard.judge(text, row.get("confidence"), row.get("clipped", False), also=also)
     return ("run" if status == "run" else "ask"), text
@@ -52,7 +55,7 @@ def main(argv: list[str]) -> None:
             s = said[r["path"]]
             what, text = decide(r, after_task)
             o = outcome(s["kind"], s["text"], what, text)
-            voice = (s["voice"],) if "--voices" in argv else ()
+            voice = (s["voice"],) if "--voices" in argv else (s["text"],) if "--texts" in argv else ()
             groups[(s.get("lang", "en"), s["kind"], *voice)][o] += 1
             if o.isupper() or o in ("runs as something else", "nothing") or (s["kind"] == "cut" and o == "runs"):
                 odd.append((s["text"], r["heard"], r.get("alternatives", []), o))
