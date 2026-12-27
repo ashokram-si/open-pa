@@ -433,7 +433,10 @@ public final class Executor {
         // never changed). Not with a key or button held (a modified pick).
         if mode == .drive || mode == .background, case .click(_, _, let button, let count) = cmd,
            button == .left, count == 1, held.isEmpty, let p = cursor, let item = openMenuItemAt(p), menuItemInTarget(item) {
-            if pressMenuItem(item) {
+            unanswered = false
+            let pressed = pressMenuItem(item)
+            if unanswered { return ExecOutcome(ok: false, error: Self.noAnswer, via: "ax", postedAt: clock.now(), cursor: cursor) }
+            if pressed {
                 return ExecOutcome(ok: true, via: "ax", postedAt: clock.now(), observed: item.summary, cursor: cursor)
             }
         }
@@ -856,8 +859,35 @@ public final class Executor {
         return nil
     }
 
+    /// The Accessibility call that presses or confirms. Replaceable in tests.
+    var axPerform: (AXNode, String) -> AXError = { AXUIElementPerformAction($0.element, $1 as CFString) }
+
+    /// The app took the action but did not answer in time: usually the press
+    /// opened a dialog, which holds the answer until it closes. It may have
+    /// run, so nothing more is sent: a click or Return as the usual second
+    /// try would repeat it, or press the dialog's own button. The brain knows
+    /// this error (brain/loop.py NO_ACKNOWLEDGEMENT) and looks again first.
+    static let noAnswer = "sent_without_acknowledgement"
+    private(set) var unanswered = false
+
+    /// Performs `action`; false: not done, another way may be tried, unless
+    /// `unanswered` is set.
+    func attempt(_ node: AXNode, _ action: String) -> Bool {
+        let e = axPerform(node, action)
+        unanswered = e == .cannotComplete
+        return e == .success
+    }
+
+    /// Presses `node`: the outcome, or nil when it was surely not pressed.
+    func press(_ node: AXNode, via: String = "ax-press", planned: [OSEvent] = [], cursor: CGPoint?) -> ExecOutcome? {
+        let t = clock.now()
+        guard attempt(node, kAXPressAction) || unanswered else { return nil }
+        return ExecOutcome(ok: !unanswered, error: unanswered ? Self.noAnswer : nil, via: via, postedAt: t,
+                           observed: unanswered ? [:] : node.summary, planned: planned, cursor: cursor)
+    }
+
     /// Presses a menu item. Replaceable in tests.
-    var pressMenuItem: (AXNode) -> Bool = { $0.perform(kAXPressAction) }
+    lazy var pressMenuItem: (AXNode) -> Bool = { [unowned self] in self.attempt($0, kAXPressAction) }
 
     /// With a shared app, only its own menus are pressed.
     func menuItemInTarget(_ item: AXNode) -> Bool {
@@ -896,9 +926,7 @@ public final class Executor {
                 return ExecOutcome(ok: true, via: "ax-focus", postedAt: t, observed: obs, planned: planned, cursor: cursor)
             }
             if web || AXNode.pressRoles.contains(n.role), n.actions.contains(kAXPressAction) {
-                let t = clock.now()
-                guard n.perform(kAXPressAction) else { return nil }
-                return ExecOutcome(ok: true, via: "ax-press", postedAt: t, observed: n.summary, planned: planned, cursor: cursor)
+                return press(n, planned: planned, cursor: cursor)
             }
             node = n.parent
         }
@@ -1194,9 +1222,11 @@ public final class Executor {
         default: return nil
         }
         let t = clock.now()
-        guard let node = Self.confirmWalk(from: f, action: action, pid: app.pid, parent: { $0.parent }, role: { $0.role },
-                                          nodePid: { $0.pid }, actions: { $0.actions }, perform: { $0.perform($1) })
-        else { return nil }
+        unanswered = false
+        let took = Self.confirmWalk(from: f, action: action, pid: app.pid, parent: { $0.parent }, role: { $0.role },
+                                    nodePid: { $0.pid }, actions: { $0.actions }, perform: { self.attempt($0, $1) })
+        if unanswered { return ExecOutcome(ok: false, error: Self.noAnswer, via: "ax-confirm", postedAt: t, planned: planned) }
+        guard let node = took else { return nil }
         return ExecOutcome(ok: true, via: "ax-confirm", postedAt: t, observed: node.summary, planned: planned)
     }
 
@@ -1494,8 +1524,8 @@ public final class Executor {
         case .pressElement:
             if node.isText {
                 if focus() { return ExecOutcome(ok: true, via: "ax-focus", postedAt: t, observed: node.summary, cursor: center) }
-            } else if node.actions.contains(kAXPressAction), node.perform(kAXPressAction) {
-                return ExecOutcome(ok: true, via: "ax-press", postedAt: t, observed: node.summary, cursor: center)
+            } else if node.actions.contains(kAXPressAction), let out = press(node, cursor: center) {
+                return out
             }
             return atCenter(.click(x: 0, y: 0, button: .left, count: 1))
         case .focusElement:

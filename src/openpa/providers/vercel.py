@@ -107,7 +107,7 @@ class VercelProvider(OpenAICompatibleProvider):
             model_spec=self.name,
             before=self.on_request,
         ):
-            if "error" in ev:
+            if ev.get("error"):
                 err = ev["error"]
                 msg = err.get("message", "") if isinstance(err, dict) else str(err)
                 raise ProviderError(f"vercel error: {redact_provider_text(msg)[:200]}")
@@ -122,6 +122,7 @@ class VercelProvider(OpenAICompatibleProvider):
                     fn = tc.get("function") or {}
                     slot["name"] += fn.get("name") or ""
                     slot["arguments"] += fn.get("arguments") or ""
+                self.timing.ended = self.timing.ended or bool(choice.get("finish_reason"))
                 if choice.get("finish_reason") == "length":
                     self.timing.truncated = True
             usage = ev.get("usage")
@@ -132,6 +133,7 @@ class VercelProvider(OpenAICompatibleProvider):
             if call["name"]:
                 self.timing.mark_token()
                 yield "\n" + tool_call_line(call["name"], call["arguments"], tools) + "\n"
+        self.timing.cut_if_not_ended()
         self.timing.mark_done()
 
 

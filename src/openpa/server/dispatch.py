@@ -16,7 +16,15 @@ from ..act.quartz import DryRunBackend
 from ..act.events import sync_held
 from ..act.executor import Executor, ExecResult
 from ..brain import loop as loop_mod
-from ..brain.loop import NO_ACKNOWLEDGEMENT, QUESTION_TASK, STOPPED_BEFORE_SEND, TASK_COMMIT_ASK, Brain, global_shortcut
+from ..brain.loop import (
+    NO_ACKNOWLEDGEMENT,
+    QUESTION_TASK,
+    STOPPED_BEFORE_SEND,
+    TASK_COMMIT_ASK,
+    Brain,
+    global_shortcut,
+    sends_keys,
+)
 from ..brain.prompt import BACKGROUND_HINT
 from ..clock import ActionTiming
 from ..commands import (
@@ -113,11 +121,15 @@ def stale(cmd, frame, latest, now):
         return True
     if any(frame.meta.get(k) != latest.meta.get(k) for k in ("display", "scale", "region")):
         return True
-    if now - frame.t <= 1.5 or frame.jpeg == latest.jpeg:
+    # A yes is for the picture the user was asked about, however recent it is,
+    # and for the whole label, not only the point under the pointer.
+    confirmed = cmd.args.get("confirmed") is True
+    if frame.jpeg == latest.jpeg or (now - frame.t <= 1.5 and not confirmed):
         return False
     x, y = point["x"], point["y"]
     u, v = cmd.args.get("x2", x), cmd.args.get("y2", y)
-    box = (min(x, u) - 8, min(y, v) - 8, max(x, u) + 9, max(y, v) + 9)
+    w, h = (40, 12) if confirmed else (8, 8)
+    box = (min(x, u) - w, min(y, v) - h, max(x, u) + w + 1, max(y, v) + h + 1)
 
     def pixels(f):
         with Image.open(BytesIO(f.jpeg)) as im:
@@ -337,6 +349,9 @@ class WireSink(Executor):
         # Drive: True when a key line would go to an app other than the one
         # its task types into (SessionBrain.keys_elsewhere); an open's result.
         self.keys_elsewhere = None
+        # True when the element with keyboard focus is not the one the user
+        # said yes to (SessionBrain.yes_outdated).
+        self.yes_outdated = lambda: False
         self.opened = lambda result: None
         # Words of a streaming say line are on the client's card, and its
         # complete `say` has not been sent yet (SayStream).
@@ -420,6 +435,8 @@ class WireSink(Executor):
             # (it took focus, or the app opened is still launching). Never
             # posted: the keys would land in that app.
             return ExecResult(cmd, error="stale_target")
+        if self.yes_outdated():
+            return ExecResult(cmd, error="stale_target")  # planned, and asked, again
         if cmd.verb == "inspect":
             await s.emit("ink.draw", shape="rect", params=cmd.args, color="#4285ff", ttl_ms=1200)
         item = dict(
@@ -601,6 +618,21 @@ def _report_element(f: dict) -> dict | None:
     if context:
         el["dialog"] = context
     return el
+
+
+def _same_element(asked: dict, now: dict) -> bool:
+    """Both describe one element: role, name, and the dialog when both say it."""
+
+    def words(el, *keys):
+        return next((" ".join(str(el[k]).casefold().split()) for k in keys if el.get(k)), "")
+
+    if words(asked, "role") != words(now, "role"):
+        return False
+    a, b = (words(el, "title", "label") for el in (asked, now))
+    if a != b and not (a == "" and "n" in asked):
+        return False  # a table element with no name can only be told by its role
+    a, b = (words(el, "dialog") for el in (asked, now))
+    return not a or not b or a == b
 
 
 def _same_app(read_in, front) -> bool:
@@ -1062,7 +1094,28 @@ class SessionBrain(Brain):
             self.executor.stopping = self._stopping
             self.executor.releasing = lambda: self._releasing
             self.executor.keys_elsewhere = self.keys_elsewhere
+            self.executor.yes_outdated = self.yes_outdated
             self.executor.opened = self._key_app_opened
+
+    _yes_focus: list[dict] = []  # what had keyboard focus when the last yes was asked for
+
+    async def _finalize(self, cmd, assessed):
+        asked = []
+        if sends_keys(cmd) and cmd.verb not in ELEMENT_REF_VERBS:
+            asked = [now] if (now := self.client_focus()) else self._focused()
+        self._yes_focus = []
+        verdict = await super()._finalize(cmd, assessed)
+        if verdict.confirmed:
+            self._yes_focus = asked
+        return verdict
+
+    def yes_outdated(self) -> bool:
+        """The user said yes to a key line and the client now reports focus on
+        another element: a yes for "Send" never presses "Delete account"."""
+        asked, now = self._yes_focus, self.client_focus()
+        if not asked or now is None:
+            return False
+        return not any(_same_element(a, now) for a in asked)
 
     def _may_have_sent(self, cmd, error):
         """A line the Windows app refused for another window in front, after

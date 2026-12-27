@@ -158,7 +158,8 @@ def next_step(exc: BaseException) -> str | None:
     """What the user can do about a failed model call, in one sentence."""
     for e in _chain(exc):
         status = _status(e)
-        if status in (401, 403):
+        # Google answers a wrong key with 400 ("API key not valid").
+        if status in (401, 403) or (status == 400 and "api key" in str(e).lower()):
             return "Re-enter the key in Settings > Models (or check the key variable for the command line)."
         if status == 429:
             return "Wait a minute or pick another model."
@@ -199,6 +200,12 @@ class StreamTiming:
     # The reply stopped at the output token limit (max_tokens): its last
     # line may be cut in the middle, so the loop does not run it.
     truncated: bool = False
+    # The server said the reply is over (a finish reason or an end mark). A
+    # connection that just closes says nothing, so the reply may be cut.
+    ended: bool = False
+
+    def cut_if_not_ended(self) -> None:
+        self.truncated = self.truncated or not self.ended
 
     def mark_headers(self) -> None:
         if self.headers_at is None:
