@@ -14,6 +14,7 @@ import os
 import re
 import sys
 import time
+from collections import Counter
 from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
 from typing import AsyncIterator, Callable, Iterable, Protocol, TextIO
@@ -31,6 +32,7 @@ from ..act.focus import (
 from ..act.mapping import Mapping
 from ..clock import ActionTiming, SessionClock, timing_header
 from .. import draw
+from ..capture.ring import shows_after
 from ..commands import (
     GUIDE_VERBS,
     MAX_LABEL_CHARS,
@@ -316,6 +318,15 @@ def _flagged(cmd: Command, verdict: Verdict) -> Command:
     if verdict.confirmed:
         extra["confirmed"] = True
     return replace(cmd, args={**cmd.args, **extra}) if extra else cmd
+
+
+CLOCK_TEXT = re.compile(r"\b\d{1,2}:\d{2}(:\d{2})?\b")
+
+
+def _element_facts(table) -> Counter:
+    """What the elements say, without their place, their number or a clock."""
+    keys = (*table_proof.ROW_KEYS, "enabled", "layer")
+    return Counter(tuple(CLOCK_TEXT.sub(":", str(e.get(k))) for k in keys) for e in table.elements.values())
 
 
 def moves_focus(cmd: Command) -> bool:
@@ -1069,6 +1080,8 @@ class Brain:
         self._last_dispatch_t: float | None = None
         self._last_dispatch_client_t: float | None = None  # the client's own clock (ack `at`)
         self._last_posted_client_t: float | None = None  # same, for _last_mutating_cmd only
+        self._last_posted_t = 0.0
+        self._elements_at_mutation = None  # the element table (ElementTable) before that line
         self._last_mutating_cmd: Command | None = None
         self._changes_at_mutation: int | None = None  # the ring's change count before that command
         self._seq_at_mutation: int | None = None  # the ring's newest frame seq before that command
@@ -2841,6 +2854,7 @@ class Brain:
         )
         changes0 = getattr(self.ring, "changes", None)  # counted, not timed: see _settle
         seq0 = getattr(self.ring, "seq", None)
+        elements0 = getattr(self.elements, "latest", None)
         kept_open = False  # a Start-key line not pressed: Start is already open
         if refocus_error:
             self._restore_gate(held, typed_state)
@@ -2963,6 +2977,7 @@ class Brain:
                 self._last_mutating_cmd, self._changes_at_mutation = cmd, changes0
                 self._last_mutating_via = res.via
                 self._seq_at_mutation = seq0
+                self._elements_at_mutation, self._last_posted_t = elements0, timing.dispatched_t
                 self._last_posted_client_t = res.posted_client_t
         if cmd.verb in MUTATING or cmd.verb in ("move", "release"):
             self.acted.append((cmd, res))
@@ -4655,7 +4670,14 @@ class Brain:
             moved = self._moved_since_mutation(self._last_posted_client_t)
             if changed is None and not moved and self._last_mutating_cmd is not None:
                 cmd = self._last_mutating_cmd
-                if cmd.verb == "press" and "return" in cmd.args.get("keys", []):
+                if self._elements_reacted():
+                    # Not a success either: the done check decides (freefall 3394).
+                    self._log("elements_changed", line=cmd.verb)
+                    self.feedback.append(
+                        f"The picture did not change after {cmd.as_written}, but the app's elements did. "
+                        "Read them before you do it again."
+                    )
+                elif cmd.verb == "press" and "return" in cmd.args.get("keys", []):
                     no_change = True
                     self.feedback.append(
                         f"No visible screen change after {cmd.as_written}. "
@@ -4670,6 +4692,26 @@ class Brain:
                     )
             self._last_mutating_cmd = None
         return no_change
+
+    def _elements_reacted(self) -> bool:
+        """Background: the app is behind another window and its elements, read
+        on a frame captured after the last action, differ from those before it
+        in more than their place or a clock. Only where the done check runs."""
+        before = self._elements_at_mutation
+        frame = self.ring.newest()
+        if not (self.cfg.background and self.cfg.verify_done) or before is None or frame is None:
+            return False
+        after = self.elements.for_frame(before.width, before.height) if self.elements else None
+        if after is None or after is before or before.truncated or after.truncated:
+            return False
+        if (
+            self._seq_at_mutation is None
+            or frame.seq <= self._seq_at_mutation
+            or after.frame_seq < frame.seq
+            or not shows_after(frame, self._last_posted_t, self._last_posted_client_t)
+        ):
+            return False
+        return _element_facts(before) != _element_facts(after)
 
     async def screen_moved(self) -> bool | None:
         """After the last action line that ran: True when a changed frame
