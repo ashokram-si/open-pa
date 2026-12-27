@@ -558,6 +558,9 @@ final class AppState: ObservableObject {
     var aiWatch: AnyCancellable?
     /// The open page of the Settings window.
     @Published var settingsPane: SettingsView.Pane? = .general
+    /// The search in the History window, which stays open behind the command box.
+    @Published var historyQuery = ""
+    func clearHistorySearch() { historyQuery = "" }
     var pendingText: [PendingText] = []
     var forcedMode: InputMode?
     var session: ClientSession?

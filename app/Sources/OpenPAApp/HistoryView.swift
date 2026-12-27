@@ -6,10 +6,9 @@ import SwiftUI
 struct HistoryView: View {
     @ObservedObject var state: AppState
     @ViewState var selection: String?
-    @ViewState var query = ""
 
     var filtered: [TaskRecord] {
-        Self.filter(state.tasks, matching: query)
+        Self.filter(state.tasks, matching: state.historyQuery)
     }
 
     private static func searchTerm(_ query: String) -> String {
@@ -44,19 +43,19 @@ struct HistoryView: View {
                     }
                 }
             }
-            .searchable(text: $query, placement: .sidebar, prompt: "Search tasks")
+            .searchable(text: $state.historyQuery, placement: .sidebar, prompt: "Search tasks")
             .navigationSplitViewColumnWidth(230)
         } detail: {
-            if let t = Self.detailTask(from: state.tasks, matching: query, selection: selection) {
+            if let t = Self.detailTask(from: state.tasks, matching: state.historyQuery, selection: selection) {
                 detail(t)
             } else {
-                Text(Self.searchTerm(query).isEmpty ? "No tasks yet" : "No tasks match your search").font(T.body).foregroundStyle(P.ink2)
+                Text(Self.searchTerm(state.historyQuery).isEmpty ? "No tasks yet" : "No tasks match your search").font(T.body).foregroundStyle(P.ink2)
             }
         }
         .tint(P.canopyFill)
         .frame(width: 780, height: 520)
         .onAppear {
-            if selection == nil { selection = Self.detailTask(from: state.tasks, matching: query, selection: nil)?.id }
+            if selection == nil { selection = Self.detailTask(from: state.tasks, matching: state.historyQuery, selection: nil)?.id }
         }
     }
 
