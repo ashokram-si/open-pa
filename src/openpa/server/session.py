@@ -1232,8 +1232,10 @@ class Session:
                         self.undo.late_result(r)
             case "confirm.reply":
                 if d["confirm_id"] != getattr(self, "cmd_id", None):
-                    if self.undo.wanted and d["confirm_id"] in self.pending:
-                        # Anything but a click or a key counts as voice.
+                    asked = self.pending.get(d["confirm_id"])
+                    if self.undo.wanted and asked is not None and not asked.done():
+                        # Anything but a click or a key counts as voice. The first
+                        # answer counts, so a later one can't say how it was given.
                         by = d.get("by")
                         self.undo.confirm_by[d["confirm_id"]] = by if by in ("click", "key") else "voice"
                     self.resolve(d["confirm_id"], d["approved"] is True)
