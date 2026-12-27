@@ -13,7 +13,7 @@ import bench_everyday as bench  # noqa: E402
 
 # Needless questions that are known, each a bug in Plane. Take one out when it
 # is fixed; never add one without logging it first.
-KNOWN = {"notes-4": "OPA-ai-50"}
+KNOWN: dict[str, str] = {}
 
 
 def test_there_are_20_tasks_in_the_five_groups():

@@ -26,7 +26,7 @@ class Control:
     role: str
     value: str | bool | None = None
     choices: tuple[str, ...] = ()
-    formatted: bool = False  # rich text: the app can't put the formatting back
+    looks: str = ""  # formatted text: how each letter looks. As in the Mac app, only typing comes back
     page: str = ""  # a link: the page it opens; a button: what it does
 
 
@@ -39,7 +39,7 @@ def desk() -> dict[str, list[Control]]:
             c("Title", "AXTextField", "Shopping"),
             c("Note", "AXTextArea", "milk"),
         ],
-        "TextEdit": [c("Letter", "AXTextArea", "Dear Ana, ", formatted=True)],
+        "TextEdit": [c("Letter", "AXTextArea", "Dear Ana, ", looks="bbbbbbbbb.")],
         "Safari": [
             c("Address and Search", "AXTextField", "https://example.com/trains"),
             c("Search trains", "AXSearchField", ""),
@@ -195,10 +195,11 @@ class Desk(App):
         pressed = c.verb in ("click", "double", "el_press")
         if holder.role in TEXT:
             facts["rich"], facts["editor"] = (
-                holder.formatted,
+                bool(holder.looks),
                 holder.role == "AXTextArea" and self.app in ("Notes", "TextEdit"),
             )
-        before = None if holder.formatted or (pressed and holder.role in TEXT) else holder.value
+        kept = holder.looks and c.verb not in ("type", "el_type")
+        before = None if kept or (pressed and holder.role in TEXT) else holder.value
         return facts, self.target(holder.label, holder.role), before
 
     def run(self, c):
@@ -219,7 +220,9 @@ class Desk(App):
         if cmd.verb in ("type", "el_type"):
             self.focused = el
             el.value = (el.value or "") + cmd.args["text"]
-            return None if el.formatted else el.value
+            if el.looks:
+                el.looks += "." * len(cmd.args["text"])
+            return el.value
         if cmd.verb == "press":
             keys = "+".join(cmd.args["keys"])
             self.presses.append(keys)
@@ -228,10 +231,10 @@ class Desk(App):
                 self.selected = el
             if keys == "delete" and el and getattr(self, "selected", None) is el:
                 el.value, self.selected = "", None
-                return None if el.formatted else el.value
+                return None if el.looks else el.value
             if keys == "return" and el and el.label.startswith("Search trains"):
                 w.page = "https://example.com/trains?q=" + el.value.replace(" ", "+")
-            return None if not el or el.formatted else el.value
+            return None if not el or el.looks else el.value
         if cmd.verb == "el_focus":
             self.focused = el
         if cmd.verb in ("click", "double", "el_press") and el:
@@ -275,8 +278,19 @@ class Desk(App):
             return {**out, "outcome": "gone"}
         if el.value != d["expect"]:
             return {**out, "outcome": "conflict", "now": el.value}
+        if el.looks:  # takes out the typed end and leaves the rest
+            if not el.value.startswith(d["value"]):
+                return {**out, "outcome": "conflict", "now": el.value}
+            el.looks = el.looks[: len(d["value"])]
         el.value = d["value"]
         return {**out, "outcome": "undone", "now": el.value}
+
+    def read(self, d):
+        said = super().read(d)
+        if said["facts"]["rich"]:  # restorable for typing at the end (UndoReader.swift)
+            _facts, _target, before = self.on(d["cmd"])
+            said |= dict(restorable=before is not None, before=before)
+        return said
 
     async def bring(self, app: str):
         """The task starts with this app in front."""
@@ -288,7 +302,8 @@ class Desk(App):
 
     def copy(self) -> dict:
         w = self.world
-        return {**w.values(), "sent": len(w.sent), "running": sorted(self.running)}
+        looks = {f"{a}/{c.label} looks": c.looks for a, cs in w.apps.items() for c in cs if c.looks}
+        return {**w.values(), **looks, "sent": len(w.sent), "running": sorted(self.running)}
 
 
 __all__ = ["Control", "Desk", "Planner", "World", "replace"]

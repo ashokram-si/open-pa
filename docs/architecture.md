@@ -42,7 +42,8 @@ app -> brain  the usual result, plus undo: {id, after, outcome, target}
 ```
 
 - `before` and `after`: the field's text, true or false for a checkbox, or the chosen item's name.
-- `restorable`: true only if the app read the old value and knows how to put it back exactly. False for password fields, rich text, and any value over 100,000 characters.
+- `restorable`: true only if the app read the old value and knows how to put it back exactly. False for password fields and any value over 100,000 characters.
+- Formatted text (`rich`): true only for typing at the cursor, when the Mac app can read how all the text looks. Undo then takes out exactly the typed stretch, and only if every letter and all formatting are still as they were right after. It never sets the whole text. Deleting, replacing or cutting formatted text asks first, because macOS gives other apps no way to put formatting back.
 - `target`: `{app, bundle, pid, started, window, role, label, identifier, path}`. `started` is the process start time in seconds since 1970. `path` is the position in the control tree. For an app, `role` is `AXApplication` and `identifier` is its path on disk.
 - `facts`: `{role, label, password, rich, search, editor, was_running}`, as the app read them. They feed the fixed classes.
 - `outcome`: `done`, `failed` (nothing changed) or `unknown`.

@@ -138,7 +138,7 @@ class Facts:
     role: str = ""
     label: str = ""
     captured: bool = False  # the old value was read and can be put back
-    rich: bool = False  # formatted text: plain text would lose the formatting
+    rich: bool = False  # formatted text: only typing comes back, never what was there before it
     password: bool = False
     search: bool = False  # a search or address field: Return only looks something up
     editor: bool = False  # a document's own text: Return adds a line
@@ -159,8 +159,8 @@ def classify(verb: str, args: Mapping[str, Any], facts: Facts | None = None, mod
     return stricter(ruled, model_says) if model_says in ORDER else ruled
 
 
-def _edit(facts: Facts) -> str:
-    ok = facts.captured and not facts.rich and not facts.password and _role(facts.role) in TEXT_ROLES
+def _edit(facts: Facts, typed: bool = False) -> str:
+    ok = facts.captured and (typed or not facts.rich) and not facts.password and _role(facts.role) in TEXT_ROLES
     return UNDOABLE if ok else UNSURE
 
 
@@ -183,7 +183,10 @@ def _rules(verb: str, args: Mapping[str, Any], facts: Facts) -> str:
             return NO_EFFECT
         return {True: NO_EFFECT, False: UNDOABLE}.get(facts.was_running, UNSURE)
     if verb in ("type", "el_type"):
-        return stricter(_edit(facts), _return(facts) if BREAKS & set(str(args.get("text", ""))) else NO_EFFECT)
+        return stricter(
+            _edit(facts, typed=True),
+            _return(facts, typed=True) if BREAKS & set(str(args.get("text", ""))) else NO_EFFECT,
+        )
     if verb == "press":
         return _keys(args, facts)
     if verb == "hold" and str(args.get("key") or "mouse") != "mouse":
@@ -197,10 +200,10 @@ def _rules(verb: str, args: Mapping[str, Any], facts: Facts) -> str:
     return UNSURE  # drag, hold, release, copy (replaces the clipboard) and anything new
 
 
-def _return(facts: Facts) -> str:
+def _return(facts: Facts, typed: bool = False) -> str:
     if facts.search:
         return NO_EFFECT
-    return _edit(facts) if facts.editor else FINAL
+    return _edit(facts, typed) if facts.editor else FINAL
 
 
 def _keys(args: Mapping[str, Any], facts: Facts) -> str:

@@ -606,7 +606,7 @@
     },
     "UndoPrepared": {
       "x-events": ["undo.prepared"], "x-direction": "client-to-brain", "x-swift": "UndoPrepared",
-      "description": "restorable: the old value was read and can be put back exactly. False for a password field, rich text and values over 100,000 characters. A password field sends no value, no length and no label.",
+      "description": "restorable: the old value was read and can be put back exactly. False for a password field, for values over 100,000 characters, and for formatted text (`facts.rich`) unless the action types at the cursor and the app can later take out exactly that stretch, leaving all formatting. A password field sends no value, no length and no label.",
       "type": "object", "required": ["id", "restorable"], "additionalProperties": false,
       "properties": {
         "id": {"type": "string"}, "restorable": {"type": "boolean"}, "reason": {"type": ["string", "null"], "maxLength": 200},
