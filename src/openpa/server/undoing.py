@@ -46,7 +46,7 @@ from ..undo.classify import (
     stricter,
     unread,
 )
-from ..undo.engine import NOT_POSSIBLE, Conflict
+from ..undo.engine import NOT_POSSIBLE, Conflict, overlap
 from ..undo.files import FileActions
 from ..undo.journal import is_busy
 from ..voice_routes import VoiceNotAllowed
@@ -1050,6 +1050,15 @@ class SessionUndo:
         what = receipt.one_line(d.get("label") or d.get("app") or "It")
         if "after" not in d or "target" not in d:
             raise Conflict(f"{what}: its new value isn't known, so it was left as it is.")
+        # A newer task worked there. Its value may even be the same one, and
+        # quitting an app would throw the newer work away with its way back.
+        ours = self.touches(action)
+        if any(
+            x.kind.startswith("ui.") and (x.klass, x.state) == (j.UNDOABLE, j.DONE)
+            and any(overlap(a, b) for a in ours for b in self.touches(x))
+            for x in self.journal.since(action)
+        ):  # fmt: skip
+            raise Conflict(f"{what} has a newer change of mine, so it was left as it is. Undo that one first.")
         # Also when both values are equal: then the app only looks. It may have
         # shown the change after it said there was none.
         reply = await self._restore(action, d["after"], d["before"])

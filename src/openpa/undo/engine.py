@@ -57,7 +57,7 @@ class Conflict(Exception):
         self.reason, self.ours, self.now = reason, ours, now
 
 
-def _overlap(a: tuple, b: tuple) -> bool:
+def overlap(a: tuple, b: tuple) -> bool:
     n = min(len(a), len(b))
     return a[:n] == b[:n]
 
@@ -132,7 +132,7 @@ class UndoEngine:
                 report.rows.append(RowResult(action.id, action.kind, NOT_POSSIBLE, "This can't be undone."))
                 continue
             things = self._touches(action)
-            if any(_overlap(a, b) for a in things for b in kept):
+            if any(overlap(a, b) for a in things for b in kept):
                 kept += things
                 report.rows.append(RowResult(action.id, action.kind, CONFLICT, KEPT_TOO))
                 continue
