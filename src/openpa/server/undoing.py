@@ -30,8 +30,8 @@ from ..safety.gate import AX_FOCUS_FAILED, SECURE_FIELD, Verdict, describe_comma
 from ..undo import Journal, UndoEngine, receipt
 from ..undo import journal as j
 from ..undo.approval import Approvals, fingerprint
-from ..undo.boundary import Boundary
-from ..undo.classify import MOVE_KEYS, TEXT_ROLES, Facts, _role, classify, needs_hand, stricter, unread
+from ..undo.boundary import Boundary, where
+from ..undo.classify import MOUSE, MOVE_KEYS, ORDER, TEXT_ROLES, Facts, _role, classify, needs_hand, stricter, unread
 from ..undo.engine import NOT_POSSIBLE, Conflict
 from ..undo.files import FileActions
 from ..undo.journal import is_busy
@@ -47,6 +47,8 @@ RESTORE_S = 8.0  # an app may take a few seconds to quit
 MAX_VALUE = 100_000
 OLD_S = 3600  # a spoken "undo" of something older asks first
 HIDDEN = "(hidden)"
+HIDDEN_TO = "It sends something secret to {}, which you didn't mention."
+HIDDEN_NAME = "It holds something secret, and names something you didn't mention."
 OURS = ("open pa", "openpa")
 CANT = "this can't be undone"
 UNSURE = "I can't tell if this can be undone"
@@ -544,13 +546,15 @@ class SessionUndo:
                 name = Path(text).name if "/" in text else text
                 if name.casefold() not in self._start_apps and (why := b.app(name)):
                     found.append(("app", name, why))
-        elif text and not line.secret:
+        elif text:
             found += b.news(text)
             before = seen.get("before")
             if cmd.verb == "type" and isinstance(before, str) and before:
                 # An address split over two lines is still that address.
                 old = {v for _, v, _ in b.news(before)}
                 found += [n for n in b.news(before + text) if n[1] not in old]
+        if line.secret:  # say where it goes, not what it is
+            found = [(k, v, HIDDEN_TO.format(where(v)) if k in ("site", "sent") else HIDDEN_NAME) for k, v, _ in found]
         app = (seen.get("target") or {}).get("app") or ""
         if not self._start_apps and app and app.casefold() not in OURS:
             self._start_apps = {app.casefold()}  # our own window hid it when the task started

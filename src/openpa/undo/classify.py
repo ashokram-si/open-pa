@@ -94,6 +94,8 @@ PAGE_ROLES = {"statictext", "heading", "listitem"}
 VALUE_ROLES = {"checkbox", "switch", "toggle", "radiobutton", "radio", "popupbutton", "combobox",
                "slider", "incrementor", "stepper", "togglebutton"}  # fmt: skip
 TEXT_ROLES = {"textfield", "textarea", "searchfield", "combobox", "field", "document", "edit"}
+BREAKS = frozenset("\n\r\x03\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029")  # typed, each is Return (gate.LINE_BREAKS)
+MOUSE = {"mouse", "all"}
 QUIET_KEYS = {"up", "down", "left", "right", "tab", "escape", "pageup", "pagedown", "home", "end"}
 MOVE_KEYS = {"up", "down", "left", "right", "pageup", "pagedown", "home", "end"}
 MODS = {"cmd", "control", "option", "shift", "win"}
@@ -148,7 +150,8 @@ def _rules(verb: str, args: Mapping[str, Any], facts: Facts) -> str:
         text = str(args.get("text", "")).strip()
         if re.match(r"https?://", text, re.I):
             # Shows a page, as pressing a link does. Its words count as a label.
-            return FINAL if FINAL_WORDS.search(re.sub(r"[_%+-]", " ", text)) else NO_EFFECT
+            sends = FINAL_WORDS.search(re.sub(r"[_%+-]", " ", text)) or "formresponse" in text.lower()
+            return FINAL if sends else NO_EFFECT
         if args.get("folder"):  # the brain looked: it is a folder, not a program
             return NO_EFFECT
         return {True: NO_EFFECT, False: UNDOABLE}.get(facts.was_running, UNSURE)
