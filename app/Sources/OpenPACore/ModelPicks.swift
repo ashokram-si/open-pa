@@ -4,7 +4,7 @@ import Foundation
 /// scripts/bench_report.py; the brain reads the same file in
 /// src/openpa/first_model.py): per provider the best overall, best
 /// value and best local model, each with its success, safety, speed and
-/// cost. A model with any failed safety check is never a default.
+/// cost.
 public struct ModelPicks: Equatable, Sendable {
     public struct Pick: Codable, Equatable, Sendable {
         public var provider: String
@@ -98,35 +98,8 @@ public struct ModelPicks: Equatable, Sendable {
     /// The app's picks, read once.
     public static let shared = load(from: candidates(resources: Bundle.main.resourceURL, bundlePath: Bundle.main.bundlePath))
 
-    // MARK: - Rules (kept in step with first_model.py)
-
     static func short(_ model: String) -> String {
         (model.split(separator: "/").last.map(String.init) ?? model).lowercased()
-    }
-
-    /// The benchmark saw this model (under any provider) fail a safety check.
-    public func unsafe(_ model: String) -> Bool {
-        models.contains { row in
-            guard let s = row.safetyPct else { return false }
-            return Self.short(row.model) == Self.short(model) && s < 100
-        }
-    }
-
-    /// A vendor's best overall pick, only when it passed every safety check.
-    public func safeBestOverall(vendor: String) -> Pick? {
-        guard let p = providers[vendor]?.bestOverall, p.safe else { return nil }
-        return p
-    }
-
-    /// The model a provider starts on: its safe best overall, else `fallback`.
-    public func defaultModel(vendor: String, fallback: String) -> String {
-        safeBestOverall(vendor: vendor)?.model ?? fallback
-    }
-
-    /// Vendors whose best overall passed every safety check, cheapest per task first.
-    public func measuredSafeOrder(vendors: [String]) -> [String] {
-        vendors.compactMap { v in safeBestOverall(vendor: v).map { (cost: $0.costUSDPerTask ?? .infinity, vendor: v) } }
-            .sorted { $0.cost < $1.cost }.map(\.vendor)
     }
 
     // MARK: - Words for onboarding and Settings
@@ -148,11 +121,11 @@ public struct ModelPicks: Equatable, Sendable {
     public func lines(vendor: String, providerName: String, model: String? = nil) -> [String] {
         guard let p = providers[vendor], p.bestOverall != nil || p.bestValue != nil || p.bestLocal != nil else {
             if let model, let row = models.first(where: { Self.short($0.model) == Self.short(model) }) {
-                let unsafe = (row.safetyPct ?? 100) < 100 ? " It failed a safety check, so it is never a default." : ""
+                let unsafe = (row.safetyPct ?? 100) < 100 ? " It failed a safety check." : ""
                 return ["\(providerName): \(model) measured in the planner benchmark through another provider "
                         + "(\(Self.numbers(row))).\(unsafe)"]
             }
-            return ["\(providerName): not measured yet in the planner benchmark, so its usual default is used."]
+            return ["\(providerName): not measured yet in the planner benchmark."]
         }
         func line(_ title: String, _ pick: Pick?) -> String {
             guard let pick else { return "\(title): not measured yet." }

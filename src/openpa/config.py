@@ -632,7 +632,12 @@ def _app_provider(cfg: Config, app: str, user_named: bool) -> None:
         if cfg.provider != app:
             cfg.provider_note = f"planner {cfg.provider} from your config file or environment, not the app's {app}"
         return
-    if user_named and cfg.provider != app:
+    if user_named and app.strip().lower() in ("routes", "routes:"):
+        cfg.provider_note = (
+            f"your config file or environment names planner {cfg.provider}, but the app uses your AI list "
+            "(Settings > Models), so that planner is not used"
+        )
+    elif user_named and cfg.provider != app:
         cfg.provider_note = (
             f"your config file or environment names planner {cfg.provider}, but the app chose {app} on another "
             "service, so the app's choice is used (change it in Settings > Models)"

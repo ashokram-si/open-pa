@@ -181,3 +181,15 @@ def scrub_obj(obj: Any, keep: frozenset[str] = frozenset()) -> Any:
     if isinstance(obj, (list, tuple)):
         return [scrub_obj(v) for v in obj]
     return obj
+
+
+def holds_secret(text: str) -> bool:
+    """`text` holds a password, credential or card value this brain typed, or
+    a card number. For what must never be saved (undo/service.py)."""
+    if not text:
+        return False
+    with _lock:
+        known = [v for v, k in _values.items() if k in ("password", "credential", "payment", "card number")]
+    if any(len(v) >= MIN_VALUE_CHARS and v in text for v in known):
+        return True
+    return any(kind_of(m) == "card number" for m in re.findall(r"\d(?:[ -]?\d){12,18}", text))

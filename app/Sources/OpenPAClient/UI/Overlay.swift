@@ -161,7 +161,7 @@ struct OverlayRootView: View {
                     .background(GeometryReader { g in
                         Color.clear.preference(key: PillFrameKey.self, value: g.frame(in: .named("overlay")))
                     })
-                    .frame(width: 600, height: 60)
+                    .frame(width: 600, height: model.confirm?.isCard == true ? 480 : 60)
                     .position(pillCenter)
             }
             // Companion off: a task in progress still shows, in a capsule
@@ -260,7 +260,7 @@ struct InkLayer: View {
     /// A bubble below the target (above it near the bottom edge), kept on screen.
     static func label(_ c: inout GraphicsContext, _ text: String, near r: CGRect, size: CGSize, color: Color) {
         guard !text.isEmpty else { return }
-        let t = c.resolve(Text(text).font(Theme.Typography.headline).foregroundColor(.white))
+        let t = c.resolve(Text(text).font(Theme.Typography.headline).foregroundColor(Theme.Palette.onCanopy))
         let m = t.measure(in: CGSize(width: 280, height: 60))
         let w = m.width + 20, h = m.height + 10
         let below = r.maxY + 10 + h < size.height
@@ -291,10 +291,19 @@ struct PillContent: View {
             switch Self.slot(for: model) {
             case .confirm:
                 if let c = model.confirm {
-                    ConfirmPill(summary: c.summary, remaining: c.remaining(at: time), total: c.total,
-                                hovering: c.hoverStart != nil, armed: c.armed(at: time),
-                                onApprove: { model.answerConfirm(true, source: $0) },
-                                onCancel: { model.answerConfirm(false) })
+                    Group {
+                        if let ask = c.ask, c.isCard {
+                            ConfirmCard(ask: ask, remaining: c.remaining(at: time), hovering: c.hoverStart != nil,
+                                        armed: c.armed(at: time), note: c.note,
+                                        onApprove: { model.answerConfirm(true, source: $0) },
+                                        onCancel: { model.answerConfirm(false, source: $0) })
+                        } else {
+                            ConfirmPill(summary: c.summary, remaining: c.remaining(at: time), total: c.total,
+                                        hovering: c.hoverStart != nil, armed: c.armed(at: time),
+                                        onApprove: { model.answerConfirm(true, source: $0) },
+                                        onCancel: { model.answerConfirm(false, source: ConfirmPill.buttonSource()) })
+                        }
+                    }
                         // Every move, so a move Open PA posts restarts the rest Now needs.
                         .onContinuousHover { phase in
                             if case .active = phase { model.hoverConfirm(true) } else { model.hoverConfirm(false) }

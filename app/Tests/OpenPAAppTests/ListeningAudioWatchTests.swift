@@ -33,10 +33,9 @@ private func watchState(_ mic: FakeMic) -> AppState {
     let s = AppState(store: store, mic: mic)
     s.keyIsSaved = { _ in false }
     s.chatgptSignIn = .chatgpt
-    s.agentAccounts = [.codex: .signedIn, .claude: .missing, .antigravity: .missing]
     s.speechModel = "openai:gpt-4o-mini-transcribe"  // the brain transcribes; TalkTests has the default
-    s.provider = "OpenAI"
-    s.model = "gpt-6-luna"
+    s.ai.received(Shots.aiList(accepted: ["openai"], keys: ["openai"], on: ["openai"], voice: true))
+    s.ai.transport = { _ in }
     s.captureMode = .screen
     s.voiceOn = true
     s.consent = Disclosure.Consent(accepted: Set(s.recipients(includeLive: true)))
@@ -309,7 +308,7 @@ private func runOverlayErrorReset(_ state: AppState) {
     state.audioClock = { now }
     state.setLive(true)
     var answers: [(String, Bool)] = []
-    state.overlay.model.onConfirm = { answers.append(($0, $1)) }
+    state.overlay.model.onConfirm = { id, ok, _ in answers.append((id, ok)) }
 
     // The question is already up when the stall is first noticed.
     state.overlay.model.requestConfirm(id: "c1", summary: "Send the email", countdown: 30)

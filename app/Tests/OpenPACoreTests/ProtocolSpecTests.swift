@@ -59,7 +59,30 @@ import Testing
         "LiveTranscript": { _ = try JSONDecoder().decode(LiveTranscript.self, from: $0) },
         "SpeechHeard": { _ = try JSONDecoder().decode(SpeechHeard.self, from: $0) },
         "LiveActivity": { _ = try JSONDecoder().decode(LiveActivity.self, from: $0) },
+        "ProvidersSet": { _ = try JSONDecoder().decode(ProvidersSet.self, from: $0) },
+        "ProvidersConsent": { _ = try JSONDecoder().decode(ProvidersConsent.self, from: $0) },
+        "ProvidersCheck": { _ = try JSONDecoder().decode(ProvidersCheck.self, from: $0) },
+        "OllamaPull": { _ = try JSONDecoder().decode(OllamaPull.self, from: $0) },
+        "ProvidersState": { _ = try JSONDecoder().decode(ProvidersState.self, from: $0) },
+        "ProvidersChecked": { _ = try JSONDecoder().decode(ProvidersChecked.self, from: $0) },
+        "ProvidersNotice": { _ = try JSONDecoder().decode(ProvidersNotice.self, from: $0) },
+        "OllamaProgress": { _ = try JSONDecoder().decode(OllamaProgress.self, from: $0) },
         "AXQuery": { _ = try JSONDecoder().decode(AXQuery.self, from: $0) },
+        "UndoTarget": { _ = try JSONDecoder().decode(UndoTarget.self, from: $0) },
+        "UndoFacts": { _ = try JSONDecoder().decode(UndoFacts.self, from: $0) },
+        "UndoOutcome": { _ = try JSONDecoder().decode(UndoOutcome.self, from: $0) },
+        "UndoPrepare": { _ = try JSONDecoder().decode(UndoPrepare.self, from: $0) },
+        "UndoPrepared": { _ = try JSONDecoder().decode(UndoPrepared.self, from: $0) },
+        "UndoRestore": { _ = try JSONDecoder().decode(UndoRestore.self, from: $0) },
+        "UndoRestored": { _ = try JSONDecoder().decode(UndoRestored.self, from: $0) },
+        "UndoRequest": { _ = try JSONDecoder().decode(UndoRequest.self, from: $0) },
+        "UndoTaskRef": { _ = try JSONDecoder().decode(UndoTaskRef.self, from: $0) },
+        "UndoReportRow": { _ = try JSONDecoder().decode(UndoReportRow.self, from: $0) },
+        "UndoReport": { _ = try JSONDecoder().decode(UndoReport.self, from: $0) },
+        "ReceiptLine": { _ = try JSONDecoder().decode(ReceiptLine.self, from: $0) },
+        "Receipt": { _ = try JSONDecoder().decode(Receipt.self, from: $0) },
+        "ReceiptShow": { _ = try JSONDecoder().decode(ReceiptShow.self, from: $0) },
+        "UndoRecover": { _ = try JSONDecoder().decode(UndoRecover.self, from: $0) },
     ]
 
     @Test func everySpecExampleDecodesIntoItsSwiftType() throws {
@@ -89,6 +112,11 @@ import Testing
         let create = SessionCreate(displays: [DisplayInfo(id: 1, widthPt: 10, heightPt: 10, scale: 2, originX: 0, originY: 0)],
                                    mode: .background, inputBackend: "ax+pid", targetApp: "FixtureApp")
         #expect(try keys(create).isSubset(of: known("SessionCreate")))
+        #expect(try keys(SessionCreate.settings()).isSubset(of: known("SessionCreate")))
+        #expect(try keys(ProvidersSet(id: "openai", order: ["openai"], enabled: true, model: "m", usdPerDay: 1, usdIn: 1, usdOut: 1,
+                                      baseURL: "https://example.com", tier: "paid", regionOK: true)).isSubset(of: known("ProvidersSet")))
+        #expect(try keys(ProvidersConsent(id: "openai", receiver: "OpenAI", accept: true)) == known("ProvidersConsent"))
+        #expect(try keys(OllamaPull(model: "m", agreedGB: 1)) == known("OllamaPull"))
         let state = ClientState(held: [], frontmostApp: nil, pointerX: 1, pointerY: 2, axFocus: (role: "AXButton", title: "Go"),
                                 focusContext: "Delete it?", focusAfterCmd: "c_000000000001", focusBundle: "com.example.fixture")
         let stateProps = defs["ClientState"]?["properties"] as? [String: Any]

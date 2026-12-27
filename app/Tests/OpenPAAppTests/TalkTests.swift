@@ -72,11 +72,11 @@ import Testing
         w.state = s
         s.keyIsSaved = { _ in false }
         s.chatgptSignIn = .chatgpt
-        s.agentAccounts = [.codex: .signedIn, .claude: .missing, .antigravity: .missing]
         s.dictation = w.dictation
         s.brainURL = brain
         s.speechModel = speech
-        s.provider = "OpenAI"
+        s.ai.received(Shots.aiList(accepted: ["openai"], keys: ["openai"], on: ["openai"], voice: speech != SpeechChoice.thisMac))
+        s.ai.transport = { _ in }
         s.captureMode = .screen
         s.consent = Disclosure.Consent(accepted: Set(s.recipients(includeLive: true)))
         s.startAudioWatch = { _ in { } }

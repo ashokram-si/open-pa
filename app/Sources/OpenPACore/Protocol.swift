@@ -27,6 +27,22 @@ public enum EventType {
     public static let answerInsert = "answer.insert"
     /// The user cleared, dismissed or paused drawings, or one moved (docs/draw.md).
     public static let drawEvent = "draw.event"
+    /// Undo (docs/architecture.md, "New messages"; capability `undo`): the old
+    /// value before an action, the answer to a restore, and what the user asks for.
+    public static let undoPrepared = "undo.prepared"
+    public static let undoRestored = "undo.restored"
+    public static let undoRequest = "undo.request"
+    public static let undoKeep = "undo.keep"
+    public static let receiptGet = "receipt.get"
+    /// Run the sample-files demo: no AI, only its own folder.
+    public static let demoStart = "demo.start"
+    /// The AI list (protocol/README.md, "AI providers"): Settings > Models.
+    public static let providersList = "providers.list"
+    public static let providersSet = "providers.set"
+    public static let providersConsent = "providers.consent"
+    public static let providersCheck = "providers.check"
+    public static let ollamaPull = "ollama.pull"
+    public static let ollamaCancel = "ollama.cancel"
     // brain -> client
     public static let liveState = "live.state"
     public static let liveTranscript = "live.transcript"
@@ -53,6 +69,15 @@ public enum EventType {
     public static let clockReport = "clock.report"
     public static let modelCall = "model.call"
     public static let error = "error"
+    public static let providersState = "providers.state"
+    public static let providersChecked = "providers.checked"
+    public static let providersNotice = "providers.notice"
+    public static let ollamaProgress = "ollama.progress"
+    public static let undoPrepare = "undo.prepare"
+    public static let undoRestore = "undo.restore"
+    public static let undoReport = "undo.report"
+    public static let undoRecover = "undo.recover"
+    public static let receiptShow = "receipt.show"
 }
 
 /// `{"type", "id", "session", "ts", "data"}`.
@@ -135,6 +160,16 @@ public struct SessionCreate: Codable, Equatable, Sendable {
     /// Windows PC would plan Windows shortcuts and check Windows key combos
     /// for this Mac (Cmd+Delete would not ask).
     public var platform: String?
+    /// "settings": a connection for the AI list only, with no screen, voice or task.
+    public var purpose: String?
+
+    /// The settings connection: it can receive nothing about the user, so it
+    /// may open before the first yes.
+    public static func settings() -> SessionCreate {
+        var c = SessionCreate(displays: [], mode: .dryRun, inputBackend: "none", capabilities: ["providers"])
+        c.purpose = "settings"
+        return c
+    }
 
     public init(client: String = OpenPA.clientName, displays: [DisplayInfo], mode: InputMode, inputBackend: String, targetApp: String? = nil,
                 capture: CaptureMode = .defaultMode, confirmations: Bool = true,
@@ -150,6 +185,232 @@ public struct SessionCreate: Codable, Equatable, Sendable {
         self.capabilities = capabilities
         self.platform = "macos"
     }
+}
+
+// MARK: - The AI list (protocol/README.md: AI providers)
+
+/// One provider's settings, or the order. Only fields that are set are sent.
+/// The brain treats a missing field as "leave it".
+public struct ProvidersSet: Codable, Equatable, Sendable {
+    public var id: String?
+    public var order: [String]?
+    public var enabled: Bool?
+    public var model: String?
+    public var usd_per_day: Double?
+    public var usd_in: Double?
+    public var usd_out: Double?
+    public var base_url: String?
+    public var tier: String?
+    public var region_ok: Bool?
+    public var vision: Bool?
+
+    public init(id: String? = nil, order: [String]? = nil, enabled: Bool? = nil, model: String? = nil, usdPerDay: Double? = nil,
+                usdIn: Double? = nil, usdOut: Double? = nil, baseURL: String? = nil, tier: String? = nil, regionOK: Bool? = nil) {
+        self.id = id
+        self.order = order
+        self.enabled = enabled
+        self.model = model
+        self.usd_per_day = usdPerDay
+        self.usd_in = usdIn
+        self.usd_out = usdOut
+        self.base_url = baseURL
+        self.tier = tier
+        self.region_ok = regionOK
+    }
+}
+
+/// The user read `receiver` and said yes, or takes it back.
+public struct ProvidersConsent: Codable, Equatable, Sendable {
+    public var id: String
+    public var receiver: String?
+    public var accept: Bool
+    public init(id: String, receiver: String? = nil, accept: Bool) {
+        self.id = id
+        self.receiver = receiver
+        self.accept = accept
+    }
+}
+
+public struct ProvidersCheck: Codable, Equatable, Sendable {
+    public var id: String
+    public init(id: String) { self.id = id }
+}
+
+/// `agreed_gb`: the size the user saw before saying yes.
+public struct OllamaPull: Codable, Equatable, Sendable {
+    public var model: String
+    public var agreed_gb: Double
+    public init(model: String, agreedGB: Double) {
+        self.model = model
+        self.agreed_gb = agreedGB
+    }
+}
+
+/// One AI of the user's list, as the brain sees it.
+public struct AIRoute: Codable, Equatable, Sendable, Identifiable {
+    public var id: String
+    /// Who gets the screen, word for word what the user must read.
+    public var receiver: String
+    public var kind: String
+    public var enabled: Bool
+    public var ready: Bool
+    /// "ready", "off", or what is missing in plain words.
+    public var status: String
+    public var accepted: Bool
+    public var leaves_computer: Bool
+    public var model: String
+    public var vision: Bool
+    public var needs_key: Bool
+    public var has_key: Bool
+    public var requests_today: Int
+    public var requests_per_day: Int?
+    public var usd_today: Double
+    public var usd_per_day: Double?
+    public var usd_in: Double?
+    public var usd_out: Double?
+    public var price_from: String?
+    public var base_url: String?
+    public var tier: String?
+    public var region_ok: Bool
+    public var warning: String
+
+    public init(id: String, receiver: String, kind: String, enabled: Bool, ready: Bool, status: String,
+                accepted: Bool, leaves_computer: Bool, model: String, vision: Bool, needs_key: Bool, has_key: Bool,
+                requests_today: Int, requests_per_day: Int? = nil, usd_today: Double, usd_per_day: Double? = nil,
+                usd_in: Double? = nil, usd_out: Double? = nil, price_from: String? = nil, base_url: String? = nil,
+                tier: String? = nil, region_ok: Bool, warning: String) {
+        self.id = id
+        self.receiver = receiver
+        self.kind = kind
+        self.enabled = enabled
+        self.ready = ready
+        self.status = status
+        self.accepted = accepted
+        self.leaves_computer = leaves_computer
+        self.model = model
+        self.vision = vision
+        self.needs_key = needs_key
+        self.has_key = has_key
+        self.requests_today = requests_today
+        self.requests_per_day = requests_per_day
+        self.usd_today = usd_today
+        self.usd_per_day = usd_per_day
+        self.usd_in = usd_in
+        self.usd_out = usd_out
+        self.price_from = price_from
+        self.base_url = base_url
+        self.tier = tier
+        self.region_ok = region_ok
+        self.warning = warning
+    }
+}
+
+/// Hosted speech to text or Live, with its own yes.
+public struct AIVoice: Codable, Equatable, Sendable, Identifiable {
+    public var id: String
+    public var job: String
+    public var receiver: String
+    public var accepted: Bool
+    public var in_use: Bool
+    public var key_env: String?
+    public var requests_today: Int
+
+    public init(id: String, job: String, receiver: String, accepted: Bool, in_use: Bool, key_env: String? = nil,
+                requests_today: Int) {
+        self.id = id
+        self.job = job
+        self.receiver = receiver
+        self.accepted = accepted
+        self.in_use = in_use
+        self.key_env = key_env
+        self.requests_today = requests_today
+    }
+}
+
+public struct ProvidersState: Codable, Equatable, Sendable {
+    /// This brain asks the list (started with `routes:`).
+    public var active: Bool
+    public var routes: [AIRoute]
+    public var voice: [AIVoice]
+    public var usual_requests: Int
+    public var spending_unknown: Bool
+
+    public init(active: Bool, routes: [AIRoute], voice: [AIVoice], usual_requests: Int, spending_unknown: Bool) {
+        self.active = active
+        self.routes = routes
+        self.voice = voice
+        self.usual_requests = usual_requests
+        self.spending_unknown = spending_unknown
+    }
+}
+
+public struct OllamaModel: Codable, Equatable, Sendable {
+    public var name: String
+    public var size_gb: Double
+    public var vision: Bool
+    public var fits: Bool
+
+    public init(name: String, size_gb: Double, vision: Bool, fits: Bool) {
+        self.name = name
+        self.size_gb = size_gb
+        self.vision = vision
+        self.fits = fits
+    }
+}
+
+public struct OllamaSuggestion: Codable, Equatable, Sendable {
+    public var name: String
+    public var size_gb: Double
+    public var installed: Bool
+
+    public init(name: String, size_gb: Double, installed: Bool) {
+        self.name = name
+        self.size_gb = size_gb
+        self.installed = installed
+    }
+}
+
+public struct ProvidersChecked: Codable, Equatable, Sendable {
+    public var id: String
+    public var status: String
+    public var message: String
+    public var memory_gb: Double?
+    public var models: [OllamaModel]?
+    public var suggested: OllamaSuggestion?
+
+    public init(id: String, status: String, message: String, memory_gb: Double? = nil, models: [OllamaModel]? = nil,
+                suggested: OllamaSuggestion? = nil) {
+        self.id = id
+        self.status = status
+        self.message = message
+        self.memory_gb = memory_gb
+        self.models = models
+        self.suggested = suggested
+    }
+}
+
+public struct ProvidersNotice: Codable, Equatable, Sendable {
+    public var code: String
+    public var message: String
+
+    public init(code: String, message: String) {
+        self.code = code
+        self.message = message
+    }
+}
+
+public struct OllamaProgress: Codable, Equatable, Sendable {
+    public var model: String
+    public var state: String
+    public var doing: String
+    public var share: Double?
+    public init(model: String, state: String, doing: String, share: Double? = nil) {
+        self.model = model
+        self.state = state
+        self.doing = doing
+        self.share = share
+    }
+    public var running: Bool { state == "downloading" }
 }
 
 // MARK: - Live mode (README: Live mode)
@@ -361,8 +622,11 @@ public struct CommandResult: Codable, Equatable, Sendable {
     public var at: Double
     public var error: String?
     public var observed: JSONValue?
+    /// For a command that came with a `journal_id`: the new value and whether it happened.
+    public var undo: UndoOutcome?
 
-    public init(cmdID: String, ok: Bool, at: Double, error: String? = nil, observed: JSONValue? = nil) {
+    public init(cmdID: String, ok: Bool, at: Double, error: String? = nil, observed: JSONValue? = nil, undo: UndoOutcome? = nil) {
+        self.undo = undo
         self.cmd_id = cmdID
         self.ok = ok
         self.at = at
@@ -458,9 +722,13 @@ public struct DrawEvent: Codable, Equatable, Sendable {
 public struct ConfirmReply: Codable, Equatable, Sendable {
     public var confirm_id: String
     public var approved: Bool
-    public init(confirmID: String, approved: Bool) {
+    /// How the user answered: click, key or voice. Absent when nobody did
+    /// (a time-out, a stop, a client without UI).
+    public var by: String?
+    public init(confirmID: String, approved: Bool, by: String? = nil) {
         self.confirm_id = confirmID
         self.approved = approved
+        self.by = by
     }
 }
 
@@ -572,6 +840,8 @@ public struct SessionCreated: Codable, Equatable, Sendable {
     public var drive_ask: Bool? = nil
     /// The brain follows observed.retargeted (capability target.switch).
     public var target_switch: Bool? = nil
+    /// The brain keeps a journal and sends the undo and receipt messages.
+    public var undo: Bool? = nil
 }
 
 public enum AgentLabel: String, Codable, CaseIterable, Sendable {
@@ -639,6 +909,8 @@ public struct WireCommand: Codable, Equatable, Sendable {
     /// Background `open` of an app or folder only: bring it forward. The
     /// brain sets it on the one line of an open-only task (docs/PROTOCOL.md).
     public var activate: Bool?
+    /// The journal row this action belongs to: the `id` of its `undo.prepare`.
+    public var journal_id: String? = nil
     public init(cmdID: String, line: String, frameSeq: UInt32? = nil, mode: String? = nil, element: ElementRef? = nil,
                 axOnly: Bool? = nil, confirmed: Bool? = nil, activate: Bool? = nil) {
         self.cmd_id = cmdID
@@ -682,6 +954,18 @@ public struct ConfirmRequest: Codable, Equatable, Sendable {
     public var cmd_id: String?
     public var summary: String
     public var countdown_s: Double
+    /// The action's class (docs/architecture.md): no_effect, undoable,
+    /// not_undoable or unknown. Absent from older brains.
+    public var action_class: String?
+    /// The exact action, what it acts on, and what it sends or types.
+    public var action: String?
+    public var target: String?
+    public var content: String?
+    /// A spoken yes counts only when the brain said the class, and only for
+    /// an action that is not "can't be undone": a voice can come from a video.
+    public var acceptsVoice: Bool { action_class.map { ["undoable", "unknown", "no_effect"].contains($0) } ?? false }
+    /// The brain says it can't be undone. A class this version doesn't know counts too.
+    public var cantBeUndone: Bool { action_class.map { !["undoable", "unknown", "no_effect"].contains($0) } ?? false }
     public init(confirmID: String, cmdID: String?, summary: String, countdown: Double) {
         self.confirm_id = confirmID
         self.cmd_id = cmdID
@@ -859,6 +1143,238 @@ public struct ErrorEvent: Codable, Equatable, Sendable {
     }
 }
 
+// MARK: - Undo (docs/architecture.md, "New messages")
+
+/// Before a changing action: read the old value. Changes nothing.
+public struct UndoPrepare: Codable, Equatable, Sendable {
+    public var id: String
+    /// The same object as in the action message.
+    public var cmd: WireCommand
+    public init(id: String, cmd: WireCommand) { self.id = id; self.cmd = cmd }
+}
+
+/// Which control (or app) a change was made to. Restoring needs every part to match.
+public struct UndoTarget: Codable, Equatable, Sendable {
+    public var app: String
+    public var bundle: String
+    public var pid: Int?
+    /// Process start time, seconds since 1970.
+    public var started: Double?
+    public var window: String
+    public var role: String
+    public var label: String
+    public var identifier: String
+    /// Position in the control tree: child numbers from the window down, "0.2.1".
+    public var path: String
+
+    public init(app: String, bundle: String, pid: Int?, started: Double?, window: String = "", role: String, label: String = "",
+                identifier: String = "", path: String = "") {
+        self.app = app
+        self.bundle = bundle
+        self.pid = pid
+        self.started = started
+        self.window = window
+        self.role = role
+        self.label = label
+        self.identifier = identifier
+        self.path = path
+    }
+}
+
+/// What the app read about the target. Feeds the brain's fixed classes.
+public struct UndoFacts: Codable, Equatable, Sendable {
+    public var role: String
+    public var label: String
+    public var password: Bool
+    public var rich: Bool
+    public var search: Bool
+    public var editor: Bool
+    /// For `open`: the app was running already. Null when unknown.
+    public var was_running: Bool?
+
+    public init(role: String, label: String = "", password: Bool = false, rich: Bool = false, search: Bool = false, editor: Bool = false,
+                wasRunning: Bool? = nil) {
+        self.role = role
+        self.label = label
+        self.password = password
+        self.rich = rich
+        self.search = search
+        self.editor = editor
+        was_running = wasRunning
+    }
+}
+
+public struct UndoPrepared: Codable, Equatable, Sendable {
+    public var id: String
+    public var restorable: Bool
+    /// Why not, one word; null when it is.
+    public var reason: String?
+    public var before: JSONValue?
+    public var target: UndoTarget?
+    public var facts: UndoFacts?
+
+    public init(id: String, restorable: Bool, reason: String? = nil, before: JSONValue? = nil, target: UndoTarget? = nil,
+                facts: UndoFacts? = nil) {
+        self.id = id
+        self.restorable = restorable
+        self.reason = reason
+        self.before = before
+        self.target = target
+        self.facts = facts
+    }
+}
+
+/// `undo` in a command result.
+public struct UndoOutcome: Codable, Equatable, Sendable {
+    public var id: String
+    public var after: JSONValue?
+    /// done, failed (nothing changed) or unknown.
+    public var outcome: String
+    /// For an app the line opened: its target again, now with the process
+    /// number and start time, so undo knows this copy after a restart.
+    public var target: UndoTarget?
+
+    public init(id: String, after: JSONValue? = nil, outcome: String, target: UndoTarget? = nil) {
+        self.id = id
+        self.after = after
+        self.outcome = outcome
+        self.target = target
+    }
+}
+
+public struct UndoRestore: Codable, Equatable, Sendable {
+    public var id: String
+    public var target: UndoTarget
+    /// text, toggle, choice or app
+    public var kind: String
+    public var expect: JSONValue?
+    public var value: JSONValue?
+
+    public init(id: String, target: UndoTarget, kind: String, expect: JSONValue, value: JSONValue) {
+        self.id = id
+        self.target = target
+        self.kind = kind
+        self.expect = expect
+        self.value = value
+    }
+}
+
+public struct UndoRestored: Codable, Equatable, Sendable {
+    public var id: String
+    /// undone, conflict, gone or failed
+    public var outcome: String
+    public var now: JSONValue?
+
+    public init(id: String, outcome: String, now: JSONValue? = nil) { self.id = id; self.outcome = outcome; self.now = now }
+}
+
+public struct UndoRequest: Codable, Equatable, Sendable {
+    /// last or task
+    public var scope: String
+    public var task: String?
+
+    public init(scope: String, task: String? = nil) { self.scope = scope; self.task = task }
+}
+
+public struct UndoReportRow: Codable, Equatable, Sendable {
+    public var action: String
+    public var kind: String
+    /// undone, conflict, not_possible or unknown
+    public var outcome: String
+    public var reason: String?
+    /// What Open PA left there, and what is there now.
+    public var ours: JSONValue?
+    public var now: JSONValue?
+
+    public init(action: String, kind: String, outcome: String, reason: String? = nil, ours: JSONValue? = nil, now: JSONValue? = nil) {
+        self.action = action
+        self.kind = kind
+        self.outcome = outcome
+        self.reason = reason
+        self.ours = ours
+        self.now = now
+    }
+}
+
+public struct UndoReport: Codable, Equatable, Sendable {
+    public var task: String
+    public var undone: Int
+    public var stopped: Bool
+    public var rows: [UndoReportRow]
+
+    public init(task: String, undone: Int, stopped: Bool, rows: [UndoReportRow]) {
+        self.task = task
+        self.undone = undone
+        self.stopped = stopped
+        self.rows = rows
+    }
+}
+
+public struct ReceiptLine: Codable, Equatable, Sendable {
+    public var text: String
+    /// done, undone, not done or unclear
+    public var state: String
+    public var can_undo: Bool
+    public var approved: Bool
+
+    public init(text: String, state: String, canUndo: Bool, approved: Bool = false) {
+        self.text = text
+        self.state = state
+        can_undo = canUndo
+        self.approved = approved
+    }
+}
+
+/// How many of each kind of thing left the computer.
+public typealias SentCounts = [String: Int]
+
+public struct Receipt: Codable, Equatable, Sendable {
+    public var task: String
+    public var request: String
+    public var outcome: String
+    public var provider: String
+    /// The AI ran on this computer, or none was used.
+    public var local: Bool
+    /// What left the computer, by kind. Null: not counted (the task was cut off).
+    public var sent: SentCounts?
+    public var started: Double
+    public var lines: [ReceiptLine]
+    public var can_undo: Int
+
+    public init(task: String, request: String, outcome: String, provider: String, local: Bool, sent: [String: Int]?, started: Double,
+                lines: [ReceiptLine]) {
+        self.task = task
+        self.request = request
+        self.outcome = outcome
+        self.provider = provider
+        self.local = local
+        self.sent = sent
+        self.started = started
+        self.lines = lines
+        can_undo = lines.filter(\.can_undo).count
+    }
+}
+
+public struct ReceiptShow: Codable, Equatable, Sendable {
+    public var receipt: Receipt
+
+    public init(_ receipt: Receipt) { self.receipt = receipt }
+}
+
+/// `receipt.get` and `undo.keep`.
+public struct UndoTaskRef: Codable, Equatable, Sendable {
+    public var task: String
+
+    public init(_ task: String) { self.task = task }
+}
+
+/// Tasks cut off by a crash or a quit, as they really stand.
+public struct UndoRecover: Codable, Equatable, Sendable {
+    public var tasks: [Receipt]
+
+    public init(_ tasks: [Receipt]) { self.tasks = tasks }
+}
+
 public enum OpenPA {
     public static let version = "0.3.1"
     public static let clientName = "OpenPA.app/0.3"
@@ -870,7 +1386,8 @@ public enum OpenPA {
     /// speaks with this Mac's voices only (`SystemSpeech`). Live answers in text.
     public static let liveVoiceOutput = false
     /// `focus.bundle`: every `ax_focus` names the app it was read in.
-    public static let capabilities = ["ax.query", "ax.elements", "live", "focus.bundle"] + (liveVoiceOutput ? ["voice.out"] : [])
+    /// `undo`: the old value is read before a change and can be put back.
+    public static let capabilities = ["ax.query", "ax.elements", "live", "focus.bundle", "undo", "providers"] + (liveVoiceOutput ? ["voice.out"] : [])
     /// Instant commands that need no model or key (src/openpa/instant.py).
     public static let instantExamples = ["scroll down", "next tab", "zoom in", "open Safari", "again"]
 }

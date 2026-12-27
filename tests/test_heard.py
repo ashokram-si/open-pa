@@ -370,3 +370,10 @@ def test_a_correction_never_stops_a_task_it_did_not_start():
 def test_bad_speech_fields_are_refused(bad):
     with pytest.raises(ValueError):
         play([{"text": "x", **bad}])
+
+
+def test_and_do_that_is_an_undo_only_from_an_app_that_never_says_what_else_was_heard():
+    assert control("And do that.", also=None, just_done=True) == Control("undo that", True)
+    assert control("And do that.", also=None) == Control("undo that", False)
+    assert control("And do that.", also=(), just_done=True) == Control("undo that", False)
+    assert control("I'll do that.", also=None, just_done=True) == Control("undo that", False)

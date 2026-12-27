@@ -2,8 +2,9 @@ import Foundation
 
 /// The first-run flow as a pure state machine, so its gates are tested.
 ///
-/// Three steps on screen (Agent, Permissions, Voice), then an optional
-/// practice run. The Agent tab has two pages: pick the agent, then what is
+/// First our own demo, before any choice: Open PA tidies a sample folder and
+/// undoes it, with no AI, key or permission. Then three steps (Agent,
+/// Permissions, Voice) and an optional practice run. The Agent tab has two pages: pick the agent, then what is
 /// sent and to whom, because who receives data depends on the agent.
 ///
 /// Two pages are gates that Skip never passes:
@@ -17,13 +18,14 @@ import Foundation
 /// The only thing that may send a frame (the dry run on your own screen on
 /// the practice page) comes after both, and needs the consent at that moment.
 public enum OnboardingStep: Int, CaseIterable, Sendable, Comparable {
-    case agent, share, permissions, voice, practice
+    case demo, agent, share, permissions, voice, practice
 
     public static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
 
     /// The short name of the page.
     public var name: String {
         switch self {
+        case .demo: return "See it work"
         case .agent: return "Agent"
         case .share: return "What is sent"
         case .permissions: return "Permissions"
@@ -32,19 +34,20 @@ public enum OnboardingStep: Int, CaseIterable, Sendable, Comparable {
         }
     }
 
-    /// The tab this page belongs to; the practice page has none.
+    /// The tab this page belongs to; the demo and the practice page have none.
     public var tab: OnboardingTab? {
         switch self {
         case .agent, .share: return .agent
         case .permissions: return .permissions
         case .voice: return .voice
-        case .practice: return nil
+        case .demo, .practice: return nil
         }
     }
 
     /// Saved between launches (`OnboardingFlow.resume`). Stable words, not raw values.
     public var key: String {
         switch self {
+        case .demo: return "demo"
         case .agent: return "agent"
         case .share: return "share"
         case .permissions: return "permissions"
@@ -96,25 +99,26 @@ public struct OnboardingFlow: Equatable, Sendable {
     public private(set) var seen: Set<OnboardingStep>
     public private(set) var finished = false
 
-    public init(step: OnboardingStep = .agent) {
+    public init(step: OnboardingStep = .demo) {
         self.step = step
         seen = [step]
     }
 
     public static let tabCount = OnboardingTab.allCases.count
 
-    /// "Step 2 of 3", or "Practice" after the three steps.
+    /// "Step 2 of 3"; the demo comes before the three steps and Practice after.
     public var position: String {
+        if step == .demo { return "First look" }
         guard let tab = step.tab else { return "Practice, optional" }
         return "Step \(tab.number) of \(Self.tabCount)"
     }
 
-    public var canGoBack: Bool { step != .agent && !finished }
+    public var canGoBack: Bool { step != .demo && !finished }
 
-    /// Skip is offered on the agent page (it lands on the disclosure) and on
-    /// Voice (it lands on the practice page). Never on a gate, and not on the
+    /// Skip is offered on the demo (it lands on the agent page), on the agent
+    /// page (it lands on the disclosure) and on Voice (it lands on the practice page). Never on a gate, and not on the
     /// practice page, whose Done already finishes.
-    public var canSkip: Bool { (step == .agent || step == .voice) && !finished }
+    public var canSkip: Bool { [.demo, .agent, .voice].contains(step) && !finished }
 
     /// May the user leave this page forward?
     public func canContinue(_ f: Facts) -> Bool {
@@ -126,21 +130,18 @@ public struct OnboardingFlow: Equatable, Sendable {
         }
     }
 
-    /// The first look on the agent page: an instant command ("scroll down")
-    /// in a dry run, before the disclosure and before any permission, so a new
+    /// The first look: Open PA tidies a sample folder of its own and undoes
+    /// it, before the disclosure and before any permission, so a new
     /// user sees Open PA work first. It is the one session allowed before the
     /// consent because nothing can leave the Mac: the app starts its own brain
-    /// on this Mac with the Demo model and no keys, the session captures
-    /// nothing (blank frames, no microphone, no input tap) and the instant
-    /// command runs before any model call. So it is offered only when the app
+    /// on this Mac with no keys, the session captures
+    /// nothing (blank frames, no microphone, no input tap) and the demo uses
+    /// no AI and no network. So it is offered only when the app
     /// can start that brain itself (auto-start on, a local brain address) and
     /// no session is open; a brain it did not start is never used for it.
     public static func firstLookAllowed(autoStartBrain: Bool, brainURL: String, sessionOpen: Bool) -> Bool {
         autoStartBrain && BrainLaunch.localEndpoint(brainURL) != nil && !sessionOpen
     }
-
-    /// The model the first look's brain runs: scripted, no key, no network.
-    public static let firstLookProvider = "Demo"
 
     /// May anything be sent (a frame, audio, a request to the model)? Only
     /// after the share page was shown and with the consent covering everyone.
@@ -194,6 +195,7 @@ public struct OnboardingFlow: Equatable, Sendable {
     /// Where Skip goes: the next gate, else the practice page. Never past a gate.
     public func skipTarget(_ f: Facts) -> OnboardingStep? {
         guard canSkip else { return nil }
+        if step == .demo { return .agent }
         return OnboardingStep.allCases.first { $0 > step && $0.isGate } ?? .practice
     }
 
@@ -247,15 +249,17 @@ public enum OnboardingPermission: Int, CaseIterable, Sendable {
 }
 
 /// The permissions page: allowed ones fold into one line, the first missing
-/// one is open with its button, the rest wait below it.
+/// one is open with its reason and its button, the rest wait below it. "Not
+/// now" puts one behind the others.
 public enum PermissionFocus: Equatable, Sendable {
     case done, current, waiting
 
     /// One row per permission, in page order (Accessibility, Screen
     /// Recording, Microphone, Input Monitoring). A row in `optional` (not
-    /// needed now) is opened only once every needed one is allowed.
-    public static func rows(_ granted: [Bool], optional: Set<Int> = []) -> [PermissionFocus] {
-        let missing = granted.indices.filter { !granted[$0] }
+    /// needed now) is opened only once every needed one is allowed or in
+    /// `later`; a row in `later` (the user said Not now) stays folded.
+    public static func rows(_ granted: [Bool], optional: Set<Int> = [], later: Set<Int> = []) -> [PermissionFocus] {
+        let missing = granted.indices.filter { !granted[$0] && !later.contains($0) }
         let first = missing.first { !optional.contains($0) } ?? missing.first
         return granted.indices.map { i in granted[i] ? .done : (i == first ? .current : .waiting) }
     }

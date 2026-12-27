@@ -24,7 +24,7 @@ import OpenPACore
         let b = Box()
         m.clock = { b.t }
         m.injectedReason = { b.injected }
-        m.onConfirm = { id, ok in b.answers.append((id, ok)) }
+        m.onConfirm = { id, ok, _ in b.answers.append((id, ok)) }
         m.onLog = { b.log.append($0.text) }
         m.requestConfirm(id: "c1", summary: "Press Send", countdown: 10)
         return (m, b)
@@ -265,5 +265,114 @@ import OpenPACore
         for type in [NSEvent.EventType.keyUp, .leftMouseUp, .rightMouseDown, .otherMouseUp, .flagsChanged] {
             #expect(OverlayPanel.dropsInjected(type, key))
         }
+    }
+
+    // MARK: What the brain says about the action
+
+    func request(_ c: String?, action: String? = "press \"Send\"") -> ConfirmRequest {
+        var r = ConfirmRequest(confirmID: "k", cmdID: nil, summary: "Press Send", countdown: 10)
+        r.action_class = c
+        r.action = action
+        r.target = "Send in Mail"
+        r.content = "Hi Ana"
+        return r
+    }
+
+    func asking(_ c: String?) -> (BuddyModel, Box, () -> [String?]) {
+        let m = BuddyModel(), b = Box()
+        var by: [String?] = []
+        m.clock = { b.t }
+        m.injectedReason = { b.injected }
+        m.onConfirm = { id, ok, source in b.answers.append((id, ok)); by.append(source.wire) }
+        m.requestConfirm(id: "k", summary: "Press Send", countdown: 10, ask: BuddyModel.ConfirmAsk(request(c)))
+        return (m, b, { by })
+    }
+
+    @Test func aSpokenYesNeverApprovesWhatCantBeUndone() {
+        for c in ["not_undoable", "something_new"] {
+            let (m, b, _) = asking(c)
+            b.t = 105
+            #expect(m.hearConfirm("Yes!"))
+            #expect(m.confirm != nil && b.answers.isEmpty && m.confirm?.note != nil)
+            #expect(m.confirm?.isCard == true)
+            m.hearConfirm("no")
+            #expect(b.answers.count == 1 && b.answers[0] == ("k", false))
+        }
+        // An older brain says nothing about it: the pill, and no spoken yes.
+        let (m, b) = model()
+        b.t = 105
+        m.hearConfirm("yes")
+        #expect(b.answers.isEmpty && m.confirm?.isCard == false)
+    }
+
+    @Test func theAnswerSaysHowItWasGiven() {
+        for (source, wire) in [(BuddyModel.ConfirmSource.click, "click"), (.key, "key"), (.accessibility, "key")] {
+            let (m, b, by) = asking("not_undoable")
+            rest(m, b, at: 100)
+            b.t = 102
+            m.answerConfirm(true, source: source)
+            #expect(b.answers.count == 1 && b.answers[0].1 && by() == [wire])
+        }
+        let (m, b, by) = asking("undoable")
+        b.t = 102
+        m.hearConfirm("Yes, please.")
+        #expect(b.answers.count == 1 && b.answers[0].1 && by() == ["voice"])
+        // Nobody answered.
+        let (late, l, none) = asking("not_undoable")
+        l.t = 200
+        late.answerConfirm(false)
+        #expect(none() == [nil] && l.answers[0].1 == false)
+    }
+
+    @Test func onlyAPlainYesOrNoIsAnAnswer() {
+        #expect(BuddyModel.spokenAnswer("Yes.") == true && BuddyModel.spokenAnswer("OK, ") == true)
+        #expect(BuddyModel.spokenAnswer("Don’t do it") == false && BuddyModel.spokenAnswer("no, thanks") == false)
+        for s in ["", "yes and then open Mail", "no way that worked", "yesterday", "say yes"] { #expect(BuddyModel.spokenAnswer(s) == nil, "\(s)") }
+    }
+
+    @Test func theCardNamesActionTargetAndText() throws {
+        let a = try #require(BuddyModel.ConfirmAsk(request("not_undoable")))
+        #expect(a.action == "press \"Send\"" && a.target == "Send in Mail" && a.content == "Hi Ana" && a.cantBeUndone && !a.acceptsVoice)
+        let said = ConfirmCard.spoken(a, seconds: 10)
+        for part in ["can't be undone", "press \"Send\"", "Send in Mail", "Hi Ana", "means no"] { #expect(said.contains(part)) }
+        #expect(BuddyModel.ConfirmAsk(request("not_undoable", action: nil))?.action == "Press Send")
+        #expect(ConfirmCard.scrolls(String(repeating: "a\n", count: 8)) && !ConfirmCard.scrolls("Hi"))
+    }
+
+    @Test func aTallCardStaysOnScreen() {
+        let v = CGRect(x: 0, y: 25, width: 1440, height: 800), size = CGSize(width: 360, height: 300)
+        for body in [CGPoint(x: 700, y: 300), CGPoint(x: 5, y: 820), CGPoint(x: 1439, y: 30), CGPoint(x: 700, y: 430)] {
+            let c = PillPlacement.center(body: body, size: size, visible: v)
+            #expect(v.contains(CGRect(x: c.x - 180, y: c.y - 150, width: 360, height: 300)))
+        }
+        // It hangs below the buddy, where the pill would start.
+        let pill = PillPlacement.center(body: CGPoint(x: 700, y: 300), size: PillPlacement.defaultSize, visible: v)
+        #expect(PillPlacement.center(body: CGPoint(x: 700, y: 300), size: size, visible: v).y - 150 == pill.y - 17)
+    }
+
+    @MainActor @Test func speakingInLiveLeavesTheQuestionOpen() throws {
+        var cfg = SessionConfig()
+        cfg.captureEnabled = false
+        cfg.inputTap = false
+        let overlay = OverlayController()
+        let s = ClientSession(config: cfg, overlay: overlay)
+        var sent: [Envelope] = []
+        s.connection.sentTap = { sent.append($0) }
+        var t = 100.0
+        overlay.model.clock = { t }
+        overlay.model.injectedReason = { nil }
+        overlay.model.onConfirm = { [weak s] id, ok, source in
+            s?.send(EventType.confirmReply, ConfirmReply(confirmID: id, approved: ok, by: source.wire))
+        }
+        func event(_ type: String, _ data: JSONValue) { s.handle(Envelope(type: type, ts: 0, data: data)) }
+        event(EventType.confirmRequest, ["confirm_id": "k", "summary": "Type Hi", "countdown_s": 10, "action_class": "undoable", "action": "type \"Hi\""])
+        event(EventType.liveActivity, ["who": "user", "active": true])
+        #expect(overlay.model.confirm != nil && sent.isEmpty)
+        t = 102
+        event(EventType.liveTranscript, ["role": "user", "text": "ye", "final": false])
+        event(EventType.liveTranscript, ["role": "agent", "text": "yes", "final": true])
+        #expect(sent.isEmpty)
+        event(EventType.liveTranscript, ["role": "user", "text": "Yes", "final": true])
+        #expect(try #require(sent.last).payload(ConfirmReply.self) == ConfirmReply(confirmID: "k", approved: true, by: "voice"))
     }
 }

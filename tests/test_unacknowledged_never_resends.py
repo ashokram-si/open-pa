@@ -143,7 +143,7 @@ def test_a_confirmation_ended_by_a_disconnect_is_a_no():
         s.emit = AsyncMock()
         s.label = AsyncMock()
         s.cmd_id = "c_000000000001"
-        gate = SimpleNamespace(s=s, held=set())
+        gate = SimpleNamespace(s=s, held=set(), undo=None)
         cmd = parse_line("click 10 10", width=64, height=40)
         asked = asyncio.create_task(WireGate.ask(gate, cmd, Verdict("confirm", "target is button")))
         await asyncio.sleep(0.05)

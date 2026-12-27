@@ -28,6 +28,7 @@ from websockets.exceptions import ConnectionClosed, InvalidMessage, InvalidUpgra
 from ..config import ConfigError, _is_loopback, host_kind
 from ..private_dir import ensure_private_dir
 from ..redact import redact, redact_value
+from ..undo.service import UndoService
 from . import session as session_mod
 from .session import Session
 
@@ -98,6 +99,7 @@ class Hub:
         # starting block is per process, so a task id from before a brain
         # restart cannot name a task of the new process either (public #1159).
         self.task_ids = functools.partial(next, itertools.count(_task_id_start()))
+        self.undo = UndoService(getattr(cfg, "data_dir", None))  # opens at the first app with undo
         self._nonces = set()  # owner nonces already used: a proof is good once
         self._control_tasks: set[asyncio.Task] = set()  # control requests in flight
 
@@ -127,7 +129,7 @@ class Hub:
             await ws.close(1008, "expected /v1/session")
             return
         # The task path loads once session.created is out (Session.create).
-        s = Session(self.cfg, ws, task_ids=self.task_ids, defer_task_path=True)
+        s = Session(self.cfg, ws, task_ids=self.task_ids, defer_task_path=True, undo=self.undo)
         try:
             try:
                 async with asyncio.timeout(10):
@@ -144,6 +146,12 @@ class Hub:
                     # The app's brain: another local process or user gets no
                     # session, so no planning on the user's keys and no notes.
                     await ws.close(1008, "this brain serves only the app that started it")
+                    return
+                if first["data"].get("purpose") == "settings":
+                    if proof is None:
+                        await ws.close(1008, "only the app that started this brain can open its settings")
+                        return
+                    await self.settings(ws, proof)
                     return
                 s.owner = proof is not None
                 s.owner_proof = proof
@@ -189,6 +197,17 @@ class Hub:
         finally:
             self.sessions.discard(s)
             await s.close()
+
+    async def settings(self, ws, proof: str) -> None:
+        """The settings screen's own connection. Not in `sessions`: it runs no
+        task, so it is not an app that the control channel could drive."""
+        from .settings_session import SettingsSession
+
+        link = SettingsSession(self.cfg, ws, proof)
+        try:
+            await link.run()
+        finally:
+            await link.close()
 
     async def control(self, reader, writer, *, token=None):
         # Tracked so a brain shutdown can cancel it (cancel_control).

@@ -11,8 +11,7 @@ private final class MemoryDefaults: UserDefaults {
     override func string(forKey key: String) -> String? { values[key] as? String }
 }
 
-/// Regression: `--shot onboarding-try` set the Demo model in the user's own
-/// settings, so the real install kept planning without ever acting.
+/// Regression: a shot set sample choices in the user's own settings.
 @Test func shotsNeverWriteTheUsersSettings() {
     let before = (AppState.store, HistoryStore.enabled)
     defer { (AppState.store, HistoryStore.enabled) = before }
@@ -26,8 +25,8 @@ private final class MemoryDefaults: UserDefaults {
     #expect(AppState.store !== UserDefaults.standard)
     #expect(HistoryStore.enabled == false)
 
-    // What a shot sets (provider Demo) lands in that store only.
-    AppState.store.set("Demo", forKey: marker)
-    #expect(AppState.store.string(forKey: marker) == "Demo")
+    // What a shot sets lands in that store only.
+    AppState.store.set("sample", forKey: marker)
+    #expect(AppState.store.string(forKey: marker) == "sample")
     #expect(UserDefaults.standard.object(forKey: marker) == nil)
 }

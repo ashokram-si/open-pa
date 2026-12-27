@@ -7,7 +7,7 @@ import time
 import pytest
 
 from openpa.undo import FileActions, Journal, Refused, UndoEngine, tidy
-from openpa.undo.demo import SAMPLES, demo, snapshot
+from openpa.undo.demo import SAMPLES, demo, moved_words, snapshot, undone_words
 
 
 @pytest.fixture
@@ -118,8 +118,18 @@ def test_the_demo_runs_offline_and_leaves_nothing(box, tmp_path, monkeypatch):
 
     steps = dict(asyncio.run(go()))
     assert list(steps) == ["made", "plan", "moved", "receipt", "undone"]
-    assert steps["moved"] == len(SAMPLES) and steps["undone"]["exact"]
-    assert "Nothing left it" in steps["receipt"].as_text()
+    # The two sentences, the receipt and the undo count the same things.
+    moved, receipt, undone = steps["moved"], steps["receipt"], steps["undone"]
+    assert moved["files"] == len(SAMPLES) and undone["exact"]
+    assert (
+        moved["changes"]
+        == moved["files"] + moved["folders"]
+        == len(receipt.lines)
+        == receipt.can_undo
+        == undone["undone"]
+    )
+    assert f"{undone['undone']} changes" in moved_words(moved) and f"{undone['undone']} changes" in undone_words(undone)
+    assert "No AI used. Nothing was sent to an AI service." in receipt.as_text()
     assert not steps["made"].exists() and not list(tmp_path.glob("Open PA demo*"))
 
 
@@ -169,3 +179,14 @@ def test_random_work_undoes_or_says_why(box):
                 assert all(r.reason for r in report.rows if r.outcome != "undone")
     assert clean > 500 and conflicts > 50
     log.verify()
+
+
+def test_skipped_files_are_never_called_tidy(tmp_path):
+    folder = tmp_path / "Inbox"
+    folder.mkdir()
+    assert tidy.plan(folder).as_text() == "Inbox is already tidy."
+    for n in ("a.pdf", "b.jpg"):
+        (folder / n).write_text("x")  # changed just now: maybe still being written
+    todo = tidy.plan(folder)
+    assert not todo.moves
+    assert todo.as_text() == "Nothing to move in Inbox right now. Left alone: 2 still in use."
