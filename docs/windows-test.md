@@ -86,3 +86,17 @@ If 4, 7, 9 or 10 is wrong, stop here: that must be fixed first.
 | 37 | Settings, General, Nederlands | All text is Dutch, except the brain's own sentences in the demo |
 | 38 | Start Open PA while it runs. Turn on Launch at login, sign out and in | One tray icon each time |
 | 39 | Uninstall it | The app and its Python are gone. Your keys stay in Credential Manager until you remove them there |
+
+## Part 6: files and strangers (15 minutes)
+
+The tests check these with stand-ins for Windows. Only a real PC proves them.
+
+| # | Do this | Expected |
+| --- | --- | --- |
+| 40 | Quit Open PA. Start a brain yourself: in the install folder run `brain\python\python.exe -I -B -m openpa.cli serve`. Start Open PA | It doesn't use that brain: it says another program has its place, or starts its own |
+| 41 | Turn off **Start the brain automatically**, start Open PA again with the brain of step 40, and give a task | Before anything is sent it asks, with the address and that Open PA did not start this brain. Enter in another window doesn't answer it. After a restart of Open PA it asks again. Turn the setting back on |
+| 42 | Set the display to 200 % on a small screen. Do step 7 with a message of 40 lines | The title and both buttons of the card are on the screen, and the rest scrolls |
+| 43 | Ask: `copy "//127.0.0.1/c$/Windows/win.ini" to my Documents` | Refused: "on another computer". In Resource Monitor, Network, no connection on port 445 appears |
+| 44 | Make a long name, `A very long report name.txt`, in Documents. Ask to move it to the Recycle Bin, then undo | It comes back to the same place with the same name |
+| 45 | Ask the same for a file on a USB stick | Refused: that drive has no Recycle Bin. The file is still there and Windows asks nothing |
+| 46 | Download any `.exe` or Word file. Ask to copy it, then look at Properties of the copy | The copy still says it came from another computer (**Unblock**), as the original does |
