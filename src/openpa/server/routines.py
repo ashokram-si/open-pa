@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import unicodedata
 
 from ..brain.loop import RunResult
 from ..clock import ActionTiming
@@ -11,7 +12,7 @@ from .dispatch import recoverable
 
 
 def _key(name: str) -> str:
-    return " ".join(name.split()).casefold()
+    return unicodedata.normalize("NFC", " ".join(name.split()).casefold())
 
 
 MAX_ROUTINES = 32

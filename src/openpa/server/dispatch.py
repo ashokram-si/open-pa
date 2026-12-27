@@ -103,7 +103,7 @@ READS_ITS_FRAME = frozenset({"inspect"})
 def stale(cmd, frame, latest, now):
     if cmd.verb in ELEMENT_REF_VERBS:
         return False  # the client re-reads the element itself before acting
-    if cmd.verb in READS_ITS_FRAME:
+    if cmd.verb in READS_ITS_FRAME or cmd.verb == "copy":
         return False  # posts no input; its zoom comes from the turn's own frame (public #938)
     point = target(cmd, frame)
     if not point or latest is frame:
@@ -503,8 +503,10 @@ class WireSink(Executor):
         observed = reply.get("observed")
         if isinstance(observed, dict) and isinstance(observed.get("via"), str):
             result.via = observed["via"][:32]
-        if cmd.verb == "open" and isinstance(observed, dict) and observed.get("open") in OPEN_KINDS:
-            result.opened_kind = observed["open"]
+        if cmd.verb == "open" and isinstance(observed, dict):
+            kind = observed.get("open")
+            if isinstance(kind, str) and kind in OPEN_KINDS:  # a list or dict is not hashable
+                result.opened_kind = kind
         if cmd.verb == "open":
             s.opened_kind = result.opened_kind  # the instant open's front check reads it
         switches = (  # only an open can move the target, and only on the client's say-so
@@ -1486,7 +1488,7 @@ class SessionBrain(Brain):
         self._done_summary = None
         self._refused_turn = True
         self.interrupt("command rejected")
-        if self._recoveries < MAX_RECOVERIES:
+        if self._count_refusal() < MAX_RECOVERIES:
             self._recoveries += 1
             self.feedback.append(why)
         else:

@@ -25,6 +25,7 @@ from contextlib import asynccontextmanager
 from test_server import send, until
 from ws_test_server import APP_OWNER_TOKEN, owner_fields, socket_dir, ws_connection
 
+from openpa import __version__
 from openpa.config import Config
 from openpa.server import Hub
 from openpa.tasks import TaskStore
@@ -60,7 +61,7 @@ async def app_session(hub, tmp, name):
     before = set(hub.sessions)
     async with ws_connection(hub.websocket, f"{tmp}/{name}") as ws:
         await send(ws, "session.create", mode="dry-run", modes=["dry-run"], **owner_fields())
-        await until(ws, "session.created", brain="openpa/0.2")
+        await until(ws, "session.created", brain=f"openpa/{__version__}")
         (s,) = set(hub.sessions) - before
         yield ws, s
     for _ in range(100):  # the brain drops the session when the socket closes
