@@ -215,6 +215,13 @@ public enum BrainLaunch {
          "$1[redacted]", true),
         (#"\bsk-[A-Za-z0-9_\-]{8,}"#, "[redacted]", false),
         (#"\bgsk_[A-Za-z0-9]{16,}"#, "[redacted]", false),
+        (#"\b(?:hf|gh[pousr]|github_pat)_[A-Za-z0-9_]{30,}"#, "[redacted]", false),
+        (#"\bAQ\.[A-Za-z0-9_\-]{30,}"#, "[redacted]", false),
+        (#"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"#, "[redacted]", false),
+        (#"(?s)-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----.*?(?:-----END [A-Z ]{0,40}PRIVATE KEY-----|\z)"#,
+         "[redacted]", false),
+        (#"\b((?:set-)?cookie["']?\s*:\s*["']?)[^\s=;"']+=[^\r\n"']+"#, "$1[redacted]", true),
+        (#"((?:password|passwd|pwd)["']?\s*=\s*["']?)[^\s"'&;,]{4,}"#, "$1[redacted]", true),
         (#"\bxai-[A-Za-z0-9]{16,}"#, "[redacted]", false),
         (#"\bxox[abposr]-[A-Za-z0-9\-]{8,}"#, "[redacted]", false),
         (#"\bvck_[A-Za-z0-9_\-]{16,}"#, "[redacted]", false),
@@ -509,8 +516,8 @@ public enum BrainLaunch {
     public struct Voice: Equatable, Sendable {
         public var local: Bool
         public var language: String
-        /// A speech model the brain runs on this Mac (LocalSpeechModel id),
-        /// "" = none. When set it is the speech-to-text, whatever `local` says.
+        /// `SpeechChoice`: a speech model the brain runs on this Mac, a company,
+        /// or "" = this app does it. A picked one wins over `local`.
         public var model: String
         public init(local: Bool = false, language: String = "", model: String = "") {
             self.local = local
@@ -536,6 +543,12 @@ public enum BrainLaunch {
                 out += ["--stt", m.id]  // a speech model the brain runs itself
             } else if local {
                 out += ["--stt", Self.localSTT]
+            } else if let h = HostedSpeech.named(model) {
+                out += ["--stt", h.id]
+            } else {
+                // The app's own default: a speech-to-text the user's config
+                // file names wins over it.
+                out += ["--app-stt", "system"]
             }
             if Self.languages.contains(where: { $0.code == language && !$0.code.isEmpty }) {
                 out += ["--stt-language", language]

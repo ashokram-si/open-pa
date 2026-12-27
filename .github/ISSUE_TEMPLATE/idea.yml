@@ -1,6 +1,6 @@
 name: Idea or story
 description: Something an assistant should do, or something one did that you wanted to undo
-labels: [idea]
+labels: [enhancement]
 body:
   - type: markdown
     attributes:

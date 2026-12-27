@@ -55,6 +55,7 @@ from ..decide.base import Decider
 from ..instant import is_browser
 from ..open_links import SCHEME
 from ..providers.base import (
+    RouteUnavailable,
     BLIP_WAIT_S,
     Message,
     Provider,
@@ -794,7 +795,7 @@ def same_app(opened: str, front: str) -> bool:
 
 @dataclass
 class RunResult:
-    status: str  # done | asked | unverified | max_turns | timeout | stopped | stuck | error
+    status: str  # done | asked | unverified | max_turns | timeout | stopped | stuck | paused | error
     summary: str = ""
     turns: int = 0
     commands: int = 0
@@ -808,6 +809,8 @@ class RunResult:
     # status "stuck": why the repeat guard stopped, in plain words for the
     # user (no typed text), when it has more to say than "the same actions".
     stuck_reason: str = ""
+    # status "paused": the lines that ran, for the turn that continues the task.
+    progress: list[str] = field(default_factory=list)
 
 
 class Printer:
@@ -3262,6 +3265,21 @@ class Brain:
             or (self.frame_ready and frame is not None and not self.frame_ready(frame))
         )
 
+    def _begin_route(self, elements: bool) -> None:
+        """A provider that chooses per turn (routed.py, openrouter_free.py)
+        does it now: its coordinates and pictures decide how the turn is
+        written. It may refuse the turn by raising."""
+        if (begin := getattr(self.provider, "begin_turn", None)) is not None:
+            begin(acted=bool(self.acted), elements=elements)
+            self.space = coordinate_space(self.provider, self.cfg.coordinate_space)
+
+    def _replan(self, exc: Exception, retried: bool) -> tuple[str, str]:
+        """What such a provider wants after its request failed; ("", "") for any other."""
+        ask = getattr(self.provider, "replan", None)
+        if ask is None or not self._model_failed:
+            return "", ""
+        return ask(exc, acted=bool(self.acted), ran=self._turn_commands > 0, retried=retried)
+
     async def _turn(self, turn: int) -> tuple[int, bool]:
         """Run one planner turn. Returns (#commands, stopped_early)."""
         frames = self.ring.latest(self.cfg.frames_per_turn)
@@ -3276,6 +3294,7 @@ class Brain:
         # one is for another frame size.
         self.table = await self.elements.wait_for(frame.seq, frame.width, frame.height) if self.elements else None
         self._table_for = frame.seq
+        self._begin_route(bool(self.table))
         # A new turn: lines that move focus have run, and client_focus() reads
         # their time against the client's reports instead.
         self._client_stale = False
@@ -3320,7 +3339,7 @@ class Brain:
             notes=self.tasks.notes(a.id) if a and a.status != "done" else [],  # notes(None) includes every task
             transcript=self.transcript,
             cursor_px=cursor_px,
-            hints=self.hints,
+            hints=[*self.hints, *getattr(self.provider, "turn_hints", ())],
             dry_run=self.cfg.dry_run,
             space=self.space,
             elements=table.lines(self.space) if table else None,
@@ -3336,7 +3355,8 @@ class Brain:
             **{**parts, "hints": [h for h in self.hints if h not in self.private_hints], "app_notes": None}
         )
         self.feedback = []
-        images = list(frames) + self.extra_images
+        # A model that reads text only never gets the screen.
+        images = list(frames) + self.extra_images if getattr(self.provider, "supports_images", True) else []
         self.extra_images = []
         prompt = system_prompt(
             self.space,
@@ -4083,6 +4103,11 @@ class Brain:
         """A routine that hands off to the planner gets a new brain: the
         sends the routine ran count as sent in an earlier turn."""
         self._sent = [(0, key) for _, key in earlier._sent] + self._sent
+
+    def continue_paused(self) -> None:
+        """This task was paused earlier, perhaps before a restart: what it
+        sent then is not known here, so any send asks the user first."""
+        self._sent = [(0, ("", "", "")), *self._sent]
 
     def _resend_verdict(self, cmd: Command, v: Verdict, sends: tuple[str, str, str] | None) -> Verdict:
         """A send asks the user first, even with confirmations off, when an
@@ -5059,6 +5084,10 @@ class Brain:
             try:
                 n, stopped = await turn_task
             except Exception as exc:
+                if isinstance(exc, RouteUnavailable):  # nothing was sent for this turn
+                    result.status, result.error = "paused" if exc.paused else "error", str(exc)
+                    turn -= 1
+                    break
                 unreadable = self._model_failed and unreadable_reply(exc)
                 if (
                     unreadable
@@ -5082,6 +5111,19 @@ class Brain:
                     )
                     turn -= 1  # the same turn again
                     continue
+                route, why = self._replan(exc, blip_retried)
+                if route == "switch" and self._turn_commands == 0 and not self.killswitch.stopped:
+                    # Another model takes this turn from the start: nothing of it ran.
+                    self.print(f"model call failed ({why}); planning this turn again")
+                    self._log("turn_switch", turn=turn, why=why, error=error_text(exc, limit=500))
+                    self.feedback = feedback_before + [f for f in self.feedback if f not in feedback_before]
+                    self.extra_images = images_before + self.extra_images
+                    blip_retried = False
+                    turn -= 1
+                    continue
+                if route in ("pause", "fail") and why:
+                    result.status, result.error = "paused" if route == "pause" else "error", why
+                    break
                 wait = blip_delay(exc) if self._model_failed else None
                 if (
                     wait is not None
@@ -5264,6 +5306,10 @@ class Brain:
             self.interrupted.clear()
             self._interrupt_reasons.clear()
         result.turns = turn
+        if result.status == "paused":
+            result.progress = list(self.confirmed)
+        if (over := getattr(self.provider, "task_over", None)) is not None:
+            over(result.status)
         # Clocks still waiting for a screen change are not worth waiting for.
         for w in self._watchers:
             w.cancel()

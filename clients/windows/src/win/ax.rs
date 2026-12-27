@@ -19,7 +19,7 @@ use openpa_client_core::privacy::{AxNode, TargetBinding};
 use openpa_client_core::protocol::AxElement;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::UI::Accessibility::{
-    CUIAutomation, CUIAutomation8, IUIAutomation, IUIAutomation2, IUIAutomationCacheRequest, IUIAutomationElement,
+    CUIAutomation8, IUIAutomation, IUIAutomation2, IUIAutomationCacheRequest, IUIAutomationElement,
     IUIAutomationExpandCollapsePattern, IUIAutomationInvokePattern, IUIAutomationLegacyIAccessiblePattern,
     IUIAutomationSelectionItemPattern, IUIAutomationTogglePattern, IUIAutomationValuePattern, TreeScope_Subtree,
     UIA_AutomationIdPropertyId, UIA_BoundingRectanglePropertyId, UIA_ClassNamePropertyId, UIA_ControlTypePropertyId,
@@ -136,9 +136,14 @@ impl WinAx {
             // UI Automation focuses an element before it presses it or sets its
             // value, which brings its window forward. Only CUIAutomation8 can
             // turn that off, and Background never works without it off.
-            let class = if background { &CUIAutomation8 } else { &CUIAutomation };
             let uia: IUIAutomation =
-                CoCreateInstance(class, None, CLSCTX_INPROC_SERVER).map_err(err("CUIAutomation"))?;
+                CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER).map_err(err("CUIAutomation"))?;
+            // A frozen app, or a press that opened a dialog, must not hold
+            // the session for the system's 20 s.
+            if let Ok(uia2) = uia.cast::<IUIAutomation2>() {
+                let _ = uia2.SetConnectionTimeout(uia::READ_TIMEOUT_MS);
+                let _ = uia2.SetTransactionTimeout(uia::READ_TIMEOUT_MS);
+            }
             if background {
                 let options = uia.cast::<IUIAutomation2>().map_err(err("IUIAutomation2"))?;
                 options.SetAutoSetFocus(false).map_err(err("UIA auto-focus"))?;
@@ -337,7 +342,7 @@ impl Accessibility for WinAx {
                     .and_then(|p| p.SetValue(&BSTR::from(v.as_str()))),
             }
         }
-        .map_err(err("act"))?;
+        .map_err(|e| uia::act_error(&act, e.code().0, &e.to_string()))?;
         Ok(act.via())
     }
 }

@@ -54,6 +54,10 @@ def is_local(kind: str, spec: str, cfg: Config) -> bool:
     if _ollama_cloud(spec):
         return False
     vendor, rest = split_spec(spec)
+    if vendor == "routes":  # the user's list: local when every provider on it is
+        from ..providers.routed import all_local
+
+        return kind == "provider" and all_local(cfg)
     if kind == "decider":
         if vendor in OFFLINE_DECIDERS:
             return True
@@ -73,10 +77,10 @@ OFFLINE_STT = frozenset({"fake", "off"})
 def stt_is_local(spec: str, cfg: Config) -> bool:
     """True when speech-to-text `spec` keeps the voice on this computer."""
     from ..audio import local_speech
-    from ..audio.stt import LOCAL_VENDOR
+    from ..audio.stt import LOCAL_VENDOR, SYSTEM
 
     vendor, _ = split_spec(spec)
-    if vendor in OFFLINE_STT or vendor == LOCAL_VENDOR or local_speech.is_local(spec):
+    if vendor in OFFLINE_STT or vendor in (LOCAL_VENDOR, SYSTEM) or local_speech.is_local(spec):
         # whisper-local only ever talks to a loopback server (stt.loopback_url).
         return True
     return vendor == "openai-compatible" and _loopback_server(cfg, vendor)

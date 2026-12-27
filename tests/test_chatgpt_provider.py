@@ -1256,6 +1256,67 @@ def test_codex_error_keeps_plain_messages_and_cut_json():
     assert cut.startswith('Codex error: {"type":"error"') and 'Set the model to "default"' in cut
 
 
+@pytest.mark.parametrize(
+    "err",
+    [
+        {"message": "You've hit your usage limit.", "codexErrorInfo": "usageLimitExceeded"},
+        {"message": "try later", "codexErrorInfo": {"projectSpendLimitExceeded": {}}},
+        {"message": "You have hit your usage limit. Upgrade to Pro"},
+    ],
+)
+def test_a_used_up_plan_reads_plainly(err):
+    assert chatgpt.codex_error("Codex error", err, "") == f"Codex error: {chatgpt.PLAN_LIMIT}"
+
+
+def test_a_sign_in_that_ended_reads_plainly():
+    said = chatgpt.codex_error("Codex error", {"message": "401", "codexErrorInfo": "unauthorized"}, "")
+    assert "not signed in" in said and chatgpt.SIGN_IN_HINT in said
+
+
+def test_a_request_is_counted_before_codex_gets_it_and_can_be_refused(codex):
+    p = provider_for(codex)
+    counted = []
+    p.on_request = lambda: counted.append([e["in"].get("method") for e in codex.entries() if "in" in e])
+    collect(p)
+    assert len(counted) == 1 and "turn/start" not in counted[0]
+
+    def refuse():
+        raise ProviderError("the limit is reached")
+
+    p = provider_for(codex)
+    p.on_request = refuse
+    before = sum(e["in"].get("method") == "turn/start" for e in codex.entries() if "in" in e)
+    with pytest.raises(ProviderError, match="the limit is reached"):
+        collect(p)
+    assert sum(e["in"].get("method") == "turn/start" for e in codex.entries() if "in" in e) == before
+
+
+_opened: list[str] | None = None
+
+
+def _watch_open(event, args):
+    if event == "open" and _opened is not None:
+        _opened.append(str(args[0]))
+
+
+def test_open_pa_never_opens_codexs_sign_in_file(codex, tmp_path, monkeypatch):
+    """Codex keeps its tokens in $CODEX_HOME/auth.json; only Codex reads it."""
+    global _opened
+    home = tmp_path / "codex-home"
+    home.mkdir()
+    (home / "auth.json").write_text('{"tokens": {"access_token": "SECRETTOKEN"}}')
+    monkeypatch.setenv("CODEX_HOME", str(home))
+    sys.addaudithook(_watch_open)  # cannot be removed; it does nothing while _opened is None
+    _opened = []
+    try:
+        collect(provider_for(codex))
+        chatgpt.login_status(str(codex.exe))
+        seen = _opened
+    finally:
+        _opened = None
+    assert seen and not [f for f in seen if f.endswith("auth.json") or "codex-home" in f]
+
+
 def test_stopping_mid_turn_interrupts_codex():
     """Esc twice cancels the brain's task while Codex is still thinking."""
 
@@ -1443,3 +1504,40 @@ def test_open_a_new_safari_tab_reaches_a_dry_run_action_on_fixture_app(codex):
         f"\nDONE CHECK: {len(cmds)} dry-run command(s) {[c['line'] for c in cmds]}, "
         f"{len(safety)} safety check(s) allow, final state {final['state']}"
     )
+
+
+@pytest.mark.parametrize("path, expected", [(None, "missing"), ("trusted.exe", "chatgpt")])
+def test_model_picker_uses_brain_discovery(monkeypatch, capsys, tmp_path, path, expected):
+    from openpa.cli import main
+
+    seen = []
+    monkeypatch.setattr(chatgpt, "find_codex", lambda cfg: path)
+    monkeypatch.setattr(chatgpt, "login_status", lambda exe: seen.append(exe) or "chatgpt")
+    config = tmp_path / "empty.toml"
+    config.write_text("")
+    assert main(["models", "--config", str(config), "--provider", "chatgpt", "--login-status", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == expected
+    assert seen == ([path] if path else [])
+
+
+def test_model_choices_keep_visible_models_with_image_input_and_the_default():
+    listing = {
+        "data": [
+            {
+                "id": "a",
+                "model": "gpt-a",
+                "displayName": "GPT-A",
+                "inputModalities": ["text", "image"],
+                "isDefault": True,
+            },
+            {"id": "b", "model": "gpt-b", "displayName": "GPT-B", "inputModalities": ["text"], "hidden": False},
+            {"id": "h", "model": "gpt-hidden", "displayName": "Hidden", "inputModalities": ["image"], "hidden": True},
+            {"displayName": "no id"},
+            "junk",
+        ]
+    }
+    assert chatgpt.model_choices(listing) == [
+        {"id": "gpt-a", "name": "GPT-A", "vision": True, "default": True},
+        {"id": "gpt-b", "name": "GPT-B", "vision": False, "default": False},
+    ]
+    assert chatgpt.model_choices({"data": "nope"}) == [] and chatgpt.model_choices(None) == []

@@ -20,7 +20,8 @@ from openpa.safety import egress
 from openpa.server.session import OVERLAY_CHARS
 
 HOSTED_DECIDER = Config().decider
-HOSTED_STT = Config().stt
+HOSTED_STT = "openai:gpt-4o-mini-transcribe"
+LOCAL_STT = Config().stt
 
 
 @pytest.fixture
@@ -38,7 +39,7 @@ def env(monkeypatch, tmp_path):
 def test_defaults_are_hosted():
     # The premise: without this fix, both jobs would go to OpenAI.
     assert HOSTED_DECIDER.startswith("openai:")
-    assert HOSTED_STT.startswith("openai:")
+    assert LOCAL_STT == "parakeet:v3"  # the voice is not hosted unless the user names one
 
 
 @pytest.mark.parametrize("provider", ["ollama:qwen3-vl:8b", "lmstudio:m", "vllm:m", "openai-compatible:m"])
@@ -47,22 +48,21 @@ def test_a_local_planner_keeps_the_safety_check_and_voice_local(env, provider):
         env.setenv("OPENPA_OPENAI_COMPATIBLE_BASE_URL", "http://127.0.0.1:9000/v1")
     cfg = load_config(overrides={"provider": provider})
     assert cfg.decider == "local"
-    assert cfg.stt == "off"
-    assert len(cfg.kept_local) == 2
+    assert cfg.stt == LOCAL_STT
+    assert len(cfg.kept_local) == 1
     assert f"instead of {HOSTED_DECIDER}" in cfg.kept_local[0]
-    assert HOSTED_STT in cfg.kept_local[1]
 
 
 def test_a_hosted_planner_changes_nothing(env):
     cfg = load_config(overrides={"provider": "openrouter:google/gemini-3.1-flash-lite"})
-    assert (cfg.decider, cfg.stt, cfg.kept_local) == (HOSTED_DECIDER, HOSTED_STT, [])
+    assert (cfg.decider, cfg.stt, cfg.kept_local) == (HOSTED_DECIDER, LOCAL_STT, [])
 
 
 def test_ollama_on_another_host_is_not_local(env):
     env.setenv("OPENPA_ALLOW_CLEARTEXT_BASE_URL", "1")
     env.setenv("OPENPA_OLLAMA_BASE_URL", "http://gpu-box.lan:11434/v1")
     cfg = load_config(overrides={"provider": "ollama:m"})
-    assert (cfg.decider, cfg.stt, cfg.kept_local) == (HOSTED_DECIDER, HOSTED_STT, [])
+    assert (cfg.decider, cfg.stt, cfg.kept_local) == (HOSTED_DECIDER, LOCAL_STT, [])
 
 
 def test_a_flag_names_the_job(env):
@@ -74,7 +74,7 @@ def test_a_variable_names_the_job(env):
     env.setenv("OPENPA_DECIDER", "anthropic:claude-haiku-5-5")
     cfg = load_config(overrides={"provider": "ollama:m"})
     assert cfg.decider == "anthropic:claude-haiku-5-5"
-    assert cfg.stt == "off"
+    assert cfg.stt == LOCAL_STT
 
 
 def test_the_user_config_names_the_job(env, tmp_path):
@@ -92,7 +92,7 @@ def test_a_cloned_repo_config_cannot_name_a_hosted_job(env, tmp_path, capsys):
     (tmp_path / "openpa.toml").write_text(f'decider = "{HOSTED_DECIDER}"\nstt = "{HOSTED_STT}"\n')
     env.setattr(config_mod, "CONFIG_PATHS", [tmp_path / "none.toml", config_mod.CWD_CONFIG])
     cfg = load_config(overrides={"provider": "ollama:m"})
-    assert (cfg.decider, cfg.stt) == ("local", "off")
+    assert (cfg.decider, cfg.stt) == ("local", LOCAL_STT)
     assert "ignoring decider, stt" in capsys.readouterr().err
 
 
@@ -104,7 +104,7 @@ def test_named_and_kept_local_cannot_be_set_from_outside(env, tmp_path):
     env.setenv("OPENPA_KEPT_LOCAL", "x")
     cfg = load_config(overrides={"provider": "ollama:m"})
     assert "decider" not in cfg.named and "stt" not in cfg.named
-    assert (cfg.decider, cfg.stt) == ("local", "off")
+    assert (cfg.decider, cfg.stt) == ("local", LOCAL_STT)
     assert "x" not in cfg.kept_local
 
 

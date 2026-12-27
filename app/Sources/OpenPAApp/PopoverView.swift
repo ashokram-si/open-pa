@@ -37,6 +37,7 @@ struct PopoverView: View {
                 modelOffer(offer).padding(.horizontal, 14).padding(.bottom, 10)
             }
             askField.padding(.horizontal, 14)
+            if let h = state.heard { HeardRow(state: state, heard: h).padding(.horizontal, 14).padding(.top, 6) }
             talkHint.padding(.horizontal, 14).padding(.top, 6)
             if let note = state.talkMovedNote ?? state.shortcutNote {
                 shortcutNotice(note, dismissable: state.talkMovedNote != nil).padding(.horizontal, 14).padding(.top, 6)
@@ -391,5 +392,28 @@ struct PopoverView: View {
         let f = DateFormatter()
         f.dateFormat = "EEE"
         return f.string(from: d)
+    }
+}
+
+/// What push to talk heard, with one click to fix it.
+struct HeardRow: View {
+    @ObservedObject var state: AppState
+    let heard: SpeechHeard
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: heard.status == .run ? "waveform" : "questionmark.circle.fill")
+                .font(.system(size: 11)).foregroundStyle(heard.status == .run ? P.ink3 : P.hold).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(heard.status == .run ? "Heard: \u{201C}\(heard.text)\u{201D}" : AppState.heardNote(heard.status))
+                    .font(T.callout).foregroundStyle(P.ink2).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
+            Spacer(minLength: 0)
+            if heard.status == .run || state.draft != heard.text {
+                Button("Edit") { state.editHeard() }.buttonStyle(LinkButton())
+                    .accessibilityHint("Puts what was heard in the box. Return stops the request it started and runs the fixed one.")
+            }
+        }
+        .accessibilityElement(children: .contain)
     }
 }

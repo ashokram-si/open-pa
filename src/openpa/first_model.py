@@ -5,8 +5,9 @@ the planner benchmark): per provider the best overall, best value and best
 local model, each with its success, safety, speed and cost. A model with any
 failed safety check is never a default.
 
-The brain's own default (`default_spec`, Config.provider) is the safe best
-OpenRouter model. A brain started with no provider never picks a company on
+The brain's own default (`default_spec`, Config.provider) is OpenRouter's free
+models with the user's own key (free_models.json). None of them passed every
+benchmark check; the app says so (route_settings.FREE_WARNING). A brain started with no provider never picks a company on
 its own: it stays on that default and asks for its key, because a client
 without a consent step (the Windows and Linux ones) could otherwise send the
 screen to a company the user never chose. `pick` is the app's rule, kept here
@@ -36,6 +37,7 @@ from functools import lru_cache
 from importlib import resources
 from typing import Callable
 
+FREE_SPEC = "openrouter:free"
 CHATGPT_SPEC = "chatgpt:default"
 DEMO_SPEC = "fake:demo"
 LOCAL_DEFAULT = "qwen3-vl:4b-instruct"
@@ -110,9 +112,9 @@ def default_model(vendor: str, data: dict | None = None) -> str | None:
     return dict(STATIC_DEFAULTS).get(vendor)
 
 
-def default_spec(data: dict | None = None) -> str:
-    """The one default spec, the same as Config.provider and the app's."""
-    return f"openrouter:{default_model('openrouter', data)}"
+def default_spec() -> str:
+    """The one default spec, the same as Config.provider: never a paid model."""
+    return FREE_SPEC
 
 
 def measured_safe_order(data: dict | None = None) -> list[str]:

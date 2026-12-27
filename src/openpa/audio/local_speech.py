@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import importlib.metadata
+import math
 import os
 import shutil
 import stat
@@ -25,6 +26,7 @@ import tempfile
 import threading
 import time
 from dataclasses import dataclass
+from itertools import chain
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Iterable
 
@@ -67,11 +69,17 @@ class LocalModel:
     files: dict[str, tuple[str, int, str]]  # saved name: (name in the repo, bytes, sha256)
     kind: str  # onnx-asr's model type
     variant: str  # the file name suffix onnx-asr looks for
+    licence: str = ""  # of the weights; the full record is in THIRD_PARTY_NOTICES.md
     languages: tuple[str, ...] = ()  # must be told the language, one of these; () detects it
     # Older revisions that also serve some of these exact files, tried in order
     # when `revision` answers 404 or other bytes: upstream repos rewrite their
     # history, and the hashes, not the revision, decide what is installed.
     older: tuple[str, ...] = ()
+
+    @property
+    def size(self) -> int:
+        """Bytes to download."""
+        return sum(size for _, size, _ in self.files.values())
 
 
 MODELS = {
@@ -97,6 +105,7 @@ MODELS = {
         },
         "nemo-conformer-tdt",
         "int8",
+        "CC-BY-4.0",
         older=(
             "52f237ef8ceb35228717b31a9f689eec2b5d704b",  # config.json and vocab.txt
             "30888a17aa193ffcca9f8c9348bc03cee370bcc5",  # vocab.txt and both weights
@@ -126,6 +135,7 @@ MODELS = {
         },
         "nemo-conformer-aed",
         "mix",
+        "CC-BY-4.0",
         ("en", "de", "es", "fr"),
     ),
     "whisper:small": LocalModel(
@@ -153,6 +163,7 @@ MODELS = {
         },
         "whisper",
         "quantized",
+        "Apache-2.0",
     ),
     "whisper:turbo": LocalModel(
         "whisper-large-v3-turbo-quantized",
@@ -179,6 +190,7 @@ MODELS = {
         },
         "whisper",
         "quantized",
+        "MIT",
     ),
 }
 DEFAULT = "parakeet:v3"
@@ -190,16 +202,19 @@ def is_local(spec: str) -> bool:
 
 # The loopback Whisper server's vendor name (stt.LocalWhisper).
 LOCAL_VENDOR = "whisper-local"
+# The Mac app turns speech into text itself, with Apple's engine on the Mac,
+# and sends the brain the words (stt.SystemSpeech).
+SYSTEM = "system"
 
 
 def voice_stays_local(config) -> bool:
-    """True when speech-to-text is the loopback Whisper server or a speech
-    model the brain runs itself ("Voice stays on this Mac"). Live mode, which
+    """True when speech-to-text is the loopback Whisper server, a speech
+    model the brain runs itself or the app's own ("Voice stays on this Mac"). Live mode, which
     streams the mic to its model, is refused then. Here, not in stt, so the
     brain can say it in session.created before the speech clients load."""
     from ..config import split_spec
 
-    return split_spec(config.stt)[0] == LOCAL_VENDOR or is_local(config.stt)
+    return split_spec(config.stt)[0] in (LOCAL_VENDOR, SYSTEM) or is_local(config.stt)
 
 
 def models_root() -> Path:
@@ -238,7 +253,9 @@ def runtime_available() -> bool:
 
 def problem(spec: str) -> str | None:
     """Why this model cannot run now and what to do about it, or None."""
-    fix = f"Download it in Settings > Voice, or run: openpa speech-model install {spec}"
+    run = f"un: openpa speech-model install {spec}"
+    # The Windows app has no Settings window.
+    fix = f"Download it in Settings > Voice, or r{run}" if sys.platform == "darwin" else f"R{run}"
     if not python_supported():
         return UNSUPPORTED
     if not runtime_available():
@@ -295,7 +312,8 @@ def install(
     http: httpx.Client | None = None,
 ) -> Path:
     """Copy or download the model. A file appears under its name only after
-    its hash matched, so a stopped download never looks installed."""
+    its hash matched, so a stopped download never looks installed. What a
+    stopped download already got is kept as `<name>.part` and continued."""
     import httpx  # only a download needs it; the brain imports this module at start
 
     model = MODELS[spec]
@@ -304,7 +322,10 @@ def install(
         folder.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
         raise LocalSpeechError(f"Cannot create the speech model folder: {exc.strerror or exc}") from exc
-    total = sum(size for _, size, _ in model.files.values())
+    needed = sum(size for name, (_, size, _) in model.files.items() if not (folder / name).is_file())
+    if shutil.disk_usage(folder).free < needed:
+        raise LocalSpeechError(f"Not enough free space: the speech model needs {needed / 1e6:.0f} MB.")
+    total = model.size
     done = 0
     client = http
 
@@ -334,26 +355,64 @@ def install(
         for name, (remote, size, sha) in model.files.items():
             target = folder / name
 
-            # The helper runs within this iteration with these file values.
-            def save(chunks: Iterable[bytes], target=target, size=size, sha=sha, done=done) -> bool:
+            partial = folder / f"{name}.part"
+
+            # The helpers run within this iteration with these file values.
+            def save(
+                chunks: Iterable[bytes], target=target, size=size, sha=sha, done=done, partial=partial, keep=False
+            ) -> bool:
+                """Write, check, then name the file. `keep`: a download that
+                stops half way leaves what it got, for the next try to go on from."""
                 digest, got = hashlib.sha256(), 0
-                fd, temp_path = tempfile.mkstemp(prefix=f"{target.name}.", suffix=".part", dir=folder)
+                fd, temp_path = tempfile.mkstemp(prefix=f"{target.name}.", suffix=".tmp", dir=folder)
                 part = Path(temp_path)
                 try:
-                    with os.fdopen(fd, "wb") as f:
-                        for chunk in chunks:
-                            got += len(chunk)
-                            if got > size:
-                                return False
-                            f.write(chunk)
-                            digest.update(chunk)
-                            progress(min(1.0, (done + got) / total))
+                    try:
+                        with os.fdopen(fd, "wb") as f:
+                            for chunk in chunks:
+                                got += len(chunk)
+                                if got > size:
+                                    return False
+                                f.write(chunk)
+                                digest.update(chunk)
+                                progress(min(1.0, (done + got) / total))
+                    except BaseException:
+                        if keep and got:
+                            part.replace(partial)
+                        raise
                     if digest.hexdigest() != sha:
                         return False
                     part.replace(target)
+                    partial.unlink(missing_ok=True)
                     return True
                 finally:
                     part.unlink(missing_ok=True)
+
+            def download(url: str, size=size, partial=partial, save=save) -> int | bool:
+                """404, or whether the file is now in place."""
+                try:
+                    have = partial.stat().st_size
+                except OSError:
+                    have = 0
+                headers = {}
+                if 0 < have < size:
+                    headers = {"range": f"bytes={have}-", "accept-encoding": "identity"}
+                with connect().stream("GET", url, headers=headers) as resp:
+                    if resp.status_code == 404:
+                        return 404
+                    if resp.status_code == 416:
+                        partial.unlink(missing_ok=True)
+                        return False
+                    resp.raise_for_status()
+                    chunks = resp.iter_bytes(CHUNK)
+                    if headers and resp.status_code == 206:
+                        # The bytes kept from last time are hashed again with
+                        # the rest: only the whole file's SHA-256 counts.
+                        ok = save(chain(read(partial), chunks), keep=True)
+                        if not ok:
+                            partial.unlink(missing_ok=True)
+                        return ok
+                    return save(chunks, keep=True)
 
             def read(path: Path) -> Iterable[bytes]:
                 with path.open("rb") as f:
@@ -366,15 +425,16 @@ def install(
             try:
                 ok = any(p.is_file() and p.stat().st_size == size and save(read(p)) for p in sources)
                 for revision in () if ok else revisions:
-                    with connect().stream(
-                        "GET", f"https://huggingface.co/{model.repo}/resolve/{revision}/{remote}"
-                    ) as resp:
-                        if resp.status_code == 404:
-                            gone += 1
-                            continue
-                        resp.raise_for_status()
-                        if ok := save(resp.iter_bytes(CHUNK)):
-                            break
+                    url = f"https://huggingface.co/{model.repo}/resolve/{revision}/{remote}"
+                    resumed = partial.exists()
+                    got = download(url)
+                    if got is False and resumed:
+                        got = download(url)  # what was kept did not fit: once more, whole
+                    if got == 404:
+                        gone += 1
+                        continue
+                    if ok := got is True:
+                        break
             except httpx.HTTPError as exc:
                 raise LocalSpeechError(
                     f"Download failed ({type(exc).__name__}). Check your connection and try again."
@@ -424,6 +484,18 @@ def language(supported: tuple[str, ...]) -> str:
     return supported[0]
 
 
+class Transcript(str):
+    """The words, and how sure the model was of its least sure one (0 to 1,
+    None when it does not say)."""
+
+    confidence: float | None
+
+    def __new__(cls, text: str, confidence: float | None = None):
+        self = super().__new__(cls, text)
+        self.confidence = confidence
+        return self
+
+
 class Model:
     def __init__(self, spec: str):
         import numpy as np
@@ -438,19 +510,22 @@ class Model:
         self.options = {"language": language(m.languages)} if m.languages else {}
         self.asr = onnx_asr.load_model(
             m.kind, str(model_dir(spec)), quantization=m.variant, sess_options=opts, providers=["CPUExecutionProvider"]
-        )
+        ).with_timestamps()
 
-    def transcribe(self, pcm: bytes, rate: int, language_hint: str = "") -> str:
+    def transcribe(self, pcm: bytes, rate: int, language_hint: str = "") -> Transcript:
         np = self.np
         wave = np.frombuffer(pcm[: len(pcm) // 2 * 2], np.int16).astype(np.float32) / 32768
         if rate != RATE and len(wave):
             at = np.arange(int(len(wave) * RATE / rate)) * rate / RATE
             wave = np.interp(at, np.arange(len(wave)), wave).astype(np.float32)
         if len(wave) < RATE // 10:
-            return ""
+            return Transcript("")
         # The loaded model is shared. Override its default only for this utterance.
         options = {"language": language_hint} if language_hint in MODELS[self.spec].languages else self.options
-        return str(self.asr.recognize(wave, sample_rate=RATE, **options)).strip()
+        result = self.asr.recognize(wave, sample_rate=RATE, **options)
+        # Models that report no token probabilities leave it unknown.
+        probabilities = list(result.logprobs or ())
+        return Transcript(result.text.strip(), math.exp(min(probabilities)) if probabilities else None)
 
 
 _model: Model | None = None

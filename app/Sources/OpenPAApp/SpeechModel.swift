@@ -144,12 +144,18 @@ struct SpeechRecognitionSection: View {
     var body: some View {
         Section(header: FormHeader("Speech recognition")) {
             Picker("Understand speech with", selection: $state.speechModel) {
-                Text("Cloud").tag("")
+                Text(SpeechChoice.thisMacName).tag(SpeechChoice.thisMac)
                 ForEach(LocalSpeechModel.all.filter { models.state($0.id) == .ready || $0.id == state.speechModel }) {
                     Text($0.name + " (on this Mac)").tag($0.id)
                 }
+                ForEach(HostedSpeech.all.filter { state.keyIsSaved($0.keyAccount) || $0.id == state.speechModel }) {
+                    Text("\($0.company) (your voice is sent to \($0.company))").tag($0.id)
+                }
             }
-            Text(note).font(T.callout).foregroundStyle(P.ink2)
+            Text(SpeechChoice.note(state.speechModel)).font(T.callout).foregroundStyle(P.ink2)
+            if state.speechModel == SpeechChoice.thisMac {
+                AppleSpeechFileRow(locale: state.speechLocale) { state.prepareDictation() }
+            }
         }
         .onAppear { models.refresh() }
         Section(header: FormHeader("Models on this Mac")) {
@@ -201,10 +207,60 @@ struct SpeechRecognitionSection: View {
             if let why = models.removalErrors[m.id] { Text(why).font(T.callout).foregroundStyle(.red) }
         }
     }
+}
 
-    var note: String {
-        state.speechModel.isEmpty
-            ? "Your voice goes to a cloud service. Download a model below (from Hugging Face) to transcribe on this Mac instead, with no key."
-            : "Used for the talk keys. Your voice stays on this Mac; the text of what you say still goes to your model. Live mode stays off while a model here is in use, because it streams your voice to its model."
+/// The speech file macOS keeps for a language: there, or downloaded from
+/// Apple once the user clicks.
+struct AppleSpeechFileRow: View {
+    let locale: Locale
+    var done: () -> Void
+    @ViewState private var files: AppleDictation.Files?
+    @ViewState private var progress: Double?
+    @ViewState private var problem: String?
+    @ViewState private var work: Task<Void, Never>?
+
+    var language: String { Locale.current.localizedString(forIdentifier: locale.identifier) ?? locale.identifier }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            switch files {
+            case nil: EmptyView()
+            case .ready?: Text("Ready for \(language).").font(T.callout).foregroundStyle(P.landed)
+            case .unsupported?:
+                Text("This macOS has no fast dictation for \(language) (it needs macOS 26). Open PA then uses Apple's older speech recognition on this Mac, which asks for a permission once. A model below works without it.")
+                    .font(T.callout).foregroundStyle(P.ink2)
+            case .missing?:
+                HStack(spacing: 8) {
+                    Text("macOS needs its speech file for \(language).").font(T.callout).foregroundStyle(P.ink2)
+                    Spacer()
+                    if let progress {
+                        ProgressView(value: progress).frame(width: 110)
+                        Button("Cancel") { work?.cancel() }
+                    } else {
+                        Button("Download from Apple") { download() }
+                    }
+                }
+                Text("macOS downloads, checks and stores it, and does not say the size beforehand.")
+                    .font(T.caption).foregroundStyle(P.ink3)
+            }
+            if let problem { Text(problem).font(T.callout).foregroundStyle(.red) }
+        }
+        .task(id: locale.identifier) { files = await AppleDictation.files(locale) }
+    }
+
+    func download() {
+        progress = 0
+        problem = nil
+        let locale = locale
+        work = Task { @MainActor in
+            do {
+                try await AppleDictation.downloadFiles(locale) { p in Task { @MainActor in if progress != nil { progress = p } } }
+            } catch {
+                if !Task.isCancelled { problem = "The download failed. Check the connection and try again." }
+            }
+            progress = nil
+            files = await AppleDictation.files(locale)
+            done()
+        }
     }
 }

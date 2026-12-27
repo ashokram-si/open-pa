@@ -1,0 +1,30 @@
+## 10:50:55 load { 30.56 18.36 13.31 } --label local-launch --launch --runs 20
+brain from ./freefall/src/freefall
+
+Simulator run, no model: brain process start to the first frame, Freefall's own time.
+local-launch: 20 launches
+machine: Apple M5 Pro, Darwin 27.3.0, Python 3.12.13
+date: 2026-12-27
+| from brain process start | median ms | p90 ms | n |
+|---|---:|---:|---:|
+| brain listening (first WebSocket connect) | 115 | 170 | 20/20 |
+| session created | 133 | 190 | 20/20 |
+| ready: first frame captured, encoded and sent | 141 | 193 | 20/20 |
+exit 0 load { 30.20 18.49 13.38 }
+## 10:51:01 load { 30.20 18.49 13.38 } --label local-default
+brain from ./freefall/src/freefall
+
+Simulator run with a stub model: Freefall's own overhead, not model speed.
+local-default: 30 runs per scenario, seed 1, endpoint vad, ttft 1200 ms, stt 300 ms, decision 400 ms, jitter 0.15
+machine: Apple M5 Pro, Darwin 27.3.0, Python 3.12.13
+date: 2026-12-27
+ms from the end of speech
+| scenario | endpoint p50 / p95 | feedback p50 / p95 | pointer p50 / p95 | action p50 / p95 | answer p50 / p95 | done p50 / p95 | planner calls | frames to model | success |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| search | 521 / 521 | 826 / 865 | 2037 / 2235 | 2058 / 2257 | - | 2622 / 2820 | 1.0 | 4.0 | 30/30 |
+| answer | 521 / 522 | 824 / 864 | - | - | 2071 / 2153 | 2570 / 2645 | 1.0 | 2.0 | 30/30 |
+| scroll | 541 / 542 | 852 / 888 | 852 / 888 | 874 / 909 | - | 924 / 931 | 0.0 | 0.0 | 30/30 |
+| find | 501 / 502 | 816 / 847 | - | 2084 / 2225 | - | 3992 / 4130 | 1.0 | 3.0 | 30/30 |
+| click | 501 / 502 | 804 / 838 | 2026 / 2209 | 2448 / 2631 | - | 2972 / 3211 | 1.0 | 5.0 | 30/30 |
+exit 0 load { 4.81 12.37 14.22 }
+ALLDONE

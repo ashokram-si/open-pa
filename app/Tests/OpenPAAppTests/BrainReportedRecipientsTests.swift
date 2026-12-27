@@ -107,10 +107,9 @@ struct BrainReportedRecipientsTests {
         #expect(state.menuBarTitle == "Screen → OpenAI")
         state.live = false
         #expect(state.menuBarTitle == "Voice → OpenAI")
-        // Replies read by the cloud voice send their text to OpenAI too.
+        // Spoken replies use this Mac's voices: nothing more leaves.
         state.voiceOn = true
-        state.voiceEngine = .openai
-        #expect(state.menuBarTitle == "Screen → OpenAI")
+        #expect(state.menuBarTitle == "Voice → OpenAI")
 
         // The same names with the safety check in the cloud, and an older brain.
         #expect(voice(screenLocal: false, decider: "openai:gpt-6-luna").menuBarTitle == "Screen → OpenAI")

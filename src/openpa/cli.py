@@ -100,7 +100,7 @@ def _config_from_args(args) -> Config:
         "runs_dir": getattr(args, "runs_dir", None),
         "pointer": getattr(args, "pointer", None),
     }
-    extra = {"app_provider": args.app_provider} if getattr(args, "app_provider", None) else {}
+    extra = {k: v for k in ("app_provider", "app_stt") if (v := getattr(args, k, None))}
     cfg = load_config(getattr(args, "config", None), overrides, **extra)
     from .audio.languages import normalize_language
 
@@ -124,6 +124,7 @@ def _key_vendor(spec: str) -> str | None:
         "heuristic",
         "none",
         "fake",
+        "routes",  # the user's list: each provider says itself when its key is missing
         "off",  # push to talk turned off (audio/stt.py OffSTT)
         "nemotron",
         "ollama",
@@ -131,6 +132,7 @@ def _key_vendor(spec: str) -> str | None:
         "vllm",
         "openai-compatible",
         "whisper-local",
+        "system",
         "chatgpt",
         "codex",
         "parakeet",
@@ -786,10 +788,16 @@ def voice_check(cfg: Config, probe=None) -> tuple[str, str | None]:
             "or Settings > Voice, or set stt to choose a hosted one)",
             None,
         )
+    if vendor == local_speech.SYSTEM:
+        return f"{cfg.stt}, the app transcribes on {THIS_COMPUTER}: no audio is sent anywhere{lang}", None
     if local_speech.is_local(cfg.stt):
         # Built-in on-device model: check the runtime and the weights, nothing is sent.
         issue = local_speech.problem(cfg.stt)
         status = "ready" if issue is None else "not ready"
+        if issue and "stt" not in cfg.named:
+            # The default nobody asked for yet: typing works, and the apps bring
+            # their own dictation, so this is a note and not a thing to fix.
+            return f"{cfg.stt}, audio stays on this device: {status}{lang}. {issue}", None
         return f"{cfg.stt}, audio stays on this device: {status}{lang}", issue
     if vendor != LOCAL_VENDOR:
         try:
@@ -1028,6 +1036,7 @@ async def _run_async(args, cfg: Config) -> int:
     from .decide import get_decider
     from .providers import get_provider
     from .providers._http import aclose_all
+    from .providers.routed import session_config
     from .safety import KillSwitch, SafetyGate, terminal_confirm
     from .safety.acting import held
     from .tasks import Task, TaskStore, queue
@@ -1040,6 +1049,7 @@ async def _run_async(args, cfg: Config) -> int:
     mode = "LIVE" if live else "dry-run (nothing is injected)"
     out(f"openpa {__version__} | mode={mode} | session {tele.session_id}")
 
+    cfg = session_config(cfg)
     provider = get_provider(cfg.provider, cfg)
     for note in cfg.kept_local:
         out(f"note: {note}")
@@ -1657,10 +1667,23 @@ def _print_any(text: str) -> None:
 
 
 def cmd_models(args) -> int:
-    """Public model list of OpenRouter or Vercel AI Gateway, no key sent."""
+    """Public model list of OpenRouter or Vercel AI Gateway, no key sent; or the
+    models the user's ChatGPT plan offers, through their Codex CLI."""
     from . import catalog
 
     cfg = _config_from_args(args)
+    if getattr(args, "login_status", False):
+        if args.catalog_vendor != "chatgpt":
+            print("--login-status requires --provider chatgpt", file=sys.stderr)
+            return 2
+        from .providers import chatgpt
+
+        codex = chatgpt.find_codex(cfg)
+        status = chatgpt.login_status(codex) if codex else "missing"
+        print(json.dumps(status) if args.json else status)
+        return 0
+    if args.catalog_vendor == "chatgpt":
+        return _chatgpt_models(cfg, args)
     try:
         cat = catalog.load(args.catalog_vendor, cfg, refresh=args.refresh)
     except (catalog.CatalogError, ValueError) as exc:
@@ -1681,6 +1704,26 @@ def cmd_models(args) -> int:
         _print_any(f"  {cat.vendor}:{m.id:<48} {caps:<13}{mark}")
     if not args.vision or not args.tools:
         print(f"Open PA needs both: openpa models --provider {cat.vendor} --vision --tools")
+    return 0
+
+
+def _chatgpt_models(cfg, args) -> int:
+    from .providers import chatgpt
+
+    try:
+        models = asyncio.run(chatgpt.list_models(cfg))
+    except Exception as exc:  # not installed, not signed in, or the app-server failed
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    if args.vision:
+        models = [m for m in models if m["vision"]]
+    if args.json:
+        print(json.dumps({"vendor": "chatgpt", "models": models}, indent=1))
+        return 0
+    print(f"ChatGPT plan models: {len(models)}")
+    for m in models:
+        caps = "images" if m["vision"] else "-"
+        print(f"  chatgpt:{m['id']:<28} {m['name']:<24} {caps:<7}{'  default' if m['default'] else ''}")
     return 0
 
 
@@ -1726,7 +1769,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     r = sub.add_parser("run", help="run the agent loop")
     common(r)
-    r.add_argument("--provider", help="vendor:model, e.g. openrouter:anthropic/claude-haiku-5.5")
+    r.add_argument("--provider", help="vendor:model, e.g. openrouter:free, or routes: for your own list")
     r.add_argument(
         "--decider",
         help="local | openai:gpt-6-luna | gemini-decision[:gemini-decision-2] | structured:<provider> | jev | nemotron",
@@ -1766,9 +1809,13 @@ def build_parser() -> argparse.ArgumentParser:
     d.add_argument("--stt-language", metavar="CODE", help=STT_LANGUAGE_HELP)
     d.set_defaults(func=cmd_doctor)
 
-    m = sub.add_parser("models", help="list a provider's public models (OpenRouter, Vercel AI Gateway); no key is sent")
+    m = sub.add_parser(
+        "models",
+        help="list a provider's models: OpenRouter or Vercel AI Gateway (public, no key is sent), or your ChatGPT plan's",
+    )
     m.add_argument("--config", help="TOML config path")
-    m.add_argument("--provider", dest="catalog_vendor", required=True, choices=["openrouter", "vercel"])
+    m.add_argument("--provider", dest="catalog_vendor", required=True, choices=["openrouter", "vercel", "chatgpt"])
+    m.add_argument("--login-status", action="store_true", help="check ChatGPT plan sign-in without listing models")
     m.add_argument("--vision", action="store_true", help="only models that take images")
     m.add_argument("--tools", action="store_true", help="only models that call tools")
     m.add_argument("--json", action="store_true", help="machine-readable output (for the app's model picker)")
@@ -1822,6 +1869,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--app-provider",
         metavar="SPEC",
         help="the app's model choice: used unless the config file or the environment sets provider",
+    )
+    serve.add_argument(
+        "--app-stt",
+        metavar="SPEC",
+        help="the app's speech-to-text choice: used unless the config file or the environment sets stt",
     )
     serve.add_argument("--stt-language", metavar="CODE", help=STT_LANGUAGE_HELP)
     serve.add_argument("--runs-dir", help="write a JSONL timing log per app session here (local only)")
@@ -1969,30 +2021,19 @@ def _notes_json(args, cfg, store) -> int:
     return 0 if out["ok"] else 1
 
 
-# Speech-to-text a planner's own key can pay for, used by an app-started
-# brain when the configured one (OpenAI by default) has no key.
-PLANNER_STT = {"deepseek": "deepseek:asr", "gemini": "gemini:gemini-3.5-flash-lite"}
-
-
 def serve_notes(cfg: Config) -> list[str]:
     """Adjust cfg for an unattended brain and say what changed, in plain words."""
     notes = list(cfg.kept_local)  # public #1220, applied by load_config
     if not _vendor_has_key(cfg, cfg.decider):
         notes.append(f"safety checker {cfg.decider} has no key, using the offline 'local' checker")
         cfg.decider = "local"
-    own_stt = PLANNER_STT.get(_key_vendor(cfg.provider) or "")
-    if own_stt and not _vendor_has_key(cfg, cfg.stt) and _vendor_has_key(cfg, cfg.provider):
-        # Only the planner's own company: it already gets the screen, so
-        # voice never goes to a company the app did not name.
-        notes.append(f"speech-to-text {cfg.stt} has no key, using {own_stt}")
-        cfg.stt = own_stt
     if not _vendor_has_key(cfg, cfg.stt):
         # As the checker above: a speech-to-text without its key is never
         # reported in session.created as a company the app must name (public
         # #1250), and push to talk says to pick a speech model instead.
         notes.append(
             f"speech-to-text {cfg.stt} has no key, so push to talk is off until you pick a speech model "
-            "on this computer or give it its key"
+            "on this computer or give it its key. No other company is used instead"
         )
         cfg.stt = "off"
     from_app = os.environ.get(APP_KEYS_ENV)
@@ -2267,8 +2308,8 @@ def cmd_speech_model(args):
         for spec in local_speech.MODELS:
             print(spec, "ready" if runtime and local_speech.installed(spec) else "missing", flush=True)
         return 0
-    # Cancel in the app is a SIGTERM: exit through the cleanup, which deletes
-    # the partial file.
+    # Cancel in the app is a SIGTERM: exit through the cleanup, which keeps
+    # what was downloaded so far for the next try.
     if threading.current_thread() is threading.main_thread():
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     shown = -1
@@ -2279,6 +2320,8 @@ def cmd_speech_model(args):
             shown = int(p * 100)
             print(f"progress {p:.2f}", flush=True)
 
+    model = local_speech.MODELS[args.model]
+    print(f"{args.model}: {model.size / 1e6:.0f} MB, licence {model.licence}", file=sys.stderr, flush=True)
     try:
         if not local_speech.python_supported():
             raise local_speech.LocalSpeechError(local_speech.UNSUPPORTED)

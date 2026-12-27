@@ -69,6 +69,9 @@ pub mod ev {
     pub const LIVE_TRANSCRIPT: &str = "live.transcript";
     pub const LIVE_ACTIVITY: &str = "live.activity";
     pub const AX_QUERY: &str = "ax.query";
+    /// What push to talk heard, and whether it runs. Sent only to clients
+    /// with the `speech.heard` capability.
+    pub const SPEECH_HEARD: &str = "speech.heard";
 }
 
 pub const CLIENT_TO_BRAIN: [&str; 20] = [
@@ -93,7 +96,7 @@ pub const CLIENT_TO_BRAIN: [&str; 20] = [
     ev::ANSWER_INSERT,
     ev::DRAW_EVENT,
 ];
-pub const BRAIN_TO_CLIENT: [&str; 20] = [
+pub const BRAIN_TO_CLIENT: [&str; 21] = [
     ev::SESSION_CREATED,
     ev::LABEL_UPDATED,
     ev::COMMANDS,
@@ -114,6 +117,7 @@ pub const BRAIN_TO_CLIENT: [&str; 20] = [
     ev::LIVE_TRANSCRIPT,
     ev::LIVE_ACTIVITY,
     ev::AX_QUERY,
+    ev::SPEECH_HEARD,
 ];
 
 /// Capabilities this skeleton implements. `live` and `voice.out` come later.

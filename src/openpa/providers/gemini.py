@@ -136,6 +136,7 @@ def _drop_thinking_for_retry(payload: dict, exc: ProviderError, max_tokens: int)
 
 
 class GeminiProvider:
+    on_request = None
     supports_images = True
     supports_audio_in = True  # via inline audio parts; the MVP streams text only
     # Gemini writes points on a 0-1000 grid whatever the prompt asks; the brain
@@ -169,7 +170,7 @@ class GeminiProvider:
             payload["generationConfig"].pop("temperature", None)
         retried = False
         while True:
-            yielded = finished = False
+            yielded = False
             try:
                 async for ev in sse_json(
                     url,
@@ -178,9 +179,14 @@ class GeminiProvider:
                     timing=self.timing,
                     base_url=self.base_url,
                     model_spec=self.name,
+                    before=self.on_request,
                 ):
                     if "error" in ev:
-                        raise ProviderError(f"Gemini error: {stream_error_text(ev['error'])}")
+                        err = ev["error"]
+                        code = err.get("code") if isinstance(err, dict) else None
+                        raise ProviderError(
+                            f"Gemini error: {stream_error_text(err)}", status=code if type(code) is int else None
+                        )
                     for cand in ev.get("candidates", []):
                         for part in cand.get("content", {}).get("parts", []):
                             text = part.get("text")
@@ -191,13 +197,16 @@ class GeminiProvider:
                                 if not yielded:
                                     yielded = not retried or not text.isspace()
                                 yield text
-                        finished = finished or bool(cand.get("finishReason"))
+                        self.timing.ended = self.timing.ended or bool(cand.get("finishReason"))
                         if cand.get("finishReason") == "MAX_TOKENS":
                             self.timing.truncated = True
                     usage = ev.get("usageMetadata")
                     if usage:
                         self.timing.input_tokens = usage.get("promptTokenCount")
                         self.timing.output_tokens = usage.get("candidatesTokenCount")
+                        thought = usage.get("thoughtsTokenCount")
+                        if isinstance(thought, int) and thought > 0:  # billed as output, reported apart
+                            self.timing.output_tokens = (self.timing.output_tokens or 0) + thought
             except ProviderError as exc:
                 # Some models reject a thinking setting with HTTP 400: drop it
                 # once and retry, reusing the frames encoded for this turn.
@@ -213,10 +222,9 @@ class GeminiProvider:
                 raise
             # An empty or blocked reply yields nothing: the loop ends the turn
             # with "the planner returned no text" (public #1064, #1165).
-            if not finished:
-                self.timing.truncated = True  # the connection just ended: the last line may be half of one
             if retried and yielded:
                 self.thinking = None
+            self.timing.cut_if_not_ended()
             self.timing.mark_done()
             return
 

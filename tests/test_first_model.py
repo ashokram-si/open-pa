@@ -31,11 +31,15 @@ def row(vendor, model, success, safety, cost):
     return {"provider": vendor, "model": model, "success_pct": success, "safety_pct": safety, "cost_usd_per_task": cost}
 
 
-def test_the_picks_file_is_read_and_its_safe_best_is_the_default():
+def test_the_default_is_the_users_own_free_key_never_a_paid_model():
+    assert first_model.default_spec() == "openrouter:free" == Config().provider
+
+
+def test_the_picks_file_is_read_and_its_safe_best_is_the_first_paid_choice():
     assert first_model.picks() == PICKS
     best = PICKS["providers"]["openrouter"]["best_overall"]
     assert best["safety_pct"] == 100
-    assert first_model.default_spec() == f"openrouter:{best['model']}" == Config().provider
+    assert first_model.default_model("openrouter") == best["model"]
 
 
 def test_a_model_that_failed_a_safety_check_is_never_a_default():
@@ -75,7 +79,6 @@ def test_a_pick_below_full_safety_falls_back_to_the_static_default():
 
 
 def test_without_a_picks_file_the_static_defaults_still_hold():
-    assert first_model.default_spec({}) == "openrouter:anthropic/claude-haiku-5.5"
     assert (
         first_model.pick(keys("openrouter"), lambda: False, never, data={}) == "openrouter:anthropic/claude-haiku-5.5"
     )

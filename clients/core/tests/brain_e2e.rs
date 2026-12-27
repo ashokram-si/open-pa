@@ -287,7 +287,47 @@ fn the_runner_stops_on_escape_twice_from_the_monitor() {
             if polls == 2 { vec![esc(1.0), esc(1.3)] } else { vec![] }
         }),
     };
-    let out = openpa_client_core::runner::run_with("openpa-test/0.1", &a, fakes::backends(None).0, hooks).unwrap();
+    let (backends, _h) = fakes::backends(None);
+    let out = openpa_client_core::runner::run_with("openpa-test/0.1", &a, backends, hooks).unwrap();
+    assert!(out.iter().any(|l| l == "stopped: Esc pressed twice"), "{out:?}");
+    assert!(!out.iter().any(|l| l.contains("timed out")), "{out:?}");
+}
+
+#[test]
+fn a_stop_before_the_first_frame_means_no_grab() {
+    let Some(b) = brain() else { return };
+    let args: Vec<String> = [
+        "--fake",
+        "--brain",
+        &b.url,
+        "--text",
+        "show me a dry run",
+        "--seconds",
+        "20",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    let a = openpa_client_core::runner::parse_args(&args).unwrap();
+    // The user presses Esc twice on the monitor's second poll.
+    let mut polls = 0;
+    let esc = |t| openpa_client_core::safety::UserEvent {
+        kind: openpa_client_core::safety::UserEventKind::KeyDown { escape: true },
+        tag: 0,
+        t,
+    };
+    let hooks = openpa_client_core::runner::RunHooks {
+        target: openpa_client_core::runner::FAKE_TARGET,
+        consent: None,
+        owner_token: None,
+        user_events: Box::new(move || {
+            polls += 1;
+            if polls == 1 { vec![esc(1.0), esc(1.3)] } else { vec![] }
+        }),
+    };
+    let (backends, h) = fakes::backends(None);
+    let out = openpa_client_core::runner::run_with("openpa-test/0.1", &a, backends, hooks).unwrap();
+    assert_eq!(*h.grabs.borrow(), 0, "startup was cancelled before the first frame");
     assert!(out.iter().any(|l| l == "stopped: Esc pressed twice"), "{out:?}");
     assert!(!out.iter().any(|l| l.contains("timed out")), "{out:?}");
 }

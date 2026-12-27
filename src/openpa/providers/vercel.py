@@ -97,7 +97,6 @@ class VercelProvider(OpenAICompatibleProvider):
         if not self.base_url:
             raise ProviderError("no base URL for vercel")
         self.timing = StreamTiming()
-        finished = False
         calls: dict[int, dict[str, str]] = {}  # index -> {"name", "arguments"}
         async for ev in sse_json(
             f"{self.base_url}/chat/completions",
@@ -106,8 +105,9 @@ class VercelProvider(OpenAICompatibleProvider):
             timing=self.timing,
             base_url=self.base_url,
             model_spec=self.name,
+            before=self.on_request,
         ):
-            if "error" in ev:
+            if ev.get("error"):
                 err = ev["error"]
                 msg = (
                     str(err.get("message") or err.get("code") or err.get("type") or err)
@@ -133,22 +133,22 @@ class VercelProvider(OpenAICompatibleProvider):
                     slot = calls.setdefault(index, {"name": "", "arguments": ""})
                     slot["name"] += fn.get("name") or ""
                     slot["arguments"] += fn.get("arguments") or ""
-                finished = finished or bool(choice.get("finish_reason"))
+                self.timing.ended = self.timing.ended or bool(choice.get("finish_reason"))
                 if choice.get("finish_reason") == "length":
                     self.timing.truncated = True
             usage = ev.get("usage")
             if usage:
                 self.timing.input_tokens = usage.get("prompt_tokens")
                 self.timing.output_tokens = usage.get("completion_tokens")
-        if not finished and not self.timing.saw_end:
+        if not self.timing.ended:
             # The connection just ended: neither the last line nor the calls
             # collected so far are known to be whole.
-            self.timing.truncated = True
             calls.clear()
         for _, call in sorted(calls.items()):
             if call["name"]:
                 self.timing.mark_token()
                 yield "\n" + tool_call_line(call["name"], call["arguments"], tools) + "\n"
+        self.timing.cut_if_not_ended()
         self.timing.mark_done()
 
 

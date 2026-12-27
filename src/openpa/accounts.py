@@ -1,8 +1,8 @@
 """Agent CLIs signed in on this computer ("Signed in on this Mac").
 
 Runs each CLI's own status command, all at once, each with its own
-deadline: `codex login status`, `claude auth status`, `agy login --status`.
-Same boundary as the ChatGPT plan provider (providers/chatgpt.py):
+deadline: `codex login status`, `agy login --status`. The Claude CLI is only
+looked for, never started: that waits for Anthropic's confirmation. Same boundary as the ChatGPT plan provider (providers/chatgpt.py):
 
 - The CLI is found in the usual install folders, then absolute PATH folders
   (never empty, relative or current-folder entries), and run only if
@@ -21,7 +21,6 @@ app/Sources/OpenPACore/AgentAccounts.swift.
 
 from __future__ import annotations
 
-import json
 import os
 import subprocess
 import threading
@@ -35,13 +34,14 @@ from .providers import chatgpt
 TIMEOUT = 5.0  # seconds per status command
 LIMIT = 64 * 1024  # bytes of output read, at most
 
-SIGNED_IN, API_KEY_ONLY, SIGNED_OUT, UNKNOWN, TIMED_OUT, MISSING = (
+SIGNED_IN, API_KEY_ONLY, SIGNED_OUT, UNKNOWN, TIMED_OUT, MISSING, NOT_CHECKED = (
     "signed-in",
     "api-key-only",
     "signed-out",
     "unknown",
     "timed-out",
     "missing",
+    "not-checked",
 )
 
 
@@ -56,20 +56,6 @@ def _classify_codex(code: int, text: str) -> str:
     return UNKNOWN
 
 
-def _classify_claude(code: int, text: str) -> str:
-    if code != 0:
-        return SIGNED_OUT
-    start, end = text.find("{"), text.rfind("}")
-    try:
-        data = json.loads(text[start : end + 1]) if start >= 0 < end else None
-    except ValueError:
-        return UNKNOWN
-    logged_in = data.get("loggedIn") if isinstance(data, dict) else None
-    if not isinstance(logged_in, bool):
-        return UNKNOWN
-    return SIGNED_IN if logged_in else SIGNED_OUT
-
-
 def _classify_exit(code: int, text: str) -> str:
     return SIGNED_IN if code == 0 else SIGNED_OUT
 
@@ -78,7 +64,7 @@ def _classify_exit(code: int, text: str) -> str:
 class AgentCLI:
     id: str
     binary: str
-    args: tuple[str, ...]
+    args: tuple[str, ...]  # its status command; empty: found, but never started
     account: str  # what the account is called
     route: str  # what using it means in Open PA
     classify: Callable[[int, str], str]
@@ -89,10 +75,10 @@ CLIS = (
     AgentCLI(
         "claude",
         "claude",
-        ("auth", "status"),
+        (),
         "Claude",
         "an Anthropic API key (other apps may not use a Claude plan)",
-        _classify_claude,
+        _classify_exit,
     ),
     AgentCLI(
         "antigravity",
@@ -103,8 +89,6 @@ CLIS = (
         _classify_exit,
     ),
 )
-
-_CONFIG_VARS = ("CLAUDE_CONFIG_DIR",)  # where a CLI keeps its own settings; never a key
 
 
 def find(cli: AgentCLI, env: dict[str, str] | None = None, home: Path | None = None) -> str | None:
@@ -173,14 +157,15 @@ def run_status(argv: list[str], env: dict[str, str], cwd: str, timeout: float = 
 
 
 def check(cli: AgentCLI, env: dict[str, str] | None = None, home: Path | None = None, timeout: float = TIMEOUT) -> str:
-    """One CLI's category: signed-in, api-key-only, signed-out, unknown, timed-out or missing."""
+    """One CLI's category: signed-in, api-key-only, signed-out, unknown, timed-out, missing or not-checked."""
     env = dict(os.environ if env is None else env)
     home = home or Path.home()
     exe = find(cli, env, home)
     if not exe:
         return MISSING
+    if not cli.args:
+        return NOT_CHECKED
     child = chatgpt.child_env(exe, env, home)
-    child.update({k: env[k] for k in _CONFIG_VARS if k in env})
     r = run_status([exe, *cli.args], child, str(home), timeout)
     if r is None:
         return TIMED_OUT
@@ -217,6 +202,7 @@ def summary(found: dict[str, str]) -> list[str]:
         UNKNOWN: "sign-in state unknown",
         TIMED_OUT: f"no answer within {TIMEOUT:g} s",
         MISSING: "not found",
+        NOT_CHECKED: "found, not checked: Open PA does not start it; use an Anthropic API key",
     }
     lines = []
     for c in CLIS:

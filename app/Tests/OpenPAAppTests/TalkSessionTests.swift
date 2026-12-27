@@ -5,7 +5,7 @@ import Testing
 @testable import OpenPAApp
 
 /// freefall 3436: the talk shortcut while connecting opened a second
-/// connection and the microphone, and a recording outlived its session.
+/// connection and the microphone. The words are kept until the brain is there.
 @MainActor @Suite(.serialized) struct TalkSessionTests {
     private final class Mic: MicrophoneStreaming {
         var onChunk: ((Data) -> Void)?
@@ -38,19 +38,19 @@ import Testing
         return s
     }
 
-    @Test func talkWhileConnectingWaitsInsteadOfRecording() {
+    @Test func talkWhileConnectingRecordsAndConnectsOnce() {
         let mic = Mic()
         let s = state(mic)
         let opening = ClientSession(config: SessionConfig())
         s.session = opening
         s.status = .connecting
         s.startListening()
-        #expect(mic.starts == 0 && !s.listening)
+        s.startListening()  // a repeated key event
+        #expect(mic.starts == 1 && s.listening)  // kept until the brain is there
         #expect(s.session === opening && s.status == .connecting)  // not connected twice
-        #expect(s.overlay.model.labelText.contains("onnecting"))
     }
 
-    @Test func aRecordingEndsWithItsSession() {
+    @Test func aRecordingGoesOnWhenItsSessionDrops() {
         let mic = Mic()
         let s = state(mic)
         s.session = ClientSession(config: SessionConfig())
@@ -58,9 +58,10 @@ import Testing
         s.startListening()
         #expect(s.listening && mic.starts == 1)
         s.session = nil
+        #expect(s.listening && mic.starts == 1 && mic.stops == 0)
+        s.stopListening()
+        s.stopListening()
         #expect(!s.listening && mic.stops == 1)
-        s.stopListening()  // the key comes up later: nothing more is sent
-        #expect(mic.stops == 1)
     }
 
     /// 3116: an open Settings pane kept saying that nothing was remembered.

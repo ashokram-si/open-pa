@@ -10,6 +10,8 @@
                           only when DeepSeek is the model, see cli.serve_notes)
   parakeet:v3, canary:180m-flash, whisper:small, whisper:turbo
                           a speech model on this computer, no key (audio/local_speech.py)
+  system                  the Mac app transcribes with Apple's engine on the Mac and sends
+                          the words; the brain only hears audio when that did not work
   fake:<text>             returns fixed text (tests)
 
 `stt_language` (config, `--stt-language`) is an ISO 639-1 code such as "es"
@@ -40,7 +42,7 @@ from ..redact import redact
 # LANGUAGES and voice_stays_local are still imported from here; they live
 # where the brain can read them at start without the HTTP clients.
 from .languages import LANGUAGES, language_name, normalize_language  # noqa: F401
-from .local_speech import LOCAL_VENDOR, LocalSpeechError, LocalTranscription, is_local, voice_stays_local  # noqa: F401
+from .local_speech import LOCAL_VENDOR, SYSTEM, LocalSpeechError, LocalTranscription, is_local, voice_stays_local  # noqa: F401
 
 LOCAL_RATE = 16000  # what Whisper models take; resampling here keeps the server simple
 LOCAL_DEFAULT_MODEL = "whisper-1"  # whisper.cpp ignores the name; faster-whisper servers want a real one
@@ -451,6 +453,20 @@ class OffSTT:
         raise SpeechOff("push to talk is off: pick a speech model on this computer, or set stt")
 
 
+class SystemSpeech:
+    """stt = "system": the app transcribes. Audio reaches the brain only when
+    the app could not, so a downloaded model is next (Session.transcribe)."""
+
+    name = SYSTEM
+
+    async def transcribe(self, pcm: bytes, rate: int) -> str:
+        raise LocalSpeechError(
+            "Speech needs a language file. See Settings.",
+            "This Mac's own speech recognition could not transcribe, and no speech model is downloaded. "
+            "Open Settings > Voice. Nothing was sent.",
+        )
+
+
 class FakeSTT:
     def __init__(self, text: str = ""):
         self.text = text
@@ -473,6 +489,8 @@ def make_stt(spec: str, config: Config) -> STT:
         return FakeSTT(model)
     if vendor == "off":
         return OffSTT()
+    if vendor == SYSTEM:
+        return SystemSpeech()
     if vendor == LOCAL_VENDOR:
         return LocalWhisper(model, config.base_url_unchecked(LOCAL_VENDOR), language)
     if vendor in {"openai", "groq", "openai-compatible"}:

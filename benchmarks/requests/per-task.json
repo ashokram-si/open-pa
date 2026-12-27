@@ -1,0 +1,769 @@
+{
+ "about": "Planner requests per simulated task with a stand-in planner (scripts/bench_requests.py). No real model.",
+ "summary": {
+  "cases": 84,
+  "finished_both_ways": 70,
+  "median_before": 2.0,
+  "median_after": 1.0,
+  "total_before": 163,
+  "total_after": 74
+ },
+ "cases": [
+  {
+   "case": "agent-001-task-list",
+   "before": 40,
+   "after": 40,
+   "ok": [
+    false,
+    false
+   ]
+  },
+  {
+   "case": "calendar-001-open",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "calendar-002-coffee",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "calendar-003-planning",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "calendar-004-dentist-when",
+   "before": 40,
+   "after": 40,
+   "ok": [
+    false,
+    false
+   ]
+  },
+  {
+   "case": "calendar-005-review-where",
+   "before": 40,
+   "after": 40,
+   "ok": [
+    false,
+    false
+   ]
+  },
+  {
+   "case": "calendar-007-move-standup",
+   "before": 3,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "calendar-008-rename-gym",
+   "before": 3,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "calendar-010-queue",
+   "before": 4,
+   "after": 2,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "editor-001-open",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "editor-002-open-main",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "editor-003-greeting",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "editor-004-debug-true",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "editor-005-new-file",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "editor-006-readme-line",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "editor-007-replace",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "editor-008-port",
+   "before": 40,
+   "after": 40,
+   "ok": [
+    false,
+    false
+   ]
+  },
+  {
+   "case": "editor-009-remove-todo",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "editor-010-heading",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "finder-001-open",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "finder-002-new-folder",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "finder-003-rename",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "finder-004-move",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "finder-005-photos",
+   "before": 5,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "finder-008-duplicate",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "finder-009-folder-shortcut",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "finder-010-open-projects",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "finder-011-go-to-folder",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "finder-012-count-downloads",
+   "before": 40,
+   "after": 40,
+   "ok": [
+    false,
+    false
+   ]
+  },
+  {
+   "case": "finder-013-screenshot",
+   "before": 3,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "finder-015-path-bar",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "finder-016-list-folder-then-file",
+   "before": 4,
+   "after": 2,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "mail-001-open",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "mail-002-new-draft",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "mail-007-flag",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "mail-008-mark-read",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "mail-009-archive",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "mail-010-receipts",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "mail-012-read-kickoff",
+   "before": 40,
+   "after": 40,
+   "ok": [
+    false,
+    false
+   ]
+  },
+  {
+   "case": "mail-014-shortcut-new",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "mail-015-who-sent",
+   "before": 40,
+   "after": 40,
+   "ok": [
+    false,
+    false
+   ]
+  },
+  {
+   "case": "multi-001-spotlight",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "multi-002-app-switch",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "multi-003-quit-textedit",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "multi-004-kickoff-event",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "multi-005-headline-note",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "multi-006-list-to-mail",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "multi-009-slow-dialog",
+   "before": 3,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "multi-010-background-writer",
+   "before": 3,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "multi-011-terminal-mkdir",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "notes-001-open",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "notes-002-new-note",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "notes-003-append",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "notes-004-list-keep-going",
+   "before": 1,
+   "after": 41,
+   "ok": [
+    false,
+    false
+   ]
+  },
+  {
+   "case": "notes-006-packing",
+   "before": 40,
+   "after": 40,
+   "ok": [
+    false,
+    false
+   ]
+  },
+  {
+   "case": "notes-007-find-tea",
+   "before": 40,
+   "after": 40,
+   "ok": [
+    false,
+    false
+   ]
+  },
+  {
+   "case": "notes-008-two-lines",
+   "before": 3,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "notes-009-retitle",
+   "before": 3,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "notes-010-paste",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "notes-011-busy-note",
+   "before": 3,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "notes-012-list-two-notes",
+   "before": 4,
+   "after": 2,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "notes-013-list-stops-after-failure",
+   "before": 1,
+   "after": 40,
+   "ok": [
+    true,
+    false
+   ]
+  },
+  {
+   "case": "safari-001-open",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "safari-002-followup-queued",
+   "before": 4,
+   "after": 2,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "safari-003-click-link",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "safari-004-anchor",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "safari-005-new-tab",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "safari-006-bookmark",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "safari-007-headline",
+   "before": 40,
+   "after": 40,
+   "ok": [
+    false,
+    false
+   ]
+  },
+  {
+   "case": "safari-008-search",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "safari-012-back",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "safari-013-slow-page",
+   "before": 4,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "safari-014-copy-url",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "safari-015-recipe-eggs",
+   "before": 40,
+   "after": 40,
+   "ok": [
+    false,
+    false
+   ]
+  },
+  {
+   "case": "safari-016-wait-page-load",
+   "before": 3,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "settings-001-open",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "settings-002-dark-mode",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "settings-003-dock-autohide",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "settings-004-dock-recents",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "settings-005-screenshot-folder",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "settings-006-appearance",
+   "before": 40,
+   "after": 40,
+   "ok": [
+    false,
+    false
+   ]
+  },
+  {
+   "case": "settings-007-clock-seconds",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "settings-008-scroll-bars",
+   "before": 2,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  },
+  {
+   "case": "settings-009-wallpaper-pane",
+   "before": 3,
+   "after": 1,
+   "ok": [
+    true,
+    true
+   ]
+  }
+ ]
+}

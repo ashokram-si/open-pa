@@ -159,7 +159,7 @@ def test_the_next_speech_model_is_tried_when_the_first_cannot_start(monkeypatch)
     """freefall 3249."""
     from openpa.server import session as server_session
 
-    s = server_session.Session(Config())
+    s = server_session.Session(Config(stt="openai:gpt-4o-mini-transcribe"))
     monkeypatch.setattr(local_speech, "problem", lambda spec: None)
     first, second = list(local_speech.MODELS)[:2]
     tried = []
