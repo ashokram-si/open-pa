@@ -67,7 +67,7 @@ onMounted(load)
       <h4>{{ t('history.detail') }}</h4>
       <pre v-if="detail.lines.length">{{ detail.lines.join('\n') }}</pre>
       <p v-else class="muted">{{ t('history.none_lines') }}</p>
-      <button v-if="detail.text" type="button" @click="emit('again', detail)">{{ t('history.again') }}</button>
+      <button v-if="detail.text && !detail.text.includes('[hidden]')" type="button" @click="emit('again', detail)">{{ t('history.again') }}</button>
     </div>
     <p v-else-if="entries.length" class="muted">{{ t('history.pick') }}</p>
     <button v-if="entries.length" type="button" class="danger" data-testid="history-clear" @click="clear">{{ t('history.clear') }}</button>
