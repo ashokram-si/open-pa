@@ -201,6 +201,7 @@ def test_nothing_new_starts_behind_the_lock(monkeypatch, tmp_path):
             for kind, data in [
                 ("input.text.append", {"text": "Fill in the title"}),
                 ("undo.request", {"scope": "last"}),
+                ("undo.preview", {}),
                 ("demo.start", {}),
                 ("answer.insert", {"text": "hi"}),
                 ("live.start", {}),
