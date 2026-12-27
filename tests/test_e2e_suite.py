@@ -829,6 +829,7 @@ def test_brain_trace_answers_only_the_cases_expected_asks_yes(tmp_path, monkeypa
         def __init__(self):
             self.pending, self.telemetry, self.sent = {}, tel, []
             self.state = {"ax_focus": {"role": "AXTextField"}}
+            self.asking, self.away = set(), type("A", (), {"locked": False})()
 
         async def emit(self, kind, **data):
             self.sent.append(kind)
