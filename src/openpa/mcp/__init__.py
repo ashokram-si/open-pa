@@ -273,7 +273,8 @@ def build(bridge=None, host="127.0.0.1", port=8766, *, http=False):
 
     @m.tool()
     async def openpa_stop() -> dict:
-        """Cancel the current task and pending commands. A fresh frame is required to resume."""
+        """Stop what you started here: your running task or your direct commands. It never stops the
+        user's own work. A fresh frame is required to resume."""
         return await call("stop")
 
     @m.tool()

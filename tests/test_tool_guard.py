@@ -131,7 +131,7 @@ def test_a_task_its_plan_adds_is_not_the_users(monkeypatch, tmp_path):
         await a.look()
         await c.finished(started["task_id"])
         added = [t for t in a.s.tasks.list() if t.id != started["task_id"]]
-        assert added and {t.id for t in added} <= a.s.tool.tasks
+        assert added and {t.id for t in added} <= set(a.s.tool.tasks)
 
     run(monkeypatch, tmp_path, body)
 

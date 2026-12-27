@@ -1613,7 +1613,7 @@ class Session:
             ring=self.ring,
             executor=sink,
             clock=self.clock,
-            tasks=OwnTasks(self.tasks, self.tool.tasks) if outside else self.tasks,
+            tasks=OwnTasks(self.tasks, self.tool) if outside else self.tasks,
             gate=WireGate(self, decision),
             printer=lambda _: None,
             pointer=None if guide else self.pointer(),  # the pointer lane clicks: never in Guide
@@ -1876,7 +1876,7 @@ class Session:
         ids = [t.id for t in self.tasks.add_many(listed.items)]
         entries = [(tid, mode, provider, decider, user) for tid in ids]
         if outside:
-            self.tool.tasks.update(ids)
+            self.tool.tasks.add_all(ids)
         if typed:
             self.typed_tasks.update(ids)
         if user:
@@ -2839,7 +2839,7 @@ class Session:
         self.ax_frame = reply.get("frame")
         if self.frame_guard is not None:
             self.frame_guard.learn(self.ax_frame, self.ax_windows)
-        return [e for e in reply.get("elements", []) if isinstance(e, dict)]
+        return redact_value([e for e in reply.get("elements", []) if isinstance(e, dict)])
 
     async def window_query(self, timeout: float = 0.5):
         """Window rects of the target app (the frontmost app's without one),

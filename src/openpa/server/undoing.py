@@ -388,7 +388,7 @@ class SessionUndo:
         s = self.s
         self.key = self._name(key)
         if outside:
-            s.tool.kept.append(self.key)
+            s.tool.keep(self.key)
         self.direct, self.sent, self.used, self.receivers = direct, {"requests": 0, "screenshots": 0}, None, []
         if self.recordings:
             self.sent["recordings"] = self.recordings

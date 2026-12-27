@@ -166,3 +166,88 @@ def test_one_program_is_asked_about_once_and_a_yes_costs_no_try(monkeypatch, tmp
             assert len(a.confirms) == i + 1
 
     run(monkeypatch, tmp_path, body)
+
+
+def test_it_can_not_stop_the_users_task(monkeypatch, tmp_path):
+    async def body(a, c):
+        a.on_command = lambda _c: True  # hangs: the task is running
+        a.plan([['type "plan"'], WROTE])
+        sent = a.until("computer.commands")
+        await a.send("input.text.append", text="write my plan")
+        await a.look()
+        await sent
+        assert "nothing running" in await c.error("stop")
+        assert not a.s.stopped and a.s.planning_busy()
+
+    run(monkeypatch, tmp_path, body)
+
+
+def test_it_can_stop_its_own_task_but_not_one_the_user_queued_behind_it(monkeypatch, tmp_path):
+    async def body(a, c):
+        a.on_command = lambda _c: True
+        for queued in (True, False):
+            a.plan([['type "plan"'], WROTE])
+            sent = a.until("computer.commands")
+            started = await c.ok("run_task", text="write a plan")
+            await a.look()
+            await sent
+            if queued:
+                await a.s.queue_next("call mum", user=True)
+                assert "nothing running" in await c.error("stop")
+                assert a.s.planning_busy()
+                await a.s.stop()
+            else:
+                await c.ok("stop")
+                assert started["task_id"] in a.s.stopped and not a.s.planning_busy()
+
+    run(monkeypatch, tmp_path, body)
+
+
+def test_it_can_stop_its_own_direct_lines(monkeypatch, tmp_path):
+    async def body(a, c):
+        sent = a.until("computer.commands")
+        a.on_command = lambda _c: True
+        acting = asyncio.create_task(c.raw("act", lines=["click 50 40"]))
+        await a.look()
+        await sent
+        await c.ok("stop")
+        assert (await acting).isError
+        assert "nothing running" in await c.error("stop")
+
+    run(monkeypatch, tmp_path, body)
+
+
+def test_a_second_allowed_program_sees_and_touches_nothing_of_the_first(monkeypatch, tmp_path, folder):  # noqa: F811
+    async def body(a, c):
+        async with caller("other") as other:
+            await other.ok("tasks")
+            a.plan([[f'mkdir "{folder}/New"'], WROTE])
+            started = await c.ok("run_task", text=f"make a folder in {folder}")
+            await a.look()
+            await c.finished(started["task_id"])
+            assert (await c.ok("receipt"))["changes"] == 1
+            assert await other.ok("tasks") in ("", [])  # an empty list has no text
+            assert "unknown task" in await other.error("task_status", id=started["task_id"])
+            assert "changed nothing" in await other.error("undo")
+            assert (await c.ok("undo"))["undone"] == 1
+            a.on_command = lambda _c: True
+            a.plan([['type "plan"'], WROTE])
+            sent = a.until("computer.commands")
+            await c.ok("run_task", text="write a plan")
+            await a.look()
+            await sent
+            assert "nothing running" in await other.error("stop")
+            await c.ok("stop")
+
+    run(monkeypatch, tmp_path, body)
+
+
+def test_no_program_gets_in_when_the_app_keeps_no_way_back(monkeypatch, tmp_path):
+    async def body(a, c):
+        for by in ("voice", "click"):
+            a.by = by
+            assert "way back" in await c.error("observe")
+        assert "way back" in await c.error("act", lines=["click 50 40"])
+        assert not a.s.tool.allowed and not a.confirms and not a.lines()
+
+    run(monkeypatch, tmp_path, body, enter=False, capabilities=[])
