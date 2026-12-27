@@ -398,6 +398,11 @@ def test_the_users_undo_words_are_only_the_users(monkeypatch, tmp_path, words):
     run(monkeypatch, tmp_path, body)
 
 
+def test_what_a_program_may_ask_is_a_fixed_list():
+    """A message the app gets later (undo.preview) is not open to programs by itself."""
+    assert tool_calls.OPS == {"observe", "tasks", "task_status", "receipt", "stop", "act", "run_task", "decide", "undo"}
+
+
 def test_a_no_to_the_undo_changes_nothing(monkeypatch, tmp_path, folder):
     async def body(a, c):
         await c.ok("act", lines=[f'tidy "{folder}" by type'])
