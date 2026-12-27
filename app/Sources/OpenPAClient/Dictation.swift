@@ -47,6 +47,7 @@ public final class AppleDictation: Dictation {
 
     /// Words dictation should expect: the name, and what must never be misheard.
     static let expected = ["Open PA", "undo", "undo that", "undo it", "undo the last one", "undo everything",
+                           "undo the last task", "roll back the last task", "reverse the last task",
                            "cancel", "cancel that", "stop", "stop it", "show receipt"]
 
     private let lock = NSLock()
@@ -184,8 +185,6 @@ final class AppleDictationRun: DictationRun, @unchecked Sendable {
         work.cancel()
     }
 
-    static let tail = 200 * 48  // bytes: 200 ms
-
     private static func transcribe(_ stream: AsyncStream<Data>, locale: Locale, second: Locale?, speed: Double = 1) async throws -> Heard {
         let module = AppleDictation.transcriber(locale)
         let other = second.map(AppleDictation.second)
@@ -210,11 +209,9 @@ final class AppleDictationRun: DictationRun, @unchecked Sendable {
             do { for try await r in other.results { text += String(r.text.characters) } } catch { return "" }
             return text
         }
-        // A moment of quiet at the end: without it the recognizer sometimes drops the last word.
         let input = AsyncStream<AnalyzerInput> { out in
             let feed = Task {
-                for await chunk in stream { if let b = convert(chunk) { out.yield(AnalyzerInput(buffer: b)) } }
-                if let b = convert(Data(count: tail)) { out.yield(AnalyzerInput(buffer: b)) }
+                await convert.all(stream) { out.yield(AnalyzerInput(buffer: $0)) }
                 out.finish()
             }
             out.onTermination = { _ in feed.cancel() }
@@ -250,6 +247,15 @@ final class SampleConverter: @unchecked Sendable {
               let c = AVAudioConverter(from: from, to: format) else { return nil }
         converter = c
         self.format = format
+    }
+
+    static let tail = 200 * 48  // bytes: 200 ms
+
+    /// The whole recording, then a moment of quiet: without it the converter
+    /// keeps the last samples, and the recognizer sometimes drops the last word.
+    func all(_ stream: AsyncStream<Data>, _ use: (AVAudioPCMBuffer) -> Void) async {
+        for await chunk in stream { if let b = self(chunk) { use(b) } }
+        if let b = self(Data(count: Self.tail)) { use(b) }
     }
 
     func callAsFunction(_ pcm: Data) -> AVAudioPCMBuffer? {
