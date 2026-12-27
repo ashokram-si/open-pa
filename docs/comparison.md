@@ -25,7 +25,7 @@ Checked on 27 December 2026, by reading the code, open pull requests and issues 
 | 8. Recovery after a crash | Planned | Not found | Partly | Exists |
 | 9. Folder tidying with undo | Not found | Not found | Not found | Not found |
 | 10. Demo with no login | Exists | Not found | Not found | Not found |
-| 11. No hidden switch to another AI | Exists | Partly | Partly | Exists |
+| 11. No hidden switch to another AI | Partly | Partly | Partly | Exists |
 
 ## Evidence
 
@@ -74,7 +74,8 @@ Checked on 27 December 2026, by reading the code, open pull requests and issues 
 - Freefall: yes (`README.md`, "See it work first" and Demo), with no key and no network. It does not show undo.
 
 **11. No hidden switch to another AI**
-- Freefall: a service that is not allowed is refused, never replaced (`src/freefall/safety/egress.py`). A cut-off cloud voice may go on in the voice on the Mac (issue 1612).
+- Freefall: a service that is not allowed is refused, never replaced (`src/freefall/safety/egress.py`). A cut-off cloud voice may go on in the voice on the Mac (issue 1612). With no key for the chosen speech service, voice goes to the company of the main AI, and only a start-up note says so (`src/freefall/cli.py`, `serve_notes`).
+- Open PA has that same speech switch today (bug OPA-voice-2). Do not claim this promise until it is fixed.
 - NOCA: no automatic switch was found in its router or agent.
 - OpenUltron: uses the local model when the cloud fails (`server/ultron_brain.py:116`), and its window shows which one answered.
 - OpenJarvis: with a default engine it may choose another one and writes that in the log (`engine/_discovery.py:181`). An engine you name is never replaced.
@@ -83,7 +84,8 @@ Checked on 27 December 2026, by reading the code, open pull requests and issues 
 
 - A yes tied to one exact action: NOCA has it.
 - Going on after a crash: NOCA does more than we do.
-- A demo with no login, and no hidden switch: Freefall has both.
+- A demo with no login: Freefall has it.
+- No hidden switch: none was found in NOCA, and ours is not finished.
 - "Asks only before what you cannot undo": Freefall uses nearly the same words.
 - Voice, screen control and stop keys: these come from Freefall.
 
@@ -97,7 +99,7 @@ Once the undo work is on the main branch:
 - "One plain receipt shows what changed and what was sent to which AI. Not found in these four projects on 27 December 2026."
 - "After a crash you choose: undo it or keep it. Not found in these four projects on 27 December 2026."
 
-Say these without comparing: a yes for one exact action, limits from your own words, no-login demo, no hidden switch.
+Say these without comparing: a yes for one exact action, limits from your own words, no-login demo.
 
 Do not say "undo for every action". A sent message, a payment or an emptied Trash can't be undone. Say "undo for what can be undone, and a question before the rest".
 

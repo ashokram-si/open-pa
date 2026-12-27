@@ -224,8 +224,8 @@
   },
   "silent-fallback-cost": {
    "name": "Another AI used, or a bill, without telling",
-   "verdict": "not present",
-   "evidence": "src/openpa/providers/__init__.py get_provider: an unknown name is an error, never another AI. A free OpenRouter key starts on a paid model: OPA-ai-10, being fixed in branch providers.",
+   "verdict": "partly present",
+   "evidence": "src/openpa/providers/__init__.py get_provider: an unknown name is an error, never another AI. But without a key for the chosen speech service, voice goes to the company of the main AI, and only a start-up note says so (src/openpa/cli.py serve_notes): OPA-voice-2, being fixed by others. A free OpenRouter key starts on a paid model: OPA-ai-10, being fixed in branch providers.",
    "tests": [
     "test_an_unknown_provider_is_an_error_not_another_provider",
     "test_spec_errors.py"
@@ -2396,7 +2396,7 @@
    "failure": true,
    "could_happen_here": true,
    "why": "Agent path only tries the default engine, so fails while chat works with LM Studio",
-   "verdict": "not present"
+   "verdict": "partly present"
   },
   {
    "project": "OpenJarvis",
@@ -2492,7 +2492,7 @@
    "failure": true,
    "could_happen_here": true,
    "why": "Savings/usage maths wrong: scaling factor grows with tokens, giving impossible numbers",
-   "verdict": "not present"
+   "verdict": "partly present"
   },
   {
    "project": "OpenJarvis",
@@ -3368,7 +3368,7 @@
    "failure": true,
    "could_happen_here": true,
    "why": "Local engine briefly down after reboot; app falls to cloud engine without key, misleading error",
-   "verdict": "not present"
+   "verdict": "partly present"
   },
   {
    "project": "OpenJarvis",
@@ -4052,7 +4052,7 @@
    "failure": true,
    "could_happen_here": true,
    "why": "Local engine reachable but provider-prefixed model name not matched, so falls to keyless cloud",
-   "verdict": "not present"
+   "verdict": "partly present"
   },
   {
    "project": "OpenJarvis",
@@ -4112,7 +4112,7 @@
    "failure": true,
    "could_happen_here": true,
    "why": "Cloud marked healthy if any key exists, though not for the model's provider",
-   "verdict": "not present"
+   "verdict": "partly present"
   },
   {
    "project": "OpenJarvis",
@@ -4664,7 +4664,7 @@
    "failure": true,
    "could_happen_here": true,
    "why": "Wrapper drops computed cost, so spend always displays zero",
-   "verdict": "not present"
+   "verdict": "partly present"
   },
   {
    "project": "OpenJarvis",
@@ -5180,7 +5180,7 @@
    "failure": true,
    "could_happen_here": true,
    "why": "Unavailable chosen engine silently replaced, possibly by a paid cloud one, alphabetically",
-   "verdict": "not present"
+   "verdict": "partly present"
   },
   {
    "project": "OpenJarvis",
@@ -7448,7 +7448,7 @@
    "failure": true,
    "could_happen_here": true,
    "why": "Savings counted several times",
-   "verdict": "not present"
+   "verdict": "partly present"
   },
   {
    "project": "OpenJarvis",
@@ -7892,7 +7892,7 @@
    "failure": true,
    "could_happen_here": true,
    "why": "Rule order sends trivial sums to the largest model",
-   "verdict": "not present"
+   "verdict": "partly present"
   },
   {
    "project": "OpenJarvis",
@@ -8300,7 +8300,7 @@
    "failure": true,
    "could_happen_here": true,
    "why": "Local model with org/name id sent to cloud",
-   "verdict": "not present"
+   "verdict": "partly present"
   },
   {
    "project": "OpenJarvis",
@@ -8552,7 +8552,7 @@
    "failure": true,
    "could_happen_here": true,
    "why": "Hosted engine labelled local wins fallback over real local engine",
-   "verdict": "not present"
+   "verdict": "partly present"
   },
   {
    "project": "OpenJarvis",
