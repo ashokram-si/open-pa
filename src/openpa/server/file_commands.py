@@ -11,6 +11,7 @@ import asyncio
 import os
 import threading
 import uuid
+from contextlib import suppress
 from pathlib import Path
 
 from ..commands import quote
@@ -192,8 +193,11 @@ async def _work(brain, undo, actions, verb, args, todo) -> tuple[bool, str]:
         return await asyncio.shield(job)
     except asyncio.CancelledError:
         # A stop: the file being moved is finished, no other is started.
+        # A second stop must not end this wait: an undo would run past that file.
         halt.set()
-        await asyncio.wait([job])
+        while not job.done():
+            with suppress(asyncio.CancelledError):
+                await asyncio.wait([job])
         raise
     finally:
         watch.cancel()

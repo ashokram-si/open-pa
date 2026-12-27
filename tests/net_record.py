@@ -30,6 +30,9 @@ HOSTS = {
     "openrouter": "free.example.com",
     "deepseek": "second.example.com",
 }
+# Digits of made-up secrets (test_planted_secrets.py). The port is in every
+# address that is logged or shown, and must not look like one of them.
+PLANTED = ("417", "411", "111")
 INET = (socket.AF_INET, socket.AF_INET6)
 
 
@@ -146,6 +149,12 @@ def recorded(monkeypatch):
         do_GET = do_POST = do_HEAD = _any
 
     server = LoopbackHTTPServer(("127.0.0.1", 0), Handler)
+    turned_down = []  # kept open, so that the system gives another port
+    while any(x in str(server.server_address[1]) for x in PLANTED):
+        turned_down.append(server)
+        server = LoopbackHTTPServer(("127.0.0.1", 0), Handler)
+    for other in turned_down:
+        other.server_close()
     server.daemon_threads = True
     t.port = server.server_address[1]
     thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True)

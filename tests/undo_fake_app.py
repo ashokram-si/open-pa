@@ -206,8 +206,11 @@ class App:
             self.plan(turns)
         receipt = self.until("receipt.show", timeout)
         done = self.until("computer.label.updated", timeout, label="Listening")
-        await self.send("input.text.append", text=text)
+        # The picture first, and only then the request: else a busy computer
+        # starts the task on the blank picture from the start.
         await self.look()
+        assert await self.s.ring.wait_for(lambda f: f.seq >= self.seq, 5), "the picture did not arrive"
+        await self.send("input.text.append", text=text)
         got = (await receipt)["receipt"]
         if state is None:
             await done
