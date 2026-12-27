@@ -134,14 +134,13 @@ and `openpa-windows` both work by name in a new terminal (public #1105).
   stops it when the run ends; the brain also exits when the client's pipe to
   it closes. If the brain exits before it listens, never listens, or dies
   during the run, the error ends with the brain's own output, one `brain:`
-  line each. `--fake` never starts one (it is the Start menu entry's check),
+  line each. `--fake` never starts one,
   and a client outside an install adds how to start a brain to "cannot reach
   the brain".
 
 - **The brain proves it is ours.** A brain the client or the Start menu entry
-  starts gets a fresh 32-byte owner token: from the client on its stdin
-  (`serve --owner-token-stdin`), from the entry, which makes it with the
-  bundled Python, in `OPENPA_OWNER_TOKEN`. Every client run sends a fresh
+  starts gets a fresh 32-byte owner token on its stdin
+  (`serve --owner-token-stdin`). Every client run sends a fresh
   nonce and HMAC-SHA256(token, "openpa owner app\n" + nonce) in
   `session.create` and needs HMAC-SHA256(token, "openpa owner brain\n" +
   nonce) back in `session.created`: the Mac app's handshake. Until then the
@@ -157,11 +156,9 @@ and `openpa-windows` both work by name in a new terminal (public #1105).
   Open PA that started it. A second Start menu launch, or
   `openpa-windows` in a terminal, while that brain runs is refused by
   it: the client says "another Open PA is running ... Close that Open PA
-  first (on Windows, the "Open PA brain" window on the taskbar)" and exits
-  3, and the Start menu entry prints "Open PA is already running" at once
-  instead of waiting a minute for a second brain that cannot get the port.
-  If the first launch's brain window was closed, `openpa-windows` starts
-  its own brain with a fresh token.
+  first" and exits
+  3, and the Start menu entry prints "Open PA is already running" at once.
+  Closing the Open PA window stops the brain it started.
 
 - **Keys and hosted services.** The brain the client or the Start menu entry
   starts keeps the keys set in the shell (that is where the planner's key
@@ -184,12 +181,10 @@ and `openpa-windows` both work by name in a new terminal (public #1105).
   Start menu (WiX's UI extension, pinned to the WiX version). The Start menu
   entry "Open PA" (all users) runs `openpa.cmd`. It first says that the
   Windows preview plans each task and shows what it would do, and does not
-  click or type yet. It starts the brain in its own minimized window through
-  `openpa-brain.cmd`, unless a brain already answers. It waits up to a
-  minute for the connection check to pass (`openpa-windows --fake` with no
-  task: fake backends, so the check installs no input hooks and captures no
-  screen), then asks for tasks and runs each one with `openpa-windows` in
-  dry-run. `cmd.exe` runs both launchers, so no new program ships for them;
+  click or type yet. It then runs `openpa-windows --ask`: the client starts the
+  brain unless one already answers, checks the connection (fake backends: no
+  input hooks, no screen), then asks for tasks and runs each one in dry-run
+  with the same brain. `cmd.exe` runs both launchers, so no new program ships for them;
   the build writes them with CRLF line ends. Apps and features lists Open PA
   with links to the project and its issues, and removes it.
 - **Package check.** The build ends by running

@@ -23,7 +23,8 @@ from pathlib import Path
 from typing import Any
 
 from ..commands import element_name
-from ..config import split_spec
+from ..audio.stt import AudioTooLong, MissingSTTKey, SpeechOff
+from ..config import DEFAULT_BASE_URLS, Config, split_spec
 from ..safety import egress
 from ..safety.acting import AgentActing, acting
 from ..safety.gate import AX_FOCUS_FAILED, SECURE_FIELD, Verdict, describe_command, typed_key
@@ -35,6 +36,7 @@ from ..undo.classify import MOUSE, MOVE_KEYS, ORDER, TEXT_ROLES, Facts, _role, c
 from ..undo.engine import NOT_POSSIBLE, Conflict
 from ..undo.files import FileActions
 from ..undo.journal import is_busy
+from ..voice_routes import VoiceNotAllowed
 from ..undo.receipt import TaskHandler, TaskRecord
 
 log = logging.getLogger("openpa.undo")
@@ -50,6 +52,9 @@ HIDDEN = "(hidden)"
 HIDDEN_TO = "It sends something secret to {}, which you didn't mention."
 HIDDEN_NAME = "It holds something secret, and names something you didn't mention."
 OURS = ("open pa", "openpa")
+NOTHING_SENT = (MissingSTTKey, AudioTooLong, SpeechOff, VoiceNotAllowed)
+OWN_URL = ("openai-compatible", "openai", "gemini")  # gemini-live, openai-responses... use the same address
+SAME_URL = {"decisions": "openai", "realtime": "openai", "jev": "typesafe"}
 CANT = "this can't be undone"
 UNSURE = "I can't tell if this can be undone"
 NOT_SAVED = "its old value could not be saved, so this can't be undone"
@@ -154,6 +159,17 @@ class Counted:
         return await self._decider.decide(questions, *args, **kw)
 
 
+def through(vendor: str, cfg) -> str:
+    """The server between Open PA and this company, when the user's config
+    names one: it gets everything too."""
+    vendor = next((v for v in OWN_URL if vendor == v or vendor.startswith(v + "-")), vendor)
+    if vendor in SAME_URL:
+        vendor = SAME_URL[vendor]
+    now = urlsplit(cfg.base_url_unchecked(vendor)).netloc.lower().rpartition("@")[2]
+    usual = DEFAULT_BASE_URLS.get(vendor) or Config().base_urls.get(vendor) or ""
+    return "" if now == urlsplit(usual).netloc.lower() else now
+
+
 class CountedPointer:
     """The pointer lane, counting its use."""
 
@@ -166,6 +182,26 @@ class CountedPointer:
     async def point(self, *args, **kw):
         self._count()
         return await self._pointer.point(*args, **kw)
+
+
+class CountedSpeech:
+    """A hosted speech-to-text, counting each recording that goes to it, also
+    one sent at a pause and thrown away."""
+
+    def __init__(self, speech, undo, name):
+        self._speech, self._undo, self._name = speech, undo, name
+
+    def __getattr__(self, name):
+        return getattr(self._speech, name)
+
+    async def transcribe(self, *args, **kw):
+        undo, undo.voice = self._undo, self._name
+        undo.recordings += 1
+        try:
+            return await self._speech.transcribe(*args, **kw)
+        except NOTHING_SENT:
+            undo.recordings = max(0, undo.recordings - 1)
+            raise
 
 
 class SessionUndo:
@@ -191,6 +227,7 @@ class SessionUndo:
         self.recordings = 0  # sent to a hosted speech service since the last task
         self.voice: str | None = None  # that service
         self._saving: set[asyncio.Task] = set()
+        self.helped: list[tuple[str, str, int]] = []  # asked for Live since its last action
         self.observed = 0  # pictures another program (MCP) got since the last task
         self.confirm_by: dict[str, str] = {}  # how each open question was answered
 
@@ -226,7 +263,9 @@ class SessionUndo:
         from .dispatch import VENDOR_NAMES
 
         vendor, model = split_spec(spec or "")
-        return f"{VENDOR_NAMES.get(vendor, vendor.capitalize() or 'none')} {model}".strip()
+        name = f"{VENDOR_NAMES.get(vendor, vendor.capitalize() or 'none')} {model}".strip()
+        host = through(vendor, self.s.cfg)
+        return f"{name} through {host}" if host else name
 
     def is_local(self, kind: str, spec: str) -> bool:
         try:
@@ -234,16 +273,15 @@ class SessionUndo:
         except Exception:  # noqa: BLE001 - unclear is not local
             return False
 
-    def heard(self) -> None:
-        """The user's voice goes to the configured speech service now. The next
-        task's receipt says so: that task is what they said."""
+    def speech(self, stt):
+        """`stt`, counted when it is not on this computer. The next task's
+        receipt says so: that task is what the user said."""
         spec = self.s.cfg.stt
         try:
             local = egress.stt_is_local(spec, self.s.cfg)
         except Exception:  # noqa: BLE001 - unclear is not local
             local = False
-        if not local:
-            self.recordings, self.voice = self.recordings + 1, self.label(spec)
+        return stt if local or not self.wanted else CountedSpeech(stt, self, self.label(spec))
 
     def count(self, kind: str, spec: str, images: int) -> None:
         """A request went out. What stays on this computer isn't counted."""
@@ -264,11 +302,14 @@ class SessionUndo:
         self.sent[what] = self.sent.get(what, 0) + 1
         self.sent["screenshots"] += images
 
-    def count_routed(self, provider, images: int) -> None:
-        """A turn by the user's AI list (providers/routed.py), which has chosen
-        who gets it. Counted when it really goes out: the list may refuse it."""
-        route = provider.route
+    def count_turn(self, provider, spec: str, images: int) -> None:
+        """A turn of the planner, counted at each request it really sends: the
+        AI list may refuse one, and an adapter may ask again by itself."""
+        route = getattr(provider, "route", None)
+        if route is None:
+            return self._watch(provider, lambda: self.count("provider", spec, images))
 
+        # The user's AI list (providers/routed.py), which has chosen who gets it.
         def sent() -> None:
             name = f"{route.label} {route.model}".strip()
             if route.leaves_computer:
@@ -276,16 +317,39 @@ class SessionUndo:
             else:
                 self.used = name
 
-        real = provider.provider
-        if not hasattr(real, "on_request"):
+        self._watch(provider.provider, sent)
+
+    @staticmethod
+    def _watch(provider, sent) -> None:
+        """Call `sent` at each request, or now for an adapter that can't say."""
+        if not hasattr(provider, "on_request"):
             return sent()
-        ask = real.on_request
+        ask = getattr(provider.on_request, "asks", provider.on_request)  # not the last turn's count
 
         def on_request() -> None:
-            ask()  # raises when the list refuses it
+            if ask is not None:
+                ask()  # raises when the list refuses it
             sent()
 
-        real.on_request = on_request
+        on_request.asks = ask
+        provider.on_request = on_request
+
+    def live_helper(self, kind: str, spec: str, images: int) -> None:
+        """A model that helps Live was asked. Between two actions nothing
+        runs that could count it, so the next one's receipt says it."""
+        if self.sent is None:
+            self.helped.append((kind, spec, images))
+        else:
+            self.count(kind, spec, images)
+
+    def helping(self, decider, grounder):
+        """Live's two helpers, counted."""
+        if self.wanted:
+            spec = self.s.cfg.decider
+            decider = Counted(decider, lambda images: self.live_helper("decider", spec, images))
+            if grounder is not None:
+                self._watch(grounder.provider, lambda: self.live_helper("provider", grounder.spec, 1))
+        return decider
 
     def pointed(self, pointer):
         """The pointer lane, counted when a server elsewhere gets the picture."""
@@ -334,7 +398,12 @@ class SessionUndo:
         if outside or shots and not user:
             self.receivers.append("another program")
             self.sent["screenshots"] += shots
+        helped, self.helped = self.helped, []
+        if live is None and not user and not outside and s.live is not None:
+            live = s.live.backend.name  # it heard the user, and asked for this task
         if live is not None:
+            for kind, spec, images in helped:
+                self.count(kind, spec, images)
             if self.is_local("provider", live):
                 self.used = self.label(live)
             else:

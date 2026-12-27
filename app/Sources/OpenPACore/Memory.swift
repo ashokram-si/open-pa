@@ -114,12 +114,30 @@ public final class MemoryStore {
     /// The short context the planner gets ("" when empty).
     public func context() -> String { Self.context(contents) }
 
-    public static func context(_ c: Contents) -> String {
-        guard !c.isEmpty else { return "" }
-        var lines: [String] = []
-        if !c.preferences.isEmpty { lines.append("Stated preferences: " + c.preferences.map(\.text).joined(separator: " | ")) }
-        if !c.tasks.isEmpty { lines.append("Recent tasks (newest first): " + c.tasks.map(\.text).joined(separator: " | ")) }
-        return lines.joined(separator: "\n").prefixScalars(maxContextChars)  // well under WireLimits.memoryChars
+    public static func context(_ c: Contents) -> String { summary(c).text }
+
+    /// How many saved entries the summary has no room for.
+    public static func omittedFromContext(_ c: Contents) -> Int { summary(c).omitted }
+
+    /// Whole entries only, up to the first that does not fit: a preference cut
+    /// in the middle loses its condition ("only when presenting", freefall 3329).
+    private static func summary(_ c: Contents) -> (text: String, omitted: Int) {
+        var left = maxContextChars  // well under WireLimits.memoryChars
+        var omitted = c.preferences.count + c.tasks.count
+        var text = ""
+        for (heading, entries) in [("Stated preferences: ", c.preferences), ("Recent tasks (newest first): ", c.tasks)] {
+            var lead = (text.isEmpty ? "" : "\n") + heading
+            for e in entries {
+                let size = lead.unicodeScalars.count + e.text.unicodeScalars.count
+                // Never empty: that would tell the brain that Memory was turned off.
+                guard size <= left else { return (text.isEmpty ? "(No saved entry is short enough to send.)" : text, omitted) }
+                text += lead + e.text
+                left -= size
+                omitted -= 1
+                lead = " | "
+            }
+        }
+        return (text, omitted)
     }
 
     /// "Remember that I use Arc", "I prefer dark mode", "always reply in French".

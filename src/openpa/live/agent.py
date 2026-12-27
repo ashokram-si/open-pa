@@ -709,15 +709,18 @@ class LiveAgent:
             text = (self.user_text + ev.text) if not ev.final else ev.text
             # A final transcript is the whole utterance, so the next partial
             # starts a new caption, even with no speech start in between.
-            self.user_text = "" if ev.final else text
+            late = bool(ev.args.get("late"))  # an older speech: the caption stays with the newest one
+            if not late:
+                self.user_text = "" if ev.final else text
             verdict = self.echo.verdict(ev.text, s.clock.now()) if ev.final else "user"
             if verdict == "echo":
                 await self._heard_echo(ev.text)
                 return
             if ev.final:
                 self.echo_turn = False
-            self.trace.append({"t": round(s.clock.now(), 3), "user": text[-200:]})
-            await s.emit("live.transcript", role="user", text=text[-400:], final=ev.final)
+            if not late:
+                self.trace.append({"t": round(s.clock.now(), 3), "user": text[-200:]})
+                await s.emit("live.transcript", role="user", text=text[-400:], final=ev.final)
             if verdict == "tail":
                 await self._held_tail(ev.text)
             # The whole utterance, or its last piece ("wait, " + "stop"): a
@@ -760,8 +763,11 @@ class LiveAgent:
         elif ev.kind == "turn_complete":
             if self.agent_text.strip():
                 self.echo.note(self.agent_text, s.clock.now(), played=self._reply_played)
-                self.trace.append({"t": round(s.clock.now(), 3), "agent": self.agent_text[-200:]})
-                await s.emit("live.transcript", role="agent", text=self.agent_text[-400:], final=True)
+            # The provider's full text when it sent one: a piece can be missing from the stream.
+            said = self.agent_text if self.heard_stop else ev.args.get("whole") or self.agent_text
+            if said.strip():
+                self.trace.append({"t": round(s.clock.now(), 3), "agent": said[-200:]})
+                await s.emit("live.transcript", role="agent", text=said[-400:], final=True)
             self.agent_text = ""
             self._reply_played = False
         elif ev.kind == "usage" and ev.usage:

@@ -214,6 +214,7 @@ RETARGET_POLL_S = 0.05
 # cannot change and more turns only repeat the refusal.
 REFUSED_TURNS_LIMIT = 3
 REFUSED_STUCK = "every line was refused"
+RAN_BEFORE = "earlier steps did run"
 # Turns in a row after which the screen showed no change at all (no changed
 # frame from the turn's start to the end of its settle wait) before a run
 # stops as stuck. The same-batch guard misses a model that takes turns between
@@ -233,6 +234,8 @@ STILL_VERBS = frozenset({"click", "double", "drag", "scroll", "el_press"})
 # (Brain._run): enough for a proof that waits for nothing, no time otherwise.
 PROOF_TICKS = 8
 STILL_SAY_WAIT_MS = 1000
+# Alone these only page through a view: the picture has to move (freefall 1663).
+PAGING_KEYS = frozenset({"pageup", "pagedown", "home", "end"})
 STILL_STUCK = "turns in a row changed nothing on screen"
 # An address opened again this soon is skipped (public review: "Safari, open
 # YouTube" opened the same tab four times back to back). Every open of a URL
@@ -1219,6 +1222,7 @@ class Brain:
         self._spoke = False  # a say or answer line ran in this run
         self._answered = False  # an answer line ran since the last refused draw-only done
         self._draw_refused = False  # a done after only drawings was refused in this run
+        self._deny_reason = ""  # why the gate refused the last refused line
         self._ran_action = False  # an action (click, type, press, ...) ran in this run
         self._drew = False  # a drawing (box, circle, ...) ran in this run
         # Where a say line's words go while the model still writes it (a
@@ -2851,6 +2855,7 @@ class Brain:
             why = "not sent again: the user did not confirm a second send" if resend else f"{cmd.verb} denied"
             if resend:
                 timing.extra["stop_reason"] = why  # the app's stop says so too
+            self._deny_reason = verdict.reason
             self._stop_on_refused(cmd, why)  # after the let-go above, which a stop would skip
             return
         self._send_to = None
@@ -4384,7 +4389,10 @@ class Brain:
                 self._refused_streak += 1
                 if self._refused_streak >= REFUSED_TURNS_LIMIT:
                     result.status = "stuck"
-                    result.error = f"{REFUSED_STUCK} in {self._refused_streak} turns in a row, so nothing ran"
+                    n = self._refused_streak
+                    result.error = f"{REFUSED_STUCK} in {n} turns in a row, so nothing ran"
+                    if self._ran_action:  # not true of the whole run (freefall 1981)
+                        result.error = f"{REFUSED_STUCK} in the last {n} turns that tried to act; {RAN_BEFORE}"
                     return True
             return False  # a turn without actions (say, wait) neither repeats nor resets
         self._refused_streak = 0
@@ -4419,9 +4427,8 @@ class Brain:
         # The same launch again (app search, the same name, Return) opens the
         # search and one more window: the screen moves, but nothing new was done.
         launched = self._turn_launches
-        counted = acts == self._prev_actions and (
-            not moved or (self._prev_done and done) or drawn_only or self._retyped or launched
-        )
+        same = acts == self._prev_actions
+        counted = same and (not moved or (self._prev_done and done) or drawn_only or self._retyped or launched)
         if counted:
             self._repeat_streak += 1
         elif self._repeat_blocked and self._turn_typed and not self._turn_submits and self._same_text_typed():
@@ -4454,6 +4461,14 @@ class Brain:
                 )
             self._log("repeat_stuck", typed=self._turn_typed, turn=self._turn_no)
             return True
+        if same and not counted and acts:
+            # A video or a ticker moves the screen too, so this is no proof
+            # that the first click did not work (freefall 3400).
+            self.feedback.append(
+                "You wrote the same actions again while the screen changed. The change may be a video or an animation. "
+                "Check whether the task is already done before you repeat them, above all for a switch such as "
+                "Play/Pause."
+            )
         if counted and self._repeat_streak == 1:
             self.feedback.append(
                 "You wrote exactly the same actions as last turn: " + "; ".join(acts) + ". They did not finish "
@@ -4708,6 +4723,15 @@ class Brain:
                     self.feedback.append(
                         f"No visible screen change after {cmd.as_written}. "
                         "Verify the target position or try a different control."
+                    )
+                elif cmd.verb == "scroll" or (
+                    cmd.verb == "press" and len(keys := cmd.args.get("keys", [])) == 1 and keys[0] in PAGING_KEYS
+                ):
+                    no_change = True
+                    self.feedback.append(
+                        f"No visible screen change after {cmd.as_written}. "
+                        "It may already be at the end, or the part that scrolls may not have the focus or the "
+                        "pointer. Do not send it again unchanged."
                     )
             self._last_mutating_cmd = None
         return no_change

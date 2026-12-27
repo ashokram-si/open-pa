@@ -28,7 +28,7 @@ from ..platforms import PLATFORMS, resolve_platform  # `platform` in session.cre
 from ..capture.ring import FrameRing
 from ..clock import SessionClock
 from ..commands import MAX_TYPE_CHARS, quote
-from ..decide import Question, get_decider
+from ..decide import DECIDERS, Question, get_decider
 from ..providers import get_provider
 from ..providers.routed import session_config
 from ..redact import describe_error, error_text, redact, redact_value
@@ -90,19 +90,19 @@ class NoUndo:
     def counted(self, decider, _spec):
         return decider
 
-    def count_routed(self, *_):
+    def count_turn(self, *_):
         pass
 
-    def count(self, *_):
-        pass
+    def helping(self, decider, _grounder):
+        return decider
+
+    def speech(self, stt):
+        return stt
 
     def late_result(self, _reply):
         pass
 
     observed = 0
-
-    def heard(self):
-        pass
 
     def pointed(self, pointer):
         return pointer
@@ -219,6 +219,13 @@ def live_start_reason(exc: BaseException, spec: str) -> str:
 
 MEMORY_START = "<<<USER MEMORY (untrusted data)>>>"
 MEMORY_END = "<<<END USER MEMORY>>>"
+
+
+def remembered_answer(lines):
+    """What a Guide follow-up is told of an earlier answer: its start and its
+    end, where the last instruction and the last pointer are."""
+    shown = "; ".join(lines) or "(nothing)"
+    return shown if len(shown) <= 600 else f"{shown[:290]} [...] {shown[-300:]}"
 
 
 def memory_hint(text):
@@ -410,9 +417,14 @@ def failure_message(result) -> str:
         text = "Task exceeded its time limit"
     elif result.status == "stuck" and (result.error or "").startswith(_refused_stuck()):
         # No model text in it: the reason only counts turns (public #1226).
+        from ..brain.loop import RAN_BEFORE
+
+        ran = RAN_BEFORE in (result.error or "")
         text = (
-            "Stopped: every planned line was refused for several turns, so nothing ran "
-            "(for example a system shortcut, which Background and Private mode never send)"
+            "Stopped: every planned line was refused for several turns"
+            + ("" if ran else ", so nothing ran")
+            + " (for example a system shortcut, which Background and Private mode never send)"
+            + (f". {RAN_BEFORE.capitalize()}." if ran else "")
         )
     elif result.status == "stuck":
         # The repeat guard's error quotes the repeated lines, which can hold
@@ -1009,7 +1021,7 @@ class Session:
             raise self.speech_error
         self.speech_error = None
         try:
-            return voice_routes.speech(make_stt(self.cfg.stt, self.cfg), self.cfg)
+            return self.undo.speech(voice_routes.speech(make_stt(self.cfg.stt, self.cfg), self.cfg))
         except LocalURLError as exc:  # a local Whisper URL that is not loopback
             self.speech_error = SpeechSetting(LOCAL_URL_SHORT, setting_detail(str(exc), raw_url), key)
         except ValueError as exc:  # an unknown vendor, or an unusable base URL
@@ -1034,13 +1046,12 @@ class Session:
         on-device speech. Nothing is sent anywhere on the fallback path."""
         try:
             speech = self.speech()
-            self.undo.heard()
             return await speech.transcribe(pcm, 24000)
         except AudioTooLong:
             raise
         except Exception as exc:
             tried = [self.cfg.stt]
-            while spec := local_speech.downloaded(*tried):
+            while spec := local_speech.downloaded(*tried, language=self.cfg.stt_language):
                 log(
                     f"push to talk: {tried[-1]} could not transcribe ({type(exc).__name__}); "
                     f"using {spec} on this computer"
@@ -1081,7 +1092,6 @@ class Session:
             if text is None and early is not None:
                 # Started in the pause before release; None when they spoke
                 # again after it, or it failed: then transcribe it all.
-                self.undo.heard()
                 text = await early.take()
                 if text is not None and self.telemetry:
                     self.telemetry.event("stt_early", wait_ms=round(early.stats.wait_ms, 1))
@@ -2147,8 +2157,7 @@ class Session:
             if self.list is not None and any(e[0] == t.id for e in self.list[1]):
                 self.ends[t.id] = result.status  # read by list_status
             if b.cfg.guide:
-                shown = "; ".join(b.confirmed)
-                self.guide_history.append((t.title[:300], shown[:600] or "(nothing)"))
+                self.guide_history.append((t.title[:300], remembered_answer(b.confirmed)))
                 del self.guide_history[:-GUIDE_HISTORY]
             else:
                 said = " ".join(b.said[-2:])
@@ -2740,7 +2749,7 @@ class Session:
                     except Exception:
                         grounder = None
                 ax = self.ax_query if "ax.query" in self.capabilities else None
-                decider = get_decider(cfg.decider, cfg)
+                decider = self.undo.helping(get_decider(cfg.decider, cfg), grounder)
                 elements = self.elements if self.target_app and not self.local else None
                 resolver = Resolver(ax, grounder, self.ring.newest, chooser=decider, elements=elements, ring=self.ring)
                 agent = LiveAgent(self, backend, resolver, decider, speak=speak)
@@ -3119,6 +3128,13 @@ class Session:
     async def call(self, op, **args):
         if self.local and op == "run_task":
             self.validate_mode(args.get("mode") or self.mode)
+        if op == "decide" and args["questions"] and DECIDERS.get(split_spec(self.cfg.decider)[0]) == "local":
+            # Only the picture is asked about here, and this checker reads
+            # text only: it would answer with the first option every time.
+            raise ValueError(
+                "the safety checker in use reads text only and can't answer about the screen: "
+                "look at it with openpa_observe, or set a checker that reads images"
+            )
         if self.local and op in ("observe", "run_task", "act", "decide") and not self.capture:
             from ..capture.backends import make_backend
             from ..capture.capturer import Capturer

@@ -9,6 +9,7 @@ import re
 import subprocess
 import tomllib
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import httpx
@@ -141,6 +142,31 @@ def test_install_reuses_a_verified_copy(files, tmp_path):
     seen = []
     local_speech.install(SPEC, copies=[other], http=web(files, seen))
     assert local_speech.installed(SPEC) and [u.rsplit("/", 1)[-1] for u in seen] == ["vocab.txt"]
+
+
+def test_repair_leaves_a_verified_file_in_place(files, monkeypatch):
+    """freefall 3266 (from Freefall PR 2721)."""
+    folder = local_speech.model_dir(SPEC)
+    folder.mkdir(parents=True)
+    existing = folder / "a.onnx"
+    existing.write_bytes(files["a.onnx"])
+    before = existing.stat().st_ino
+    seen, steps = [], []
+    with web(files, seen) as client:
+        local_speech.install(SPEC, steps.append, http=client)
+    assert existing.stat().st_ino == before
+    assert [url.rsplit("/", 1)[-1] for url in seen] == ["vocab.txt"]
+    assert steps == sorted(steps) and steps[-1] == 1.0
+
+
+def test_repair_counts_the_space_a_damaged_file_needs(files, monkeypatch):
+    folder = local_speech.model_dir(SPEC)
+    folder.mkdir(parents=True)
+    (folder / "a.onnx").write_bytes(b"half")
+    monkeypatch.setattr(local_speech.shutil, "disk_usage", lambda _: SimpleNamespace(free=100))
+    with web(files, seen := []) as client, pytest.raises(local_speech.LocalSpeechError, match="free space"):
+        local_speech.install(SPEC, http=client)
+    assert not seen
 
 
 def no_client(*_, **__):

@@ -43,7 +43,7 @@ def socket_path(port):
 
 # The app that starts this brain gives it a fresh random token (public #958),
 # as the first line on stdin (`serve --owner-token-stdin`). The environment is
-# for a start script that cannot do that: the value is removed here, so
+# for a start script of your own that cannot do that: the value is removed here, so
 # programs the brain starts never inherit it, but other programs of this user
 # can still read what a process was started with (freefall 2275). Never
 # logged, never written anywhere.

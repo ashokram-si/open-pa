@@ -129,7 +129,7 @@ extension OnboardingView {
     }
 
     func download(_ m: LocalSpeechModel) {
-        speech.install(m.id) { [state] in state.speechModel = m.id }
+        state.downloadSpeechModel(m.id, using: speech)
     }
 
     var thisMacRow: some View {

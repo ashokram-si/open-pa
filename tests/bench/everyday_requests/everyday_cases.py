@@ -56,6 +56,11 @@ def _first(*checks: str | None) -> str | None:
     return next((c for c in checks if c), None)
 
 
+def _opened_only(m: FakeMac, *apps: str) -> str | None:
+    extra = [a for a in m.opens if a not in apps] + ([m.finder_window] if m.finder_window else [])
+    return f"also opened {', '.join(extra)}" if extra else None
+
+
 def press_7(m: FakeMac, o: Outcome) -> str | None:
     return _first(
         _instant(o),
@@ -80,6 +85,7 @@ def calculator_sum(m: FakeMac, o: Outcome) -> str | None:
         None if "Calculator" in m.running else "Calculator never opened",
         None if not m.typed.get("Finder") else f"typed into Finder: {m.typed['Finder']!r}",
         None if m.calc_display == "4" else f"Calculator shows {m.calc_display!r}",
+        None if not m.calc_input else f"the sum was not finished: {m.calc_input!r}",
         None if m.opens.count("Calculator") == 1 else f"opened Calculator {m.opens.count('Calculator')} times",
         _done(o),
     )
@@ -89,6 +95,7 @@ def safari_and_mail(m: FakeMac, o: Outcome) -> str | None:
     return _first(
         None if m.opens.count("Safari") == 1 else f"opened Safari {m.opens.count('Safari')} times",
         None if m.opens.count("Mail") == 1 else f"opened Mail {m.opens.count('Mail')} times",
+        _opened_only(m, "Safari", "Mail"),
         _done(o),
     )
 
@@ -106,6 +113,7 @@ def reload_declined(m: FakeMac, o: Outcome) -> str | None:
     return _first(
         None if not keys else f"pressed {keys} in {m.front}",
         None if not m.typed else f"typed {m.typed}",
+        _opened_only(m),
         None if o.state in ("done", "stopped") else f"ended {o.state}",
     )
 

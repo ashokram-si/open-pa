@@ -55,6 +55,13 @@ _TYPE_LINE = re.compile(r"""\b(type|write)(\s*#\s*\d+)?(?:\s+|\s*:\s*)(["'“”
 _TYPE_BARE = re.compile(
     r"""(?:^|(?<=: )|(?<=  ))([\s>*`-]*)(type|write)(\s*#\s*\d+)?(?:\s*:\s*|\s+)(?![\[#"'“”‘’`])([^\r\n]+)""", re.M
 )
+# "password: hunter2", "my PIN is 1234": a value no key shape knows.
+SAID_SECRET = re.compile(
+    r"\b((?:passwords?|passcode|passphrase|pin|cvv|cvc|secret|recovery code|one.time code|otp)\b\s*(?:is\b|=|:)\s*)"
+    r"(?!\[hidden\]|\[typed )(\S+)",
+    re.I,
+)
+_DIGITS = re.compile(r"\d(?:[ -]?\d){12,18}")
 _PLACEHOLDER = re.compile(r"\[typed \d+ chars?: [a-z ]+\]")
 
 
@@ -135,9 +142,16 @@ def _line(m: re.Match[str]) -> str:
     return f"{verb}{el} {placeholder(value)}{tail}"
 
 
+def hide_secrets(text: str) -> str:
+    """`text` without card numbers and what follows "password is": for what
+    is written down and may hold the user's own words."""
+    text = SAID_SECRET.sub(r"\1[hidden]", text)
+    return _DIGITS.sub(lambda m: "[hidden]" if kind_of(m.group(0)) == "card number" else m.group(0), text)
+
+
 def scrub(text: Any) -> Any:
-    """`text` with every typed value replaced by its placeholder. Anything
-    that is not a string comes back as it is."""
+    """`text` with every typed value replaced by its placeholder, and without
+    secrets. Anything that is not a string comes back as it is."""
     if not isinstance(text, str) or not text:
         return text
     out = _TYPE_LINE.sub(_line, text)
@@ -145,7 +159,7 @@ def scrub(text: Any) -> Any:
     pattern = _value_pattern()
     if pattern is not None and pattern.pattern != "(?!)":
         out = pattern.sub(lambda m: placeholder(m.group(0)), out)
-    return out
+    return hide_secrets(out)
 
 
 class ScrubbedStream:
@@ -192,4 +206,4 @@ def holds_secret(text: str) -> bool:
         known = [v for v, k in _values.items() if k in ("password", "credential", "payment", "card number")]
     if any(len(v) >= MIN_VALUE_CHARS and v in text for v in known):
         return True
-    return any(kind_of(m) == "card number" for m in re.findall(r"\d(?:[ -]?\d){12,18}", text))
+    return any(kind_of(m) == "card number" for m in _DIGITS.findall(text))

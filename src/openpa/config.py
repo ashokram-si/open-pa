@@ -12,6 +12,7 @@ works without the key touching disk.
 
 from __future__ import annotations
 
+import difflib
 import ipaddress
 import math
 import os
@@ -615,6 +616,30 @@ def _untrusted(data: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in data.items() if k not in dropped}
 
 
+# Words people write for the model, which is `provider` here (freefall 2760).
+MODEL_WORDS = frozenset({"planner", "model", "brain", "llm", "planner_model"})
+
+
+def _warn_unknown(p: Path, data: dict[str, Any]) -> None:
+    """Say which names in a config file are no settings: a misspelled one would
+    change nothing without a word. Only names, never a value: it could be a key."""
+    known = {f.name for f in fields(Config)} - INTERNAL_FIELDS | {"keys", "ollama"}
+    unknown = [k for k in data if k.replace("-", "_") not in known]
+    for key in unknown[:5]:
+        text = f"warning: {p} has {key[:60]!r}, which is not an Open PA setting, so it changes nothing."
+        name = key[:60].replace("-", "_").lower()
+        near = ["provider"] if name in MODEL_WORDS else difflib.get_close_matches(name, sorted(known), 1, 0.8)
+        if near == ["provider"]:
+            text += ' To pick the AI, write provider = "vendor:model" at the top of the file, above any [section].'
+        elif near:
+            text += f" Did you mean {near[0]}?"
+        elif isinstance(data[key], dict):
+            text += " Settings go at the top of the file, above any [section]."
+        print(text, file=sys.stderr, flush=True)
+    if len(unknown) > 5:
+        print(f"warning: {p} has {len(unknown) - 5} more names that are not settings", file=sys.stderr, flush=True)
+
+
 def _only_adds_exclusions(cfg: Config, data: dict[str, Any]) -> dict[str, Any]:
     """A working-directory config may hide more apps from capture, never fewer:
     its exclude_bundle_ids joins the trusted list instead of replacing it (an
@@ -713,6 +738,7 @@ def load_config(
             if path is None and p == CWD_CONFIG:
                 data = _only_adds_exclusions(cfg, _untrusted(data))
             named |= _apply(cfg, data)
+            _warn_unknown(p, data)
         except (OSError, ValueError) as exc:
             detail = exc.strerror if isinstance(exc, OSError) else str(exc)
             raise ConfigError(f"cannot read config {p}: {detail}") from exc

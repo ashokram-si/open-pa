@@ -5,6 +5,8 @@ from __future__ import annotations
 import ctypes
 import errno
 import os
+import re
+import stat
 import struct
 import sys
 import threading
@@ -13,6 +15,64 @@ from pathlib import Path
 
 MAC, WIN = sys.platform == "darwin", sys.platform == "win32"
 _lock = threading.Lock()
+
+
+# Maps of the Mac's automounter: a look in one connects to the computer named.
+AUTOMOUNTED = {"net", "network", "home"}
+
+
+def _names_other(path: str) -> bool:
+    """The words alone: no call to the system."""
+    if re.match(r"[\\/]{2}|[A-Za-z][\w+.-]+:[\\/]{2}", path):
+        return True  # \\server\share, //server/share, \\?\UNC\..., \\.\..., file://server/...
+    if MAC:
+        parts = [p for p in path.casefold().split("/") if p]
+        if parts[:3] == ["system", "volumes", "data"]:
+            parts = parts[3:]
+        return path.startswith("/") and parts[:1] != [] and parts[0] in AUTOMOUNTED
+    return False
+
+
+def _remote_drive(path: Path) -> bool:
+    """A drive letter for a folder of another computer. Windows knows without asking it."""
+    return WIN and bool(path.drive) and ctypes.windll.kernel32.GetDriveTypeW(path.drive + "\\") == 4
+
+
+def _link_target(path: str) -> str | None:
+    """Where a link or a Windows junction points, or None. Never follows it."""
+    st = os.lstat(path)
+    if not stat.S_ISLNK(st.st_mode) and getattr(st, "st_reparse_tag", 0) != 0xA0000003:
+        return None
+    # Windows writes a local target as \\?\C:\...
+    return re.sub(r"^\\\\\?\\(?=[A-Za-z]:)", "", os.readlink(path))
+
+
+def elsewhere(path: str | Path) -> bool:
+    """Does the path lead to another computer, also through a link, a junction
+    or a drive letter? Windows signs in to that computer as soon as such a path
+    is looked up, so nothing may touch a path before this said no. Each part is
+    looked at only after the part before it was found to be here."""
+    todo = os.path.expanduser(str(path))
+    for _ in range(40):
+        p = Path(todo)
+        if _names_other(todo) or _remote_drive(p):
+            return True
+        here, rest = p.anchor, list(p.parts[1:] if p.anchor else p.parts)
+        while rest:
+            before, here = here, os.path.join(here, rest.pop(0))
+            try:
+                target = _link_target(here)
+            except (OSError, ValueError):
+                return False  # nothing is there, so nothing behind it is either
+            if target is not None:
+                # What a target names is judged before it is joined and tidied.
+                if _names_other(target):
+                    return True
+                todo = os.path.normpath(os.path.join(before, target, *rest))
+                break
+        else:
+            return False
+    return True  # links in a circle
 
 
 def case_only(a: Path, b: Path) -> bool:

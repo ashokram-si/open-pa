@@ -169,6 +169,10 @@ def _rules(verb: str, args: Mapping[str, Any], facts: Facts) -> str:
         text = str(args.get("text", "")).strip()
         if re.match(r"https?://", text, re.I):
             # Shows a page, as pressing a link does. Its words count as a label.
+            # "/post/3" and "/post/a-good-year" name a page to read.
+            text = re.sub(r"(?<=/)post(?=/(?:\d|\w+-)[\w-]*(?:[/?#]|$))", "", text.split("?")[0], flags=re.I) + "".join(
+                text.partition("?")[1:]
+            )
             sends = FINAL_WORDS.search(re.sub(r"[_%+-]", " ", text)) or "formresponse" in text.lower()
             return FINAL if sends else NO_EFFECT
         if args.get("folder"):  # the brain looked: it is a folder, not a program
@@ -208,6 +212,8 @@ def _keys(args: Mapping[str, Any], facts: Facts) -> str:
         return FINAL  # past the Recycle Bin
     if keys & MOVE_KEYS and _role(facts.role) in VALUE_ROLES - TEXT_ROLES:
         return UNDOABLE if facts.captured else UNSURE  # moves a slider, picks another choice
+    if facts.editor and keys in ({"cmd", "["}, {"cmd", "]"}):
+        return _edit(facts)  # indents here; elsewhere it goes back and forward
     if keys <= QUIET_KEYS | {"shift"} or keys in QUIET_CHORDS:
         return NO_EFFECT
     if keys & {"return", "enter"}:

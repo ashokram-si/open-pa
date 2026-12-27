@@ -134,7 +134,7 @@ An approval covers one journal row: action, target, content and screen state. A 
 
 | Threat | Defence | What remains |
 |---|---|---|
-| A page or email gives the AI orders | Boundary, fixed classes, exact approvals. Tested with hostile screens and an AI that always obeys (`tests/hostile_set.py`) | Undoable changes inside the boundary. A web page can read text typed into its own fields |
+| A page or email gives the AI orders | Boundary, fixed classes, exact approvals. Tested with hostile screens and an AI that always obeys (`tests/hostile_set.py`) | Undoable changes inside the boundary. A web page can read text typed into its own fields before anything is sent, and undo can't take that back. On a site the user named, a plain word in the path of an address reaches that site without a question |
 | The AI misreads the screen | Named controls first, check before and after | Wrong but undoable steps |
 | Another program talks to the brain | Owner proof on a local-only socket | Malware running as the same user |
 | A leaked API key | Keychain or Credential Manager, never logged | Malware running as the same user |
