@@ -30,21 +30,44 @@ An action with an unknown outcome is never retried automatically.
 
 ## New messages
 
-Existing messages keep their meaning. Both apps and the brain must support these before any action runs.
+A client that supports undo lists `undo` in its capabilities. Without it, the brain treats every change on screen as not undoable. Existing messages keep their meaning.
 
-| Message | From | Carries |
-|---|---|---|
-| `action.prepare` | brain | `journal_id`, action, target identity |
-| `action.prepared` | app | `journal_id`, `before`, `target`, `restorable`, `reason` |
-| `action.commit` | brain | `journal_id`, approval id if one was needed |
-| `action.result` | app | `journal_id`, `after`, `outcome`: done, failed or unknown |
-| `undo.request` | app | `scope`: last or task, `task_id` |
-| `undo.result` | brain | per row: undone, conflict, not possible |
-| `receipt.show` | brain | the finished receipt |
+Before a changing action:
 
-`target` is process id and start time, window, control role, label and position in the tree. An index alone is never enough.
+```
+brain -> app  undo.prepare   {id, cmd}                       cmd: the same object as in the action message
+app -> brain  undo.prepared  {id, restorable, reason, before, target, facts}
+brain -> app  the action, with journal_id: id
+app -> brain  the usual result, plus undo: {id, after, outcome}
+```
 
-Password fields return `restorable: false` and no value.
+- `before` and `after`: the field's text, true or false for a checkbox, or the chosen item's name.
+- `restorable`: true only if the app read the old value and knows how to put it back exactly. False for password fields, rich text, and any value over 100,000 characters.
+- `target`: `{app, bundle, pid, started, window, role, label, identifier, path}`. `started` is the process start time. `path` is the position in the control tree.
+- `facts`: `{role, label, password, rich, search, editor, was_running}`, as the app read them. They feed the fixed classes.
+- `outcome`: `done`, `failed` (nothing changed) or `unknown`.
+- A password field sends no value, no length and no label.
+- `undo.prepare` changes nothing. The app answers within 300 ms, or the brain treats the action as not restorable.
+
+To put something back:
+
+```
+brain -> app  undo.restore   {id, target, kind, expect, value}      kind: text, toggle, choice, app
+app -> brain  undo.restored  {id, outcome, now}                     outcome: undone, conflict, gone, failed
+```
+
+The app finds the control by all of `target`, and changes it only if the current value equals `expect`. For `app`, `value` false means quit normally, never force quit.
+
+From the user:
+
+```
+app -> brain  undo.request   {scope, task}                   scope: last or task
+brain -> app  undo.report    {task, undone, stopped, rows}
+brain -> app  receipt.show   {receipt}                       when a task ends, and after an undo
+app -> brain  receipt.get    {task}                          answered with receipt.show
+brain -> app  undo.recover   {tasks}                         at start, if a task was cut off
+app -> brain  undo.keep      {task}
+```
 
 ## Classes
 
