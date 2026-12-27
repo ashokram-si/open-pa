@@ -33,7 +33,9 @@ KEYS = {
 
 
 def plain(text):
-    return " ".join(re.sub(r"[^\w\s]", " ", text.casefold().replace("'", "")).split())
+    """Without capitals and marks; a recognizer writes "ten" as "10"."""
+    words = re.sub(r"[^\w\s]", " ", text.casefold().replace("'", "")).split()
+    return " ".join("10" if w == "ten" else w for w in words)
 
 
 def does(text):
@@ -51,6 +53,7 @@ def does(text):
 
 
 async def outcome(row, want):
+    want = plain(want) if want.startswith("type ") else want
     s = Session(Config(stt="system"))
     s.capabilities = {"speech.heard"}
     asked, started = [], []

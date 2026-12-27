@@ -67,6 +67,9 @@ A second round, with `more_sets.py`. Every table names its recordings:
 | phrases test | the 10 test voices at 3 speeds: 480, 30 new sentences (900), 300 cut | one measurement at the end |
 | task dev | the 18 voices and 17 of other languages, 3 speeds: 8 phrases, 12 sentences | finding the false undos, choosing one phrase |
 | close dev / test | 35 voices / 19 never used: 560 and 304 phrases, 2590 and 1406 close sentences, 2520 and 1368 cuts | the rule / one measurement at the end |
+| commands dev | 26 voices used before: 12 verbs with 4 texts (1,248), 13 other commands (338), 34 other requests (884) | trying the ideas, writing the rule |
+| commands test | 10 voices never used here and 16 used before, all with new sentences: 650, 312 and 884 | one measurement at the end |
+| examples dev / test | 18 English voices / the 26 of commands test: 15 phrases / the 6 shown | choosing the phrases / one measurement |
 | languages dev / test | 6 languages, no voice in both | the same split |
 
 The 10 test voices are robotic ones, because every natural-sounding English voice on this Mac was already used. Seven of them have a relative in the dev set (Flo UK and Flo US). Read the test as a hard case.
@@ -232,6 +235,50 @@ The one local model there, gemma3:1b, reads no pictures. Run through a real Olla
 
 Dictation in Dutch, Hindi and Tamil is not measured: this Mac does not have their speech files, and nothing was downloaded.
 
+## Commands without a model
+
+"Type hello world", "Scroll down" and the like run at once, so a misheard one either does something else or goes to the model as odd words ("Tight hello world"). `more_sets.py commands`, scored through the brain's own session by `evaluate_commands.py`. All voices are synthetic, on a busy Mac.
+
+What was tried on the dev set:
+
+| Idea | Result | Used |
+|---|---|---|
+| "Write" as another verb | heard right 34 of 104 times on macOS and 3 on Parakeet (it writes "Right"); "Type" 65 and 57 | no |
+| "Dictate", "Enter", "Insert" | "Dictate" about the same as "Type" (64 and 66 of 104), the others worse | no |
+| Telling macOS to expect the commands | "Type" 64 of 104 right with and without, one more wrong text. "Next tab" 11 to 19 of 26, "Page down" 16 to 20, but also "Press return", which can send something | no |
+| Asking when the words only sound like a command, or the other recognizer heard one | most of those commands become one press of Return | yes |
+| Asking about words to type that are less than 0.5 sure | "Type": 5 wrong texts become 2 on macOS for 1 right one asked about; on Parakeet 6 become 5 for 6. "Please type" on Parakeet: 8 become 7 for 8 | yes |
+
+"Type out hello world" typed the word "out" too, 68 of 104 times on Parakeet. It goes to the model now.
+
+The rule was fixed (commit acb3337), then scored once. "One click": the question already has the right command. After the first look the scorer, not the rule, was corrected: it had counted "10 minutes" for "ten minutes" and the capital in "Maria" as wrong, before and after alike.
+
+| Test, commands | | Right | One click | Asked | To the model as heard | Wrong | No words |
+|---|---|---|---|---|---|---|---|
+| macOS, 16 voices used before, 272 | before | 173 | 10 | 32 | 51 | 6 | 0 |
+| | after | 172 | 31 | 28 | 35 | 6 | 0 |
+| macOS, 10 unseen voices, 170 | before | 57 | 5 | 65 | 40 | 3 | 0 |
+| | after | 55 | 15 | 64 | 33 | 3 | 0 |
+| Parakeet, 16 voices used before, 272 | before | 189 | 12 | 24 | 46 | 0 | 1 |
+| | after | 187 | 20 | 24 | 40 | 0 | 1 |
+| Parakeet, 10 unseen voices, 170 | before | 49 | 2 | 86 | 26 | 5 | 2 |
+| | after | 48 | 5 | 88 | 22 | 5 | 2 |
+
+So the rule does not make more commands run by themselves: it turns requests with odd words into a question with the right answer. Of the 442, 16 say "Type nice to meet you" with voices used before and 10 with unseen ones; "to" sends those to the model on purpose.
+
+The 884 other requests: a command nobody said, 13 before and 12 after on macOS, 2 and 2 on Parakeet, nearly all "Open the bank account", which finds no app and goes on to the model. Questions: 347 and 359, 239 and 253. The unseen voices speak another language and read English with its sounds (no English voice was left), so read them as a very hard accent.
+
+**What the app shows.** "What can I say?" lists six phrases, chosen on dev. Test, right or one click, of 16 voices used before and 10 unseen; no other command ran but twice "Open calculator" from an unseen voice on Parakeet ("Open salator").
+
+| | macOS, 16 | Parakeet, 16 | macOS, unseen 10 | Parakeet, unseen 10 |
+|---|---|---|---|---|
+| Scroll down | 16 | 16 | 6 | 4 |
+| Open calculator | 15 | 15 | 5 | 3 |
+| Take a screenshot | 16 | 16 | 5 | 0 |
+| Turn the volume down | 16 | 14 | 7 | 5 |
+| Type sounds good | 16 | 15 | 2 | 2 |
+| Roll back the last task | 16 | 13 | 7 | 4 |
+
 ## Run it again
 
 ```sh
@@ -241,5 +288,7 @@ ls OUT/*.wav | xargs .build/debug/openpa-client transcribe > results.jsonl
 python benchmarks/speech/evaluate.py OUT/set.json results.jsonl
 python benchmarks/speech/more_sets.py undo dev OUT2      # or close, task, ...; then transcribe the same way
 python benchmarks/speech/evaluate_more.py OUT2/set.json results2.jsonl
+python benchmarks/speech/more_sets.py commands dev OUT3  # or examples
+python benchmarks/speech/evaluate_commands.py OUT3/set.json results3.jsonl
 python scripts/offline_voice.py --engine mac              # or parakeet; from sound to undo, no network
 ```
