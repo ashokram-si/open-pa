@@ -4,9 +4,10 @@ word about the screen. The answers here come from a server on this computer."""
 
 import json
 import threading
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler
 
 import pytest
+from loopback_http import LoopbackHTTPServer
 
 from openpa.cli import main
 
@@ -29,7 +30,7 @@ def server(monkeypatch, tmp_path):
         def log_message(self, *a):
             pass
 
-    http = HTTPServer(("127.0.0.1", 0), H)
+    http = LoopbackHTTPServer(("127.0.0.1", 0), H)
     threading.Thread(target=http.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{http.server_port}"
     monkeypatch.setenv("OPENPA_OPENAI_BASE_URL", base)
