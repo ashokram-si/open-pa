@@ -12,7 +12,7 @@ steps for that first run are in [docs/windows-test.md](../../docs/windows-test.m
 | `core/` | OS-neutral Rust: brain launcher, session bridge, keys, settings, voice. Member of `clients/`. |
 | `shell/` | The Tauri shell: windows, tray, commands. Its own Cargo workspace and lock file. |
 | `ui/` | Vue 3 pages for the bar, the overlay and the pill. |
-| `packaging/` | MSI and NSIS build for Windows. Unsigned; it never uploads anything. |
+| `packaging/` | The installer build for Windows. Unsigned; it never uploads anything. |
 | `scripts/` | Stand-in brains for the tests. |
 
 ## What it may do
@@ -57,9 +57,24 @@ keys. On macOS only `--fake` works; the Mac app is the Swift one in `app/`.
 ## Build on Windows
 
 ```powershell
-pwsh clients/app/packaging/build-windows.ps1 -HostPython python
+pwsh clients/app/packaging/build-windows.ps1 -Check   # what is missing on this PC
+pwsh clients/app/packaging/build-windows.ps1          # the installer, in packaging/dist
 ```
 
-Needs Rust, Node and Python 3.12 or later. The brain's Python comes from
-python.org with a pinned SHA-256, its packages from the hash-locked list. The
-Tauri bundler also downloads WiX, NSIS and the WebView2 bootstrapper.
+The first command lists what the PC needs: Python 3.13, Rust, Node.js, Microsoft's C++
+tools with the Windows SDK (`rc.exe`; `llvm-rc` alone is not enough, the linker needs
+the SDK's libraries), the Visual C++ runtime and 15 GB. PowerShell 7 runs it. The
+result is one unsigned `.exe` and its `SHA256SUMS`.
+
+The brain's Python comes from python.org with a pinned SHA-256, its packages from the
+hash-locked list. numpy is tried and then left out ([why](../../THIRD_PARTY_NOTICES.md#microsofts-visual-c-runtime-on-windows)).
+The Tauri bundler also downloads NSIS and the WebView2 bootstrapper.
+
+## Uninstall
+
+It installs for one user, without an administrator. The uninstaller asks to close a
+running Open PA, waits until its brain is gone, and then asks two questions. Both
+start at **No**, and a silent uninstall or an update deletes neither:
+
+- your history: `.openpa` in your user folder and the app's settings, including what is needed to undo changes;
+- your AI keys in Windows Credential Manager.
