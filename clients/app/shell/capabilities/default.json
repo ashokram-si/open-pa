@@ -11,6 +11,7 @@
     "allow-boot",
     "allow-ask",
     "allow-stop-task",
+    "allow-continue-task",
     "allow-list-tasks",
     "allow-brain-status",
     "allow-ai-view",

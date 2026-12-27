@@ -109,6 +109,23 @@ Both apps' brains use the same pinned versions (`local-stt` in `pyproject.toml`)
 | [coloredlogs](https://github.com/xolox/python-coloredlogs) 15.0.1, [humanfriendly](https://github.com/xolox/python-humanfriendly) 10.1 | Peter Odding | MIT |
 | [packaging](https://github.com/pypa/packaging) 26.4 | Donald Stufft and contributors | Apache-2.0 or BSD-2-Clause |
 
+### The Python inside the Mac app
+
+The Mac app carries CPython 3.13 from [python-build-standalone](https://github.com/astral-sh/python-build-standalone) (release 20261124). These libraries are built into it. The app ships each text below in its `Licences` folder; macOS itself provides zlib, libedit and ncurses.
+
+| Part | Made by | Licence |
+|---|---|---|
+| [CPython](https://github.com/python/cpython) | Python Software Foundation | [PSF-2.0](LICENSES/python-runtime/cpython.txt) |
+| [OpenSSL](https://github.com/openssl/openssl) 3.5.9 | The OpenSSL Project Authors | [Apache-2.0](LICENSES/python-runtime/openssl-3.txt) |
+| [SQLite](https://sqlite.org) 3.54.1 | D. Richard Hipp and others | [Public domain](LICENSES/python-runtime/sqlite.txt) |
+| [Expat](https://github.com/libexpat/libexpat) 2.11.0 | Thai Open Source Software Center Ltd, Clark Cooper, Expat maintainers | [MIT](LICENSES/python-runtime/expat.txt) |
+| [libffi](https://github.com/libffi/libffi) 3.8.1 | Anthony Green, Red Hat, Inc and others | [MIT](LICENSES/python-runtime/libffi.txt) |
+| [mpdecimal](https://www.bytereef.org/mpdecimal/) 4.0.0 | Stefan Krah | [BSD-2-Clause](LICENSES/python-runtime/mpdecimal.txt) |
+| [bzip2](https://sourceware.org/bzip2/) 1.0.8 | Julian R Seward | [bzip2-1.0.6](LICENSES/python-runtime/bzip2.txt) |
+| [XZ Utils](https://github.com/tukaani-project/xz) 5.8.4 (liblzma) | The XZ Utils authors | [0BSD](LICENSES/python-runtime/liblzma.txt) |
+
+The brain also uses [PyObjC](https://github.com/ronaldoussoren/pyobjc) 13.1 by Ronald Oussoren and others ([MIT](LICENSES/python-runtime/pyobjc.txt)), whose packages carry no licence file of their own.
+
 ### Microsoft's Visual C++ runtime on Windows
 
 Microsoft allows [passing these files on](https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files) only to licensed Visual Studio users, under the Visual Studio licence terms. Three places need them, and each is handled apart:

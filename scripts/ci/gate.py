@@ -259,6 +259,11 @@ EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[A-Za-z][\w.-]*")
 EMAIL_AT = re.compile(r"@[\w-]+\.[A-Za-z][\w.-]*")
 EMAIL_NAME = re.compile(r"[\w.+-]")
 EMAIL_OK = re.compile(r"@(example\.(com|org|net)|users\.noreply\.github\.com)$", re.I)
+# Authors' own addresses inside licence texts we must pass on word for word.
+LICENCE_EMAILS = {
+    "LICENSES/python-runtime/bzip2.txt": {"jseward at bzip.org"},
+    "LICENSES/python-runtime/cpython.txt": {"timo at alum.mit.edu", "zooko at zooko.com", "marek at popcount.org"},
+}
 SKIP_DIRS = ("docs/",)  # the website: generated from a template the export already scanned
 
 
@@ -299,7 +304,8 @@ def leaks() -> list[str]:
             if MACHINE_PATH.search(line):
                 problems.append(f"{rel}:{i}: machine path: {line.strip()[:160]}")
             for address in emails(line):
-                if not EMAIL_OK.search(address):
+                known = LICENCE_EMAILS.get(rel.as_posix(), ())
+                if not EMAIL_OK.search(address) and address.replace("@", " at ") not in known:
                     problems.append(f"{rel}:{i}: email: {line.strip()[:160]}")
     return problems
 

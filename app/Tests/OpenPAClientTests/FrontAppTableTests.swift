@@ -20,7 +20,7 @@ import Testing
 
     /// `box`: the frame of the app's window (or menu) the element is in; its last window here unless given.
     func shown(_ r: CGRect, _ windows: [[String: Any]], box: CGRect? = nil, title: String = "", menu: Bool = false, clip: CGRect = .infinite,
-               masks: [CGRect] = [], hidden: ([String: Any]) -> Bool = { _ in false }) -> (rect: CGRect, ask: Bool)? {
+               masks: [CGRect] = [], hidden: ([String: Any]) -> Bool = { _ in false }) -> (rect: CGRect, ask: Bool, covered: Bool)? {
         let own = windows.filter { ($0[kCGWindowOwnerPID as String] as? NSNumber)?.intValue == 42 }.compactMap { w in
             (w[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) }
         }
@@ -28,7 +28,7 @@ import Testing
         let at = FrontWindows.match([(box, title)], of: 42, in: windows)[0]
         let listed = FrontWindows.match(own.map { ($0, "") }, of: 42, in: windows).compactMap { $0 }
         return FrontWindows.visible(r, of: 42, at: .init(box: box, window: menu ? nil : at, transient: menu, clip: clip), in: windows,
-                                    display: CGRect(x: 0, y: 0, width: 1000, height: 500), masks: masks, listed: Set(listed), me: 7, hidden: hidden)
+                                    display: CGRect(x: 0, y: 0, width: 1000, height: 500), masks: masks, listed: Set(listed), dock: 8, me: 7, hidden: hidden)
     }
 
     func shows(_ r: CGRect, _ windows: [[String: Any]], menu: CGRect? = nil, hidden: ([String: Any]) -> Bool = { _ in false }) -> Bool {
@@ -49,6 +49,11 @@ import Testing
         let all = CGRect(x: 0, y: 0, width: 1000, height: 500)
         #expect(shows(button, [window(7, all, layer: 25), window(9, all, layer: 20), window(9, button, alpha: 0), app]))
         #expect(!shows(button, [window(9, all), app]))
+        // A raised one of another program may be a cover: the system is asked
+        // what is on top (OPA-sec-83). Not for the Dock's, or beside it.
+        #expect(shown(button, [window(9, all, layer: 1000), app])?.covered == true)
+        #expect(shown(button, [window(8, all, layer: 20), window(7, all, layer: 25), app])?.covered == false)
+        #expect(shown(button, [window(9, CGRect(x: 0, y: 125, width: 1000, height: 500), layer: 20), app])?.covered != true)
         // The app's own menu, above its window.
         let menu = CGRect(x: 90, y: 90, width: 200, height: 300)
         #expect(shows(button, [window(42, menu, layer: 101), app], menu: menu))

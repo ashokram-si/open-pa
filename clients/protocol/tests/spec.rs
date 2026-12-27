@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use openpa_protocol::brain::*;
 use openpa_protocol::providers::*;
 use openpa_protocol::undo::*;
-use openpa_protocol::{BRAIN_TO_CLIENT, CLIENT_TO_BRAIN, ConfirmRequest, SpeechHeard};
+use openpa_protocol::{BRAIN_TO_CLIENT, CLIENT_TO_BRAIN, ConfirmRequest, ScreenLock, SpeechHeard, TaskHold};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
@@ -203,6 +203,7 @@ fn client_payloads_round_trip_with_every_field() {
     check::<UndoRestored>(&s, "UndoRestored");
     check::<UndoRequest>(&s, "UndoRequest");
     check::<UndoTaskRef>(&s, "UndoTaskRef");
+    check::<ScreenLock>(&s, "ScreenLock");
 }
 
 #[test]
@@ -221,6 +222,7 @@ fn brain_payloads_round_trip_with_every_field() {
     check::<Receipt>(&s, "Receipt");
     check::<ReceiptShow>(&s, "ReceiptShow");
     check::<UndoRecover>(&s, "UndoRecover");
+    check::<TaskHold>(&s, "TaskHold");
     check::<ConfirmRequest>(&s, "ConfirmRequest");
     check::<SpeechHeard>(&s, "SpeechHeard");
     check::<ProvidersState>(&s, "ProvidersState");

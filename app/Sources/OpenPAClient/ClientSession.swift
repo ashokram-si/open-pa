@@ -117,6 +117,7 @@ public struct SessionEvents {
     public var receipt: (Receipt) -> Void = { _ in }
     public var undoReport: (UndoReport) -> Void = { _ in }
     public var undoRecover: ([Receipt]) -> Void = { _ in }
+    public var taskHold: (TaskHold.State) -> Void = { _ in }
     public init() {}
 }
 
@@ -307,16 +308,18 @@ public final class ClientSession {
         return (win, owner.map { SecureFields.rects(pid: $0) } ?? [])
     }
 
-    public init(config: SessionConfig, overlay: OverlayController? = nil) {
+    /// `poster`: where Drive and Background input goes; nil = this Mac. Tests record it.
+    public init(config: SessionConfig, overlay: OverlayController? = nil, poster: EventPoster? = nil) {
         self.config = config
         confirmCountdown = config.confirmCountdown
         speakLive = OpenPA.liveVoiceOutput && config.speakLive
         self.overlay = overlay
-        executor = Executor(mode: config.mode, targetApp: config.targetApp, clock: clock)
+        executor = Executor(mode: config.mode, targetApp: config.targetApp, poster: poster, clock: clock)
         executor.restrictClicksToTarget = config.captureMode.restrictsClicks(targetApp: config.targetApp)
         simulation.targetApp = config.targetApp  // element commands check the target even in dry-run
         connection = BrainConnection(url: config.brainURL)
         history = FrameHistory(staleMs: config.staleMs)
+        executor.userLeft = { [weak self] in self?.away ?? false }
         let browser: () -> URL? = { [weak self] in
             guard let self, let target = self.config.targetApp else { return nil }
             let bound = self.capturer?.bound
@@ -492,6 +495,7 @@ public final class ClientSession {
             }
         }
         brainVerified = true
+        if startsAway() { setAway(true) }
         if config.captureEnabled {
             startCapture()
         } else if config.blankFrames {
@@ -519,6 +523,7 @@ public final class ClientSession {
     }
 
     func startCapture() {
+        guard !away else { return }  // starts when the user is back
         guard !sharingStoppedByUser else { return }  // the user stopped sharing: only a new session shares again
         let c = newCapturer()
         c.onLog = { [weak self] m in DispatchQueue.main.async { self?.events.log(m) } }
@@ -610,7 +615,7 @@ public final class ClientSession {
     /// capture that stopped itself (Private mode's shared app exited) stays
     /// stopped, even when a restart was already waiting.
     func restartsCapture(_ source: ScreenCapturer) -> Bool {
-        !closed && !sharingStoppedByUser && capturer === source && !source.stopped
+        !closed && !away && !sharingStoppedByUser && capturer === source && !source.stopped
     }
 
     func cancelCaptureRestart() {
@@ -667,17 +672,14 @@ public final class ClientSession {
         // a second instead of after the next wait (up to 30 s).
         let dc = DistributedNotificationCenter.default()
         lockObservers = [
-            dc.addObserver(forName: Self.screenLocked, object: nil, queue: .main) { [weak self] _ in
+            dc.addObserver(forName: LockWatch.lockedName, object: nil, queue: .main) { [weak self] _ in
                 DispatchQueue.main.async { self?.screensAsleep = true }
             },
-            dc.addObserver(forName: Self.screenUnlocked, object: nil, queue: .main) { [weak self] _ in
+            dc.addObserver(forName: LockWatch.unlockedName, object: nil, queue: .main) { [weak self] _ in
                 DispatchQueue.main.async { self?.screensWoke(why: "capture: the screen was unlocked") }
             },
         ]
     }
-
-    static let screenLocked = Notification.Name("com.apple.screenIsLocked")
-    static let screenUnlocked = Notification.Name("com.apple.screenIsUnlocked")
 
     /// The displays woke: a capture the system stopped, waiting or failed,
     /// starts again after a second, not after its next wait.
@@ -759,8 +761,70 @@ public final class ClientSession {
     // MARK: - Outgoing
 
     func send<T: Encodable>(_ type: String, _ payload: T) {
-        guard mayTalk, let data = try? JSONValue.from(payload) else { return }
+        guard mayTalk, !away || Self.sentWhileAway.contains(type), let data = try? JSONValue.from(payload) else { return }
         connection.send(Envelope(type: type, session: sessionID, ts: clock.now(), data: data))
+    }
+
+    // MARK: - The screen is locked, or another user has the Mac
+
+    /// Nothing is captured, read, asked or done until the user is back; then
+    /// the brain waits for Continue. Read on the executor's queue too.
+    public private(set) var away: Bool {
+        get { generationLock.withLock { _away } }
+        set { generationLock.withLock { _away = newValue } }
+    }
+    private var _away = false
+    /// Whether the user is away as the session opens. The app sets it.
+    public var startsAway: () -> Bool = { false }
+
+    /// How a step already sent ended, and what stops work or stays on this Mac.
+    static let sentWhileAway: Set<String> = [
+        EventType.screenLock, EventType.commandResults, EventType.inputNack, EventType.undoPrepared, EventType.undoRestored,
+        EventType.undoKeep, EventType.receiptGet, EventType.taskDismiss, EventType.taskFinish, EventType.liveStop,
+    ]
+    /// The brain knows what starts with `held:` ran nothing.
+    static let heldAway = "held: the screen is locked"
+
+    public func setAway(_ on: Bool) {
+        guard on != away else { return }
+        away = on
+        events.log("the user is \(public: on ? "away: the screen is locked or another user has the Mac" : "back")")
+        send(EventType.screenLock, ScreenLock(on))
+        if on {
+            cancelCaptureRestart()
+            capturer?.stop()
+            capturing = false
+            speechRun += 1
+            voice?.flush()
+            speaker?.stop()
+            // Said before the commands' answers, so the brain knows why.
+            let waiting = queue
+            queue.removeAll()
+            for cmd in waiting {
+                send(EventType.commandResults, CommandResults(results: [
+                    commandResult(cmd, ExecOutcome(ok: false, error: Self.heldAway, via: "none")),
+                ]))
+            }
+            busy = inFlight != nil
+            overlay?.model.withdrawConfirm()
+        } else if brainVerified, config.captureEnabled {
+            startCapture()
+        }
+    }
+
+    /// A request still waiting when the lock came is not sent later: say so.
+    private func startsLocked() -> Bool {
+        if away {
+            events.error(ErrorEvent(code: "screen_locked", message: "The screen was locked before this started, so nothing was sent. Ask again."))
+        }
+        return away
+    }
+
+    /// The user's Continue: the task goes on with a fresh picture.
+    public func continueTask() {
+        guard !away else { return }
+        resumeInput()
+        send(EventType.taskContinue, [String: String]())
     }
 
     public func resumeInput() {
@@ -772,12 +836,14 @@ public final class ClientSession {
     /// model task: the title may be model text, so it is never remembered.
     /// `corrects`: the user fixed what push to talk heard.
     public func sendText(_ text: String, replay: Bool = false, corrects: Bool = false) {
+        guard !startsLocked() else { return }
         resumeInput()
         send(EventType.inputTextAppend, InputTextAppend(text: text, replay: replay ? true : nil, corrects: corrects ? true : nil))
     }
 
     /// Push to talk this app turned into text itself: no audio is sent.
     public func sendHeard(_ heard: Heard, _ release: PushToTalk.Release) {
+        guard !startsLocked() else { return }
         resumeInput()
         let p = release.pointer
         send(EventType.inputTextAppend,
@@ -788,12 +854,12 @@ public final class ClientSession {
 
     /// The user is talking: the brain may get the model ready. An audio frame with nothing in it.
     public func talkStarted() {
-        guard mayTalk else { return }
+        guard mayTalk, !away else { return }
         connection.send(media: MediaFrame(kind: .pcm16, ts: clock.now(), seq: 0, payload: Data()))
     }
 
     public func sendAudio(_ chunk: Data, seq: UInt32) {
-        guard mayTalk else { return }
+        guard mayTalk, !away else { return }
         talk.keep(chunk)
         connection.send(media: MediaFrame(kind: .pcm16, ts: clock.now(), seq: seq, payload: chunk))
     }
@@ -954,6 +1020,7 @@ public final class ClientSession {
     static func axTarget(session: String?, query: String?) -> String? { session }
 
     func answerAX(_ q: AXQuery) {
+        guard !away else { return }  // the brain does not wait long for it
         // A session with a target app answers about that target only (in
         // Private mode, the process the capture is bound to); the query's own
         // `app` is ignored.
@@ -1017,7 +1084,7 @@ public final class ClientSession {
     }
 
     func sendFrame(_ f: CapturedFrame) {
-        guard connection.isOpen, mayTalk else { return }
+        guard connection.isOpen, mayTalk, !away else { return }
         captureRecovered()
         lastFrameSeq = max(lastFrameSeq, f.seq)
         // A frame goes out: whatever held frames before (even a capture that
@@ -1071,7 +1138,7 @@ public final class ClientSession {
 
     /// The process the capture is bound to, and whether a table may be read
     /// at all: in Private mode never before there is one.
-    private var readsElements: Bool { !stopped && mayTalk && (config.targetApp != nil ? !privateUnbound : !config.isPrivate) }
+    private var readsElements: Bool { !stopped && !away && mayTalk && (config.targetApp != nil ? !privateUnbound : !config.isPrivate) }
 
     /// A frame is being encoded: read the elements meanwhile, so the picture
     /// and the button list reach the brain together. The read starts after the
@@ -1270,7 +1337,7 @@ public final class ClientSession {
     }
 
     func publishState(force: Bool = false) {
-        guard mayTalk else { return }
+        guard mayTalk, !away else { return }
         let front = Apps.frontmost
         let p = Displays.pointer
         guard !busy || force else { return }
@@ -1394,7 +1461,7 @@ public final class ClientSession {
                 if s.outcome == "block" { overlay?.model.showError(s.reason ?? "Blocked for safety") }  // showError fits it in 40
             }
         case EventType.confirmRequest:
-            guard !takeoverPending else { return }
+            guard !takeoverPending, !away else { return }
             if let r = try? env.payload(ConfirmRequest.self) { confirm(r) }
         case EventType.undoPrepare:
             prepareUndo(env)
@@ -1404,6 +1471,8 @@ public final class ClientSession {
             if let r = strict(UndoReport.self, env) { events.undoReport(r) }
         case EventType.undoRecover:
             if let r = strict(UndoRecover.self, env) { events.undoRecover(r.tasks) }
+        case EventType.taskHold:
+            if let h = strict(TaskHold.self, env) { events.taskHold(h.state) }
         case EventType.receiptShow:
             if let r = strict(ReceiptShow.self, env) { events.receipt(r.receipt) }
         case EventType.inkDraw:
@@ -1518,7 +1587,7 @@ public final class ClientSession {
             return
         }
         func no(_ why: String) { send(EventType.undoPrepared, UndoPrepared(id: r.id, restorable: false, reason: why)) }
-        guard !takeoverPending, let backend = backend(for: r.cmd) else { return no("stopped") }
+        guard !takeoverPending, !away, let backend = backend(for: r.cmd) else { return no("stopped") }
         guard backend !== simulation, backend.mode != .guide, !privateUnbound else { return no("not_supported") }
         guard let command = command(of: r.cmd) else { return no("not_supported") }
         undo.prepare(id: r.id, command: command, element: element(of: r.cmd, command), point: globalPoint(command, r.cmd)) { [weak self] p in
@@ -1533,7 +1602,7 @@ public final class ClientSession {
             }
             return
         }
-        guard !stopped, !takeoverPending else {
+        guard !stopped, !takeoverPending, !away else {
             send(EventType.undoRestored, UndoRestored(id: r.id, outcome: "failed"))
             return
         }
@@ -1802,12 +1871,22 @@ public final class ClientSession {
 
     // MARK: - Commands
 
+    /// Letting go of a held key or button is safe at any time.
+    static func letsGo(_ cmd: WireCommand) -> Bool {
+        if case .release? = CommandParser.parse(cmd.line)?.command { return true }
+        return false
+    }
+
     /// Run queued commands one at a time; acknowledge each.
     func pump() {
         guard inFlight == nil, !queue.isEmpty else { return }
         let cmd = queue.removeFirst()
         inFlight = cmd
         busy = true
+        if away, !Self.letsGo(cmd) {
+            finish(cmd, ExecOutcome(ok: false, error: Self.heldAway, via: "none"))
+            return
+        }
         // The user can see that Open PA acts, and Stop it.
         if IndicatorWatch.check(.command) { events.log("indicator miss: cmd \(id: cmd.cmd_id), \(public: IndicatorWatch.counts)") }
         // An Insert's `type` line, checked before any backend is picked.
@@ -2200,9 +2279,10 @@ public final class ClientSession {
         busy = false
         generation = UUID()
         undo.stop()  // a capture answers "stopped"; a restore changes nothing more
+        executor.askStop()  // a line half posted ends here, not at its end
         let released = work.sync {
             simulation.releaseAll()
-            return executor.releaseAll()
+            return executor.finishStop()
         }
         guard let scope else { return }
         if interruptPlan || !ids.isEmpty || scope == .escape || !released.isEmpty {

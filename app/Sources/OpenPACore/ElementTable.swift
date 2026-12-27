@@ -185,12 +185,13 @@ public enum FrontWindows {
     /// drawn inside a window). `listed`: the windows `match` found.
     /// `windows`: a CGWindowList answer, front to back; `hidden` says a window
     /// is blacked out (password managers); `masks`: the picture's black boxes.
-    /// A window above the normal layer that spans the display (the Dock's, an
-    /// overlay tool's) is see-through and covers nothing.
+    /// A window above the normal layer that spans the display may be
+    /// see-through (an overlay tool's) or a cover: `covered` then says the
+    /// system must tell what is on top there. The `dock`'s covers nothing.
     public static func visible(_ rect: CGRect, of pid: pid_t, at place: Place, in windows: [[String: Any]], display: CGRect,
-                               masks: [CGRect] = [], listed: Set<Int> = [], me: pid_t = ProcessInfo.processInfo.processIdentifier,
-                               hidden: ([String: Any]) -> Bool) -> (rect: CGRect, ask: Bool)? {
-        var ask = false
+                               masks: [CGRect] = [], listed: Set<Int> = [], dock: pid_t? = nil, me: pid_t = ProcessInfo.processInfo.processIdentifier,
+                               hidden: ([String: Any]) -> Bool) -> (rect: CGRect, ask: Bool, covered: Bool)? {
+        var ask = false, covered = false
         let centre = CGPoint(x: rect.midX, y: rect.midY)
         let seen = rect.intersection(place.clip).intersection(display)
         guard !seen.isNull, seen.contains(centre), !masks.contains(where: { $0.insetBy(dx: -2, dy: -2).contains(centre) }) else { return nil }
@@ -201,7 +202,7 @@ public enum FrontWindows {
             if owner == pid {
                 if i == place.window || place.transient && r.insetBy(dx: -4, dy: -4).contains(place.box) {
                     guard r.contains(centre), !hidden(w) else { return nil }
-                    return (seen.intersection(r), ask || place.transient && layer == 0)
+                    return (seen.intersection(r), ask || place.transient && layer == 0, covered)
                 }
                 if !listed.contains(i) {
                     if r.intersects(seen) { ask = true }
@@ -209,7 +210,10 @@ public enum FrontWindows {
                 }
             } else {
                 let part = r.intersection(display)
-                if layer != 0, !part.isNull, part.width * part.height >= 0.9 * display.width * display.height { continue }
+                if layer != 0, !part.isNull, part.width * part.height >= 0.9 * display.width * display.height {
+                    if owner != dock, r.contains(centre) { covered = true }
+                    continue
+                }
             }
             if r.intersects(seen) { return nil }
         }

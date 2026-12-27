@@ -51,7 +51,7 @@ from ..redact import redact
 from ..act.keys import normalize_key
 from ..safety.gate import MODIFIER_KEYS, SafetyGate, Verdict, _unside
 from ..undo.journal import UNDOABLE, UNKNOWN
-from . import tool_guard
+from . import away, tool_guard
 from ..tasks.routines import Recording
 from . import file_commands
 
@@ -1091,6 +1091,9 @@ class SessionBrain(Brain):
         consent = bool(s.consent) and "drive" in s.modes
         approved = answer is True and consent
         self._log("drive_answered", task_id=task_id, request_id=rid, approved=approved, by=by)
+        if answer is None and self._away() is not None:
+            self._drive_asked = False  # withdrawn by the lock: ask again when it comes up again
+            return
         if not approved:
             self._log("drive_ended", task_id=task_id, request_id=rid, why="refused")
             self.killswitch.trigger(drive_refused(cmd, consent))
@@ -1542,6 +1545,25 @@ class SessionBrain(Brain):
         self._finish_timing(timing)
         await self.report(timing)
 
+    def _stopping(self) -> bool:
+        return super()._stopping() or (self._away() is not None and not self._releasing)
+
+    def _away(self):
+        """Locked or waiting for Continue (away.py), else None."""
+        user = getattr(self.executor.s, "away", None) if isinstance(self.executor, WireSink) else None
+        return user if user is not None and user.state is not None else None
+
+    async def _wait_frames(self):
+        if (user := self._away()) is not None:
+            await user.wait(self)
+            self.feedback.append("The screen was locked meanwhile. Look at it again before you go on.")
+        return await super()._wait_frames()
+
+    async def _verify_done(self, summary, retry_until=None):
+        if self._away() is not None and await self._wait_frames() is not None:
+            return None  # stopped, or no fresh picture to judge
+        return await super()._verify_done(summary, retry_until)
+
     async def _dispatch(self, cmd, timing, frame, assessment=None, plan=None):
         if await self.asks_drive_first(cmd, timing, frame, assessment):
             return
@@ -1600,6 +1622,16 @@ class SessionBrain(Brain):
             # decides what happens next.
             return
         error = timing.extra.get("error")
+        if (error or timing.extra.get("verdict") == "deny") and (
+            self._away() is not None or away.REASON in self._interrupt_reasons
+        ):
+            # The app or this session kept it back at the lock, its question
+            # was withdrawn, or it ended unclear there. Nobody refused it:
+            # look again after Continue.
+            self._done_summary = None
+            self._refused_turn = True
+            self.interrupt("command rejected")
+            return
         if error and (cmd.verb in draw.ALL_DRAW_VERBS or cmd.verb in READS_ITS_FRAME):
             # A drawing the client could not show (over a password field, too
             # many on screen, drawing paused), or an inspect the client failed:

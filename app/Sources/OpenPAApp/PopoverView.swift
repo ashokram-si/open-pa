@@ -76,6 +76,10 @@ struct PopoverView: View {
 
     private var activity: some View {
         VStack(spacing: 0) {
+            if state.taskPaused {
+                Divider().overlay(P.hairline)
+                PausedCard(state: state).padding(14)
+            }
             if let a = state.answer {
                 Divider().overlay(P.hairline)
                 answerCard(a).padding(14)
@@ -393,6 +397,24 @@ struct PopoverView: View {
         let f = DateFormatter()
         f.dateFormat = "EEE"
         return f.string(from: d)
+    }
+}
+
+/// The screen was locked while a task ran: it goes on only when the user says so.
+struct PausedCard: View {
+    @ObservedObject var state: AppState
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Paused").font(T.headline).foregroundStyle(P.ink)
+            Text("The screen was locked, so this task stopped before its next step. It looks at the screen again before it goes on.")
+                .font(T.label).foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button("Continue") { state.continueTask() }.buttonStyle(PaperButton(strong: true))
+                Button("Stop") { state.stop() }.buttonStyle(PaperButton(strong: false))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
     }
 }
 
