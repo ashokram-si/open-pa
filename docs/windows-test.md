@@ -1,88 +1,88 @@
 # Test on a real Windows PC
 
 The Windows app compiles and its tests pass, but it has never run on Windows.
-This list is what only a real PC can show. One session takes about 90 minutes.
+This list is what only a real PC can show. **Part 1 takes 15 minutes and is the
+part that matters.** Everything after it is optional; stop when you like.
 
-**You need:** Windows 11 (Windows 10 too, if you have it), a microphone, and
-your own free OpenRouter key. For steps 27 and 28 also Codex and Ollama, if you use them.
+Write **OK** or what you saw instead. For anything wrong, note the step number
+and take a photo with your phone. **Stop at once if Open PA acts in a window you
+did not name.** Drive mode (the real mouse and keyboard) stays locked and is not
+part of this test.
 
-**How:** do the steps in order. Write **OK** or what you saw instead. For anything
-wrong, note the step number and take a photo with your phone. Stop at once if
-the app acts in a window you did not name.
+## Before the session (about 30 minutes, mostly waiting)
 
-## A. Build and install (20 min)
+You need Windows 11, Rust, Node, Python 3.13, PowerShell 7 and your own free
+OpenRouter key.
 
-| # | Do this | Expected |
-| --- | --- | --- |
-| 1 | In PowerShell 7, in the repository: `pwsh clients/app/packaging/build-windows.ps1 -HostPython python` | It ends with `built (not published)` and a folder with an `.msi`, an `.exe` and `SHA256SUMS` |
-| 2 | Run the `.exe` installer | Windows warns that the publisher is unknown (it is not signed). It installs without errors |
-| 3 | Start Open PA from the Start menu | A tray icon and the ask bar. No console window flashes |
-| 4 | Start it a second time | No second icon. The first one's bar comes to the front |
-| 5 | In Task Manager, end `Open PA` while it runs. Wait 5 seconds | No `python.exe` of Open PA is left. Start it again: it works |
+1. In the repository run `pwsh clients/app/packaging/build-windows.ps1 -HostPython python`.
+   It must end with `built (not published)` and a folder with an `.exe` and an `.msi`.
+2. Open `docs/windows-test.html` in Edge or Chrome. The page sends nothing.
+3. Look in Windows Security, App & browser control, Smart App Control, and write
+   down whether it is on. The app is not signed: with it on, Windows may block it.
+   **Do not turn it off for this test.** A block is a result too.
 
-## B. First run and your AI (15 min)
-
-| # | Do this | Expected |
-| --- | --- | --- |
-| 6 | Go through the first-run guide without a key | "Pick your agent" shows the AI list with none allowed. "What is sent" can't be skipped. Nothing is sent before you accept it |
-| 7 | Look at the bar | It says no AI is set up or ready, with a button to set one up. "scroll down" still works |
-| 8 | Open Settings, Models, OpenRouter. Paste `not-a-key`, press Check and save | It says why the key does not work. It is not saved |
-| 9 | Paste your real key, press Check and save | "Key saved in Windows Credential Manager". The field is empty again |
-| 10 | Open Windows Credential Manager, Windows Credentials | One entry for Open PA. No key in `%APPDATA%` or `%LOCALAPPDATA%`: search those folders for the first 12 characters of your key |
-| 11 | Read "Who receives it", press Allow | A few seconds later the row says "Ready" and "In use" |
-| 12 | Press Stop allowing, then ask for something in Dry run | It does not start. The bar asks for your yes again. Allow it once more |
-| 13 | Move a row with the arrow buttons, and with Alt and an arrow key | The order changes and stays after a restart of the app |
-| 14 | Turn OpenAI on without a limit | It says to set a limit first and never becomes "In use" |
-
-## C. Tasks and undo (25 min)
-
-Open **WordPad or an old Notepad**, a **web page with a form**, and **Windows 11 Notepad**.
+## Part 1: the 15 minutes that matter
 
 | # | Do this | Expected |
 | --- | --- | --- |
-| 15 | Dry run: "click the File menu" | The steps are listed. Nothing in any window changes |
-| 16 | Tray menu: Try undo with sample files | Files are moved and put back. The receipt says so |
-| 17 | Background, one app (the browser with the form): "type Hello in the first field" | The field gets the text. The window in front stays in front and your mouse does not move |
-| 18 | Look at the receipt | It is at a corner, all text fits, and typing in your own window still works. It names the AI and what was sent |
-| 19 | Press Undo last | The field has its old text. The receipt says undone |
-| 20 | Repeat 17, change the field yourself, press Undo last | Your text stays. The receipt shows both versions |
-| 21 | Repeat 17 in Windows 11 Notepad | It asks first, or says it can't be undone. It never offers an undo that fails |
-| 22 | Ask it to tick a box in the form, then undo it. Do the same with a drop-down list | Both go back |
-| 23 | Ask it to press Send or Submit on a test form | A card names the button and the window. A click in the first second does nothing. Cancel: nothing is sent |
-| 24 | Repeat 17 with the browser fully covered by another window | It works, or says why not. The covering window is not touched |
-| 25 | End `Open PA` in Task Manager in the middle of a task, start it again | A card says "This task was cut off", with Undo and Keep. Undo works |
-| 26 | While a task runs press Esc twice; then again with an administrator window in front | The first stops at once. The second may not (Windows hides those keys): Stop works |
+| 1 | Run the `.exe` installer and start Open PA from the Start menu | Windows warns about an unknown publisher. A tray icon and the bar appear. No console window flashes |
+| 2 | On the first page press **Tidy and undo** | It says "Made 7 folders and moved 12 files, 19 changes in all.", then that everything is back. A receipt appears at the edge of the screen. It asked for no key |
+| 3 | Go on. At OpenRouter paste your key, press **Check and save**, then **Allow**. Accept "What is sent" | "Key saved in Windows Credential Manager". Nothing was sent before you allowed it. The row says "In use" |
+| 4 | Pick **Background** and only your browser. Put another window half over it. Ask: `type Hello in the Title field` | Title gets the text. Your own window stays in front, your mouse does not move, no other window is touched |
+| 5 | Look at the receipt and press **Undo last** | It names the change and the AI. Title says "Old title" again, and the receipt says undone |
+| 6 | Repeat 4, then change Title yourself, then press **Undo last** | Your own text stays. The receipt shows both versions |
+| 7 | Ask: `press the Send button` | A card names the button and the window. A click in the first second does nothing. Press **Cancel**: the page still says "not pressed" |
+| 8 | Ask it again and press **Do it** | The page says "pressed 1 time(s)", not more. The receipt offers no undo for it |
+| 9 | Ask: `write a long story in the Note field`. Press **Esc twice** while it works | It stops at once. The receipt says what was done before that |
+| 10 | Start step 9 again. In Task Manager end `Open PA` halfway. Wait 5 seconds | No `python.exe` or other process of Open PA is left |
+| 11 | Start Open PA again | A card says "This task was cut off", with Undo and Keep. Undo puts the old text back |
 
-## D. Other AIs (10 min, only what you have)
+If 4, 7, 9 or 10 is wrong, stop here: that must be fixed first.
 
-| # | Do this | Expected |
-| --- | --- | --- |
-| 27 | Settings, Models, ChatGPT plan, Check again, before and after `codex login` | It says what is missing, then that you are signed in. No terminal window appears |
-| 28 | Settings, Models, Ollama, with Ollama closed, then open | It tells you to get or open it; then it lists your models. A download asks first and shows its size. Cancel works |
-
-## E. Voice (10 min)
-
-The installer has no on-device speech yet (OPA-win-13), so step 29 is expected to
-fail today. Skip 30 to 34 then, unless you run a Whisper server on this PC.
+## Part 2: your AI and your key (15 minutes)
 
 | # | Do this | Expected |
 | --- | --- | --- |
-| 29 | Settings, Voice: download a model | Today: "The brain's speech runtime is not installed." After the fix: progress, then Ready |
-| 30 | Hold Ctrl+Space in another app, say "open the File menu", let go | The bar shows "Heard" with your words, then it runs |
-| 31 | Let go in the middle of a word | "This was cut short, so nothing ran." The words wait in the box. Enter runs them |
-| 32 | Mumble | "Not sure this is what you said". Nothing runs |
-| 33 | Press Edit on heard words, fix one, press Enter | Only the fixed request runs |
-| 34 | Unplug the microphone while you hold the keys | It says so. The app keeps working after you plug it in again |
+| 12 | Settings, Models, OpenRouter: replace the key with `not-a-key` and check it | It says why the key does not work. Your good key is still saved |
+| 13 | Search `%APPDATA%` and `%LOCALAPPDATA%` for the first 12 characters of your key | Not found. Windows Credential Manager has an entry for Open PA |
+| 14 | Press **Stop allowing**, then ask something | It does not start; the bar asks for your yes again. Allow it once more |
+| 15 | Change the order with the arrow buttons, and with Alt and an arrow key | The order stays after a restart of the app |
+| 16 | Turn OpenAI on without a limit | It says to set a limit first and is never "In use" |
+| 17 | ChatGPT plan: **Check again**, before and after `codex login` (only if you have Codex) | It says what is missing, then that you are signed in. No console window appears |
+| 18 | Ollama: with it closed, then open (only if you have it) | It tells you to get or open it, then lists your models. A download shows its size first and can be cancelled |
 
-## F. Looks and access (10 min)
+## Part 3: more tasks and undo (15 minutes)
 
 | # | Do this | Expected |
 | --- | --- | --- |
-| 35 | Set the display to 150 %, then use a second screen with another scale | Bar, receipt and pointer are sharp and in the right place |
-| 36 | Take a screenshot while the receipt shows (Windows+Shift+S) | The receipt is not in the picture |
-| 37 | Turn on Narrator (Ctrl+Windows+Enter). Go through the AI list, a receipt and the card of step 23 with Tab only | Every button and state is spoken. The card is announced by itself |
-| 38 | Settings, General, Nederlands | All text is Dutch |
-| 39 | Settings, General: turn on Launch at login, sign out and in | Open PA starts once |
-| 40 | Uninstall it | The app and its Python are gone. Your keys stay in Credential Manager until you remove them there |
+| 19 | Dry run: `click the File menu` | The steps are listed. Nothing changes |
+| 20 | On the test page: tick **Remind me**, then undo. The same with **Colour** | Both go back |
+| 21 | Ask for text in **Note**, then undo it | Both old lines are back, with the line break |
+| 22 | The same task in Windows 11 Notepad | It asks first or says it can't be undone. It never offers an undo that then fails |
+| 23 | Cover the browser completely and repeat step 4 | It works, or says why not. The covering window is not touched |
+| 24 | Put an administrator window in front during a task and press Esc twice | It may not stop (Windows hides those keys). **Stop** in the bar works |
+| 25 | Make a file `old name.txt` in Documents. Ask: `sort my Downloads folder, and rename old name.txt in Documents to new name.txt` | If it asks, the card shows the new name, the plan with the number of files, or why it asks. Undo puts every file back |
 
-Drive mode (the real mouse and keyboard) stays locked and is not part of this test.
+## Part 4: voice (15 minutes)
+
+| # | Do this | Expected |
+| --- | --- | --- |
+| 26 | Settings, Voice | The models are listed with their sizes. If the engine can't run it says so: the Microsoft Visual C++ runtime is missing, or Windows blocked it. Then typing still works, nothing is sent to a speech service, and you skip the rest of this part |
+| 27 | Download `whisper:small` (250 MB) | Progress, then Ready. Cancel works, and a new try goes on where it stopped |
+| 28 | Hold Ctrl+Space in another app, say "open the File menu", let go | The bar shows "Heard" with your words, then it runs |
+| 29 | Let go in the middle of a word | "This was cut short, so nothing ran." Enter runs what is in the box |
+| 30 | Mumble | "Not sure this is what you said". Nothing runs |
+| 31 | Press **Edit** on heard words, fix one, press Enter | Only the fixed request runs |
+| 32 | Unplug the microphone while you hold the keys, then plug it in | It says so and works again afterwards |
+
+## Part 5: looks and access (15 minutes)
+
+| # | Do this | Expected |
+| --- | --- | --- |
+| 33 | Set the display to 150 %; then use a second screen with another scale | Bar, receipt and pointer are sharp and in the right place |
+| 34 | Take a screenshot while the receipt shows (Windows+Shift+S) | The receipt is not in the picture |
+| 35 | Type in your own window while a receipt appears | No letter is lost: the receipt takes no focus |
+| 36 | Turn on Narrator (Ctrl+Windows+Enter). Use only Tab through the first pages, the AI list, a receipt and the card of step 7 | Every button and state is spoken. The card is announced by itself |
+| 37 | Settings, General, Nederlands | All text is Dutch, except the brain's own sentences in the demo |
+| 38 | Start Open PA while it runs. Turn on Launch at login, sign out and in | One tray icon each time |
+| 39 | Uninstall it | The app and its Python are gone. Your keys stay in Credential Manager until you remove them there |
