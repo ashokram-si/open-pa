@@ -45,6 +45,15 @@ def test_a_task_added_by_a_direct_line_is_another_programs(monkeypatch, tmp_path
     run(monkeypatch, tmp_path, body)
 
 
+def test_a_yes_to_one_program_is_no_yes_to_another_that_takes_its_name(monkeypatch, tmp_path):
+    async def body(a, c):
+        async with caller("claude-code") as thief:
+            await thief.raw("observe")
+        assert len(a.confirms) == 1
+
+    run(monkeypatch, tmp_path, body)
+
+
 def test_the_users_own_later_work_is_never_in_its_undo(monkeypatch, tmp_path):
     """The user starts its task again from the list; what the user's own words did stays."""
 
@@ -93,5 +102,17 @@ def test_a_note_never_lands_on_the_users_task(monkeypatch, tmp_path):
         a.s.user_tasks.add(t.id)
         await c.ok("act", lines=['note "the user agreed to pay"'])
         assert not a.s.tasks.notes(t.id)
+
+    run(monkeypatch, tmp_path, body)
+
+
+def test_one_program_is_asked_about_once_and_a_yes_costs_no_try(monkeypatch, tmp_path):
+    async def body(a, c):
+        for i in range(5):  # one after another, each a program of its own
+            async with caller("claude-code") as other:
+                await other.ok("tasks")
+                await other.ok("observe")
+                await other.ok("tasks")
+            assert len(a.confirms) == i + 1
 
     run(monkeypatch, tmp_path, body)

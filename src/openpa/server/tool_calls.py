@@ -84,10 +84,12 @@ class ToolDoor:
 
     def __init__(self, session):
         self.s = session
-        self.allowed: set[str] = set()
+        # (name, proof) of each program the user said yes to. Any program can
+        # give any name; the proof is a random secret only that one knows.
+        self.allowed: set[tuple[str, str]] = set()
         self.refused = False
         self.asks = 0
-        self.asking: dict[str, asyncio.Task] = {}
+        self.asking: dict[tuple[str, str], asyncio.Task] = {}
         self._one = asyncio.Lock()
         self.tasks: set[int] = set()  # started by another program
         self.kept: list[str] = []  # their entries in the undo history, oldest first
@@ -113,35 +115,37 @@ class ToolDoor:
             return None
         return yes
 
-    async def _may_enter(self, name: str) -> None:
+    async def _may_enter(self, who: tuple[str, str]) -> None:
+        name = who[0]
         self.asks += 1
         what = f'Let another program use Open PA? It calls itself "{name}"'
         means = (
             "It gets pictures of your screen, and they go to the AI it uses. It can ask for work here, and see and "
             "undo only its own. Open PA still asks you before a risky step. It can't say yes for you, change "
-            "settings or turn undo off. This holds until Open PA restarts."
+            "settings or turn undo off. This holds until that program or Open PA restarts."
         )
         yes = await self._ask(f"{what}. {means}", what, means)
         if yes:
-            self.allowed.add(name)
+            self.allowed.add(who)
+            self.asks = 0  # the user is there
         elif yes is False:
             self.refused = True
 
-    async def enter(self, op: str, client) -> None:
-        name = _name(client)
-        if name in self.allowed:
+    async def enter(self, op: str, client, proof) -> None:
+        who = _name(client), proof if isinstance(proof, str) and len(proof) <= 200 else ""
+        if who in self.allowed:
             return
         if self.refused:
             raise ValueError(SAID_NO)
         if op == "stop":
             raise ValueError("This program has nothing running in Open PA.")
-        asking = self.asking.get(name)
+        asking = self.asking.get(who)
         if asking is None or asking.done():
             if self.asks >= MAX_ASKS:
                 raise ValueError(NO_ANSWER)
-            asking = self.asking[name] = asyncio.create_task(self._may_enter(name))
+            asking = self.asking[who] = asyncio.create_task(self._may_enter(who))
         await asyncio.wait([asking], timeout=5 if op in QUERIES else ASK_S + 10)
-        if name in self.allowed:
+        if who in self.allowed:
             return
         if not asking.done():
             raise ValueError(WAITING)
@@ -154,7 +158,7 @@ class ToolDoor:
 
     # -- the operations
 
-    async def call(self, op: str, client=None, **args):
+    async def call(self, op: str, client=None, proof=None, **args):
         if op not in OPS:
             raise ValueError(NOT_ALLOWED)
         s = self.s
@@ -163,7 +167,7 @@ class ToolDoor:
                 raise ValueError(NOT_ALLOWED)
             check_mode(args.get("mode"), s.mode)
             args = {"text": args["text"], "mode": args.get("mode"), "outside": True}
-        await self.enter(op, client)
+        await self.enter(op, client, proof)
         match op:
             case "observe":
                 seen = await s.call("observe")

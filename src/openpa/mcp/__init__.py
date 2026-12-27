@@ -7,6 +7,7 @@ import asyncio
 import hmac
 import json
 import os
+import secrets
 import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -77,6 +78,7 @@ class Bridge:
         self.local = None
         self.alone = alone
         self.client = None
+        self.proof = secrets.token_urlsafe(32)  # shows that later calls come from the program the user allowed
 
     @staticmethod
     def _ports():
@@ -127,7 +129,7 @@ class Bridge:
         conn = await self._connect()
         if conn is not None:
             reader, writer, token = conn
-            request = dict(op=op, client=client, **args)
+            request = dict(op=op, client=client, proof=self.proof, **args)
             if token is not None:
                 request["token"] = token
             # A mutating request may wait for the user. Bound only read-only queries.

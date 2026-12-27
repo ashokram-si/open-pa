@@ -283,7 +283,7 @@ def test_each_name_is_asked_about_and_an_unanswered_question_is_not_repeated_for
             a.on_confirm = lambda _d: True  # the user is away
             for _ in range(5):
                 await other.error("tasks")
-        assert len(a.confirms) == tool_calls.MAX_ASKS - 1  # claude-code had one
+        assert len(a.confirms) == tool_calls.MAX_ASKS
         assert "\n" not in a.confirms[0]["summary"] and "“" not in a.confirms[0]["action"]
         assert len(a.confirms[0]["action"]) < 160
         await c.ok("tasks")  # the one with a yes goes on

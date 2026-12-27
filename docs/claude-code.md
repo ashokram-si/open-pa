@@ -60,7 +60,7 @@ These lines change your own Claude Code settings, so you run them yourself. Open
 
 Sending, paying, deleting and buttons Open PA doesn't know always ask you, as they do when you ask Open PA yourself. Restarting, locking or logging out is refused when only Claude asked for it.
 
-Your yes to Claude lasts until Open PA restarts. If you say no, no program is asked about again until then.
+Your yes counts for the Claude Code you started, until you close it or Open PA restarts. If you say no, no program is asked about again until then.
 
 ## Where your screen goes
 
@@ -72,7 +72,7 @@ The receipt names who got what.
 
 ## Good to know
 
-- The name in the question is what the program calls itself. Open PA can't prove it. Say yes only if you just asked for it.
+- The name in the question is what the program calls itself. Open PA can't prove it. Say yes only if you just asked for it. Another program that uses the same name later is asked about again.
 - Claude Code can also run commands of its own, outside Open PA. Those are not in the receipt and Open PA can't undo them. Claude Code has its own questions for that.
 - If you also give Claude another tool that moves your mouse, that tool could click Open PA's questions. Don't use both at once.
 
