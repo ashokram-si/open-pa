@@ -1,9 +1,10 @@
 @echo off
-rem Open PA (the Start menu entry): start the bundled brain in its own window
-rem unless one already answers, then ask for tasks and run each one with the
-rem Windows client in its default mode, dry-run: nothing is clicked or typed.
-rem No program of its own: cmd.exe runs this, and the brain runs through
-rem openpa-brain.cmd (python.exe -I -B).
+rem Open PA (the Start menu entry): say what the preview does, then let the
+rem Windows client ask for tasks (openpa-windows --ask) and run each one in
+rem its default mode, dry-run: nothing is clicked or typed. The client starts
+rem the bundled brain unless one already answers, and gives it its owner
+rem token on stdin: this script never holds the token (other programs of this
+rem user can read a process's environment).
 setlocal EnableExtensions DisableDelayedExpansion
 title Open PA
 set "HERE=%~dp0"
@@ -13,100 +14,35 @@ echo Windows preview: Open PA plans each task and shows what it would do.
 echo It does not click or type yet.
 echo.
 
-rem Is a brain answering? --fake: fake backends, so the check installs no
-rem input hooks and captures nothing from the screen; without --text it only
-rem connects, and exits 0 when the brain answers and 1 when none does. Any
-rem other code (2, 4 and up, or negative when Windows cannot load or stops the
-rem client) means the client itself failed: stop and say so, never "ready".
-rem An ERRORLEVEL variable in the environment would hide the real code.
+rem An ERRORLEVEL variable in the environment would hide the real code, and an
+rem owner token left there from elsewhere would make the client refuse every brain.
 set "ERRORLEVEL="
-rem The owner token of the brain this launcher starts (below). One left in
-rem the environment from elsewhere would make the client refuse every brain.
 set "OPENPA_OWNER_TOKEN="
 set "OPENPA_OWNER_BRAIN="
 if not exist "%CLIENT%" goto no_client
-"%CLIENT%" --fake 2>nul
+"%CLIENT%" --ask
 set "CODE=%errorlevel%"
-if "%CODE%"=="0" goto ready
+if "%CODE%"=="0" exit /b 0
 rem 3: another Open PA's brain answers and serves only the Open PA that
-rem started it. A second brain could not get the port: say so instead.
+rem started it. 1: the client has said why. Any other code (2, 4 and up, or
+rem negative when Windows cannot load or stops the client): the client failed.
 if "%CODE%"=="3" goto other_openpa
-if not "%CODE%"=="1" goto client_failed
-rem No brain answers: start one, but only when its files are there. A brain
-rem that already answers needs none of them.
-set "MISSING=%HERE%openpa-brain.cmd"
-if not exist "%MISSING%" goto missing
-set "MISSING=%HERE%brain\python\python.exe"
-if not exist "%MISSING%" goto missing
-rem A fresh 32-byte owner token for the brain started here. The brain reads
-rem it once (OPENPA_OWNER_TOKEN) and every client run below proves it holds
-rem the same token and checks the brain's answer before anything is sent, so
-rem a program that only holds the port gets nothing (same handshake as the
-rem Mac app). The check below waits for that proof, not for any reply.
-for /f "delims=" %%t in ('call "%MISSING%" -I -B -c "import secrets; print(secrets.token_hex(32))"') do set "OPENPA_OWNER_TOKEN=%%t"
-if not defined OPENPA_OWNER_TOKEN goto no_token
-set "OPENPA_OWNER_BRAIN=ws://127.0.0.1:8765/v1/session"
-echo Starting the Open PA brain in its own window...
-rem --only-named-hosted: a key in the environment alone never picks a hosted
-rem safety checker or speech-to-text (as the client's own brain start).
-start "Open PA brain" /min "%HERE%openpa-brain.cmd" --only-named-hosted
-for /l %%i in (1,1,60) do (
-  timeout /t 1 /nobreak >nul
-  "%CLIENT%" --fake 2>nul && goto ready
-)
-echo The brain did not answer within a minute. Open the "Open PA brain"
-echo window on the taskbar to see why.
-pause
-exit /b 1
+if "%CODE%"=="1" goto stop
+echo Open PA cannot start: the Windows client exited with code %CODE%:
+echo   "%CLIENT%"
+echo Run that file in a terminal to see the error, or reinstall Open PA.
+goto stop
 
 :other_openpa
 echo Open PA is already running: its brain serves only the Open PA that
-echo started it. Close the "Open PA brain" window on the taskbar (and the
-echo other Open PA window), then start Open PA again.
-goto stop
-
-:no_token
-echo Open PA cannot start its brain: the bundled Python made no owner token:
-echo   "%MISSING%"
-echo Reinstall Open PA to put it back.
+echo started it. Close the other Open PA window, then start Open PA again.
 goto stop
 
 :no_client
 echo Open PA cannot start: the Windows client is missing:
 echo   "%CLIENT%"
 echo Reinstall Open PA to put it back.
-goto stop
-
-:client_failed
-echo Open PA cannot start: the Windows client exited with code %CODE%:
-echo   "%CLIENT%"
-echo Run that file in a terminal to see the error, or reinstall Open PA.
-goto stop
-
-:missing
-echo Open PA cannot start its brain: this file is missing:
-echo   "%MISSING%"
-echo Reinstall Open PA to put it back.
-goto stop
 
 :stop
 pause
 exit /b 1
-
-:ready
-echo Connected to the Open PA brain. Esc twice stops a task.
-echo The brain keeps running in its own window; close that window to stop it.
-echo.
-
-:ask
-set "TASK="
-set /p "TASK=What should Open PA do? "
-if not defined TASK goto ask
-rem Delayed expansion keeps & | < > ^ in the task as text; quotes are dropped
-rem so the task stays one argument.
-setlocal EnableDelayedExpansion
-set "TASK=!TASK:"=!"
-"!CLIENT!" --text "!TASK!"
-endlocal
-echo.
-goto ask

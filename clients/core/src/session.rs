@@ -69,8 +69,7 @@ const OWNER_ONLY_REASON: &str = "serves only the app that started it";
 
 /// Said instead of a bare close when another Open PA's brain holds the port.
 pub const ANOTHER_OPENPA: &str = "another Open PA is running, and its brain serves only the Open PA that started it, \
-     so this run sent nothing. Close that Open PA first (on Windows, the \"Open PA brain\" window on the taskbar), \
-     then start Open PA again";
+     so this run sent nothing. Close that Open PA first, then start Open PA again";
 
 fn closed(reason: Option<String>) -> String {
     match reason {
