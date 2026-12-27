@@ -805,6 +805,11 @@ public final class ClientSession {
                 ]))
             }
             busy = inFlight != nil
+            // A key held since an earlier step would type on the lock screen.
+            work.async { [simulation, executor] in
+                simulation.releaseAll()
+                executor.releaseAll()
+            }
             overlay?.model.withdrawConfirm()
         } else if brainVerified, config.captureEnabled {
             startCapture()

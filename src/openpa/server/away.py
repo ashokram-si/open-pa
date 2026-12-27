@@ -68,6 +68,9 @@ class Away:
 
     def go_on(self) -> None:
         self.state = None
+        self.s.held.clear()  # the app let go of every key and button at the lock
+        if self.s.planning is not None:
+            self.s.planning._held_at = None
         self.s.note_frames_held(self.s.client_hold)
         self.back.set()
 
