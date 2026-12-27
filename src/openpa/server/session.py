@@ -517,6 +517,7 @@ class Session:
         self.capture = None
         self.transcription = None
         self.heard_task = None  # the task the last push to talk started
+        self.by_voice = False  # while a spoken request starts
         # Transcribes push to talk in the pause before the keys are released
         # (audio/early.py); one per recording, handed to listen() at the end.
         # It only transcribes: nothing is planned or run before the release.
@@ -1108,7 +1109,11 @@ class Session:
                 return  # a yes or no to the open Drive ask, not a new task
             if not self.guard_tripped():
                 before = self.current
-                await self.start(text, user=True)  # spoken by the user
+                self.by_voice = True
+                try:
+                    await self.start(text, user=True)  # spoken by the user
+                finally:
+                    self.by_voice = False
                 # None when it was queued behind a running task: a correction
                 # must not stop that one.
                 self.heard_task = self.current if self.current != before else None
@@ -2361,8 +2366,12 @@ class Session:
         self.stopped.discard(t.id)
         self.asked.discard(t.id)
         self.current = t.id
+        # Typed, these words are the whole command, so a step that can't be
+        # undone runs without a question. Spoken, they may be the start of a
+        # longer request ("Click" | "the blue one"): then it asks like any other.
+        direct = user and not self.by_voice
         self.job = self.recorded_job(
-            lambda: self.run_instant(t, intent, decider), text, user=user, direct=user, key=str(t.id)
+            lambda: self.run_instant(t, intent, decider), text, user=user, direct=direct, key=str(t.id)
         )
         return self.describe(t)
 
