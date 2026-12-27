@@ -493,3 +493,25 @@ def test_malformed_release_asset_listing_does_not_hide_valid_release(gh, feed_di
     rows.insert(0, {"tag_name": "v0.4.0", "draft": False, "prerelease": False, "assets": bad_assets})
     path.write_text(json.dumps(rows))
     assert update.check("0.2.0", "macos-arm64", feed(gh, keys))["version"] == "0.3.0"
+
+
+def test_updates_are_off_and_the_real_feed_is_never_asked(monkeypatch, tmp_path):
+    """Even with a key in the build, no check, download or CLI call opens a
+    connection: Open PA has no signed releases of its own yet."""
+
+    def no_connection(*a, **k):
+        raise AssertionError("an update request was made")
+
+    monkeypatch.delenv(update.TEST_FEED_ENV, raising=False)
+    monkeypatch.setattr(update, "load_keys", lambda *a: [b"k" * 32])
+    monkeypatch.setattr(update.http.client, "HTTPSConnection", no_connection)
+    monkeypatch.setattr(update.http.client, "HTTPConnection", no_connection)
+    assert update.UPDATES_ENABLED is False
+    out = update.check("0.2.0", "macos-arm64")
+    assert (out["status"], out["message"]) == ("no_key", update.UPDATES_OFF)
+    with pytest.raises(UpdateError, match="does not update itself"):
+        update.download("0.2.0", tmp_path / "dl", "macos-arm64")
+    assert not (tmp_path / "dl").exists()
+    with pytest.raises(UpdateError, match="does not update itself"):
+        update.fetch(Feed(), Feed().releases_api, 1000)
+    assert Feed().repo == "ashokram-si/open-pa"

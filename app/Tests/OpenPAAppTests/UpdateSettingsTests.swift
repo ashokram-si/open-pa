@@ -4,6 +4,26 @@ import OpenPACore
 import Testing
 @testable import OpenPAApp
 
+/// Updates are off in this version: with the daily check on and long overdue,
+/// and on a direct call, no check starts, so nothing is asked.
+@MainActor
+@Test func updatesAreOffWithoutTheLocalTestFeed() {
+    #expect(!UpdateCheck.enabled([:]) && !UpdateCheck.enabled(["OPENPA_UPDATE_TEST_FEED": ""]))
+    #expect(UpdateCheck.enabled(["OPENPA_UPDATE_TEST_FEED": "http://127.0.0.1:4000"]))
+    let suite = "io.github.ashokram-si.openpa.update-off-tests"
+    guard let store = UserDefaults(suiteName: suite) else { return }
+    store.removePersistentDomain(forName: suite)
+    defer { store.removePersistentDomain(forName: suite) }
+    let state = AppState(store: store)
+    state.updateDaily = true
+    let u = UpdateController(state: state, appURL: URL(fileURLWithPath: "/nonexistent/OpenPA.app"), current: "0.2.0",
+                             enabled: false)
+    u.dailyTick()
+    u.check(.user)
+    #expect(u.phase == .idle)
+    #expect(store.object(forKey: "updateLastCheck") == nil)
+}
+
 /// A default install makes no update request: the daily check is off until
 /// turned on, and with it off the daily tick never starts a check.
 @MainActor
@@ -14,7 +34,8 @@ import Testing
     defer { store.removePersistentDomain(forName: suite) }
     let state = AppState(store: store)
     #expect(!state.updateDaily)
-    let u = UpdateController(state: state, appURL: URL(fileURLWithPath: "/nonexistent/OpenPA.app"), current: "0.2.0")
+    let u = UpdateController(state: state, appURL: URL(fileURLWithPath: "/nonexistent/OpenPA.app"), current: "0.2.0",
+                             enabled: true)
     u.dailyTick()
     #expect(u.phase == .idle)
     #expect(store.object(forKey: "updateLastCheck") == nil)  // nothing was asked

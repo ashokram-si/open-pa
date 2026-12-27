@@ -6,6 +6,14 @@ import Foundation
 /// `python -I -m openpa.cli update check|download --json` and reads one
 /// JSON object. Everything here except `Runner` is pure and unit tested.
 public enum UpdateCheck {
+    /// Off in this version: Open PA has no signed release of its own yet, so
+    /// the menu item and the daily check are hidden and nothing is asked. Only
+    /// the end to end test's fake GitHub on this machine turns it on; the brain
+    /// refuses any other address (UPDATES_ENABLED in src/openpa/update.py).
+    public static func enabled(_ env: [String: String] = ProcessInfo.processInfo.environment) -> Bool {
+        !(env["OPENPA_UPDATE_TEST_FEED"] ?? "").isEmpty
+    }
+
     // MARK: - Versions
 
     /// MAJOR.MINOR.PATCH, nothing else (no "v", no suffix).

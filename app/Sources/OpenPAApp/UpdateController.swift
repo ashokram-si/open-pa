@@ -8,7 +8,8 @@ import OpenPACore
 /// have Y). Download?", download with progress in the menu (the brain checks
 /// the signed manifest and SHA-256), stage and check the code signature, then
 /// "Ready. Restart and install?". Two confirmations; never during a task.
-/// Nothing runs until the user clicks or turns the daily check on.
+/// Nothing runs until the user clicks or turns the daily check on, and in this
+/// version nothing runs at all (UpdateCheck.enabled).
 final class UpdateController: NSObject {
     enum Phase: Equatable {
         case idle
@@ -23,6 +24,7 @@ final class UpdateController: NSObject {
     let installer: UpdateInstaller
     let appURL: URL
     let current: String
+    let enabled: Bool
     private(set) var phase: Phase = .idle { didSet { DispatchQueue.main.async { self.changed() } } }
     /// The menu item to keep current (title and action), set by the app delegate.
     var changed: () -> Void = {}
@@ -40,10 +42,12 @@ final class UpdateController: NSObject {
     }
 
     init(state: AppState, appURL: URL = Bundle.main.bundleURL,
-         current: String = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.0.0") {
+         current: String = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.0.0",
+         enabled: Bool = UpdateCheck.enabled()) {
         self.state = state
         self.appURL = appURL
         self.current = current
+        self.enabled = enabled
         installer = UpdateInstaller(profile: Self.profile)
         super.init()
     }
@@ -53,6 +57,7 @@ final class UpdateController: NSObject {
     func start() {
         installer.recordLaunch(version: current)
         state.brainHealth = { [weak self] ok in self?.brainResult(ok: ok) }
+        guard enabled else { return }
         timer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in self?.dailyTick() }
         DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in self?.dailyTick() }
     }
@@ -60,7 +65,7 @@ final class UpdateController: NSObject {
     var lastCheck: Date? { state.defaults.object(forKey: "updateLastCheck") as? Date }
 
     func dailyTick() {
-        guard phase == .idle,
+        guard enabled, phase == .idle,
               UpdateCheck.shouldCheck(.daily, dailyOptIn: state.updateDaily, lastCheck: lastCheck) else { return }
         check(.daily)
     }
@@ -123,7 +128,7 @@ final class UpdateController: NSObject {
     // MARK: - Steps
 
     func check(_ trigger: UpdateCheck.Trigger) {
-        guard phase == .idle, UpdateCheck.shouldCheck(trigger, dailyOptIn: state.updateDaily, lastCheck: lastCheck) else { return }
+        guard enabled, phase == .idle, UpdateCheck.shouldCheck(trigger, dailyOptIn: state.updateDaily, lastCheck: lastCheck) else { return }
         guard let r = runner() else {
             if trigger == .user { fail(BrainLaunch.notInstalledMessage, releases: nil) }
             return

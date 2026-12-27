@@ -43,10 +43,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let main = NSMenu()
         let appItem = NSMenuItem()
         let appMenu = NSMenu()
-        updateItem.target = updates
-        updateItem.action = #selector(UpdateController.menuAction)
-        appMenu.addItem(updateItem)
-        appMenu.addItem(.separator())
+        if updates?.enabled == true {
+            updateItem.target = updates
+            updateItem.action = #selector(UpdateController.menuAction)
+            appMenu.addItem(updateItem)
+            appMenu.addItem(.separator())
+        }
         appMenu.addItem(withTitle: "Quit Open PA", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
         main.addItem(appItem)
@@ -401,7 +403,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     func statusMenu() -> NSMenu {
         let m = NSMenu()
         m.autoenablesItems = false
-        if let u = updates {
+        if let u = updates, u.enabled {
             let check = NSMenuItem(title: u.menuTitle, action: #selector(UpdateController.menuAction), keyEquivalent: "")
             check.target = u
             check.isEnabled = u.menuEnabled

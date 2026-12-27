@@ -1,6 +1,11 @@
 """Built-in updates: find, fetch and prove a newer Open PA release.
 
-Nothing here runs on its own. The app (or `openpa update ...`) calls it only
+**Switched off in this version** (`UPDATES_ENABLED`): Open PA has published no
+release and no signing key yet, so `check` and `download` answer without any
+request, and `_open` refuses one. Only the fake GitHub on this machine that the
+tests use still works. New versions come from the project's own page.
+
+The rest describes it switched on. Nothing here runs on its own. The app (or `openpa update ...`) calls it only
 after the user asked: "Check for Updates..." or the opt-in daily check.
 
 What a check sends: one GET to the GitHub releases API with two headers,
@@ -19,7 +24,7 @@ What makes an update trusted:
    match the manifest before the file is kept.
 4. Every request and every redirect goes over HTTPS to a GitHub host only.
 
-Shared by the Mac app and later the Windows and Linux clients.
+Shared by the Mac app and later the Windows client.
 """
 
 from __future__ import annotations
@@ -42,9 +47,13 @@ from urllib.parse import urljoin, urlsplit
 
 from .private_dir import make_private_dir
 
-# The public repo the releases come from. scripts/export_public.py rewrites
-# it to the repo named by --repo-url.
+# The public repo the releases come from.
 FEED_REPO = "ashokram-si/open-pa"
+# Off until Open PA signs its own releases: no request leaves this machine.
+# Turning it on also needs a key in update_keys.json and UpdateCheck.enabled
+# in the Mac app.
+UPDATES_ENABLED = False
+UPDATES_OFF = "Open PA does not update itself yet, so nothing was asked. New versions are on the releases page."
 USER_AGENT = "OpenPA-update-check"
 TIMEOUT = 10.0  # seconds per connect and per read
 MANIFEST_NAME = "openpa-update.json"
@@ -147,6 +156,11 @@ def default_feed(environ: dict | None = None) -> Feed:
     return Feed.loopback(test, keys_file=Path(keys) if keys else None)
 
 
+def switched_off(feed: Feed) -> bool:
+    """True for the real feed while updates are off. A loopback test feed stays usable."""
+    return not UPDATES_ENABLED and feed.scheme != "http"
+
+
 # --------------------------------------------------------------------- HTTP
 def _tls_context() -> ssl.SSLContext:
     try:
@@ -159,6 +173,8 @@ def _tls_context() -> ssl.SSLContext:
 
 def _open(feed: Feed, url: str, accept: str, timeout: float):
     """GET `url`, following redirects only to allowed hosts. Returns (conn, response)."""
+    if switched_off(feed):
+        raise UpdateError(UPDATES_OFF)
     for _ in range(MAX_REDIRECTS + 1):
         feed.check_url(url)
         parts = urlsplit(url)
@@ -420,6 +436,8 @@ def check(
     current = parse_version(current_version)
     platform = platform or platform_id()
     base = {"current": current_version, "platform": platform, "releases_url": feed.releases_page}
+    if switched_off(feed):
+        return {**base, "status": "no_key", "message": UPDATES_OFF}
     keys = load_keys(feed.keys_file)
     if not keys:
         # Nothing could be verified, so nothing is asked.
@@ -478,6 +496,8 @@ def download(
     manifest's size as a hard cap and keep it only when its SHA-256 matches.
     Writes nothing outside `to_dir`; a failed download leaves no file."""
     feed = feed or default_feed()
+    if switched_off(feed):
+        raise UpdateError(UPDATES_OFF)
     current = parse_version(current_version)
     platform = platform or platform_id()
     keys = load_keys(feed.keys_file)
