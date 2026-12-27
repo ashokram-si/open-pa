@@ -96,7 +96,7 @@ def test_doctor_local_server_counts_as_a_model(monkeypatch):
 
 def test_serve_falls_back_to_local_decider(monkeypatch):
     _clear_keys(monkeypatch)
-    cfg = Config(provider="fake:demo", decider="openai:gpt-6-luna")
+    cfg = Config(provider="fake:demo", decider="openai:gpt-6-luna", stt="openai:gpt-4o-mini-transcribe")
     notes = serve_notes(cfg)
     assert cfg.decider == "local" and "offline" in notes[0]
     # public #1250: the speech-to-text without its key is off too, said once.
@@ -126,38 +126,26 @@ def test_openai_responses_key(monkeypatch, env):
         assert "NOT set" in report and "needs OPENAI_API_KEY" in notes
 
 
-def test_serve_dictates_with_gemini_when_it_is_the_only_key(monkeypatch):
-    """Onboarding with only a Gemini key used to leave push to talk on the
-    OpenAI default, so every press ended in "Voice needs an API key for OpenAI"."""
+@pytest.mark.parametrize("vendor", ["gemini", "deepseek", "openai"])
+def test_a_planners_key_never_moves_the_voice_to_its_company(monkeypatch, vendor):
+    """Speech to text stays on this computer until the user names a hosted one,
+    whatever keys are there; and one without its key is off, never replaced."""
     _clear_keys(monkeypatch)
-    monkeypatch.setenv("GEMINI_API_KEY", "x")
-    cfg = Config(provider="gemini:gemini-3.1-flash-lite", decider="local")
-    assert any("using gemini:gemini-3.5-flash-lite" in n for n in serve_notes(cfg))
-    assert cfg.stt == "gemini:gemini-3.5-flash-lite"
-    other = Config(provider="fake:demo", decider="local")  # a Gemini key alone never picks Google for voice
-    serve_notes(other)
-    assert other.stt == "off"  # main: a speech-to-text without its key is off
-    chosen = Config(provider="gemini:gemini-3.1-flash-lite", decider="local", stt="whisper-local")
-    serve_notes(chosen)  # a speech-to-text set on purpose is kept
+    monkeypatch.setenv(f"{vendor.upper()}_API_KEY", "x")
+    planner = {"gemini": "gemini:gemini-3.1-flash-lite", "deepseek": "deepseek:deepseek-flash", "openai": "openai:x"}
+    cfg = Config(provider=planner[vendor], decider="local")
+    notes = serve_notes(cfg)
+    assert cfg.stt == "parakeet:v3" and not any("speech" in n for n in notes)
+    for name in ("openai:gpt-4o-mini-transcribe", "gemini:gemini-3.5-flash-lite", "deepseek:asr"):
+        cfg = Config(provider=planner[vendor], decider="local", stt=name)
+        notes = serve_notes(cfg)
+        if name.startswith(vendor):
+            assert cfg.stt == name
+        else:
+            assert cfg.stt == "off" and any("No other company is used instead" in n for n in notes)
+    chosen = Config(provider=planner[vendor], decider="local", stt="whisper-local")
+    serve_notes(chosen)
     assert chosen.stt == "whisper-local"
-    monkeypatch.setenv("OPENAI_API_KEY", "x")
-    cfg = Config(provider="gemini:gemini-3.1-flash-lite", decider="local")
-    serve_notes(cfg)
-    assert cfg.stt == Config().stt
-
-
-def test_serve_dictates_with_deepseek_only_when_it_is_the_planner(monkeypatch):
-    _clear_keys(monkeypatch)
-    monkeypatch.setenv("DEEPSEEK_API_KEY", "x")
-    cfg = Config(provider="deepseek:deepseek-flash", decider="local")
-    assert any("deepseek:asr" in n for n in serve_notes(cfg)) and cfg.stt == "deepseek:asr"
-    other = Config(provider="fake:demo", decider="local")  # voice never goes to a vendor the app did not name
-    serve_notes(other)
-    assert other.stt == "off"  # no OpenAI key: off, not DeepSeek (public #1250)
-    monkeypatch.setenv("OPENAI_API_KEY", "x")
-    cfg = Config(provider="deepseek:deepseek-flash", decider="local")
-    serve_notes(cfg)
-    assert cfg.stt == Config().stt
 
 
 def test_serve_says_where_the_key_came_from(monkeypatch):
@@ -166,7 +154,7 @@ def test_serve_says_where_the_key_came_from(monkeypatch):
     monkeypatch.setenv("OPENPA_APP_KEYS", "OPENROUTER_API_KEY")
     notes = serve_notes(Config(provider="openrouter:x/y", decider="local"))
     assert notes[-1] == "model openrouter:x/y uses OPENROUTER_API_KEY, from OpenPA.app (Keychain)"
-    assert len(notes) == 2 and "push to talk is off" in notes[0]  # no OpenAI key for speech (public #1250)
+    assert len(notes) == 1  # speech to text needs no key
     assert not any("sk-or" in n for n in notes)
     monkeypatch.delenv("OPENPA_APP_KEYS")
     assert serve_notes(Config(provider="openrouter:x/y", decider="local"))[-1].endswith("from this environment")
@@ -520,15 +508,10 @@ def test_cli_live_without_a_terminal_aborts_cleanly(monkeypatch, capsys):
 
 
 def test_voice_that_stays_on_this_mac_is_never_moved_to_deepseek(monkeypatch):
-    """whisper-local needs no key, so the DeepSeek dictation fallback never
+    """whisper-local needs no key, so nothing
     replaces it: the audio stays on this Mac even with DeepSeek as the planner."""
     _clear_keys(monkeypatch)
     monkeypatch.setenv("DEEPSEEK_API_KEY", "x")
     cfg = Config(provider="deepseek:deepseek-flash", decider="local", stt="whisper-local")
     notes = serve_notes(cfg)
     assert cfg.stt == "whisper-local" and not any("deepseek:asr" in n for n in notes)
-    # No DeepSeek key: DeepSeek is not used for anything, voice included.
-    monkeypatch.delenv("DEEPSEEK_API_KEY")
-    cfg = Config(provider="deepseek:deepseek-flash", decider="local")
-    serve_notes(cfg)
-    assert cfg.stt == "off"  # nor OpenAI without its key (public #1250)

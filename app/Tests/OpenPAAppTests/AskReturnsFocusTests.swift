@@ -61,7 +61,7 @@ import Testing
             return true
         }
         s.closeCommandBox = { p.closed += 1 }
-        s.sendAsk = { _, text, _ in p.sent.append((text, p.front)) }
+        s.sendAsk = { _, ask in p.sent.append((ask.text, p.front)) }
         s.focusReturnClock = { p.now }
         s.focusReturnAfter = { delay, run in
             p.polls += 1

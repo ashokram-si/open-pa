@@ -275,7 +275,8 @@ def test_whisper_local_is_the_default_loopback_spec():
     assert isinstance(stt, LocalWhisper) and stt.name == "whisper-local:whisper-1"
     assert stt.base_url == "http://127.0.0.1:8178/v1" and stt.language == "es"
     assert make_stt("whisper-local:Systran/faster-whisper-small", cfg).model == "Systran/faster-whisper-small"
-    assert voice_stays_local(cfg) and not voice_stays_local(Config())
+    assert voice_stays_local(cfg) and voice_stays_local(Config())
+    assert not voice_stays_local(Config(stt="openai:gpt-4o-mini-transcribe"))
     for spec in ("parakeet:v3", "canary:180m-flash", "whisper:small", "whisper:turbo"):
         assert voice_stays_local(Config(stt=spec)), spec
 
@@ -522,7 +523,9 @@ def test_doctor_checks_on_device_stt_models(monkeypatch):
     from openpa.audio import local_speech
 
     monkeypatch.setattr(local_speech, "problem", lambda spec: f"The speech model {spec} is not downloaded.")
-    line, fix = voice_check(Config(stt="parakeet:v3"))
+    line, fix = voice_check(Config())  # the default nobody asked for: said, not a problem to fix
+    assert "is not downloaded" in line and fix is None
+    line, fix = voice_check(Config(stt="parakeet:v3", named=frozenset({"stt"})))
     assert "sent to" not in line
     assert "audio stays on this device: not ready" in line
     assert fix == "The speech model parakeet:v3 is not downloaded."

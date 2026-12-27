@@ -25,7 +25,11 @@ def test_openai_live_reply_mode(monkeypatch, data, mode):
 
     async def run():
         cfg = Config(
-            provider="fake:scripted", decider="local", grounder="", live_provider="openai-realtime:gpt-realtime-2.1"
+            stt="openai:gpt-4o-mini-transcribe",  # Live is refused while speech stays on this computer
+            provider="fake:scripted",
+            decider="local",
+            grounder="",
+            live_provider="openai-realtime:gpt-realtime-2.1",
         )
         session = Session(cfg, ws=AsyncMock())
         try:
@@ -146,7 +150,11 @@ def test_escape_cancels_pending_tool_without_prompting_another_reply(monkeypatch
 
     async def run():
         cfg = Config(
-            provider="fake:scripted", decider="local", grounder="", live_provider="openai-realtime:gpt-realtime-2.1"
+            stt="openai:gpt-4o-mini-transcribe",  # Live is refused while speech stays on this computer
+            provider="fake:scripted",
+            decider="local",
+            grounder="",
+            live_provider="openai-realtime:gpt-realtime-2.1",
         )
         session = Session(cfg, ws=AsyncMock())
         socket = AsyncMock()
@@ -191,7 +199,11 @@ def _fake_socket(monkeypatch):
 
 def _openai_session():
     cfg = Config(
-        provider="fake:scripted", decider="local", grounder="", live_provider="openai-realtime:gpt-realtime-2.1"
+        stt="openai:gpt-4o-mini-transcribe",  # Live is refused while speech stays on this computer
+        provider="fake:scripted",
+        decider="local",
+        grounder="",
+        live_provider="openai-realtime:gpt-realtime-2.1",
     )
     return Session(cfg, ws=AsyncMock())
 

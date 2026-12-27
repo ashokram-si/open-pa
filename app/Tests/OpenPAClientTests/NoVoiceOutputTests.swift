@@ -3,9 +3,9 @@ import Testing
 @testable import OpenPAClient
 @testable import OpenPACore
 
-/// v0.4.0 does not speak back. The client claims no voice output, asks Live
-/// for no voice, and makes no speaker or player, whatever its settings say.
-/// Voice input (push to talk, Live listening) is untouched.
+/// Live's own voice is a hosted model's audio: the client claims no voice
+/// output, asks Live for no voice, and makes no player, whatever its settings
+/// say. Replies are spoken by this Mac's voices only (SpokenReplyTests).
 @Suite struct NoVoiceOutputTests {
     final class Box<T> { var value: T; init(_ v: T) { value = v } }
 
@@ -16,8 +16,6 @@ import Testing
         cfg.captureEnabled = false
         cfg.inputTap = false
         cfg.speakLive = true
-        cfg.speech = SpeechSettings(enabled: true, engine: .openai, voice: "nova")
-        cfg.speechKey = { "k" }
         let s = ClientSession(config: cfg, overlay: overlay)
         let sent = Box<[Envelope]>([])
         s.connection.sentTap = { sent.value.append($0) }
@@ -30,7 +28,7 @@ import Testing
     }
 
     @Test func voiceOutputIsOff() {
-        #expect(!OpenPA.voiceOutput)
+        #expect(!OpenPA.liveVoiceOutput)
         #expect(!OpenPA.capabilities.contains("voice.out"))
     }
 
@@ -47,11 +45,8 @@ import Testing
         #expect(!(try create.encoded()).contains("voice.out"))
     }
 
-    @MainActor @Test func noSpeakerAndNoPlayerAreMade() {
+    @MainActor @Test func noPlayerIsMade() {
         let (s, _) = session(overlay: OverlayController())
-        #expect(s.speaker == nil)
-        s.setSpeech(SpeechSettings(enabled: true), key: { "k" })  // Settings changed
-        #expect(s.speaker == nil)
         // Live state changes and interrupts flush the player: still none made.
         s.handle(Envelope(type: EventType.liveState, ts: 0, data: ["on": true, "provider": "fake:x"]))
         s.handle(Envelope(type: EventType.liveActivity, ts: 0, data: ["who": "agent", "active": false, "interrupted": true]))
@@ -84,23 +79,5 @@ import Testing
         s.endAudio()
         #expect(s.connection.sentFrames == before + 2)
         #expect(sent.value.contains { $0.type == EventType.inputAudioEnd })
-    }
-
-    /// A say line, Live or not, is the bubble and the say event only.
-    @MainActor @Test func aSayLineOnlyShowsItsBubble() {
-        let overlay = OverlayController()
-        let (s, _) = session(overlay: overlay)
-        let fake = FakeSpeech()
-        s.speaker = fake
-        var said: [String] = []
-        s.events.say = { said.append($0) }
-        s.handle(Envelope(type: EventType.say, ts: 0, data: ["text": "The file is saved."]))
-        #expect(overlay.model.bubble?.text == "The file is saved.")
-        s.handle(Envelope(type: EventType.liveState, ts: 0, data: ["on": true, "provider": "fake:x"]))
-        s.handle(Envelope(type: EventType.say, ts: 0, data: ["text": "Live answers in text."]))
-        #expect(overlay.model.bubble?.text == "Live answers in text.")
-        #expect(said == ["The file is saved.", "Live answers in text."])
-        #expect(fake.spoken.isEmpty)
-        #expect(s.voice == nil)
     }
 }
