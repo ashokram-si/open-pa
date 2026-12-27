@@ -21,7 +21,7 @@ help:
 	@echo "make test        Python tests and Swift tests"
 	@echo "make test-all    brain, macOS and Windows clients, protocol (clients/MONOREPO.md)"
 	@echo "make check-windows  type-check the real Windows backends from any OS (rustup target add x86_64-pc-windows-msvc)"
-	@echo "make ci          the merge gate: lint, tests with coverage, Rust, Swift, security (what CI runs)"
+	@echo "make ci          the merge gate: lint, tests with coverage, Rust, Swift, security (all of it on this Mac)"
 	@echo "make fmt         format Python (ruff) and Rust (cargo fmt), and apply safe lint fixes"
 	@echo "make clean       remove .venv and build output"
 
@@ -142,10 +142,9 @@ test-macos:
 build-clients:
 	cargo build --locked --release --manifest-path $(CLIENTS)
 
-# ---------------------------------------------------------------- CI gate (CONTRIBUTING.md: The merge gate)
-# `make ci` runs what a Mac can run of .github/workflows/ci.yml, and stops at
-# the first problem. The Mac and Ubuntu jobs run the ci-* targets below; the
-# Windows jobs run the same pytest and cargo commands directly, since this
+# ---------------------------------------------------------------- the local gate (CONTRIBUTING.md)
+# `make ci` runs every check a Mac can run and stops at the first problem.
+# Nothing runs on GitHub. On Windows run pytest and cargo directly, since this
 # Makefile uses .venv/bin.
 # Tools are pinned and checksum-verified into .tools/ by scripts/ci/tools.sh;
 # Rust comes from rustup's pinned toolchain, never a Homebrew cargo on PATH.
@@ -169,16 +168,16 @@ endif
 # the same machine, which fails tests at setup.
 PYTEST_ARGS := -p no:cacheprovider --basetemp .scratch/pytest-tmp
 # These scans only use the standard library. Prefer an existing project
-# interpreter, or the Python 3.11+ selected by the standalone CI job.
+# interpreter, or the python3 on PATH (3.11 or newer).
 GATE_PY = $(firstword $(wildcard $(PY)) $(wildcard $(TPY)/python) python3)
 LEAK_SCAN = $(GATE_PY) scripts/ci/gate.py leaks
 
-.PHONY: ci tools fmt ci-lint ci-style ci-types ci-schema ci-python ci-coverage ci-recall ci-rust ci-rust-host ci-rust-windows ci-backtracking ci-licences ci-swift ci-swift-lint ci-security ci-secrets ci-deps ci-workflows ci-leaks ci-conflicts
+.PHONY: ci tools fmt ci-lint ci-style ci-types ci-schema ci-python ci-coverage ci-recall ci-rust ci-rust-host ci-rust-windows ci-backtracking ci-licences ci-tools-check ci-swift ci-swift-lint ci-security ci-secrets ci-deps ci-leaks ci-conflicts
 
 ci: ci-lint ci-python ci-recall ci-rust ci-swift ci-security
 	@echo "make ci: PASS"
 
-CI_TOOLS := tools-python tools-gitleaks tools-actionlint tools-cargo-deny
+CI_TOOLS := tools-python tools-gitleaks tools-cargo-deny
 .PHONY: $(CI_TOOLS)
 tools: $(CI_TOOLS)
 
@@ -233,14 +232,12 @@ ci-recall: venv
 	$(PY) scripts/confirm_recall.py --check --out .scratch/recall/ci.json
 
 # The deny patterns' timing guard (clients/brain/gate/tests/backtracking.rs):
-# BACKTRACKING=full (the default) times every case in full; BACKTRACKING=pr,
-# which CI sets on pull requests, runs every case once at the cap and retries
-# only what fails. Pushes to main take the full set.
+# BACKTRACKING=full (the default) times every case in full; BACKTRACKING=pr
+# runs every case once at the cap and retries only what fails, for a quick look.
 BACKTRACKING ?= full
 
 # Clippy with warnings as errors (also for the Windows backends, from macOS),
-# then every client test, end to end against the real brain. CI's Mac job runs
-# ci-rust-host only: its Windows jobs compile the Windows backends for real.
+# then every client test, end to end against the real brain.
 ci-rust: ci-rust-windows ci-rust-host
 
 ci-rust-windows:
@@ -270,14 +267,14 @@ ci-swift: ci-swift-lint
 		swift build --package-path app && app/scripts/test.sh; \
 	else echo "swift: macOS only, skipped on $$(uname -s)"; fi
 
-ci-security: ci-secrets ci-deps ci-licences ci-workflows ci-leaks ci-conflicts
+ci-security: ci-tools-check ci-secrets ci-deps ci-licences ci-leaks ci-conflicts
 
 # Secrets anywhere in the git history (.gitleaksignore lists the reviewed false positives).
 ci-secrets: tools-gitleaks
 	$(TOOLS_BIN)/gitleaks detect --source . --no-banner --redact --exit-code 1
 
 # Known vulnerabilities: every exact Python pin (pyproject.toml, all platforms
-# and extras), the DMG's hashed brain lock, the CI tools' lock; then RustSec
+# and extras), the DMG's hashed brain lock, the gate tools' lock; then RustSec
 # advisories, licenses and sources (crates.io only) with cargo-deny.
 # The ignore on the two calls that cover Pillow: CVE-2026-137940
 # (GHSA-rr9w-vmjp-9cg9, ImageMath crash), fixed upstream but in no release yet,
@@ -299,14 +296,9 @@ ci-licences:
 	$(GATE_PY) scripts/ci/gate.py licences
 	$(GATE_PY) scripts/ci/check_notices.py
 
-# Workflows: actionlint, zizmor, and our policy (no pull_request_target,
-# actions pinned by commit, read-only token by default, a timeout on every
-# job, no continue-on-error).
-ci-workflows: tools-python tools-actionlint
+# Each target installs only the tools it needs (offline).
+ci-tools-check:
 	@sh scripts/ci/test_tools.sh
-	$(TOOLS_BIN)/actionlint
-	$(TPY)/zizmor --no-progress --min-severity low .github
-	$(TPY)/python scripts/ci/gate.py workflows
 
 ci-leaks:
 	$(LEAK_SCAN)
