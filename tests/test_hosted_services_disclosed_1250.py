@@ -28,7 +28,8 @@ from openpa.config import Config
 from openpa.server.dispatch import MissingKey
 
 HOSTED_DECIDER = Config().decider
-HOSTED_STT = Config().stt
+HOSTED_STT = "openai:gpt-4o-mini-transcribe"
+LOCAL_STT = Config().stt  # speech to text stays on this computer unless the user names another
 PLANNER = "anthropic:claude-sonnet-5"
 
 
@@ -60,19 +61,21 @@ def serve_config(env, *argv):
 
 def test_the_premise_a_key_in_the_shell_picks_openai(env):
     cfg = serve_config(env)
-    assert (cfg.decider, cfg.stt) == (HOSTED_DECIDER, HOSTED_STT)
-    assert HOSTED_DECIDER.startswith("openai:") and HOSTED_STT.startswith("openai:")
+    # Never for the voice: a key in the shell is not a choice to send audio.
+    assert (cfg.decider, cfg.stt) == (HOSTED_DECIDER, LOCAL_STT)
+    assert HOSTED_DECIDER.startswith("openai:") and LOCAL_STT == "parakeet:v3"
 
 
 def test_only_named_hosted_keeps_unnamed_jobs_on_this_computer(env, capsys):
+    env.setattr("sys.platform", "win32")
     cfg = serve_config(env, "--only-named-hosted")
-    assert (cfg.provider, cfg.decider, cfg.stt) == (PLANNER, "local", "off")
+    assert (cfg.provider, cfg.decider, cfg.stt) == (PLANNER, "local", LOCAL_STT)
     out = capsys.readouterr().out
     assert (
         f"note: this brain sends data only to hosted services you named, so the safety check uses the offline 'local' checker instead of {HOSTED_DECIDER}"
         in out
     )
-    assert f"push to talk does not send your voice to {HOSTED_STT}" in out
+    assert "does not send your voice" not in out  # it never did
     assert "Settings > Voice" not in out  # the Windows client has no Settings window
 
 
@@ -88,7 +91,7 @@ def test_only_named_hosted_keeps_the_config_files_choice(env, tmp_path):
     path.write_text(f'decider = "{HOSTED_DECIDER}"\n')
     env.setattr(config_mod, "CONFIG_PATHS", [path])
     cfg = serve_config(env, "--only-named-hosted")
-    assert (cfg.decider, cfg.stt) == (HOSTED_DECIDER, "off")
+    assert (cfg.decider, cfg.stt) == (HOSTED_DECIDER, LOCAL_STT)
 
 
 def test_the_apps_brain_without_an_openai_key_reports_no_openai_job(env, capsys):
@@ -108,13 +111,13 @@ def test_the_apps_brain_without_an_openai_key_reports_no_openai_job(env, capsys)
     args = cli.build_parser().parse_args(["serve", "--provider", "openrouter:google/gemini-3.1-flash-lite"])
     args.func(args)
     cfg = seen["cfg"]
-    assert (cfg.decider, cfg.stt) == ("local", "off")
-    assert f"note: speech-to-text {HOSTED_STT} has no key, so push to talk is off" in capsys.readouterr().out
+    assert (cfg.decider, cfg.stt) == ("local", LOCAL_STT)
+    assert "speech-to-text" not in capsys.readouterr().out
 
 
 def test_speech_to_text_turned_off_stays_off_with_a_deepseek_planner(env):
-    # "off" needs no key: it must not become deepseek:asr, DeepSeek's
-    # stand-in for a speech-to-text without a key.
+    # Neither "off" nor the local default becomes a hosted speech-to-text
+    # because of the planner or of the keys that happen to be there.
     env.setenv("DEEPSEEK_API_KEY", "sk-ds-test-not-real")
     assert cli._key_vendor("off") is None
     seen = {}
@@ -123,14 +126,14 @@ def test_speech_to_text_turned_off_stays_off_with_a_deepseek_planner(env):
         seen["cfg"] = cfg
 
     env.setattr(server_mod, "serve", fake_serve)
-    args = cli.build_parser().parse_args(["serve", "--provider", "deepseek:deepseek-v4", "--only-named-hosted"])
+    args = cli.build_parser().parse_args(["serve", "--provider", "deepseek:deepseek-v4", "--stt", "off"])
     args.func(args)
     assert seen["cfg"].stt == "off"
-    # Without the flag, a missing OpenAI key still gives DeepSeek's own speech-to-text.
+    # A hosted one without its key is off, not another company's.
     env.delenv("OPENAI_API_KEY")
-    args = cli.build_parser().parse_args(["serve", "--provider", "deepseek:deepseek-v4"])
+    args = cli.build_parser().parse_args(["serve", "--provider", "deepseek:deepseek-v4", "--stt", HOSTED_STT])
     args.func(args)
-    assert seen["cfg"].stt == "deepseek:asr"
+    assert seen["cfg"].stt == "off"
 
 
 def test_session_created_reports_speech_to_text():

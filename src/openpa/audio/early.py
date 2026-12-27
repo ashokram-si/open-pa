@@ -36,6 +36,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from .local_speech import SYSTEM
 from .stt import STT, voice_stays_local
 from .utterance import SILENCE_DBFS
 from .vad import rms_dbfs
@@ -55,7 +56,7 @@ def check_mode(value) -> str:
 def early_enabled(config) -> bool:
     """Whether `config` asks for early transcription with its speech-to-text."""
     mode = check_mode(getattr(config, "stt_early", "auto"))
-    if mode == "off":
+    if mode == "off" or config.stt == SYSTEM:  # the app transcribes: nothing to start early here
         return False
     if mode == "on":
         return True
