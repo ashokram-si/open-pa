@@ -25,6 +25,7 @@ from typing import Any
 from ..commands import element_name
 from ..audio.stt import AudioTooLong, MissingSTTKey, SpeechOff
 from ..config import DEFAULT_BASE_URLS, Config, split_spec
+from ..providers._http import unless_sent
 from ..safety import egress, which
 from ..safety.acting import AgentActing, acting
 from ..safety.gate import AX_FOCUS_FAILED, SECURE_FIELD, Verdict, describe_command, typed_key
@@ -158,8 +159,9 @@ class Counted:
 
     async def decide(self, questions, *args, **kw):
         images = 0 if getattr(self._decider, "text_only", False) else len(kw.get("images") or ())
-        self._count(images)
-        return await self._decider.decide(questions, *args, **kw)
+        # Counted first: a crash may leave one too many, never one too few.
+        with unless_sent(self._count(images) or (lambda: None)):
+            return await self._decider.decide(questions, *args, **kw)
 
 
 def through(vendor: str, cfg) -> str:
@@ -287,24 +289,39 @@ class SessionUndo:
             local = False
         return stt if local or not self.wanted else CountedSpeech(stt, self, self.label(spec))
 
-    def count(self, kind: str, spec: str, images: int) -> None:
-        """A request went out. What stays on this computer isn't counted."""
+    def count(self, kind: str, spec: str, images: int):
+        """A request goes out. What stays on this computer isn't counted.
+        Returns how to take it back, should it never leave."""
         if self.sent is None:
-            return
+            return None
         if self.is_local(kind, spec):
             if kind == "provider":
                 self.used = self.label(spec)
-            return
-        self.left(self.label(spec), images)
+            return None
+        return self.left(self.label(spec), images)
 
-    def left(self, name: str, images: int, what: str = "requests") -> None:
-        """Something went to `name`, a service that isn't on this computer."""
-        if self.sent is None:
-            return
-        if name not in self.receivers:
-            self.receivers.append(name)
-        self.sent[what] = self.sent.get(what, 0) + 1
-        self.sent["screenshots"] += images
+    def left(self, name: str, images: int, what: str = "requests"):
+        """Something goes to `name`, a service that isn't on this computer."""
+        sent, receivers = self.sent, self.receivers
+        if sent is None:
+            return None
+        new = name not in receivers
+        if new:
+            receivers.append(name)
+        sent[what] = sent.get(what, 0) + 1
+        sent["screenshots"] += images
+        before = dict(sent)
+
+        def take_back() -> None:
+            # Only when nothing else was counted since: the name could be another request's.
+            if sent != before:
+                return
+            sent[what] -= 1
+            sent["screenshots"] -= images
+            if new:
+                receivers.remove(name)
+
+        return take_back
 
     def count_turn(self, provider, spec: str, images: int) -> None:
         """A turn of the planner, counted at each request it really sends: the
@@ -368,6 +385,50 @@ class SessionUndo:
         if decider is None or not self.wanted:
             return decider
         return Counted(decider, lambda images: self.count("decider", spec, images))
+
+    async def asked_by_program(self, decider, questions, images):
+        """One question another program had checked, outside any task. When it
+        goes to a company it gets its own entry in the history."""
+        spec = self.s.cfg.decider
+        if not self.wanted or self.is_local("decider", spec):
+            return await decider.decide(questions, images=images)
+        await asyncio.to_thread(self.service.open)
+        name, sent, there = f"check-{uuid.uuid4().hex[:12]}", {"requests": 0, "screenshots": 0}, [self.label(spec)]
+        record, outcome = None, "failed"
+        self.service.active.add(name)
+
+        def count(shown: int):
+            sent.update(requests=1, screenshots=shown)
+
+            def take_back() -> None:
+                sent.update(requests=0, screenshots=0)
+                there.clear()
+
+            return take_back
+
+        try:
+            if self.journal is not None:
+                with suppress(Exception):
+                    record = await asyncio.to_thread(
+                        TaskRecord,
+                        self.journal,
+                        name,
+                        f"{receipt.OTHER_PROGRAM} had the screen checked",
+                        receipt.NOT_KNOWN,
+                        local=False,
+                    )
+            answers = await Counted(decider, count).decide(questions, images=images)
+            outcome = "finished"
+            return answers
+        except asyncio.CancelledError:
+            outcome = "stopped"
+            raise
+        finally:
+            self.service.active.discard(name)
+            if record is not None:
+                who = {"provider": there[0] if there else "none", "local": not there}
+                with suppress(Exception):
+                    self._save(lambda: record.end(outcome, sent, **who))
 
     async def recorded(
         self,

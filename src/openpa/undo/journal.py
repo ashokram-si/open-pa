@@ -273,10 +273,12 @@ class Journal:
         return None
 
     def newest_task(self) -> str | None:
-        """The task of the newest action, undoable or not."""
+        """The task of the newest action, undoable or not. Not a question
+        another program asked: it must not hide the user's own receipt."""
         with self._lock:
             row = self._db.execute(
-                "SELECT task FROM events WHERE action=(SELECT action FROM events WHERE state=? ORDER BY seq DESC LIMIT 1)"
+                "SELECT task FROM events WHERE action=(SELECT action FROM events WHERE state=? AND task NOT LIKE 'check-%'"
+                " ORDER BY seq DESC LIMIT 1)"
                 " LIMIT 1",
                 (PREPARED,),
             ).fetchone()
