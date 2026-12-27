@@ -148,7 +148,7 @@ public enum AXSearch {
         while let (n, ancestor, dialog, inherited, isRoot, from, clip, inside) = stack.popLast(), seen < maxNodes, out.count < limit {
             seen += 1
             if let until {
-                if Date() >= until { break }
+                if !(Date() < until) { break }  // `<` only: see #1167
                 AXUIElementSetMessagingTimeout(n.element, 0.1)
             }
             // The time-out sticks to the object: back to the usual one, or a

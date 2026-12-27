@@ -126,7 +126,7 @@ public enum ElementReader {
             return ElementEntry(info: info, actionable: actionable.contains(info.role), snapshot: snap, ref: e.node)
         }
         let (numbered, cut) = ElementOrdering.numbered(entries, limit: limit)
-        return (numbered, cut || found.count >= limit * 3 || Date() >= until)
+        return (numbered, cut || found.count >= limit * 3 || !(Date() < until))  // `<` only: see #1167
     }
 
     /// The characters a text field says are visible (`AXVisibleCharacterRange`).
