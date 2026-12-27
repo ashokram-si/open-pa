@@ -28,7 +28,7 @@ from ..platforms import PLATFORMS, resolve_platform  # `platform` in session.cre
 from ..capture.ring import FrameRing
 from ..clock import SessionClock
 from ..commands import MAX_TYPE_CHARS, quote
-from ..decide import Question, get_decider
+from ..decide import DECIDERS, Question, get_decider
 from ..providers import get_provider
 from ..providers.routed import session_config
 from ..redact import describe_error, error_text, redact, redact_value
@@ -3079,6 +3079,13 @@ class Session:
     async def call(self, op, **args):
         if self.local and op == "run_task":
             self.validate_mode(args.get("mode") or self.mode)
+        if op == "decide" and args["questions"] and DECIDERS.get(split_spec(self.cfg.decider)[0]) == "local":
+            # Only the picture is asked about here, and this checker reads
+            # text only: it would answer with the first option every time.
+            raise ValueError(
+                "the safety checker in use reads text only and can't answer about the screen: "
+                "look at it with openpa_observe, or set a checker that reads images"
+            )
         if self.local and op in ("observe", "run_task", "act", "decide") and not self.capture:
             from ..capture.backends import make_backend
             from ..capture.capturer import Capturer
