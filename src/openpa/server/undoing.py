@@ -26,7 +26,7 @@ from ..commands import element_name
 from ..config import split_spec
 from ..safety import egress
 from ..safety.acting import AgentActing, acting
-from ..safety.gate import AX_FOCUS_FAILED, SECURE_FIELD, Verdict, describe_command
+from ..safety.gate import AX_FOCUS_FAILED, SECURE_FIELD, Verdict, describe_command, typed_key
 from ..undo import Journal, UndoEngine, receipt
 from ..undo import journal as j
 from ..undo.approval import Approvals, fingerprint
@@ -459,7 +459,7 @@ class SessionUndo:
             line.item = item if isinstance(item, dict) else None
             if line.item is not None and not quiet:
                 line.seen = await self.look(line.id, line.item)
-            self._classify(line, args, quiet)
+            self._classify(line, args, quiet, brain.gate.held_keys())
             self._limits(line)
             self._journal(line)
             line.print_ = self._print(line)
@@ -489,9 +489,10 @@ class SessionUndo:
     def _args(cmd, gate) -> dict:
         """The line's arguments with what is held down counted in: `press q`
         under a held cmd is cmd+q."""
-        held = gate.held_keys()
-        if cmd.verb == "press" and held:
-            return {"keys": [*cmd.args["keys"], *held]}
+        if cmd.verb == "press":  # a right-hand Cmd is Cmd
+            return {"keys": sorted(gate.keys_down(cmd))}
+        if cmd.verb == "hold" and cmd.args.get("key") not in MOUSE:
+            return {**cmd.args, "keys": sorted(gate.keys_down(cmd))}
         if cmd.verb == "type" and gate.chords():
             return {}  # not text: each letter is a shortcut
         if cmd.verb == "open":
@@ -512,12 +513,14 @@ class SessionUndo:
         captured = bool(seen.get("restorable") and seen.get("target") and seen.get("before") is not None)
         return Facts(**facts, captured=captured), facts
 
-    def _classify(self, line: Line, args: dict, quiet: bool) -> None:
+    def _classify(self, line: Line, args: dict, quiet: bool, held=()) -> None:
         cmd = line.cmd
         facts, raw = self._facts(line)
         el = cmd.args.get("element")
         if cmd.verb == "type" and not args:
-            line.klass = j.UNSURE
+            # Each letter is a shortcut, such as the D of cmd+shift+d.
+            pressed = [{"keys": [typed_key(ch), *held]} for ch in dict.fromkeys(cmd.args["text"])]
+            line.klass = max((stricter(j.UNSURE, classify("press", k, facts)) for k in pressed), key=ORDER.index)
         elif quiet and not facts.password:
             line.klass, line.why = j.NO_EFFECT, ""
         else:

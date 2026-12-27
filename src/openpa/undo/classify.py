@@ -99,6 +99,12 @@ MOUSE = {"mouse", "all"}
 QUIET_KEYS = {"up", "down", "left", "right", "tab", "escape", "pageup", "pagedown", "home", "end"}
 MOVE_KEYS = {"up", "down", "left", "right", "pageup", "pagedown", "home", "end"}
 MODS = {"cmd", "control", "option", "shift", "win"}
+# Send in Mail and Outlook; empty the Trash and delete for good in Finder.
+FINAL_CHORDS = {
+    frozenset(x.split("+")) for x in ("cmd+shift+d", "option+s", "cmd+shift+delete", "cmd+option+delete",
+                                      "cmd+option+shift+delete")
+}  # fmt: skip
+RETURNS = {frozenset({"control", "m"}), frozenset({"control", "j"})}  # the same key as Return
 QUIET_CHORDS = {
     frozenset(x.split("+"))
     for x in ("cmd+c", "control+c", "cmd+f", "control+f", "cmd+l", "control+l", "cmd+a", "control+a",
@@ -156,13 +162,13 @@ def _rules(verb: str, args: Mapping[str, Any], facts: Facts) -> str:
             return NO_EFFECT
         return {True: NO_EFFECT, False: UNDOABLE}.get(facts.was_running, UNSURE)
     if verb in ("type", "el_type"):
-        return stricter(_edit(facts), _return(facts) if re.search(r"[\r\n]", str(args.get("text", ""))) else NO_EFFECT)
+        return stricter(_edit(facts), _return(facts) if BREAKS & set(str(args.get("text", ""))) else NO_EFFECT)
     if verb == "press":
         return _keys(args, facts)
     if verb == "hold" and str(args.get("key") or "mouse") != "mouse":
-        key = str(args["key"]).lower()
+        keys = {str(k).lower() for k in args.get("keys") or [args["key"]]}
         # Shift or Cmd alone does nothing; the key pressed with it is checked with it.
-        return NO_EFFECT if key in MODS else _keys({"keys": [key]}, facts)
+        return NO_EFFECT if keys <= MODS else _keys({"keys": keys}, facts)
     if verb in ("click", "double", "el_press"):
         if verb != "el_press" and args.get("button", "left") == "right":
             return NO_EFFECT  # a context menu; choosing from it is its own action
@@ -181,6 +187,12 @@ def _keys(args: Mapping[str, Any], facts: Facts) -> str:
     keys = frozenset(str(k).lower() for k in (keys.split("+") if isinstance(keys, str) else keys))
     if not keys:
         return UNSURE
+    if keys in RETURNS:
+        keys = frozenset({"return"})
+    if keys in FINAL_CHORDS:
+        return FINAL
+    if keys in ({"shift", "delete"}, {"shift", "forwarddelete"}) and _role(facts.role) not in TEXT_ROLES:
+        return FINAL  # past the Recycle Bin
     if keys & MOVE_KEYS and _role(facts.role) in VALUE_ROLES - TEXT_ROLES:
         return UNDOABLE if facts.captured else UNSURE  # moves a slider, picks another choice
     if keys <= QUIET_KEYS | {"shift"} or keys in QUIET_CHORDS:
