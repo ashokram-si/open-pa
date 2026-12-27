@@ -210,7 +210,9 @@ def test_copy_and_undo(box):
     before = tree(box.root)
     box.files.copy("t", a, box.root / f"copy {TAG}.txt")
     assert (box.root / f"copy {TAG}.txt").stat().st_mtime_ns == 10**18
+    made = f.identity(box.root / f"copy {TAG}.txt")
     assert box.undo().undone == 1 and tree(box.root) == before
+    os.unlink(osfile.find_trashed(box.root / f"copy {TAG}.txt", made))  # leave the real Trash clean
 
 
 @desktop
