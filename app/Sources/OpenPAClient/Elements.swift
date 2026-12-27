@@ -79,23 +79,27 @@ public enum ElementReader {
         let screens = [view.windows, windows].map { list in
             (list, FrontWindows.match(roots.filter { !$0.transient }.map { ($0.frame, $0.title) }, of: pid, in: list))
         }
-        let root = AXNode.application(pid: pid)
+        let root = AXNode.application(pid: pid), dock = DockProcess.pid()
         let entries: [ElementEntry<AXNode>] = found.compactMap { e in
             guard Date() < until.addingTimeInterval(0.1) else { return nil }
             var info = e.info
             let secure = info.role == "AXSecureTextField", from = roots[e.root]
-            var seen = e.frame, ask = e.loose
+            var seen = e.frame, ask = e.loose, covered = false
             for (list, own) in screens {
                 let place = FrontWindows.Place(box: from.frame, window: from.transient ? nil : own[e.root], transient: from.transient, clip: e.clip)
                 guard let part = FrontWindows.visible(e.frame, of: pid, at: place, in: list, display: display,
                                                       masks: secure ? [] : view.masks,
-                                                      listed: Set(own.compactMap { $0 }), hidden: hidden) else { return nil }
+                                                      listed: Set(own.compactMap { $0 }), dock: dock, hidden: hidden) else { return nil }
                 seen = seen.intersection(part.rect)
                 ask = ask || part.ask
+                covered = covered || part.covered
             }
             AXUIElementSetMessagingTimeout(e.node.element, 0.1)
             defer { AXUIElementSetMessagingTimeout(e.node.element, 0) }
-            if ask, !isOnTop(e.node, at: CGPoint(x: e.frame.midX, y: e.frame.midY), in: root) { return nil }
+            let centre = CGPoint(x: e.frame.midX, y: e.frame.midY)
+            if ask, !isOnTop(e.node, at: centre, in: root) { return nil }
+            // Behind a cover the app would still say yes; the system would not.
+            if covered, !isOnTop(e.node, at: centre, in: .systemWide) { return nil }
             info.title = info.title.map { FrontWindows.name($0, seen: seen) }
             info.label = info.label.map { FrontWindows.name($0, seen: seen) }
             info.placeholder = info.placeholder.map { FrontWindows.name($0, seen: seen) }
@@ -124,7 +128,7 @@ public enum ElementReader {
         return NSRange(location: r.location, length: r.length)
     }
 
-    /// The app itself says this element, or something in it, is at `p`.
+    /// `app` (or the system) says this element, or something in it, is at `p`.
     static func isOnTop(_ n: AXNode, at p: CGPoint, in app: AXNode) -> Bool {
         AXUIElementSetMessagingTimeout(app.element, 0.1)
         var hit = AXSearch.timed(app.element(at: p))
