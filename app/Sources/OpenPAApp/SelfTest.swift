@@ -7,18 +7,16 @@ import SwiftUI
 /// `Open PA --self-test DIR`: proves this copy of the app works on this Mac,
 /// the way a first launch would, without touching the user's setup.
 ///
-/// It walks the onboarding to the model page, picks the Demo model the way
-/// the "Use the Demo model" button does, then shows the disclosure page and
-/// asks for the dry run before accepting it: the gate must hold (no brain, no
+/// It walks the onboarding to the AI page, then shows the disclosure page and
+/// asks for the practice run ("scroll down", which needs no AI) before accepting it: the gate must hold (no brain, no
 /// session, so no frame). It then accepts the way "I understand" does, and the
 /// waiting first-run dry run starts: the app starts its own brain (the bundled
-/// one in a DMG build) on a free loopback port and waits for the scripted plan
+/// one in a DMG build) on a free loopback port and waits for the dry run
 /// to finish. Settings live in a
 /// throwaway defaults suite, history is off, no Keychain item is read, and the
 /// session runs without screen capture or the input tap (it sends plain gray
-/// frames, which the scripted Demo model never looks at), so no permission is
-/// asked, nothing on screen is recorded, and nothing is clicked or typed
-/// (Demo is always a dry run).
+/// frames), so no permission is asked, nothing on screen is recorded, and
+/// nothing is clicked or typed (a dry run). No AI is asked and none is allowed.
 ///
 /// Writes DIR/result.json, DIR/brain.log and three PNGs of the onboarding
 /// window (rendered from the app's own views, not a screen capture). Exits 0
@@ -36,7 +34,6 @@ enum SelfTest {
         store.removePersistentDomain(forName: suite)
         let port = freePort()
         store.set("ws://127.0.0.1:\(port)/v1/session", forKey: "brainURL")
-        store.set("Demo", forKey: "provider")  // never the first-model pick: no key lookup, no Codex, no Ollama
         AppState.store = store
         AppState.memoryDirectory = out.appendingPathComponent("memory", isDirectory: true)
         HistoryStore.enabled = false
@@ -50,11 +47,9 @@ enum SelfTest {
         state.brain.logURL = out.appendingPathComponent("brain.log")
         result = ["bundle": Bundle.main.bundlePath, "port": port, "ok": false]
 
-        // Onboarding, model page: pick the Demo model as the button does.
+        state.chatgptSignIn = .missing  // no Codex is run
+        // Onboarding, AI page. `quietSessions`: it neither starts the brain nor connects.
         let w = window(OnboardingView(state: state, flow: .walked(to: .agent)))
-        state.useDemoModel()
-        result["provider"] = state.provider
-        result["provider_spec"] = state.providerSpec
         var disclosureRequests = 0
         state.showDisclosure = { disclosureRequests += 1 }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
@@ -64,7 +59,7 @@ enum SelfTest {
             // so no frame) and ask for the disclosure instead.
             w.contentViewController = NSHostingController(rootView: OnboardingView(state: state, flow: .walked(to: .share)))
             result["disclosure_accepted_at_start"] = state.disclosureAccepted
-            state.runDemo()
+            state.runInstantDemo()
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
                 png(w, to: out.appendingPathComponent("onboarding-disclosure.png"))
                 let held = !state.disclosureAccepted && state.session == nil && !state.brain.running
@@ -100,6 +95,7 @@ enum SelfTest {
         if let cmd = state.brain.lastCommand {
             result["brain_executable"] = cmd.executable
             result["brain_arguments"] = cmd.arguments
+            result["provider_spec"] = cmd.arguments.firstIndex(of: "--app-provider").map { cmd.arguments[$0 + 1] } ?? ""
             result["brain_bundled"] = cmd.bundled
         }
         let log = (try? String(contentsOf: state.brain.logURL, encoding: .utf8)) ?? ""

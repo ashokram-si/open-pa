@@ -101,6 +101,8 @@ public struct SessionEvents {
     public var clock: (ClockReport) -> Void = { _ in }
     public var say: (String) -> Void = { _ in }
     public var error: (ErrorEvent) -> Void = { _ in }
+    /// The AI may run out before the task ends (`providers.notice`).
+    public var notice: (ProvidersNotice) -> Void = { _ in }
     public var commandDone: (WireCommand, ExecOutcome) -> Void = { _, _ in }
     public var safety: (SafetyEvent, Bool) -> Void = { _, _ in }  // (event, finished)
     public var frame: (CapturedFrame) -> Void = { _ in }
@@ -1315,6 +1317,8 @@ public final class ClientSession {
             }
         case EventType.clockReport:
             if let c = try? env.payload(ClockReport.self) { events.clock(c) }
+        case EventType.providersNotice:
+            if let n = try? env.payload(ProvidersNotice.self) { events.notice(n) }
         case EventType.error:
             if let e = try? env.payload(ErrorEvent.self) {
                 if e.code == "audio", e.speech_fallback == true, config.onDeviceSpeech != nil {

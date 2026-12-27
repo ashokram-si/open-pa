@@ -12,7 +12,7 @@ import SwiftUI
 //   OpenPAApp --shot popover|onboarding|settings|history [--theme light|dark] [--frame-file PATH]
 //                                     render one window with sample data for screenshots
 //                                     (no brain connection, no microphone, no prompts)
-//   Open PA --self-test DIR          onboarding to the Demo model and a dry run with the
+//   Open PA --self-test DIR          onboarding to a dry run without an AI, with the
 //                                     app's own brain, settings isolated (see SelfTest.swift)
 //   OpenPAApp --render-onboarding DIR
 //                                     every onboarding screen to PNG (ImageRenderer, light
@@ -125,22 +125,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         state.shortcutsChanged = { [weak self] in self?.registerShortcuts() }
         registerShortcuts()
         state.recordStatus()  // what `openpa-client doctor` reports for this app, not for a terminal
-        // Look for a signed-in Codex CLI up front, so a user on the Demo model
-        // or without a key is offered the ChatGPT plan without opening Settings.
-        // A provider the user never chose is the first model that works here
-        // (ModelChoice.firstWorking); the slow checks finish before connecting.
-        if !state.onboarded {
-            state.pickFirstModel {}
-            show("onboarding")
-        } else {
-            state.pickFirstModel { [weak self] in
-                guard let self else { return }
-                if self.state.modelOffer != nil, self.state.chatgptSignIn == .unchecked { self.state.checkChatGPTPlan() }
-                // An install that never picked a mode: the one-time Drive step
-                // first; its answer (or closing it) connects.
-                if self.state.offersDriveStep { self.show("drive") } else { self.state.connect() }
-            }
-        }
+        // An install that never picked a mode: the one-time Drive step first;
+        // its answer (or closing it) connects.
+        if !state.onboarded { show("onboarding") } else if state.offersDriveStep { show("drive") } else { state.connect() }
     }
 
     /// Settings > General > Run onboarding again: a fresh flow from the welcome.
@@ -203,7 +190,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     func commandView(maximumHeight: CGFloat) -> PopoverView {
         PopoverView(state: state, openSettings: { [weak self] in self?.show("settings") },
-                    openHistory: { [weak self] in self?.show("history") }, maximumHeight: maximumHeight)
+                    openHistory: { [weak self] in self?.show("history") }, openModels: { [weak self] in self?.showModels() },
+                    maximumHeight: maximumHeight)
     }
 
     /// Watches the shown popover's window; AppKit can move or grow it after
@@ -434,6 +422,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     @objc func startUndoDemo() { state.receipts.startDemo() }
 
     @objc func openSettingsWindow() { show("settings") }
+
+    /// Settings, on the Models page (from the popover's AI line and card).
+    func showModels() {
+        state.settingsPane = .models
+        show("settings")
+    }
 
     /// The app menu's update item follows the update phase (title, progress, enabled).
     func refreshUpdateItem() {

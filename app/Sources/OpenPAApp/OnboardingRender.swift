@@ -17,8 +17,8 @@ enum OnboardingRender {
         var grants: [Bool]? = [true, false, false]
         /// The speech installer as shown (no brain is asked).
         var speech: SpeechInstall = OnboardingRender.speech()
-        var keyCheck: KeyCheckPhase = .idle
-        var manualOpen: Bool?
+        /// The agent page's open card.
+        var open: String?
         var setup: (AppState) -> Void = { _ in }
     }
 
@@ -33,11 +33,6 @@ enum OnboardingRender {
         }
     }
 
-    /// Fake accounts for the agent page: no CLI runs while rendering.
-    static func accounts(_ signedIn: [AgentCLI]) -> [AgentCLI: AgentAccount] {
-        Dictionary(uniqueKeysWithValues: AgentCLI.allCases.map { ($0, signedIn.contains($0) ? .signedIn : .missing) })
-    }
-
     /// A fake installer state: `ready` installed, `downloading` at `progress`.
     nonisolated static func speech(ready: [String] = [], downloading: String? = nil, progress: Double = 0) -> SpeechInstall {
         var s = SpeechInstall()
@@ -46,24 +41,32 @@ enum OnboardingRender {
         return s
     }
 
+    /// Ollama found, with one model and a bigger one suggested.
+    nonisolated static let ollama = ProvidersChecked(
+        id: "ollama", status: "ok", message: "Ollama is running. This computer has 16 GB of memory.", memory_gb: 16,
+        models: [OllamaModel(name: "llama3.2:3b", size_gb: 2.0, vision: false, fits: true)],
+        suggested: OllamaSuggestion(name: "qwen3-vl:4b-instruct", size_gb: 3.3, installed: false))
+
     static let shots: [Shot] = [
-        Shot(name: "1-agent", step: .agent) { s in
-            s.agentAccounts = accounts([.codex, .antigravity])
+        Shot(name: "1-agent", step: .agent) { $0.chatgptSignIn = .chatgpt },
+        Shot(name: "1-agent-key-saved", step: .agent) { s in
+            s.keyIsSaved = { _ in true }
+            s.ai.received(Shots.aiList(accepted: [], keys: ["openrouter"]))
+        },
+        Shot(name: "1-agent-ready", step: .agent) { s in
+            s.keyIsSaved = { _ in true }
+            s.ai.received(Shots.aiList())
+        },
+        Shot(name: "1-agent-codex", step: .agent, open: "codex") { s in
             s.chatgptSignIn = .chatgpt
+            s.ai.received(Shots.aiList(accepted: [], keys: [], on: ["codex"]))
         },
-        Shot(name: "1-agent-chatgpt", step: .agent) { s in
-            s.agentAccounts = accounts([.codex])
-            s.chatgptSignIn = .chatgpt
-            s.provider = ChatGPTPlan.providerName
-            s.model = "default"
+        Shot(name: "1-agent-ollama", step: .agent, open: "ollama") { s in
+            s.ai.received(Shots.aiList(accepted: [], keys: [], on: ["ollama"]))
+            s.ai.received(ollama)
         },
-        Shot(name: "1-agent-manual", step: .agent, keyCheck: .done(.refused)) { s in
-            s.agentAccounts = accounts([])
-            s.provider = "Anthropic"
-            s.model = BrainLaunch.provider(named: "Anthropic").defaultModel
-        },
-        Shot(name: "1-agent-checking", step: .agent) { s in
-            s.agentAccounts = Dictionary(uniqueKeysWithValues: AgentCLI.allCases.map { ($0, AgentAccount.checking) })
+        Shot(name: "1-agent-paid", step: .agent, open: "paid") { s in
+            s.ai.received(Shots.aiList(accepted: [], keys: [], on: ["openai"]))
         },
         Shot(name: "1-share", step: .share),
         Shot(name: "1-share-private", step: .share) { s in s.captureMode = .app; s.privateApp = "Safari" },
@@ -82,14 +85,13 @@ enum OnboardingRender {
         Shot(name: "4-practice-done", step: .practice, guide: .done),
     ]
 
-    /// A fresh state shaped like a first launch: OpenAI picked, no key, Live
+    /// A fresh state shaped like a first launch: OpenRouter on, no key, Live
     /// off, consent given (so the later steps show their normal state).
     static func reset(_ s: AppState) {
         s.keyIsSaved = { _ in false }  // a first launch: no key saved, no Keychain read
-        s.provider = "OpenAI"
-        s.model = "gpt-6-luna"
+        s.quietSessions = true  // no brain is started
+        s.ai.received(Shots.aiList(accepted: [], keys: []))
         s.chatgptSignIn = .missing
-        s.agentAccounts = accounts([])
         s.speechModel = ""
         s.captureMode = .screen
         s.privateApp = ""
@@ -124,7 +126,7 @@ enum OnboardingRender {
                 app.appearance = appearance
                 let view = OnboardingView(state: state, flow: .walked(to: shot.step), guide: shot.guide,
                                           previewGrants: shot.grants, speechPreview: shot.speech,
-                                          keyCheck: shot.keyCheck, manualOpen: shot.manualOpen)
+                                          agentOpen: shot.open)
                     .environment(\.onboardingStatic, true)
                     .environment(\.colorScheme, scheme)
                 let r = ImageRenderer(content: view)

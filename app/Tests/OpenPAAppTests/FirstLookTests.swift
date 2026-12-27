@@ -7,19 +7,19 @@ import Testing
 /// X, 16 Dec: OpenDive "works out of the box". Open PA asked for an agent, a
 /// consent, three permissions and a voice model before a new user saw it do
 /// anything. The agent page now offers "scroll down" as a dry run first: an
-/// instant command (no model call) on a brain the app starts with the Demo
-/// model and no keys, in a session that captures nothing. It is the one
+/// instant command (no model call) on a brain the app starts with no
+/// keys, in a session that captures nothing. It is the one
 /// session allowed before the disclosure, because nothing can leave the Mac.
 
 @MainActor
-private func firstRunState() -> (AppState, () -> [String]) {
+private func firstRunState() -> (AppState, () -> [[String]]) {
     let s = onboardingState()
     s.consent = Disclosure.Consent()  // a first run: nothing accepted yet
     s.autoStartBrain = true
     s.brainURL = "ws://127.0.0.1:8765/v1/session"
-    var specs: [String] = []
-    s.ensureBrain = { [unowned s] _, _ in specs.append(s.brainProviderSpec) }  // never answers: no real brain
-    return (s, { specs })
+    var keys: [[String]] = []  // the Keychain accounts of each start
+    s.ensureBrain = { [unowned s] _, _ in keys.append(s.brainAccounts) }  // never answers: no real brain
+    return (s, { keys })
 }
 
 @Test func firstLookIsOfferedOnlyWhenTheAppStartsItsOwnLocalBrainAndNothingIsOpen() {
@@ -30,12 +30,10 @@ private func firstRunState() -> (AppState, () -> [String]) {
     #expect(!OnboardingFlow.firstLookAllowed(autoStartBrain: true, brainURL: "wss://brain.example.com/v1/session", sessionOpen: false),
             "never a remote brain")
     #expect(!OnboardingFlow.firstLookAllowed(autoStartBrain: true, brainURL: "ws://127.0.0.1:8765/v1/session", sessionOpen: true))
-    #expect(OnboardingFlow.firstLookProvider == "Demo")
-    #expect(BrainLaunch.provider(named: OnboardingFlow.firstLookProvider).keyAccount == nil)
 }
 
-@MainActor @Test func firstLookStartsTheDemoBrainWithNoKeyBeforeTheDisclosure() {
-    let (s, specs) = firstRunState()
+@MainActor @Test func firstLookStartsTheBrainWithNoKeyBeforeTheDisclosure() {
+    let (s, starts) = firstRunState()
     var disclosures = 0
     s.showDisclosure = { disclosures += 1 }
     #expect(!s.disclosureAccepted)
@@ -43,22 +41,21 @@ private func firstRunState() -> (AppState, () -> [String]) {
     s.runFirstLook()
     #expect(disclosures == 0, "the first look does not ask for consent: it sends nothing")
     #expect(!s.needsDisclosure)
-    #expect(specs() == ["fake:demo"], "the brain runs the scripted Demo model, not OpenAI")
+    #expect(starts() == [[]], "one brain, with no key")
     #expect(s.brainAccounts.isEmpty, "no Keychain key is read for it")
     #expect(s.effectiveMode == .dryRun)
     #expect(s.pendingText.map(\.text) == ["scroll down"])
     #expect(s.firstLookState == .running)
-    #expect(s.provider == "OpenAI", "the user's choice is untouched")
 }
 
 @MainActor @Test func everyOtherConnectBeforeTheDisclosureStillWaitsForIt() {
-    let (s, specs) = firstRunState()
+    let (s, starts) = firstRunState()
     var disclosures = 0
     s.showDisclosure = { disclosures += 1 }
     s.connect()
     #expect(disclosures == 1)
     #expect(s.needsDisclosure)
-    #expect(specs().isEmpty)
+    #expect(starts().isEmpty)
 }
 
 @MainActor @Test func theFirstLookSessionCapturesNothing() {
@@ -95,8 +92,7 @@ private func firstRunState() -> (AppState, () -> [String]) {
     #expect(s.session == nil)
     #expect(s.forcedMode == nil)
     #expect(s.demo == .idle, "the practice page's own dry run is untouched")
-    #expect(s.brainProviderSpec == "openai:gpt-6-luna", "the next connect restarts the brain with the chosen model")
-    #expect(!s.brainAccounts.isEmpty)
+    #expect(s.brainAccounts == ["OPENAI_API_KEY"], "the next start gives the brain the allowed AI's key")
 }
 
 @MainActor @Test func aFailedFirstLookSaysWhyAndEnds() {
@@ -116,37 +112,30 @@ private func firstRunState() -> (AppState, () -> [String]) {
     let (s, _) = firstRunState()
     let entries = await spoken(.agent, s)
     let look = entries.first { $0.control && $0.label == "See it work first: try scroll down" }
-    #expect(look?.hint?.contains("no model, no key and no permission") == true)
+    #expect(look?.hint?.contains("no AI, no key and no permission") == true)
     #expect(look?.hint?.contains("nothing leaves this Mac") == true)
     s.autoStartBrain = false
     let without = await spoken(.agent, s)
     #expect(!without.contains { $0.label.hasPrefix("See it work first") }, "not offered when it cannot start its own brain")
 }
 
-/// Review of e425cd6c: after the first look the Demo brain kept running, so
-/// picking a model restarted it and called connect(); before the consent that
-/// asked for the disclosure, and "I understand" then started a capturing
-/// session before the permissions page.
-@MainActor @Test func pickingAModelAfterTheFirstLookNeitherConnectsNorAsksForTheDisclosure() {
-    let (s, specs) = firstRunState()
-    var stops = 0
-    var running = true
-    s.brainIsRunning = { running }
-    s.stopOwnBrain = { done in stops += 1; running = false; done() }
-    var disclosures = 0
+/// Review of e425cd6c: allowing an AI after the first look, before the
+/// consent page, must neither connect nor ask for the disclosure: "I
+/// understand" would then start a capturing session before the permissions page.
+@MainActor @Test func allowingAnAIAfterTheFirstLookNeitherConnectsNorAsksForTheDisclosure() {
+    let (s, starts) = firstRunState()
+    s.keyIsSaved = { _ in true }
+    var stops = 0, disclosures = 0
+    s.brainIsRunning = { true }
+    s.stopOwnBrain = { done in stops += 1; done() }
     s.showDisclosure = { disclosures += 1 }
     s.runFirstLook()
     s.session = ClientSession(config: SessionConfig())
     s.demoProgress(TaskUpdated(taskID: "1", state: "done", title: "scroll down"))
-    #expect(stops == 1, "the Demo brain stops when the first look ends before the consent")
-    running = true  // even if it were still running
-    s.chooseModel("Anthropic")
-    #expect(s.provider == "Anthropic")
-    #expect(!s.needsDisclosure)
-    #expect(disclosures == 0)
-    #expect(specs() == ["fake:demo"], "no brain start for the new model before the consent")
-    #expect(stops == 2)
-    #expect(s.session == nil)
+    #expect(stops >= 1, "the brain without keys stops when the first look ends before the consent")
+    s.ai.received(Shots.aiList())
+    #expect(!s.needsDisclosure && disclosures == 0 && s.session == nil)
+    #expect(starts() == [[]], "no brain start before the consent, or the AI settings page asks")
 }
 
 @MainActor @Test func stopAndAModeChangeEndTheFirstLook() {
@@ -168,11 +157,11 @@ private func firstRunState() -> (AppState, () -> [String]) {
 }
 
 @MainActor @Test func noFirstLookWithAUserRunBrain() {
-    let (s, specs) = firstRunState()
+    let (s, starts) = firstRunState()
     s.autoStartBrain = false
     #expect(!s.firstLookAvailable)
     s.runFirstLook()
     #expect(!s.firstLook)
-    #expect(specs().isEmpty)
+    #expect(starts().isEmpty)
     #expect(s.firstLookState == .idle)
 }

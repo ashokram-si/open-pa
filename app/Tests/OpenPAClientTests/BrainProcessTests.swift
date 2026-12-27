@@ -6,7 +6,7 @@ import Testing
 
 /// Starting the local brain the way OpenPA.app does. The live tests need the
 /// repo's .venv (`make app` or `scripts/install.sh --brain`) and are skipped
-/// without it. They bind 127.0.0.1 only and use the scripted demo model or a
+/// without it. They bind 127.0.0.1 only and use an empty home folder and a
 /// synthetic key with no network call.
 @Suite(.serialized) struct BrainProcessTests {
     static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
@@ -34,14 +34,19 @@ import Testing
         b.install = BrainLaunch.Install(python: Self.venvPython, root: Self.root)
         b.logURL = scratchLog(name)
         b.baseEnvironment = ProcessInfo.processInfo.environment.filter { !$0.key.hasSuffix("_API_KEY") }
+        // The brain reads the user's AI list: a home of its own, never the real one.
+        // Short: the brain's socket path has a length limit.
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("op-\(UUID().uuidString.prefix(8))")
+        try? FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        b.baseEnvironment["HOME"] = home.path
         return b
     }
 
     /// `ensure` calls back on the main queue; wait for it from any thread.
-    func ensure(_ b: BrainProcess, url: String, spec: String, keys: @escaping () -> [String: String]) -> BrainProcess.Outcome {
+    func ensure(_ b: BrainProcess, url: String, keys: @escaping () -> [String: String]) -> BrainProcess.Outcome {
         let lock = NSLock()
         var out: BrainProcess.Outcome?
-        b.ensure(brainURL: url, providerSpec: spec, keys: keys) { o in lock.withLock { out = o } }
+        b.ensure(brainURL: url, keys: keys) { o in lock.withLock { out = o } }
         let deadline = Date().addingTimeInterval(30)
         while lock.withLock({ out }) == nil, Date() < deadline {
             if Thread.isMainThread { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) } else { Thread.sleep(forTimeInterval: 0.02) }
@@ -49,8 +54,8 @@ import Testing
         return lock.withLock { out } ?? .failed("timeout")
     }
 
-    func ensure(_ b: BrainProcess, port: Int, spec: String, keys: @escaping () -> [String: String]) -> BrainProcess.Outcome {
-        ensure(b, url: "ws://127.0.0.1:\(port)/v1/session", spec: spec, keys: keys)
+    func ensure(_ b: BrainProcess, port: Int, keys: @escaping () -> [String: String]) -> BrainProcess.Outcome {
+        ensure(b, url: "ws://127.0.0.1:\(port)/v1/session", keys: keys)
     }
 
     /// argv of a running process (KERN_PROCARGS2), what `ps` shows.
@@ -84,7 +89,7 @@ import Testing
         b.install = BrainLaunch.Install(python: "/nonexistent/python", root: "/nonexistent")
         b.bundlePath = "/nonexistent/app/build/OpenPA.app"
         b.logURL = scratchLog("missing")
-        #expect(b.start(host: "127.0.0.1", port: freePort(), providerSpec: "fake:demo", keys: [:])
+        #expect(b.start(host: "127.0.0.1", port: freePort(), keys: [:])
             == .failed(BrainLaunch.notInstalledMessage))
         #expect(!b.running)
     }
@@ -95,7 +100,7 @@ import Testing
         b.bundlePath = "/nonexistent/app/build/OpenPA.app"
         b.logURL = scratchLog("exits")
         b.startTimeout = 5
-        guard case .failed(let why) = b.start(host: "127.0.0.1", port: freePort(), providerSpec: "fake:demo", keys: [:]) else {
+        guard case .failed(let why) = b.start(host: "127.0.0.1", port: freePort(), keys: [:]) else {
             Issue.record("expected a failure")
             return
         }
@@ -111,12 +116,12 @@ import Testing
         let fd = foreignListener(port: port)
         defer { close(fd) }
         var asked = false
-        #expect(ensure(b, port: port, spec: "openrouter:x/y", keys: { asked = true; return ["OPENROUTER_API_KEY": Self.syntheticKey] })
+        #expect(ensure(b, port: port, keys: { asked = true; return ["OPENROUTER_API_KEY": Self.syntheticKey] })
             == .alreadyRunning)
         #expect(!asked, "the Keychain must not even be read for a brain we did not start")
         #expect(!b.running && b.process == nil)
         // A remote brain: same.
-        #expect(ensure(b, url: "wss://brain.example.com/v1/session", spec: "openrouter:x/y",
+        #expect(ensure(b, url: "wss://brain.example.com/v1/session",
                        keys: { asked = true; return [:] }) == .alreadyRunning)
         #expect(!asked && b.process == nil)
     }
@@ -165,7 +170,7 @@ import Testing
         defer { close(fd) }
         // Not an Open PA brain: never .alreadyRunning; ours is started next to
         // it (here the brain is not installed, so the start says so).
-        #expect(ensure(b, port: port, spec: "fake:demo", keys: { [:] }) == .failed(BrainLaunch.notInstalledMessage))
+        #expect(ensure(b, port: port, keys: { [:] }) == .failed(BrainLaunch.notInstalledMessage))
         #expect(b.lastCommand == nil)
     }
 
@@ -176,7 +181,7 @@ import Testing
         defer { close(fd) }
         var asked = 0
         let url = "ws://127.0.0.1:\(port)/v1/session"
-        #expect(ensure(b, url: url, spec: "fake:demo", keys: { asked += 1; return [:] }) == .started, "log: \(b.logTail())")
+        #expect(ensure(b, url: url, keys: { asked += 1; return [:] }) == .started, "log: \(b.logTail())")
         #expect(b.listeningPort == port + 1)
         #expect(asked == 1, "our own brain gets its keys")
         // The session goes to where our brain listens, with our proof.
@@ -190,7 +195,7 @@ import Testing
         #expect(!BrainProcess.probe(host: "127.0.0.1", port: port))
         // Asked again for the same URL: the same brain, not a third port.
         let pid = b.process?.processIdentifier
-        #expect(ensure(b, url: url, spec: "fake:demo", keys: { [:] }) == .started)
+        #expect(ensure(b, url: url, keys: { [:] }) == .started)
         #expect(b.process?.processIdentifier == pid && b.listeningPort == port + 1)
         b.stop()
         #expect(b.listeningPort == nil && b.movedNote == nil)
@@ -204,13 +209,13 @@ import Testing
         let port = freePortPair()
         let fd = foreignListener(port: port)
         defer { close(fd) }
-        #expect(ensure(b, url: "ws://127.0.0.1:\(port)/v1/session", spec: "fake:demo", keys: { [:] }) == .started,
+        #expect(ensure(b, url: "ws://127.0.0.1:\(port)/v1/session", keys: { [:] }) == .started,
                 "log: \(b.logTail())")
         #expect(b.listeningPort == port + 1)
         var other = freePort()
         while other == port || other == port + 1 { other = freePort() }
         let newURL = "ws://127.0.0.1:\(other)/v1/session"
-        #expect(ensure(b, url: newURL, spec: "fake:demo", keys: { [:] }) == .started, "log: \(b.logTail())")
+        #expect(ensure(b, url: newURL, keys: { [:] }) == .started, "log: \(b.logTail())")
         #expect(b.listeningPort == other)
         let asked = try #require(URL(string: newURL))
         let own = try #require(b.ownerConnection(for: asked))
@@ -222,23 +227,23 @@ import Testing
     @Test(.enabled(if: BrainProcessTests.hasVenv)) func aOpenPABrainSomeoneElseStartedIsRecognisedAndGetsNoKeys() {
         let theirs = repoBrain("theirs")
         let port = freePort()
-        #expect(theirs.start(host: "127.0.0.1", port: port, providerSpec: "fake:demo", keys: [:]) == .started)
+        #expect(theirs.start(host: "127.0.0.1", port: port, keys: [:]) == .started)
         defer { theirs.stop() }
         #expect(BrainProcess.probe(host: "127.0.0.1", port: port))
         let b = repoBrain("ours")
         var asked = false
-        #expect(ensure(b, port: port, spec: "fake:demo", keys: { asked = true; return [:] }) == .alreadyRunning)
+        #expect(ensure(b, port: port, keys: { asked = true; return [:] }) == .alreadyRunning)
         #expect(!asked && !b.running)
     }
 
     @Test(.enabled(if: BrainProcessTests.hasVenv)) func startsTheRepoBrainAndStopsIt() {
         let b = repoBrain("live")
         let port = freePort()
-        let out = b.start(host: "127.0.0.1", port: port, providerSpec: "fake:demo", keys: ["OPENAI_API_KEY": ""])
+        let out = b.start(host: "127.0.0.1", port: port, keys: ["OPENAI_API_KEY": ""])
         #expect(out == .started, "log: \(b.logTail())")
-        #expect(b.running && b.spec == "fake:demo")
+        #expect(b.running)
         #expect(BrainProcess.listening(host: "127.0.0.1", port: port))
-        #expect(b.logTail().contains("provider=fake:demo"))
+        #expect(b.logTail().contains("provider=routes:"))
         b.stop()
         #expect(!b.running)
         Thread.sleep(forTimeInterval: 0.3)
@@ -250,14 +255,10 @@ import Testing
         let port = freePort()
         // The injected reader stands in for the Keychain.
         let reader: (String) -> String? = { $0 == "OPENROUTER_API_KEY" ? Self.syntheticKey : nil }
-        let accounts = BrainLaunch.brainKeyAccounts(provider: "OpenRouter", liveProvider: LiveProviders.appDefault)
-        let out = ensure(b, port: port, spec: "openrouter:google/gemini-3.1-flash-lite",
-                         keys: { KeychainStore.keys(for: accounts, read: reader) })
+        let out = ensure(b, port: port, keys: { KeychainStore.keys(for: ["OPENROUTER_API_KEY", "OPENAI_API_KEY"], read: reader) })
         #expect(out == .started, "log: \(b.logTail())")
         let pid = try #require(b.process?.processIdentifier)
-        // The brain found the key in its environment and says so by name.
-        let log = b.logTail()
-        #expect(log.contains("uses OPENROUTER_API_KEY, from OpenPA.app (Keychain)"), "log: \(log)")
+        let log = b.logTail()  // that the brain has the key: SettingsLinkTests
         // Never in the log, never in ps-visible arguments.
         #expect(!log.contains(Self.syntheticKey))
         let argv = arguments(of: pid)
@@ -270,7 +271,7 @@ import Testing
     @Test(.enabled(if: BrainProcessTests.hasVenv)) func ownerTokenGoesOnlyToTheBrainWeStarted() throws {
         let b = repoBrain("owner")
         let port = freePort()
-        #expect(b.start(host: "127.0.0.1", port: port, providerSpec: "fake:demo", keys: [:]) == .started,
+        #expect(b.start(host: "127.0.0.1", port: port, keys: [:]) == .started,
                 "log: \(b.logTail())")
         let ours = try #require(URL(string: "ws://127.0.0.1:\(port)/v1/session"))
         let token = try #require(b.ownerToken(for: ours))
@@ -297,12 +298,12 @@ import Testing
         let b = repoBrain("restart")
         let port = freePort()
         var key = "sk-or-v1-first-\(UUID().uuidString)"
-        #expect(ensure(b, port: port, spec: "fake:demo", keys: { ["OPENROUTER_API_KEY": key] }) == .started)
+        #expect(ensure(b, port: port, keys: { ["OPENROUTER_API_KEY": key] }) == .started)
         let first = try #require(b.process?.processIdentifier)
-        #expect(ensure(b, port: port, spec: "fake:demo", keys: { ["OPENROUTER_API_KEY": key] }) == .started)
+        #expect(ensure(b, port: port, keys: { ["OPENROUTER_API_KEY": key] }) == .started)
         #expect(b.process?.processIdentifier == first, "same key, same brain")
         key = "sk-or-v1-second-\(UUID().uuidString)"
-        #expect(ensure(b, port: port, spec: "fake:demo", keys: { ["OPENROUTER_API_KEY": key] }) == .started)
+        #expect(ensure(b, port: port, keys: { ["OPENROUTER_API_KEY": key] }) == .started)
         #expect(b.process?.processIdentifier != first, "a new key restarts the brain")
         b.stop()
     }
@@ -314,7 +315,7 @@ import Testing
         func go(_ v: BrainLaunch.Voice) -> BrainProcess.Outcome {
             let lock = NSLock()
             var out: BrainProcess.Outcome?
-            b.ensure(brainURL: url, providerSpec: "fake:demo", arguments: v.serveArguments, keys: { [:] }) { o in
+            b.ensure(brainURL: url, arguments: v.serveArguments, keys: { [:] }) { o in
                 lock.withLock { out = o }
             }
             let deadline = Date().addingTimeInterval(30)
@@ -340,7 +341,7 @@ import Testing
     @Test(.enabled(if: BrainProcessTests.hasVenv)) func brainExitsWhenTheAppGoesAway() throws {
         let b = repoBrain("orphan")
         let port = freePort()
-        #expect(b.start(host: "127.0.0.1", port: port, providerSpec: "fake:demo", keys: [:]) == .started)
+        #expect(b.start(host: "127.0.0.1", port: port, keys: [:]) == .started)
         let p = try #require(b.process)
         b.simulateAppExit()  // what a crash or force quit does to the pipe
         let deadline = Date().addingTimeInterval(5)

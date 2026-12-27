@@ -110,8 +110,6 @@ struct CompanionRecoveryTests {
     @Test func restartingOurOwnBrainShowsNoLostConnection() {
         let (state, starts, _) = app()
         state.onboarded = true
-        state.provider = "Local"
-        state.model = "qwen3-vl:4b-instruct"
         state.consent = Disclosure.Consent(accepted: [])  // agreed that nothing leaves the Mac
         #expect(state.disclosureAccepted)
         var brainStarts = 0
@@ -126,8 +124,7 @@ struct CompanionRecoveryTests {
             old.events.disconnected("closed (1001)")  // the brain going away, as SIGTERM does
             done()
         }
-        state.model = "qwen3-vl:8b-instruct"
-        state.brainSettingsChanged()  // what Settings > Models does on a pick
+        state.brainSettingsChanged()  // what a new key for an allowed AI does
         #expect(stopped && brainStarts == 1 && starts() == 0 && state.reconnectAttempt == 0)
         #expect(state.overlay.model.labelText != CompanionNotice.reconnecting(reason: "", attempt: 1, of: 5).short)
         #expect(state.answer == "84 × 36 = 3024" && !state.answerIsProblem, "the answer card stays")

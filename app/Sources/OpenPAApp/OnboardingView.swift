@@ -20,8 +20,9 @@ struct OnboardingView: View {
     @StateObject var mic = MicrophonePermission()
     @StateObject var speech: SpeechModels
     @ViewState var flow: OnboardingFlow
-    @ViewState var keyForm: OnboardingKeyForm
-    @ViewState var manualOpen: Bool?
+    /// The agent page's open card, and the company picked under "Your own paid key".
+    @ViewState var agentOpen: String?
+    @ViewState var paidID = "openai"
     @ViewState var apps: [String] = []
     @ViewState var guide: GuidePhase
     @ViewState var guideTask: Task<Void, Never>?
@@ -41,14 +42,13 @@ struct OnboardingView: View {
     static let practiceHeight: CGFloat = 168
 
     init(state: AppState, flow: OnboardingFlow = OnboardingFlow(), guide: GuidePhase = .idle,
-         previewGrants: [Bool]? = nil, speechPreview: SpeechInstall? = nil, keyCheck: KeyCheckPhase = .idle,
-         manualOpen: Bool? = nil, finish: @escaping () -> Void = {}) {
+         previewGrants: [Bool]? = nil, speechPreview: SpeechInstall? = nil, agentOpen: String? = nil,
+         finish: @escaping () -> Void = {}) {
         self.state = state
         _flow = State(initialValue: flow)
         _guide = State(initialValue: guide)
         _speech = StateObject(wrappedValue: SpeechModels(preview: speechPreview))
-        _keyForm = State(initialValue: OnboardingKeyForm(phase: keyCheck))
-        _manualOpen = State(initialValue: manualOpen)
+        _agentOpen = State(initialValue: agentOpen)
         self.previewGrants = previewGrants
         self.finish = finish
     }
@@ -295,7 +295,7 @@ struct OnboardingView: View {
 
     var copy: Copy {
         switch flow.step {
-        case .agent: return Copy(title: "Pick your agent", subtitle: "It plans every step. Use an account already on this Mac, or set one up.")
+        case .agent: return Copy(title: "Pick your AI", subtitle: "It looks at your screen and plans each step. Nothing is sent to it until you allow it.")
         case .share: return Copy(title: "What is sent, and to whom", subtitle: "Nothing leaves your Mac until you agree.")
         case .permissions:
             if allNeededGranted && !grants.allSatisfy({ $0 }) {
@@ -337,6 +337,10 @@ struct OnboardingView: View {
                     RoundedRectangle(cornerRadius: 2).fill(OB.action).frame(width: 4).padding(.vertical, 14)
                         .accessibilityHidden(true)
                 }
+            if state.usesOwnBrain, state.plannerReceivers.isEmpty, state.ai.active == nil {
+                Text("No AI may see your screen yet. You can allow one on the page before, or later in Settings > Models.")
+                    .font(.system(.callout, weight: .semibold)).foregroundStyle(OB.ink).fixedSize(horizontal: false, vertical: true)
+            }
             Text(Disclosure.onDeviceSpeech)
                 .font(.callout).foregroundStyle(OB.ink2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -503,6 +507,8 @@ struct OnboardingView: View {
 
     // MARK: - Practice (optional)
 
+    var aiReady: Bool { state.ai.active != nil }
+
     @ViewBuilder var practiceStep: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
@@ -517,13 +523,13 @@ struct OnboardingView: View {
                     .obLabel("Practice: \(guide.caption)")
             }
             HStack(spacing: 10) {
-                Button(hasKey ? "Or try a dry run on your own screen" : "Or try \u{201C}\(AppState.instantDemoText)\u{201D} on your screen") {
-                    hasKey ? state.runDemo() : state.runInstantDemo()
+                Button(aiReady ? "Or try a dry run on your own screen" : "Or try \u{201C}\(AppState.instantDemoText)\u{201D} on your screen") {
+                    aiReady ? state.runDemo() : state.runInstantDemo()
                 }
                 .buttonStyle(OBTextButton(accent: true))
                 .disabled(!flow.maySend(facts) || state.demo == .running)
-                .obControl(hasKey ? "Try a dry run on your own screen" : "Try \(AppState.instantDemoText) on your screen",
-                           hint: "Dry run: Open PA looks and plans on your real screen, and clicks nothing. Uses the model you picked.")
+                .obControl(aiReady ? "Try a dry run on your own screen" : "Try \(AppState.instantDemoText) on your screen",
+                           hint: "Dry run: Open PA looks and plans on your real screen, and clicks nothing. Uses the AI you picked.")
                 if let line = demoLine { Text(line).font(.callout).foregroundStyle(OB.ink2).lineLimit(2) }
             }
             HStack(spacing: 12) {

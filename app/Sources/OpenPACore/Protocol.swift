@@ -272,6 +272,36 @@ public struct AIRoute: Codable, Equatable, Sendable, Identifiable {
     public var tier: String?
     public var region_ok: Bool
     public var warning: String
+
+    public init(id: String, receiver: String, kind: String, enabled: Bool, ready: Bool, status: String,
+                accepted: Bool, leaves_computer: Bool, model: String, vision: Bool, needs_key: Bool, has_key: Bool,
+                requests_today: Int, requests_per_day: Int? = nil, usd_today: Double, usd_per_day: Double? = nil,
+                usd_in: Double? = nil, usd_out: Double? = nil, price_from: String? = nil, base_url: String? = nil,
+                tier: String? = nil, region_ok: Bool, warning: String) {
+        self.id = id
+        self.receiver = receiver
+        self.kind = kind
+        self.enabled = enabled
+        self.ready = ready
+        self.status = status
+        self.accepted = accepted
+        self.leaves_computer = leaves_computer
+        self.model = model
+        self.vision = vision
+        self.needs_key = needs_key
+        self.has_key = has_key
+        self.requests_today = requests_today
+        self.requests_per_day = requests_per_day
+        self.usd_today = usd_today
+        self.usd_per_day = usd_per_day
+        self.usd_in = usd_in
+        self.usd_out = usd_out
+        self.price_from = price_from
+        self.base_url = base_url
+        self.tier = tier
+        self.region_ok = region_ok
+        self.warning = warning
+    }
 }
 
 /// Hosted speech to text or Live, with its own yes.
@@ -283,6 +313,17 @@ public struct AIVoice: Codable, Equatable, Sendable, Identifiable {
     public var in_use: Bool
     public var key_env: String?
     public var requests_today: Int
+
+    public init(id: String, job: String, receiver: String, accepted: Bool, in_use: Bool, key_env: String? = nil,
+                requests_today: Int) {
+        self.id = id
+        self.job = job
+        self.receiver = receiver
+        self.accepted = accepted
+        self.in_use = in_use
+        self.key_env = key_env
+        self.requests_today = requests_today
+    }
 }
 
 public struct ProvidersState: Codable, Equatable, Sendable {
@@ -292,6 +333,14 @@ public struct ProvidersState: Codable, Equatable, Sendable {
     public var voice: [AIVoice]
     public var usual_requests: Int
     public var spending_unknown: Bool
+
+    public init(active: Bool, routes: [AIRoute], voice: [AIVoice], usual_requests: Int, spending_unknown: Bool) {
+        self.active = active
+        self.routes = routes
+        self.voice = voice
+        self.usual_requests = usual_requests
+        self.spending_unknown = spending_unknown
+    }
 }
 
 public struct OllamaModel: Codable, Equatable, Sendable {
@@ -299,12 +348,25 @@ public struct OllamaModel: Codable, Equatable, Sendable {
     public var size_gb: Double
     public var vision: Bool
     public var fits: Bool
+
+    public init(name: String, size_gb: Double, vision: Bool, fits: Bool) {
+        self.name = name
+        self.size_gb = size_gb
+        self.vision = vision
+        self.fits = fits
+    }
 }
 
 public struct OllamaSuggestion: Codable, Equatable, Sendable {
     public var name: String
     public var size_gb: Double
     public var installed: Bool
+
+    public init(name: String, size_gb: Double, installed: Bool) {
+        self.name = name
+        self.size_gb = size_gb
+        self.installed = installed
+    }
 }
 
 public struct ProvidersChecked: Codable, Equatable, Sendable {
@@ -314,11 +376,26 @@ public struct ProvidersChecked: Codable, Equatable, Sendable {
     public var memory_gb: Double?
     public var models: [OllamaModel]?
     public var suggested: OllamaSuggestion?
+
+    public init(id: String, status: String, message: String, memory_gb: Double? = nil, models: [OllamaModel]? = nil,
+                suggested: OllamaSuggestion? = nil) {
+        self.id = id
+        self.status = status
+        self.message = message
+        self.memory_gb = memory_gb
+        self.models = models
+        self.suggested = suggested
+    }
 }
 
 public struct ProvidersNotice: Codable, Equatable, Sendable {
     public var code: String
     public var message: String
+
+    public init(code: String, message: String) {
+        self.code = code
+        self.message = message
+    }
 }
 
 public struct OllamaProgress: Codable, Equatable, Sendable {
@@ -326,6 +403,12 @@ public struct OllamaProgress: Codable, Equatable, Sendable {
     public var state: String
     public var doing: String
     public var share: Double?
+    public init(model: String, state: String, doing: String, share: Double? = nil) {
+        self.model = model
+        self.state = state
+        self.doing = doing
+        self.share = share
+    }
     public var running: Bool { state == "downloading" }
 }
 
@@ -1266,7 +1349,7 @@ public enum OpenPA {
     public static let voiceOutput = false
     /// `focus.bundle`: every `ax_focus` names the app it was read in.
     /// `undo`: the old value is read before a change and can be put back.
-    public static let capabilities = ["ax.query", "ax.elements", "live", "focus.bundle", "undo"] + (voiceOutput ? ["voice.out"] : [])
+    public static let capabilities = ["ax.query", "ax.elements", "live", "focus.bundle", "undo", "providers"] + (voiceOutput ? ["voice.out"] : [])
     /// Instant commands that need no model or key (src/openpa/instant.py).
     public static let instantExamples = ["scroll down", "next tab", "zoom in", "open Safari", "again"]
 }

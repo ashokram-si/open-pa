@@ -38,8 +38,8 @@ import Testing
         store.removePersistentDomain(forName: suite)
         let s = AppState(store: store)
         s.keyIsSaved = { _ in false }
-        s.provider = "OpenAI"
-        s.model = "gpt-6-luna"
+        s.ai.received(Shots.aiList(accepted: ["openai"], keys: ["openai"], on: ["openai"]))
+        s.ai.transport = { _ in }
         s.captureMode = .screen
         s.consent = Disclosure.Consent(accepted: Set(s.recipients(includeLive: true)))
         s.startAudioWatch = { _ in { } }

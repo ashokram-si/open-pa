@@ -45,10 +45,9 @@ func onboardingState() -> AppState {
     let s = AppState(store: store)
     s.keyIsSaved = { _ in false }
     s.chatgptSignIn = .chatgpt  // no `codex` process in tests
-    s.agentAccounts = [.codex: .signedIn, .antigravity: .missing]  // no CLI runs in tests
     s.speechModel = ""
-    s.provider = "OpenAI"
-    s.model = "gpt-6-luna"
+    s.ai.received(Shots.aiList(accepted: ["openai"], keys: ["openai"], on: ["openai"]))
+    s.ai.transport = { _ in }  // nothing is sent: no brain runs
     s.captureMode = .screen
     s.voiceOn = true
     s.consent = Disclosure.Consent(accepted: Set(s.recipients(includeLive: false)))
@@ -78,15 +77,15 @@ func spoken(_ step: OnboardingStep, _ state: AppState,
 
 /// What each screen must give VoiceOver, controls and text.
 let expectedLabels: [OnboardingStep: [String]] = [
-    .agent: ["Step 1 of 3: Agent", "Pick your agent", "See it work first: try scroll down", "Signed in on this Mac", "Use ChatGPT", "Check again",
-             "Configure manually", "Just looking? Use the Demo model", "Skip", "Continue"],
+    .agent: ["Step 1 of 3: Agent", "Pick your AI", "See it work first: try scroll down", "Free key from OpenRouter", "Your ChatGPT plan",
+             "Ollama, on this Mac", "Your own paid key", "OpenAI key", "Stop allowing OpenAI", "Skip", "Continue"],
     .share: ["Step 1 of 3: Agent, what is sent", "What is sent, and to whom", "Open PA sends your screen",
              "Share: Whole screen", "Share: Private mode: one app", "Back", "I understand"],
     .permissions: ["Step 2 of 3: Permissions", "Let Open PA see, hear and act", "\(ControlPermission.name()): ", "Screen Recording: ",
                    "Microphone: ", "Input Monitoring: ", "Back", "Continue"],
     .voice: ["Step 3 of 3: Voice", "Talk to it", "to talk, in any app", "Speech to text", "Download Parakeet v3",
              "Cloud speech to text", "Skip", "Continue"],
-    .practice: ["Practice, optional", "Try it safely", "Show me", "Practice: ", "on your screen", "Mode: Background",
+    .practice: ["Practice, optional", "Try it safely", "Show me", "Practice: ", "dry run on your own screen", "Mode: Background",
                 "Mode: Guide", "Press Escape twice to stop everything", "asks first", "to open Open PA from any app",
                 "Open Open PA at login", "Remember my recent tasks", "Back", "Done"],
 ]
@@ -136,19 +135,27 @@ let expectedLabels: [OnboardingStep: [String]] = [
     #expect(entries.contains { $0.label == state.disclosureText })
 }
 
+/// The order of the first run: the free key first and open, with its steps
+/// and an honest word on free models; Codex only when it is on this Mac.
 @MainActor
-@Test func theAgentPageOffersSignedInAccountsBeforeManualSetup() async {
+@Test func theAgentPageOffersTheFreeKeyFirstWithItsSteps() async {
     let state = onboardingState()
-    var labels = await spoken(.agent, state).map(\.label)
-    #expect(labels.contains("Use ChatGPT") && labels.contains("Configure manually"))
-    // Folded while an account is signed in and no key is saved: no key field yet.
-    #expect(!labels.contains("OpenAI API key"))
-    // Nothing signed in: the manual setup is open, with the checked key field.
-    state.agentAccounts = [.codex: .signedOut, .antigravity: .timedOut]
-    labels = await spoken(.agent, state).map(\.label)
-    #expect(!labels.contains("Use ChatGPT"))
-    #expect(labels.contains("No signed-in agent found on this Mac. Set one up below."))
-    #expect(labels.contains("OpenAI API key") && labels.contains("Check and save key"))
+    state.ai.received(Shots.aiList(accepted: [], keys: []))
+    #expect(state.ai.active == nil)
+    var entries = await spoken(.agent, state)
+    func places(_ titles: [String]) -> [Int] { titles.compactMap { t in entries.firstIndex { $0.control && $0.label == t } } }
+    let order = places(["Free key from OpenRouter", "Your ChatGPT plan", "Ollama, on this Mac", "Your own paid key"])
+    #expect(order.count == 4 && order == order.sorted())
+    for step in 1...3 { #expect(entries.contains { $0.label.hasPrefix("Step \(step). ") }) }
+    #expect(entries.contains { $0.label == AIList.freeModelsNote })
+    #expect(AIList.freeModelsNote.contains("slow or busy") && AIList.freeModelsNote.contains("no free model has passed our control test yet"))
+    // The yes names the receiver word for word, before the button.
+    let receiver = state.ai.list!.routes[0].receiver
+    #expect(entries.contains { $0.label == "Who receives it: \(receiver)" })
+    #expect(entries.contains { $0.control && $0.label == "Allow \(receiver)" })
+    state.chatgptSignIn = .missing
+    entries = await spoken(.agent, state)
+    #expect(places(["Your ChatGPT plan"]).isEmpty)
 }
 
 /// Public #1582: the hint of the control-permission button says where the

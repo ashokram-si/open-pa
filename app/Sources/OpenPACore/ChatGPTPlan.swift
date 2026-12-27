@@ -1,6 +1,6 @@
 import Foundation
 
-/// "Use my ChatGPT plan": the brain plans through the Codex CLI the user
+/// The ChatGPT plan: the brain plans through the Codex CLI the user
 /// installed and signed in with (`codex login`). Pure logic here, so it is
 /// testable: where to look for `codex`, and how to read `codex login status`.
 ///
@@ -8,13 +8,6 @@ import Foundation
 /// credential files: it only runs the CLI. The status output is reduced to a
 /// category and thrown away (with an API key sign-in it contains a masked key).
 public enum ChatGPTPlan {
-    /// The name in the provider list (BrainLaunch.providers) and in UserDefaults.
-    public static let providerName = "ChatGPT plan"
-
-    /// The one line shown next to the option.
-    public static let explainer =
-        "Plans with your ChatGPT plan through the Codex CLI you signed in with. No API key; Open PA only runs the CLI and never reads your Codex sign-in."
-
     public enum SignIn: Equatable, Sendable {
         case unchecked, missing, chatgpt, apiKey, signedOut, unknown
 
@@ -30,7 +23,7 @@ public enum ChatGPTPlan {
             }
         }
 
-        /// The option can be turned on only with a ChatGPT sign-in.
+        /// It can plan only with a ChatGPT sign-in.
         public var usable: Bool { self == .chatgpt }
 
         /// "Sign in with ChatGPT" is offered: Codex is installed and not
