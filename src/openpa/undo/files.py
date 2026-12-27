@@ -66,7 +66,8 @@ def identity(path: str | Path) -> dict[str, Any] | None:
 def same(a: dict | None, b: dict | None, moved_drive: bool = False) -> bool:
     if a is None or b is None:
         return False
-    keys = ("kind", "size", "mtime") if moved_drive else ("kind", "dev", "ino", "size", "mtime")
+    # Never `dev`: the number of a drive can differ after a restart or a reconnect.
+    keys = ("kind", "size", "mtime") if moved_drive else ("kind", "ino", "size", "mtime")
     return all(a.get(k) == b.get(k) for k in keys)
 
 

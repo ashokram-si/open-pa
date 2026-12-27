@@ -15,6 +15,7 @@ from test_undo_server_crash import record_kills
 from test_undo_server_files import go, home  # noqa: F401 - a fixture
 from undo_fake_app import app, make_hub
 
+from openpa.undo import files
 from openpa.undo import journal as j
 from openpa.undo.classify import Facts, classify
 from openpa.undo.journal import Journal
@@ -405,5 +406,23 @@ def test_another_folder_with_the_same_name_in_the_trash_is_left(monkeypatch, tmp
         report = await undo(a)
         assert report["undone"] == 0 and report["rows"][0]["outcome"] == "conflict"
         assert os.path.isdir(there) and not (home / "Downloads" / "Project").exists()
+
+    go(monkeypatch, tmp_path, body)
+
+
+def test_files_go_back_after_the_drive_got_a_new_number(monkeypatch, tmp_path, home):  # noqa: F811
+    """st_dev belongs to a mount: it can differ after a restart."""
+
+    async def body(a):
+        await a.ask("rename a.pdf in Downloads", [['rename "~/Downloads/a.pdf" "x.pdf"'], WROTE])
+        real = files.identity
+
+        def later(path):
+            now = real(path)
+            return now and {**now, "dev": now["dev"] + 1}
+
+        monkeypatch.setattr(files, "identity", later)
+        report = await undo(a)
+        assert report["undone"] == 1, report
 
     go(monkeypatch, tmp_path, body)
