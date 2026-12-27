@@ -318,7 +318,7 @@ struct OnboardingView: View {
             return allNeededGranted
                 ? Copy(title: "All allowed", subtitle: "Open PA can see, hear and act. Nothing more to do here.")
                 : Copy(title: "Let Open PA see, hear and act", subtitle: "One at a time. You decide on each.")
-        case .voice: return Copy(title: "Talk to it", subtitle: "Pick a speech model to keep your voice on this Mac. Answers appear written on screen.")
+        case .voice: return Copy(title: "Talk to it", subtitle: "Your voice is turned into text on this Mac. No key needed.")
         case .practice: return Copy(title: "Try it safely", subtitle: "Optional. A practice app, right here; nothing on your Mac is touched.")
         }
     }

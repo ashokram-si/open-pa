@@ -65,14 +65,12 @@ private func firstRunState() -> (AppState, () -> [[String]]) {
     base.inputTap = true
     base.flyToTargets = true
     base.speakLive = true
-    base.speechKey = { "not-a-key" }
     let look = AppState.withoutCapture(base, drawOnScreen: true)
     #expect(!look.captureEnabled)
     #expect(look.blankFrames, "plain gray frames: no screen and no Screen Recording permission")
     #expect(!look.inputTap, "no Input Monitoring")
     #expect(!look.speakLive)
     #expect(look.speech == nil)
-    #expect(look.speechKey() == nil)
     #expect(look.flyToTargets, "the companion may show where it would act")
     #expect(!AppState.withoutCapture(base, drawOnScreen: false).flyToTargets, "the self-test draws nothing")
 }

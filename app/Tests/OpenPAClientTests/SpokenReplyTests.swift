@@ -2,6 +2,7 @@ import AVFoundation
 import Foundation
 import Testing
 @testable import OpenPAClient
+@testable import OpenPACore
 
 /// Spoken replies: the on-device voice renders real audio for a `say` line.
 /// Rendered to buffers with AVSpeechSynthesizer.write, never played.
@@ -414,5 +415,49 @@ import Testing
         #expect(throws: CancellationError.self) { try outcome?.get() }
         #expect(!probe.lock.withLock { probe.started }, "the synthesizer started after cancel")
         _ = task
+    }
+}
+
+/// Spoken replies through a session, with a fake voice: no sound.
+@MainActor @Suite struct SpokenReplySessionTests {
+    func session() -> (ClientSession, FakeSpeech) {
+        var cfg = SessionConfig()
+        cfg.inputTap = false
+        cfg.captureEnabled = false
+        let s = ClientSession(config: cfg)
+        let voice = FakeSpeech()
+        s.speaker = voice
+        return (s, voice)
+    }
+
+    func say(_ s: ClientSession, _ text: String) { s.handle(Envelope(type: EventType.say, ts: 0, data: ["text": .string(text)])) }
+
+    @Test func aReplyIsSpokenShortAndWithoutSecrets() {
+        let (s, voice) = session()
+        say(s, "Your password is hunter2.")
+        #expect(voice.spoken == ["Your password is on screen."])
+        say(s, String(repeating: "I moved a file. ", count: 40))
+        #expect(voice.spoken.last!.count < 200 && voice.spoken.last!.hasSuffix(SpokenText.more))
+        say(s, "```\ncode\n```")
+        #expect(voice.spoken.count == 2)
+    }
+
+    @Test func nothingIsSpokenWhileTheMicrophoneIsOpen() {
+        let (s, voice) = session()
+        var open = true
+        s.microphoneOpen = { open }
+        say(s, "I am done.")
+        #expect(voice.spoken.isEmpty)
+        open = false
+        say(s, "I am done.")
+        #expect(voice.spoken == ["I am done."])
+    }
+
+    @Test func onlySystemVoicesExist() {
+        let (s, _) = session()
+        s.setSpeech(SpeechSettings(enabled: true))
+        #expect(s.speaker is SystemSpeech)
+        s.setSpeech(SpeechSettings())
+        #expect(s.speaker == nil)
     }
 }

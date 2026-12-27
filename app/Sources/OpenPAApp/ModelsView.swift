@@ -134,13 +134,20 @@ struct ModelsView: View {
 
     // MARK: Voice services
 
+    /// The picked ones, and any other the user allowed, so a yes can be taken back.
+    func voices(_ list: ProvidersState) -> [AIVoice] {
+        list.voice.filter { $0.accepted || state.pickedVoices.contains($0.id) }
+    }
+
     @ViewBuilder func voice(_ list: ProvidersState) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Voice services").font(T.headline).foregroundStyle(P.ink)
                 .obLabel("Voice services").accessibilityAddTraits(.isHeader)
-            Text("These hear your voice, so each has its own yes. Without one, speech is turned into text on this Mac.")
+            Text(voices(list).isEmpty
+                 ? "None is used. Your voice is turned into text on this Mac. To use a company, pick it in Settings > Voice."
+                 : "A company gets your voice only when you pick it in Settings > Voice and allow it here.")
                 .font(T.callout).foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true)
-            ForEach(list.voice) { v in
+            ForEach(voices(list)) { v in
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
                         Text(v.job == "live" ? "Live" : "Speech to text").font(T.label).foregroundStyle(P.ink)

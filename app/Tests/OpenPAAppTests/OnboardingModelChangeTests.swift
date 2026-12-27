@@ -14,17 +14,18 @@ import Testing
 }
 
 @MainActor
-@Test func spokenRepliesStayOffEvenForSomeoneWhoTurnedThemOn() {
+@Test func spokenRepliesAreOffUntilTurnedOn() {
     let suite = "io.github.ashokram-si.openpa.voice-default-tests"
     guard let store = UserDefaults(suiteName: suite) else { return }
     store.removePersistentDomain(forName: suite)
     defer { store.removePersistentDomain(forName: suite) }
     store.set("OpenAI", forKey: "provider")  // an install from before, never touched voice
     #expect(!AppState(store: store).voiceOn)
-    store.set(true, forKey: "voiceOn")  // turned on in an earlier version: this one does not speak back
+    let url = URL(string: "ws://127.0.0.1:8765/v1/session")!
+    #expect(AppState(store: store).sessionConfig(at: url).speech?.enabled == false)
+    store.set(true, forKey: "voiceOn")
     let state = AppState(store: store)
-    #expect(!OpenPA.voiceOutput && !state.voiceOn)
-    #expect(state.sessionConfig(at: URL(string: "ws://127.0.0.1:8765/v1/session")!).speech == nil, "no speech settings reach the session")
+    #expect(state.voiceOn && state.sessionConfig(at: url).speech?.enabled == true)
 }
 
 /// Live replies in text: its model's voice is never asked for, whatever was saved.

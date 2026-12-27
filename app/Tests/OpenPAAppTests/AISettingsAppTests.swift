@@ -166,6 +166,7 @@ import Testing
     /// the brain has written it down.
     @Test func liveWaitsForTheBrainToWriteTheYesDown() {
         let (s, calls) = user()
+        s.speechModel = "openai:gpt-4o-mini-transcribe"  // Live is off while speech stays on this Mac
         s.liveProvider = LiveProviders.appDefault
         var liveOn = 0
         s.turnLiveOn = { liveOn += 1 }  // never the real microphone
@@ -185,6 +186,7 @@ import Testing
     /// A yes given in Settings > Models for hosted speech is not asked for again.
     @Test func allowedSpeechNamesItsCompanyWithoutASecondQuestion() {
         let (s, _) = user()
+        s.speechModel = "openai:gpt-4o-mini-transcribe"
         var l = Shots.aiList(accepted: [], keys: [])
         l.voice[0].accepted = true
         s.ai.received(l)
@@ -223,4 +225,37 @@ import Testing
         #expect(AIAmountSetting.amount("2") == 2 && AIAmountSetting.amount("$ 2,50") == 2.5 && AIAmountSetting.amount("0") == 0)
         for bad in ["", "two", "-1", "nan", "inf", "1e9", "1.2.3"] { #expect(AIAmountSetting.amount(bad) == nil, "\(bad)") }
     }
+}
+
+/// One rule for every hosted voice service (OPA-ai-29): the user picked it by
+/// name and allowed it. Only then does the brain get its key.
+@MainActor @Test func aVoiceKeyNeedsTheChoiceAndTheYes() {
+    let s = onboardingState()
+    let openAI = "openai:gpt-4o-mini-transcribe"
+    func voice(_ accepted: Bool) { s.ai.received(Shots.aiList(accepted: [], keys: [], voice: accepted)) }
+    s.speechModel = SpeechChoice.thisMac
+    voice(false)
+    #expect(s.brainAccounts.isEmpty)
+    s.speechModel = openAI
+    #expect(s.brainAccounts.isEmpty, "picked, not allowed")
+    voice(true)
+    #expect(s.brainAccounts == ["OPENAI_API_KEY", "GEMINI_API_KEY"], "picked and allowed, and Live with it")
+    #expect(s.recipients(includeLive: false).contains("OpenAI"))
+    s.speechModel = SpeechChoice.thisMac
+    #expect(s.brainAccounts.isEmpty, "allowed, not picked any more: neither speech nor Live")
+    #expect(!s.recipients(includeLive: false).contains("OpenAI"))
+    s.speechModel = openAI
+    s.voiceLocal = true
+    #expect(s.brainAccounts.isEmpty, "the switch Voice stays on this Mac wins")
+}
+
+/// Nothing is recorded for a company the user picked but did not allow.
+@MainActor @Test func talkingToACompanyWithoutTheYesRecordsNothing() {
+    let s = onboardingState()
+    s.readPermissions = { .init(screenRecording: true, accessibility: true, microphone: .allowed) }
+    s.speechModel = "openai:gpt-4o-mini-transcribe"
+    s.ai.received(Shots.aiList(accepted: ["openai"], keys: ["openai"], on: ["openai"]))
+    s.startListening()
+    #expect(!s.listening)
+    #expect(s.answer?.contains("nothing was recorded") == true)
 }

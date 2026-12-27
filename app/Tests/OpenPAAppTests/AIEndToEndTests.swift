@@ -155,6 +155,27 @@ import Testing
         #expect(!String(describing: s.ai.list).contains(key))
     }
 
+    /// Hosted speech with the real brain: picked by name, then allowed, and
+    /// only then its key; picking this Mac again takes the key away.
+    @Test(.enabled(if: AIEndToEndTests.hasVenv)) func aVoiceKeyReachesTheBrainOnlyWhenPickedAndAllowed() async throws {
+        let saved = ["GEMINI_API_KEY": key]
+        let (s, home) = try app(nil) { saved }
+        defer { s.ai.link.close(); s.brain.stop(); try? FileManager.default.removeItem(at: home) }
+        s.openAISettings()
+        #expect(await until { s.ai.link.isOpen && s.ai.route("openrouter")?.has_key == false })
+        #expect(s.speechService == nil && s.keysGiven.isEmpty)
+        s.speechModel = "gemini:gemini-3.5-flash-lite"
+        #expect(await until { s.speechService?.in_use == true && s.ai.link.isOpen }, "log: \(s.brain.logTail())")
+        #expect(s.keysGiven.isEmpty, "picked is not allowed")
+        let service = try #require(s.speechService)
+        s.ai.allow(service.id, receiver: service.receiver)
+        #expect(await until { s.keysGiven == ["GEMINI_API_KEY"] && s.speechService?.accepted == true && s.ai.link.isOpen },
+                "log: \(s.brain.logTail())")
+        s.speechModel = SpeechChoice.thisMac
+        #expect(await until { s.keysGiven.isEmpty && s.brain.running && s.ai.link.isOpen })
+        #expect(s.speechService == nil && !s.brain.logTail().contains(key))
+    }
+
     /// The first page against the real brain: from the button to the last
     /// sentence, with no key, no consent and no permission.
     @Test(.enabled(if: AIEndToEndTests.hasDemo)) func theSampleFolderDemoWorksOnAFirstRun() async throws {

@@ -89,13 +89,13 @@ public enum AIList {
         return out
     }
 
-    /// The keys the brain gets: one for each AI and voice service the user
-    /// allowed, and no other. A key for an AI that is allowed but turned off
-    /// stays in the Keychain.
-    public static func keyAccounts(_ list: ProvidersState?) -> [String] {
+    /// The keys the brain gets: one for each AI that is on and allowed, and
+    /// for each voice service that is both picked (`voices`, its row's id) and
+    /// allowed. Any other key stays in the Keychain.
+    public static func keyAccounts(_ list: ProvidersState?, voices: [String] = []) -> [String] {
         guard let list else { return [] }
         let routes = list.routes.filter { $0.enabled && $0.accepted }.compactMap { info($0.id)?.keyAccount }
-        let voice = list.voice.filter(\.accepted).compactMap(\.key_env)
+        let voice = list.voice.filter { $0.accepted && voices.contains($0.id) }.compactMap(\.key_env)
         var out: [String] = []
         for a in routes + voice where !out.contains(a) { out.append(a) }
         return out

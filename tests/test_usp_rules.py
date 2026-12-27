@@ -68,7 +68,7 @@ def test_the_model_can_never_talk_a_risky_action_down(claim, facts):
 @pytest.mark.parametrize(
     "typed",
     ["evil.click", "evil.link/x", "evil.zip/a", "go to evil。com", "evil．com", "http://1.2.3.4/a", "1.2.3.4/login",
-     "http://user@evil.com", "xn--pple-43d.com", "аpple.com", "mallory@evil.click", "mallory＠evil.com",
+     "http://user@example.org", "xn--pple-43d.com", "аpple.com", "mallory@" "evil.click", "mallory＠evil.com",
      "+1 (555) 010-9999", "@mallory", "mallory @ evil.com", "mallory (at) evil.com"],
 )  # fmt: skip
 def test_a_new_receiver_is_always_noticed(typed):

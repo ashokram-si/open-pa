@@ -101,7 +101,7 @@ enum Shots {
             route("anthropic", "Anthropic", "paid", model: "claude-haiku-5-5"),
             route("gemini", "Google", "free", model: "gemini-3.1-flash-lite"),
         ], voice: [
-            AIVoice(id: "speech:openai", job: "speech", receiver: "OpenAI", accepted: voice, in_use: true, key_env: "OPENAI_API_KEY", requests_today: 0),
+            AIVoice(id: "speech:openai", job: "speech", receiver: "OpenAI", accepted: voice, in_use: voice, key_env: "OPENAI_API_KEY", requests_today: 0),
             AIVoice(id: "live:gemini", job: "live", receiver: "Google Gemini", accepted: voice, in_use: true, key_env: "GEMINI_API_KEY", requests_today: 0),
         ], usual_requests: 2, spending_unknown: false)
     }

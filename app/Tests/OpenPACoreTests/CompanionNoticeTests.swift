@@ -76,14 +76,15 @@ import Testing
 
     /// #1237: the label says which setting keeps Live off, whole, for every model.
     @Test func liveRefusedFitsTheLabelForEveryCause() {
-        for model in LocalSpeechModel.all.map(Optional.some) + [nil] {
+        for speech in LocalSpeechModel.all.map(\.id) + [SpeechChoice.thisMac, "openai:gpt-4o-mini-transcribe"] {
             for whisperServer in [true, false] {
-                let n = CompanionNotice.liveRefused(model: model, whisperServer: whisperServer)
+                let n = CompanionNotice.liveRefused(speech: speech, whisperServer: whisperServer)
                 #expect(n.short.hasSuffix(": Live is off"), "\(n.short)")  // not cut
                 #expect(n.short.count <= CompanionNotice.limit)
                 // The bubble shows 4 lines and the card 6: what to do comes first, and it stays short.
                 #expect(n.full.hasPrefix("To use Live, ") && n.full.count <= 200, "\(n.full.count): \(n.full)")
-                if let model { #expect(n.short.hasPrefix(model.name) && n.full.contains("choose Cloud")) }
+                if let model = LocalSpeechModel.named(speech) { #expect(n.short.hasPrefix(model.name)) }
+                if SpeechChoice.staysHere(speech) { #expect(n.full.contains("pick a company")) }
             }
         }
     }

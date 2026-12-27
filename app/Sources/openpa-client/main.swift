@@ -6,7 +6,7 @@ import OpenPACore
 //
 //   openpa-client connect [--brain URL] [--mode background|dry-run|drive|guide] [--target-app NAME] [--capture screen|app]
 //               [--confirmations on|off] [--fps 4] [--text "task"] [--overlay] [--drive-consent] [--once SECONDS]
-//               [--tts system|openai|off]
+//               [--tts system|off]
 //               [--live [--live-provider gemini-live:gemini-4-live] [--speak]]
 //   openpa-client act [--mode ...] [--target-app NAME] LINE...      run lines locally (no brain)
 //   openpa-client ax --app NAME [--depth N]                         print the AX tree
@@ -16,6 +16,7 @@ import OpenPACore
 //   openpa-client elements --app NAME --json [--reads N]            the rows as sent, ms per read and per snapshot pass
 //   openpa-client overlay-demo [--seconds N] [--state all|...]      show the overlay states
 //   openpa-client draw-shots --fixture PNG [--fixture-dark PNG] --out DIR   render every drawing offscreen
+//   openpa-client transcribe [--locale en-US] [--fast] FILE.wav...  push to talk's speech to text on 24 kHz mono recordings, no microphone
 //   openpa-client doctor                                            permissions and displays
 //   openpa-client update check|install|brain|rollback --app APP [--profile DIR] [--python PY]   built-in updates, no UI
 
@@ -26,7 +27,7 @@ struct Args {
 
     init(_ argv: [String]) {
         var i = 0
-        let flagNames: Set<String> = ["overlay", "drive-consent", "json", "no-capture", "help", "no-ax", "sheet", "in-app-frame", "full-display", "live", "speak", "rect"]
+        let flagNames: Set<String> = ["overlay", "drive-consent", "json", "no-capture", "help", "no-ax", "sheet", "in-app-frame", "full-display", "live", "speak", "rect", "fast"]
         while i < argv.count {
             let a = argv[i]
             if a.hasPrefix("--") {
@@ -67,6 +68,7 @@ usage: openpa-client <command> [options]
   elements      print the element table the client sends; act on it by id
   overlay-demo  show the overlay states (companion, bubble, pill, ink)
   draw-shots    render every drawing over FixtureApp offscreen (PNG files)
+  transcribe   run push to talk's on-device speech to text on WAV files
   doctor       check permissions and displays
   update       check, download, install or roll back an update
 """
@@ -129,6 +131,8 @@ case "overlay-demo":
     OverlayDemo.run(args)
 case "draw-shots":
     DrawShotsCommand.run(args)
+case "transcribe":
+    Transcribe.run(args)
 case "update":
     UpdateCommand.run(args)
 case "-h", "--help", "help":

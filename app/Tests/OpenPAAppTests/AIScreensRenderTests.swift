@@ -68,7 +68,7 @@ import Testing
             setup("onboarding-permissions", .permissions, [false, false, false, false]),
             setup("onboarding-permissions-one", .permissions, [true, false, false, false]),
             setup("onboarding-share", .share),
-            setup("onboarding-voice", .voice),
+            setup("onboarding-voice", .voice) { $0.voiceOn = false },
             Shot(name: "onboarding-free", width: 720) { page(state(Shots.aiList(accepted: [], keys: []), saved: false), nil) },
             Shot(name: "onboarding-paid", width: 720) { page(state(Shots.aiList(accepted: [], keys: [], on: ["openai"]), saved: false), "paid") },
             Shot(name: "onboarding-ollama", width: 720) { page(ollama, "ollama") },

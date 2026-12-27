@@ -442,8 +442,8 @@ public enum BrainLaunch {
     public struct Voice: Equatable, Sendable {
         public var local: Bool
         public var language: String
-        /// A speech model the brain runs on this Mac (LocalSpeechModel id),
-        /// "" = none. When set it is the speech-to-text, whatever `local` says.
+        /// `SpeechChoice`: a speech model the brain runs on this Mac, a company,
+        /// or "" = this app does it. A picked one wins over `local`.
         public var model: String
         public init(local: Bool = false, language: String = "", model: String = "") {
             self.local = local
@@ -469,6 +469,12 @@ public enum BrainLaunch {
                 out += ["--stt", m.id]  // a speech model the brain runs itself
             } else if local {
                 out += ["--stt", Self.localSTT]
+            } else if let h = HostedSpeech.named(model) {
+                out += ["--stt", h.id]
+            } else {
+                // The app's own default: a speech-to-text the user's config
+                // file names wins over it.
+                out += ["--app-stt", "system"]
             }
             if Self.languages.contains(where: { $0.code == language && !$0.code.isEmpty }) {
                 out += ["--stt-language", language]

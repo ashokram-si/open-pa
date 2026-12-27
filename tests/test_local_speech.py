@@ -370,3 +370,78 @@ def test_language_follows_the_effective_linux_messages_locale(monkeypatch, overr
     monkeypatch.setenv("LANG", lang)
 
     assert local_speech.language(("en", "fr", "it")) == expected
+
+
+def dropping(data, seen, drop_after=None, ranges=True):
+    """A server that can drop the first download after some bytes and answer Range."""
+
+    class Dropped(httpx.SyncByteStream):
+        def __init__(self, body):
+            self.body = body
+
+        def __iter__(self):
+            yield self.body
+            raise httpx.ReadError("dropped")
+
+    def handler(request):
+        name = request.url.path.rsplit("/", 1)[-1]
+        asked = request.headers.get("range")
+        seen.append((name, asked))
+        body = data[name]
+        if asked and ranges:
+            at = int(asked.removeprefix("bytes=").removesuffix("-"))
+            return httpx.Response(206, content=body[at:])
+        if name == "a.onnx" and drop_after and len(seen) == 1:
+            return httpx.Response(200, stream=Dropped(body[:drop_after]))
+        return httpx.Response(200, content=body)
+
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+@pytest.mark.parametrize("ranges", [True, False])
+def test_a_dropped_download_goes_on_where_it_stopped(files, monkeypatch, ranges):
+    monkeypatch.setattr(local_speech, "CHUNK", 1000)
+    seen, steps = [], []
+    client = dropping(files, seen, drop_after=3000, ranges=ranges)
+    with pytest.raises(local_speech.LocalSpeechError, match="Download failed"):
+        local_speech.install(SPEC, http=client)
+    folder = local_speech.model_dir(SPEC)
+    assert not local_speech.installed(SPEC) and (folder / "a.onnx.part").stat().st_size == 3000
+    local_speech.install(SPEC, steps.append, http=client)
+    assert seen[1] == ("a.onnx", "bytes=3000-")
+    assert (folder / "a.onnx").read_bytes() == files["a.onnx"] and local_speech.installed(SPEC)
+    assert not [p.name for p in folder.iterdir() if p.suffix in (".part", ".tmp")]
+    assert steps == sorted(steps) and steps[-1] == 1.0
+
+
+def test_a_cancelled_download_keeps_what_it_got(files):
+    def cancel(_):
+        raise SystemExit(143)  # what cmd_speech_model turns a SIGTERM into
+
+    seen = []
+    with pytest.raises(SystemExit):
+        local_speech.install(SPEC, cancel, http=dropping(files, seen))
+    folder = local_speech.model_dir(SPEC)
+    assert (folder / "a.onnx.part").is_file() and not local_speech.installed(SPEC)
+
+
+def test_a_kept_part_with_wrong_bytes_is_thrown_away_not_installed(files):
+    folder = local_speech.model_dir(SPEC)
+    folder.mkdir(parents=True)
+    (folder / "a.onnx.part").write_bytes(b"z" * 3000)
+    seen = []
+    local_speech.install(SPEC, http=dropping(files, seen))
+    assert [asked for name, asked in seen if name == "a.onnx"] == ["bytes=3000-", None]
+    assert (folder / "a.onnx").read_bytes() == files["a.onnx"]
+
+
+def test_a_full_disk_says_how_much_is_needed(files, monkeypatch):
+    monkeypatch.setattr(local_speech.shutil, "disk_usage", lambda _: Mock(free=10))
+    with pytest.raises(local_speech.LocalSpeechError, match="Not enough free space"):
+        local_speech.install(SPEC, http=web(files))
+
+
+def test_every_model_says_its_licence_and_size():
+    for model in local_speech.MODELS.values():
+        assert model.licence and model.size > 100e6
+        assert isinstance(model.languages, tuple)

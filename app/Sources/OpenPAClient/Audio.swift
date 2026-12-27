@@ -140,8 +140,31 @@ public protocol MicrophoneStreaming: AnyObject {
     var onChunk: ((Data) -> Void)? { get set }
     var onLevel: ((Double) -> Void)? { get set }
     var deviceID: UInt32? { get set }
+    /// The microphone to use after the current one changed or went away.
+    var chooseDevice: (() -> UInt32?)? { get set }
+    /// The input changed while it was open (on main).
+    var onInterrupt: ((MicInterruption) -> Void)? { get set }
     func start() throws
     func stop()
+    /// Opens the input again within the same recording. Nothing when it is closed.
+    func reopen()
+}
+
+extension MicrophoneStreaming {
+    public var chooseDevice: (() -> UInt32?)? { get { nil } set {} }
+    public var onInterrupt: ((MicInterruption) -> Void)? { get { nil } set {} }
+    public func reopen() {}
+}
+
+public enum MicInterruption: Equatable, Sendable {
+    /// The recording goes on with another microphone or format; a moment is missing.
+    case switched
+    /// No microphone could be opened: the recording ended.
+    case lost
+}
+
+public enum MicError: Error, Equatable {
+    case noMicrophone
 }
 
 /// The audio input `MicStreamer` drives: the real `AVAudioEngine` input
@@ -152,10 +175,35 @@ protocol MicInput: AnyObject {
     func start() throws
     func stop()
     func removeTap()
+    /// A microphone is connected. Asked before the tap: a tap on an input with no device raises.
+    var connected: Bool { get }
+    /// False once macOS stopped the input by itself.
+    var running: Bool { get }
+    /// The hardware changed: a headset connected, a microphone unplugged, a new format.
+    var onChange: (() -> Void)? { get set }
+}
+
+extension MicInput {
+    var connected: Bool { true }
+    var running: Bool { false }
+    var onChange: (() -> Void)? { get { nil } set {} }
 }
 
 final class EngineMicInput: MicInput {
     let engine = AVAudioEngine()
+    var onChange: (() -> Void)?
+    private var watch: NSObjectProtocol?
+
+    init() {
+        watch = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine,
+                                                       queue: .main) { [weak self] _ in self?.onChange?() }
+    }
+
+    deinit { if let watch { NotificationCenter.default.removeObserver(watch) } }
+
+    /// Lists devices; opens none.
+    var connected: Bool { !CoreAudioInputs().inputDevices().isEmpty }
+    var running: Bool { engine.isRunning }
 
     func installTap(deviceID: UInt32?, _ onBuffer: @escaping (AVAudioPCMBuffer) -> Void) -> AVAudioFormat {
         let input = engine.inputNode
@@ -193,19 +241,40 @@ public final class MicStreamer: MicrophoneStreaming {
     public private(set) var running = false
     /// Core Audio device to open; nil = the system default input.
     public var deviceID: UInt32?
+    public var chooseDevice: (() -> UInt32?)?
+    public var onInterrupt: ((MicInterruption) -> Void)?
+    /// Reopened this often in one recording, the input is not coming back.
+    static let maxReopens = 5
+    private var reopens = 0
 
     public convenience init() { self.init(input: EngineMicInput()) }
 
-    init(input: MicInput) { self.input = input }
+    init(input: MicInput) {
+        self.input = input
+        // macOS stops the engine when its device changes. While the input still
+        // runs, the news is about this start's own device choice.
+        input.onChange = { [weak self] in
+            guard let self, self.running, !self.input.running else { return }
+            self.reopen()
+        }
+    }
 
     public static var permission: AVAuthorizationStatus { AVCaptureDevice.authorizationStatus(for: .audio) }
 
     public func start() throws {
         lock.lock()
         guard !running else { lock.unlock(); return }
+        chunker = PCMChunker()
+        reopens = 0
+        lock.unlock()
+        try open()
+    }
+
+    private func open() throws {
+        guard input.connected else { throw MicError.noMicrophone }
+        lock.lock()
         generation &+= 1
         let gen = generation
-        chunker = PCMChunker()
         converter = nil
         lock.unlock()
         let fmt = input.installTap(deviceID: deviceID) { [weak self] buf in self?.tap(buf, generation: gen) }
@@ -227,6 +296,31 @@ public final class MicStreamer: MicrophoneStreaming {
         lock.lock()
         running = true
         lock.unlock()
+    }
+
+    /// The same recording on the microphone there is now. What was said while
+    /// macOS switched is missing, so `onInterrupt` always hears about it.
+    public func reopen() {
+        lock.lock()
+        guard running else { lock.unlock(); return }
+        running = false
+        generation &+= 1  // a callback from the old device is dropped
+        reopens += 1
+        let again = reopens <= Self.maxReopens
+        lock.unlock()
+        input.stop()
+        input.removeTap()
+        if let chooseDevice { deviceID = chooseDevice() }
+        if again, (try? open()) != nil {
+            onInterrupt?(.switched)
+            return
+        }
+        lock.lock()
+        let tail = chunker.flush()
+        converter = nil
+        lock.unlock()
+        if let tail { onChunk?(tail) }
+        onInterrupt?(.lost)
     }
 
     /// The format the microphone tap is installed with: the input hardware's

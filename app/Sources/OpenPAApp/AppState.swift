@@ -52,9 +52,12 @@ struct TaskRecord: Identifiable, Codable, Equatable {
 struct PendingText: Equatable, ExpressibleByStringLiteral {
     var text: String
     var replay = false
-    init(text: String, replay: Bool = false) {
+    /// The user fixed what push to talk heard.
+    var corrects = false
+    init(text: String, replay: Bool = false, corrects: Bool = false) {
         self.text = text
         self.replay = replay
+        self.corrects = corrects
     }
     init(stringLiteral value: String) { self.init(text: value) }
 }
@@ -334,7 +337,12 @@ final class AppState: ObservableObject {
     /// "Voice stays on this Mac": speech-to-text on a local Whisper server (README: Voice that stays on your Mac).
     @Published var voiceLocal: Bool { didSet { defaults.set(voiceLocal, forKey: "voiceLocal") } }
     /// Spoken language, ISO 639-1 ("" = detect).
-    @Published var voiceLanguage: String { didSet { defaults.set(voiceLanguage, forKey: "voiceLanguage") } }
+    @Published var voiceLanguage: String {
+        didSet {
+            defaults.set(voiceLanguage, forKey: "voiceLanguage")
+            if voiceLanguage != oldValue { prepareDictation() }
+        }
+    }
     /// How much pointer motion counts as "you took control" in Drive and Dry-run.
     @Published var pointerTolerance: PointerTolerance {
         didSet {
@@ -345,39 +353,34 @@ final class AppState: ObservableObject {
 
     // Spoken replies (Settings > Voice). Applied to the next session.
     @Published var voiceOn: Bool { didSet { defaults.set(voiceOn, forKey: "voiceOn"); speechChanged() } }
-    @Published var voiceEngine: SpeechSettings.Engine { didSet { defaults.set(voiceEngine.rawValue, forKey: "voiceEngine"); speechChanged() } }
     @Published var voiceName: String { didSet { defaults.set(voiceName, forKey: "voiceName"); speechChanged() } }
     @Published var voiceRate: Double { didSet { defaults.set(voiceRate, forKey: "voiceRate"); speechChanged() } }
 
     /// The Live model's voice plays only with Speak replies on (opt-in, off by
-    /// default) and never in a quiet session. Never while `OpenPA.voiceOutput`
+    /// default) and never in a quiet session. Never while `OpenPA.liveVoiceOutput`
     /// is off: Live then replies in text.
-    var liveVoice: Bool { OpenPA.voiceOutput && voiceOn && !quietSessions }
+    var liveVoice: Bool { OpenPA.liveVoiceOutput && voiceOn && !quietSessions }
 
     var speechSettings: SpeechSettings {
-        SpeechSettings(enabled: voiceOn, engine: voiceEngine, voice: voiceName.isEmpty ? nil : voiceName, rate: voiceRate)
+        SpeechSettings(enabled: voiceOn, voice: voiceName.isEmpty ? nil : voiceName, rate: voiceRate)
     }
 
     /// The running session keeps its engine; swap it for the new settings.
     func speechChanged() {
         session?.speakLive = liveVoice
-        // No voice output: no speaker, and the OpenAI key is not read for one.
-        guard OpenPA.voiceOutput else { return }
-        session?.setSpeech(speechSettings, key: { KeychainStore.read(account: "OPENAI_API_KEY") })
+        session?.setSpeech(quietSessions ? nil : speechSettings)
     }
 
     /// "Play a test reply" (onboarding and Settings > Voice): one fixed line in
-    /// the picked voice. No microphone, no brain. The cloud voice sends only
-    /// this line to OpenAI, and only with its key saved; otherwise it plays on this Mac.
+    /// the picked voice. No microphone, no brain, nothing sent.
     static let testReplyText = "Hi, I'm Open PA. Hold the talk keys and tell me what to do."
     var testVoice: SpeechEngine?
 
     func playTestReply(_ text: String = AppState.testReplyText) {
-        guard OpenPA.voiceOutput else { return }
         testVoice?.stop()
         var s = speechSettings
         s.enabled = true
-        testVoice = Speech.make(s, openAIKey: { KeychainStore.read(account: "OPENAI_API_KEY") })
+        testVoice = Speech.make(s)
         testVoice?.speak(text)
     }
 
@@ -437,16 +440,17 @@ final class AppState: ObservableObject {
     /// The brain said Live is on (live.state on=true) since the last start:
     /// a later on=false with an error is a dropped session, not a failed start.
     var liveRan = false
-    /// The model that transcribes on this Mac (LocalSpeechModel id); "" = in the cloud.
+    /// Who turns push to talk into text (`SpeechChoice`); "" = macOS on this Mac.
     @Published var speechModel: String {
         didSet {
             guard speechModel != oldValue else { return }
             defaults.set(speechModel, forKey: "speechModel")
-            if !speechModel.isEmpty && live { endLive(notify: true) }
+            if SpeechChoice.staysHere(speechModel) && live { endLive(notify: true) }
+            ai.speechChoiceChanged()
             brainSettingsChanged()
         }
     }
-    @Published var liveProvider: String { didSet { defaults.set(liveProvider, forKey: "liveProvider") } }
+    @Published var liveProvider: String { didSet { defaults.set(liveProvider, forKey: "liveProvider"); if liveProvider != oldValue { aiKeysChanged() } } }
     /// One line about the brain: who runs it, or what went wrong, in plain words.
     @Published var brainNote: String?
     /// The ChatGPT plan: is the user's Codex CLI there and signed in (category only).
@@ -541,6 +545,29 @@ final class AppState: ObservableObject {
     /// The receipt card and the undo buttons.
     let receipts = ReceiptModel()
     let mic: any MicrophoneStreaming
+    // Push to talk (AppState+Talk.swift).
+    let talk = PushToTalk()
+    /// macOS's own speech to text; nil in tests that do not set one.
+    var dictation: Dictation?
+    var talkWork: Task<Void, Never>?
+    /// Text this app made of a push to talk, waiting for the brain.
+    var heardWaiting: (heard: Heard, release: PushToTalk.Release)?
+    /// The talk shortcut holds the microphone open (not the popover's button).
+    var talkByKey = false
+    var sawTalkKeyDown = false
+    /// The microphone changed or went away during this recording.
+    var talkInterrupted = false
+    /// Whether the talk key is down now; replaced in tests.
+    lazy var talkKeyIsDown: () -> Bool = { [weak self] in
+        guard let self else { return false }
+        return CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(self.companion.talk.keyCode))
+    }
+    /// What the last push to talk heard, shown in the command box.
+    @Published var heard: SpeechHeard?
+    /// The text in the command box fixes what was heard.
+    var correcting = false
+    /// Opens the command box (set by the app delegate).
+    var openCommandBox: () -> Void = {}
     var audioSeq: UInt32 = 0
     /// Monotonic clock for the microphone arrival watchdog; replaced in tests.
     var audioClock: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
@@ -554,6 +581,8 @@ final class AppState: ObservableObject {
     private let audioWatchLock = NSLock()
     private var stopAudioWatch: (() -> Void)?
     private var audioGeneration = 0
+    /// The open microphone delivered sound (guarded by `audioWatchLock`).
+    private var soundArrived = false
     private var audioWarningShowing = false
     static let noAudioWarning = "No microphone audio"
     var confirmStarted: [String: Date] = [:]
@@ -571,6 +600,7 @@ final class AppState: ObservableObject {
         self.loginItem = loginItem
         self.microphones = microphones
         self.mic = mic
+        dictation = store === AppState.store ? AppleDictation() : nil
         let d = store
         // Not ⌃Space on a Mac where macOS switches the input source on it: the
         // default, and a saved ⌃Space once (the popover says so). Sample and
@@ -620,16 +650,14 @@ final class AppState: ObservableObject {
         captureMode = CaptureMode(rawValue: d.string(forKey: "captureMode") ?? "") ?? .defaultMode
         privateApp = d.string(forKey: "privateApp") ?? ""
         consent = Disclosure.Consent()
-        speechModel = LocalSpeechModel.named(d.string(forKey: "speechModel"))?.id ?? ""
+        speechModel = SpeechChoice.saved(d.string(forKey: "speechModel"))
         liveProvider = LiveProviders.forApp(d.string(forKey: "liveProvider"))
         autoStartBrain = d.object(forKey: "autoStartBrain") as? Bool ?? true
         updateDaily = d.bool(forKey: "updateDailyCheck")  // off unless turned on
         voiceLocal = d.bool(forKey: "voiceLocal")
         voiceLanguage = d.string(forKey: "voiceLanguage") ?? ""
         // Answers are written on screen; speaking them is opt-in (off until turned on).
-        // Without voice output a saved "on" from an earlier version is ignored.
-        voiceOn = OpenPA.voiceOutput && (d.object(forKey: "voiceOn") as? Bool ?? false)
-        voiceEngine = SpeechSettings.Engine(rawValue: d.string(forKey: "voiceEngine") ?? "") ?? .system  // cloud is opt-in
+        voiceOn = d.object(forKey: "voiceOn") as? Bool ?? false
         voiceName = d.string(forKey: "voiceName") ?? ""
         voiceRate = d.object(forKey: "voiceRate") as? Double ?? 0.5
         pointerTolerance = PointerTolerance(rawValue: d.string(forKey: "pointerTolerance") ?? "") ?? .standard
@@ -665,9 +693,9 @@ final class AppState: ObservableObject {
     }
 
     /// Voice flags for the brain we start (a brain someone else runs keeps its own).
-    /// The voice is set to stay on this Mac: the Whisper server or a speech
-    /// model downloaded in Settings > Voice. Live, which streams the mic, stays off.
-    var voiceKeptLocal: Bool { voiceLocal || !speechModel.isEmpty }
+    /// The voice is set to stay on this Mac: no company was picked in
+    /// Settings > Voice. Live, which streams the mic, stays off.
+    var voiceKeptLocal: Bool { voiceLocal || SpeechChoice.staysHere(speechModel) }
     var brainArguments: [String] { BrainLaunch.Voice(local: voiceLocal, language: voiceLanguage, model: speechModel).serveArguments }
 
     /// What the connected brain says about its speech-to-text
@@ -708,6 +736,22 @@ final class AppState: ObservableObject {
         plannerReceivers + (usesOwnBrain ? (ai.list?.voice ?? []).filter(\.accepted).map(\.receiver) : [])
     }
 
+    /// The hosted service that turns push to talk into text: the one picked by
+    /// name in Settings > Voice, or the one the user's own config file names.
+    /// Nil when that happens on this Mac.
+    var speechService: AIVoice? {
+        guard usesOwnBrain, !voiceLocal else { return nil }
+        if let picked = HostedSpeech.named(speechModel) { return ai.list?.voice.first { $0.id == picked.rowID } }
+        guard speechModel == SpeechChoice.thisMac else { return nil }
+        return ai.list?.voice.first { $0.job == "speech" && $0.in_use }
+    }
+
+    /// The voice services picked now (row ids). Live streams the microphone,
+    /// so it is never one while the voice stays on this Mac.
+    var pickedVoices: [String] {
+        [speechService?.id, voiceKeptLocal ? nil : liveService?.id].compactMap { $0 }
+    }
+
     /// The Live service in the list for the model picked in Settings > Voice.
     var liveService: AIVoice? {
         let id = AIList.liveID(LiveProviders.forApp(liveProvider))
@@ -721,8 +765,7 @@ final class AppState: ObservableObject {
     func recipients(includeLive: Bool) -> [String] {
         let vendor = LiveProviders.forApp(liveProvider).split(separator: ":").first.map(String.init) ?? ""
         let live = includeLive ? (liveService?.receiver ?? Disclosure.company(vendor: vendor)) : nil
-        let speech = usesOwnBrain && !voiceKeptLocal && !voiceStaysLocal
-            ? (ai.list?.voice ?? []).filter { $0.job == "speech" && $0.in_use && $0.accepted }.map(\.receiver) : []
+        let speech = voiceStaysLocal ? [] : [speechService].compactMap { $0 }.filter(\.accepted).map(\.receiver)
         var there: [String] = []
         if case .ok(let url) = brainURLCheck, let name = BrainLaunch.otherComputer(url) { there = [name] }
         return Disclosure.recipients(planner: there + plannerReceivers + speech, live: live, voiceLocal: voiceStaysLocal,
@@ -733,7 +776,6 @@ final class AppState: ObservableObject {
     var onlyVoiceLeaves: Bool {
         Disclosure.onlyVoiceLeaves(recipients: recipients(includeLive: live), stt: brainReportsSpeech,
                                    screenLocal: brainReportsScreenLocal, live: live,
-                                   cloudReplies: speechSettings.enabled && speechSettings.engine == .openai,
                                    baseURL: { self.brainBaseURL(vendor: $0) })
     }
 
@@ -1071,6 +1113,7 @@ final class AppState: ObservableObject {
 
     func failPending(_ why: String) {
         pendingText.removeAll()
+        if !listening { dropTalk() }
         if firstLook {
             cancelFirstLook(why)
             return
@@ -1101,14 +1144,11 @@ final class AppState: ObservableObject {
         cfg.capture.hidePasswordManagers = hidePasswordManagers
         cfg.drawingsVisible = drawingsVisible
         cfg.speakLive = liveVoice
-        if OpenPA.voiceOutput {
-            cfg.speech = speechSettings
-            // Read only when the cloud voice is picked; it stays in this process.
-            cfg.speechKey = { KeychainStore.read(account: "OPENAI_API_KEY") }
-        }
+        cfg.speech = speechSettings
         // Push to talk's last path: Apple's speech, on this Mac only.
         cfg.onDeviceSpeech = AppleOnDeviceSpeech()
-        cfg.speechLocale = SpeechFallback.locale(voiceLanguage: voiceLanguage)
+        cfg.onDeviceIsChosen = speechModel == SpeechChoice.thisMac && !voiceLocal
+        cfg.speechLocale = speechLocale
         if quietSessions || firstLook {
             cfg = Self.withoutCapture(cfg, drawOnScreen: !quietSessions)
         }
@@ -1189,11 +1229,12 @@ final class AppState: ObservableObject {
             if !self.firstLook { self.sendMemory() }  // before any queued request, so its plan gets it
             let queued = self.pendingText
             self.pendingText.removeAll()
-            queued.forEach { self.session?.sendText($0.text, replay: $0.replay) }
+            queued.forEach { self.session?.sendText($0.text, replay: $0.replay, corrects: $0.corrects) }
             if self.firstLook {
                 guard self.receipts.canStartDemo else { self.cancelFirstLook("This version of Open PA has no demo. You can go on."); return }
                 self.receipts.startDemo()
             }
+            self.attachTalk(to: s)  // what was said while the brain started
             if self.reconnectAttempt > 0 {  // back after a drop: say so
                 self.reconnectAttempt = 0
                 self.notify(.reconnected, state: .done)
@@ -1256,6 +1297,10 @@ final class AppState: ObservableObject {
         s.events.undoRecover = { [weak self, weak s] tasks in
             if let self, let s, self.session === s { self.receipts.received(interrupted: tasks) }
         }
+        s.events.heard = { [weak self, weak s] h in
+            guard let self, let s, self.session === s else { return }
+            self.showHeard(h)
+        }
         s.events.say = { [weak self] text in
             if let self, self.firstLook { self.firstLookSaid(text); return }
             self?.demoSaid = text
@@ -1310,6 +1355,9 @@ final class AppState: ObservableObject {
             return  // the draft stays, so the request can be sent again once it is fixed
         }
         draft = ""  // before the wait below, which may put the request back
+        let corrects = correcting && !replay
+        correcting = false
+        heard = nil
         // Drive: the app that was in front before the command box opened
         // gets the keyboard back first, or the first key line goes to Open PA.
         let back = takeFocusReturn()
@@ -1319,14 +1367,14 @@ final class AppState: ObservableObject {
         if releaseBox { closeCommandBox() }
         if let session, status == .connected, disclosureAccepted {
             if releaseBox {
-                sendAsk(session, t, replay)  // after a state report with the app's own focus
+                sendAsk(session, PendingText(text: t, replay: replay, corrects: corrects))  // after a state report with the app's own focus
             } else if let back {
                 let stoppedBefore = session.stopped
                 returnFocus(to: back) { [weak self, weak session] in
                     guard let self else { return }
                     guard let session, self.session === session else {
                         // A new session meanwhile: it gets the ask the usual way, never dropped.
-                        self.pendingText.append(PendingText(text: t, replay: replay))
+                        self.pendingText.append(PendingText(text: t, replay: replay, corrects: corrects))
                         if self.status != .connecting { self.connect() }
                         return
                     }
@@ -1336,15 +1384,15 @@ final class AppState: ObservableObject {
                         if self.draft.isEmpty { self.draft = t }
                         return
                     }
-                    self.sendAsk(session, t, replay)
+                    self.sendAsk(session, PendingText(text: t, replay: replay, corrects: corrects))
                 }
             } else {
-                session.sendText(t, replay: replay)  // also resumes input after a stop
+                session.sendText(t, replay: replay, corrects: corrects)  // also resumes input after a stop
             }
         } else {
             if let back { returnFocus(to: back) {} }
             // Sent once the session is up (the brain may take a few seconds to start).
-            pendingText.append(PendingText(text: t, replay: replay))
+            pendingText.append(PendingText(text: t, replay: replay, corrects: corrects))
             if status != .connecting { connect() }
         }
     }
@@ -1374,8 +1422,8 @@ final class AppState: ObservableObject {
     var closeCommandBox: () -> Void = {}
     /// Sends an ask after a fresh state report, with focus read again in the
     /// app now in front. Replaced in tests.
-    lazy var sendAsk: (ClientSession, String, Bool) -> Void = { session, text, replay in
-        session.reportStateNow { [weak session] in session?.sendText(text, replay: replay) }
+    lazy var sendAsk: (ClientSession, PendingText) -> Void = { session, ask in
+        session.reportStateNow { [weak session] in session?.sendText(ask.text, replay: ask.replay, corrects: ask.corrects) }
     }
     /// How long the app may take to come forward, and how often it is checked.
     var focusReturnWait: TimeInterval = 1.0
@@ -1485,7 +1533,7 @@ final class AppState: ObservableObject {
     /// Keychain accounts read for the brain we start: the keys of the AIs and
     /// voice services the user allowed (`AIList.keyAccounts`), and none during
     /// the first look.
-    var brainAccounts: [String] { firstLook ? [] : AIList.keyAccounts(ai.list) }
+    var brainAccounts: [String] { firstLook ? [] : AIList.keyAccounts(ai.list, voices: pickedVoices) }
 
     /// A session that captures nothing: plain gray frames, no input tap, no
     /// voice and no Keychain read. `drawOnScreen`: the companion may still
@@ -1497,8 +1545,7 @@ final class AppState: ObservableObject {
         cfg.inputTap = false
         cfg.flyToTargets = drawOnScreen && base.flyToTargets
         cfg.speakLive = false
-        cfg.speech = nil  // silent: no spoken `say`, no Keychain read for a cloud voice
-        cfg.speechKey = { nil }
+        cfg.speech = nil  // silent: no spoken `say`
         cfg.onDeviceSpeech = nil
         return cfg
     }
@@ -1579,6 +1626,7 @@ final class AppState: ObservableObject {
 
     func stop() {
         pendingText.removeAll()  // a request still waiting for the brain is dropped too
+        if !listening { dropTalk() }
         session?.userStop()
         cancelFirstLook("Stopped before it finished.")
     }
@@ -1595,8 +1643,9 @@ final class AppState: ObservableObject {
 
     /// Starts the watchdog for one capture run and wires the mic callbacks to
     /// that run's generation, so a late callback from an earlier run is ignored.
-    private func beginAudioCapture(requiresLive: Bool) {
+    func beginAudioCapture(requiresLive: Bool) {
         audioWarningShowing = false
+        soundArrived = false
         audioWatchLock.lock()
         audioGeneration &+= 1
         let gen = audioGeneration
@@ -1615,15 +1664,26 @@ final class AppState: ObservableObject {
             self.audioWatchLock.unlock()
             guard current == gen else { return }
             if requiresLive && !self.live { return }
-            self.audioSeq &+= 1
-            self.session?.sendAudio(c, seq: self.audioSeq)
+            if requiresLive { self.sendToBrain(c) } else { self.talk.keep(c) }
             self.noteAudio(gen, at: self.audioClock())
+        }
+        mic.chooseDevice = { [weak self] in self?.chosenMicrophone }
+        mic.onInterrupt = { [weak self] what in
+            guard let self, self.audioGeneration == gen else { return }
+            self.microphoneInterrupted(what)
         }
         stopAudioWatch?()
         stopAudioWatch = startAudioWatch { [weak self] in self?.checkMicrophoneAudio() }
     }
 
-    private func endAudioCapture() {
+    var microphoneHasSound: Bool { audioWatchLock.withLock { soundArrived } }
+
+    func sendToBrain(_ chunk: Data) {
+        audioSeq &+= 1
+        session?.sendAudio(chunk, seq: audioSeq)
+    }
+
+    func endAudioCapture() {
         stopAudioWatch?()
         stopAudioWatch = nil
         audioWarningShowing = false
@@ -1637,13 +1697,16 @@ final class AppState: ObservableObject {
     private func noteAudio(_ gen: Int, at t: TimeInterval) {
         audioWatchLock.lock()
         let recovered = gen == audioGeneration ? audioWatch.pcm(now: t) : false
+        let first = gen == audioGeneration && !soundArrived
+        if first { soundArrived = true }
         audioWatchLock.unlock()
-        guard recovered else { return }
-        if Thread.isMainThread {
-            clearAudioWarning()
-        } else {
-            DispatchQueue.main.async { [weak self] in self?.clearAudioWarning() }
+        guard recovered || first else { return }
+        let show = { [weak self] in
+            guard let self, self.audioGeneration == gen else { return }
+            if first { self.microphoneHears() }
+            if recovered { self.clearAudioWarning() }
         }
+        if Thread.isMainThread { show() } else { DispatchQueue.main.async(execute: show) }
     }
 
     /// The pill may show the warning, or Idle once the overlay's 4 s error
@@ -1676,6 +1739,12 @@ final class AppState: ObservableObject {
     /// audio still delivers PCM, so it stays healthy.
     func checkMicrophoneAudio() {
         guard listening || live else { return }
+        if listening, keyUpWasMissed() || talk.tooLong {
+            let long = talk.tooLong
+            stopListening()
+            if long { overlay.model.showError(Self.talkTooLong) }
+            return
+        }
         let now = audioClock()
         audioWatchLock.lock()
         let stalled = audioWatch.check(now: now)
@@ -1694,7 +1763,11 @@ final class AppState: ObservableObject {
         // The first warning too waits for a free pill: over Waiting it would
         // answer the pending confirmation no. Once the pill is free, the next
         // check shows it (audioWarningShowing is set either way).
-        if stalled { audioWarningShowing = true }
+        if stalled {
+            audioWarningShowing = true
+            mic.reopen()  // a device that went quiet without macOS saying so
+            guard listening || live else { return }
+        }
         if audioWarningShowing, stalledFor != nil, pillShowsMicState, overlay.model.labelText != Self.noAudioWarning {
             overlay.model.showError(Self.noAudioWarning)
         }
@@ -1712,7 +1785,7 @@ final class AppState: ObservableObject {
         // this Mac (the brain refuses it too), before asking for any consent.
         if voiceKeptLocal || voiceStaysLocal {
             wantsLive = false
-            notify(.liveRefused(model: LocalSpeechModel.named(speechModel), whisperServer: voiceLocal), state: .error)
+            notify(.liveRefused(speech: speechModel, whisperServer: voiceLocal), state: .error)
             return
         }
         // The Live model's company must be in what the user accepted; if it
@@ -1730,14 +1803,14 @@ final class AppState: ObservableObject {
         beginAudioCapture(requiresLive: true)
         do { try mic.start() } catch {
             endAudioCapture()
-            overlay.model.showError("Microphone unavailable")
+            overlay.model.showError(Self.micProblem(error))
             return
         }
         live = true
         liveDetail = "Starting"
         liveRan = false
         if let session, status == .connected { session.startLive(provider: LiveProviders.forApp(liveProvider)) } else if status != .connecting { connect() }
-        overlay.model.set(state: .listening)
+        overlay.model.set(state: .listening, text: soundArrived ? nil : Self.openingMic)
     }
 
     func endLive(notify: Bool) {
@@ -1748,40 +1821,6 @@ final class AppState: ObservableObject {
         endAudioCapture()
         if notify { session?.stopLive() }
         overlay.model.set(state: .idle)
-    }
-
-    /// Push to talk: hold ⌃Space. In Live mode the mic is already open.
-    func startListening() {
-        session?.stopSpeaking()  // the talk shortcut silences Open PA at once
-        guard !listening, !live else { return }
-        guard disclosureAccepted else { needsDisclosure = true; showDisclosure(); return }
-        // A denied microphone records silence: say so instead of showing Listening.
-        if let problem = checkReadiness(for: .spoken) {
-            notify(CompanionNotice(short: problem.short, full: problem.full), state: .error)
-            return
-        }
-        if session == nil || status != .connected { connect() }
-        session?.resumeInput()
-        mic.deviceID = chosenMicrophone
-        session?.beginTalk()
-        beginAudioCapture(requiresLive: false)
-        do {
-            try mic.start()
-            listening = true
-            overlay.model.set(state: .listening)
-        } catch {
-            endAudioCapture()
-            overlay.model.showError("Microphone unavailable")
-        }
-    }
-
-    func stopListening() {
-        guard listening, !live else { return }
-        mic.stop()
-        endAudioCapture()
-        listening = false
-        session?.endAudio()
-        overlay.model.set(state: .thinking)
     }
 
     // MARK: - Companion: microphone, answer, memory

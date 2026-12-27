@@ -1,0 +1,253 @@
+import AppKit
+import OpenPAClient
+import OpenPACore
+
+/// Push to talk: the microphone is open from key down to key up and never
+/// otherwise. The words are made on this Mac unless the user picked a company
+/// for it by name (`SpeechChoice`); then the audio goes to the brain.
+extension AppState {
+    static let openingMic = "Starting the microphone"
+    static let talkTooLong = "Over 120 s. Say it in parts."
+    static let micGone = "Microphone disconnected"
+    static let nothingHeard = "No speech heard"
+
+    var speechLocale: Locale { SpeechFallback.locale(voiceLanguage: voiceLanguage) }
+
+    /// The brain in Settings > Models is a program on this Mac.
+    var brainIsOnThisMac: Bool { BrainLaunch.localEndpoint(brainURL) != nil }
+
+    /// macOS makes the words in this app. A brain on this Mac that reports
+    /// another speech-to-text has one named in the user's own config file:
+    /// that one is used. A brain on another computer never gets audio while
+    /// the voice is set to stay on this Mac.
+    var transcribesHere: Bool {
+        if !brainIsOnThisMac { return voiceKeptLocal }
+        return speechModel == SpeechChoice.thisMac && !voiceLocal && brainReportsVoiceLocal != false
+    }
+
+    /// Finds out whether macOS has the language ready. Downloads nothing.
+    func prepareDictation() {
+        guard let dictation else { return }
+        let locale = speechLocale
+        Task { _ = await dictation.prepare(locale) }
+    }
+
+    static func micProblem(_ error: Error) -> String {
+        error as? MicError == .noMicrophone ? "No microphone connected" : "Microphone unavailable"
+    }
+
+    // MARK: - Key down
+
+    /// `byKey`: the talk shortcut is held. In Live mode the mic is already open.
+    func startListening(byKey: Bool = false) {
+        session?.stopSpeaking()  // the talk shortcut silences Open PA at once
+        testVoice?.stop()
+        guard !listening, !live else { return }
+        guard disclosureAccepted else { needsDisclosure = true; showDisclosure(); return }
+        // A company turns speech into text only when it is picked and allowed.
+        if let service = speechService, !service.accepted, !transcribesHere {
+            notify(CompanionNotice(short: "Allow this voice service in Settings",
+                                   full: "Your voice would go to \(service.receiver). You haven't allowed that yet, so nothing was recorded. Allow it in Settings > Voice, or pick On this Mac there."),
+                   state: .error)
+            return
+        }
+        // A denied microphone records silence: say so instead of showing Listening.
+        if let problem = checkReadiness(for: .spoken) {
+            notify(CompanionNotice(short: problem.short, full: problem.full), state: .error)
+            return
+        }
+        talkWork?.cancel()
+        heardWaiting = nil
+        heard = nil
+        if correcting { draft = ""; correcting = false }
+        talkByKey = byKey
+        sawTalkKeyDown = false
+        // The microphone first: everything after it can take a moment (a
+        // brain that starts, a session that connects), and the user talks now.
+        mic.deviceID = chosenMicrophone
+        let here = transcribesHere
+        talk.begin(here ? dictation?.begin(speechLocale) : nil, route: here ? .here : .brain)
+        beginAudioCapture(requiresLive: false)
+        do {
+            try mic.start()
+        } catch {
+            endAudioCapture()
+            dropTalk()
+            overlay.model.showError(Self.micProblem(error))
+            return
+        }
+        listening = true
+        overlay.model.set(state: .listening, text: microphoneHasSound ? nil : Self.openingMic)
+        if status != .connecting, session == nil || status != .connected { connect() }
+        session?.resumeInput()
+        if let session, status == .connected { attachTalk(to: session) }
+        prepareDictation()  // for the next one, if the language was not ready
+    }
+
+    /// The first sound came in: from here on nothing said is lost.
+    func microphoneHears() {
+        guard listening || live, overlay.model.labelText == Self.openingMic else { return }
+        overlay.model.set(state: .listening, text: BuddyState.listening.word)
+    }
+
+    /// The keys are up but their event never came (another app took it, the
+    /// Mac was locked): the microphone must not stay open. Trusted only after
+    /// the key was seen down in this recording.
+    func keyUpWasMissed() -> Bool {
+        guard talkByKey else { return false }
+        if talkKeyIsDown() { sawTalkKeyDown = true; return false }
+        return sawTalkKeyDown
+    }
+
+    // MARK: - While it is open
+
+    /// The connected brain: it gets the audio when it is the one to
+    /// transcribe, or only the news that the user is talking.
+    func attachTalk(to s: ClientSession) {
+        guard listening || talk.release != nil else { return }
+        if talk.route == .here, brainIsOnThisMac, !transcribesHere {
+            talkWork?.cancel()
+            talk.useBrain()  // the user's config file names another speech-to-text
+        }
+        if talk.route == .here {
+            if let waiting = heardWaiting {
+                heardWaiting = nil
+                s.sendHeard(waiting.heard, waiting.release)
+                talk.clear()
+            } else {
+                s.talkStarted()
+            }
+            return
+        }
+        s.beginTalk()
+        talk.attach { [weak self] in self?.sendToBrain($0) }
+        if let release = talk.release {
+            s.endAudio(release)
+            dropTalk()
+        }
+    }
+
+    func microphoneInterrupted(_ what: MicInterruption) {
+        switch what {
+        case .switched:
+            talkInterrupted = true  // a moment is missing: asked about, not run
+            guard listening || live, overlay.model.state == .listening else { return }
+            overlay.model.set(state: .listening, text: "Microphone changed")
+        case .lost:
+            if live {
+                endLive(notify: true)
+                overlay.model.showError(Self.micGone)
+                return
+            }
+            guard listening else { return }
+            talkInterrupted = true
+            stopListening()
+        }
+    }
+
+    // MARK: - Key up
+
+    func stopListening() {
+        guard listening, !live else { return }
+        mic.stop()
+        endAudioCapture()
+        listening = false
+        talk.end(pointer: Displays.pointer, lost: talkInterrupted)
+        let interrupted = talkInterrupted
+        talkInterrupted = false
+        overlay.model.set(state: .thinking)
+        if talk.route == .brain {
+            if let session, status == .connected, let release = talk.release {
+                session.endAudio(release)
+                dropTalk()
+            }  // else attachTalk sends it all once the brain is there
+            return
+        }
+        talkWork = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let outcome = await self.talk.finish()
+            guard !Task.isCancelled, self.talk.route == .here, let release = self.talk.release else { return }
+            switch outcome {
+            case .heard(let h) where !h.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty:
+                self.deliver(h, release)
+            case .heard, .nothing:
+                self.dropTalk()
+                self.overlay.model.showError(interrupted ? Self.micGone : Self.nothingHeard)
+            case .failed:
+                await self.transcribeAnotherWay(release)
+            }
+        }
+    }
+
+    private func deliver(_ h: Heard, _ release: PushToTalk.Release) {
+        if let session, status == .connected {
+            session.sendHeard(h, release)
+            dropTalk()
+        } else {
+            heardWaiting = (h, release)
+        }
+    }
+
+    /// Dictation could not do it. On this Mac still: the brain here tries the
+    /// speech model downloaded in Settings, then asks this app for Apple's
+    /// older recognizer. With a brain elsewhere, that recognizer right away.
+    private func transcribeAnotherWay(_ release: PushToTalk.Release) async {
+        if brainIsOnThisMac {
+            talk.useBrain()
+            if let session, status == .connected { attachTalk(to: session) }
+            return
+        }
+        let pcm = talk.audio
+        let recognizer = session?.config.onDeviceSpeech
+        var text = ""
+        if let recognizer, await SpeechFallback.choose(brainAsked: true, recognizer: recognizer, locale: speechLocale,
+                                                       hasAudio: !pcm.isEmpty) == .appleOnDevice {
+            text = (try? await recognizer.transcribe(pcm, locale: speechLocale)) ?? ""
+        }
+        guard !Task.isCancelled else { return }
+        if text.isEmpty {
+            dropTalk()
+            notify(CompanionNotice(short: "Speech to text is not ready",
+                                   full: "This Mac could not turn your voice into text. Settings > Voice shows what is missing. Nothing was sent. You can type instead."),
+                   state: .error)
+        } else {
+            deliver(Heard(text), release)
+        }
+    }
+
+    func dropTalk() {
+        talkWork?.cancel()
+        talkWork = nil
+        heardWaiting = nil
+        talk.clear()
+    }
+
+    // MARK: - What was heard
+
+    /// The command box shows the words. When they do not run, they are ready
+    /// to fix: Return sends them.
+    func showHeard(_ h: SpeechHeard) {
+        heard = h
+        guard h.status != .run else { return }
+        if draft.isEmpty { editHeard() }
+        let short = h.status == .cut ? "That was cut short: check it" : "Not sure I heard that: check it"
+        if overlay.model.confirm == nil {
+            overlay.model.set(state: .error, text: short)  // never over a question the user has to answer
+        }
+        openCommandBox()
+    }
+
+    func editHeard() {
+        guard let h = heard else { return }
+        draft = h.text
+        correcting = true
+    }
+
+    static func heardNote(_ s: SpeechHeard.Status) -> String {
+        switch s {
+        case .run: return "Heard"
+        case .cut: return "This was cut short, so nothing ran. Finish it and press Return."
+        case .unsure: return "Not sure this is what you said, so nothing ran. Fix it, or press Return if it is right."
+        }
+    }
+}

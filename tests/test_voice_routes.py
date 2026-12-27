@@ -169,3 +169,28 @@ def test_the_state_lists_each_voice_receiver_once(tmp_path):
     assert rows["live:gemini"]["accepted"] and not rows["speech:openai"]["accepted"]
     assert rows["speech:openai"]["in_use"] and not rows["live:openai"]["in_use"]
     assert rows["live:openai"]["key_env"] == "OPENAI_API_KEY"
+
+
+@pytest.mark.parametrize("stt", ["gemini:gemini-3.5-flash-lite", "deepseek:asr", "openai:gpt-4o-mini-transcribe"])
+def test_a_picked_company_without_its_key_can_still_be_allowed(tmp_path, monkeypatch, stt):
+    """The app brings the key only after the yes, so the list has to name the
+    picked company before that (Plane OPA-ai-30)."""
+    from openpa.cli import serve_notes
+
+    for name in ("OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "DEEPSEEK_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    c = cfg(tmp_path, stt=stt, decider="local")
+    serve_notes(c)
+    assert c.stt == stt
+    row = next(r for r in voice_routes.state(c) if r["id"] == f"speech:{stt.split(':')[0]}")
+    assert row["in_use"] and not row["accepted"]
+    s = session(c, monkeypatch)
+    with pytest.raises(VoiceNotAllowed):
+        asyncio.run(s.speech().transcribe(b"\0" * 4800, 24000))
+    assert used(c, row["id"]) == 0
+
+
+def test_speech_on_this_computer_has_no_company_in_use(tmp_path):
+    for stt in ("system", "parakeet:v3"):
+        rows = voice_routes.state(cfg(tmp_path, stt=stt))
+        assert not [r for r in rows if r["job"] == SPEECH and r["in_use"]]

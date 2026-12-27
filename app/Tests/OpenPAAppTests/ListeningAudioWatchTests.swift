@@ -33,7 +33,7 @@ private func watchState(_ mic: FakeMic) -> AppState {
     let s = AppState(store: store, mic: mic)
     s.keyIsSaved = { _ in false }
     s.chatgptSignIn = .chatgpt
-    s.speechModel = ""
+    s.speechModel = "openai:gpt-4o-mini-transcribe"  // the brain transcribes; TalkTests has the default
     s.ai.received(Shots.aiList(accepted: ["openai"], keys: ["openai"], on: ["openai"], voice: true))
     s.ai.transport = { _ in }
     s.captureMode = .screen

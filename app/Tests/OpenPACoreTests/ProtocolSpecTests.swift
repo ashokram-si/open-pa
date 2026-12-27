@@ -57,6 +57,7 @@ import Testing
         "ErrorEvent": { _ = try JSONDecoder().decode(ErrorEvent.self, from: $0) },
         "LiveState": { _ = try JSONDecoder().decode(LiveState.self, from: $0) },
         "LiveTranscript": { _ = try JSONDecoder().decode(LiveTranscript.self, from: $0) },
+        "SpeechHeard": { _ = try JSONDecoder().decode(SpeechHeard.self, from: $0) },
         "LiveActivity": { _ = try JSONDecoder().decode(LiveActivity.self, from: $0) },
         "ProvidersSet": { _ = try JSONDecoder().decode(ProvidersSet.self, from: $0) },
         "ProvidersConsent": { _ = try JSONDecoder().decode(ProvidersConsent.self, from: $0) },

@@ -84,22 +84,11 @@ let expectedLabels: [OnboardingStep: [String]] = [
     .permissions: ["Step 2 of 3: Permissions", "Let Open PA see, hear and act", "\(ControlPermission.name()): ", "Screen Recording: ",
                    "Microphone: ", "Input Monitoring: ", "Without it: ", "Not now: ", "Back", "Set up later", "Continue"],
     .voice: ["Step 3 of 3: Voice", "Talk to it", "to talk, in any app", "Speech to text", "Download Parakeet v3",
-             "Cloud speech to text", "Skip", "Continue"],
+             "macOS dictation", "Also speak replies", "Skip", "Continue"],
     .practice: ["Practice, optional", "Try it safely", "Show me", "Practice: ", "dry run on your own screen", "Mode: Background",
                 "Mode: Guide", "Press Escape twice to stop everything", "asks first", "to open Open PA from any app",
                 "Open Open PA at login", "Remember my recent tasks", "Back", "Done"],
 ]
-
-/// Open PA does not speak back in this version: no output-voice control on the Voice step.
-@MainActor
-@Test func theVoiceStepOffersNoSpokenReplies() async {
-    let state = onboardingState()
-    state.voiceOn = true  // even a saved "on" shows nothing
-    let labels = await spoken(.voice, state).map(\.label)
-    for gone in ["Also speak replies", "Reply voice", "Play a test reply"] {
-        #expect(!labels.contains { $0.contains(gone) }, "still labelled \"\(gone)\"")
-    }
-}
 
 @MainActor
 @Test func everyOnboardingScreenGivesVoiceOverLabelsAndHints() async {
@@ -165,4 +154,18 @@ let expectedLabels: [OnboardingStep: [String]] = [
     let entries = await spoken(.permissions, onboardingState(), grants: [false, false, false])
     let control = entries.first { $0.label == "Open System Settings for \(ControlPermission.name())" }
     #expect(control?.hint == ControlPermission.settingsHint())
+}
+
+/// The voice page as speech works now: this Mac by default with nothing to
+/// download, and replies are not spoken until the user turns them on.
+@MainActor
+@Test func theVoicePageStartsOnThisMacWithRepliesOff() async {
+    let store = UserDefaults(suiteName: "io.github.ashokram-si.openpa.voice-page-tests")!
+    store.removePersistentDomain(forName: "io.github.ashokram-si.openpa.voice-page-tests")
+    #expect(!AppState(store: store).voiceOn && AppState(store: store).speechModel == SpeechChoice.thisMac)
+    let state = onboardingState()
+    state.voiceOn = false
+    let labels = await spoken(.voice, state).map(\.label)
+    #expect(labels.contains("macOS dictation: in use") && !labels.contains("Play a test reply"))
+    #expect(!labels.contains { $0.contains("Allow ") }, "no company is offered here")
 }

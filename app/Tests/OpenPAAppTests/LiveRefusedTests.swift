@@ -8,7 +8,7 @@ import Testing
 @MainActor
 @Suite struct LiveRefusedTests {
     /// Live asked for and refused: nothing opened, no consent asked.
-    func refused(model: String = "", voiceLocal: Bool = false, brain: Bool? = nil) -> (short: String, full: String) {
+    func refused(model: String = "openai:gpt-4o-mini-transcribe", voiceLocal: Bool = false, brain: Bool? = nil) -> (short: String, full: String) {
         let state = onboardingState()
         state.speechModel = model
         state.voiceLocal = voiceLocal
@@ -23,11 +23,17 @@ import Testing
         for brain in [nil, false, true] as [Bool?] {
             let said = refused(model: "whisper:small", brain: brain)
             #expect(said.short == "Whisper Small is picked: Live is off")
-            #expect(said.full.contains("Settings > Voice > Speech recognition") && said.full.contains("Cloud"))
+            #expect(said.full.contains("Settings > Voice > Speech recognition") && said.full.contains("pick a company"))
             #expect(!said.full.contains("Voice stays on this Mac"))  // that switch is off already
             // A brain someone else started ignores the picked model: no promise about where the voice goes.
             #expect(!said.full.contains("on this Mac"))
         }
+    }
+
+    @Test func speechOnThisMacKeepsLiveOff() {
+        let said = refused(model: SpeechChoice.thisMac)
+        #expect(said.short == "macOS dictation is picked: Live is off")
+        #expect(said.full.contains("pick a company, such as OpenAI"))
     }
 
     @Test func theSwitchIsNamedWhenItIsOn() {
@@ -40,7 +46,7 @@ import Testing
     @Test func bothAreNamedWhenBothAreOn() {
         let said = refused(model: "parakeet:v3", voiceLocal: true)
         #expect(said.short == "Parakeet v3 is picked: Live is off")
-        #expect(said.full.contains("Cloud") && said.full.contains("turn off Voice stays on this Mac"))
+        #expect(said.full.contains("pick a company") && said.full.contains("turn off Voice stays on this Mac"))
     }
 
     /// Both settings are off and the connected brain keeps the voice here by
@@ -49,13 +55,14 @@ import Testing
         let said = refused(brain: true)
         #expect(said.short == "The brain keeps voice local: Live is off")
         #expect(said.full.contains("--stt") && said.full.contains("config.toml"))
-        #expect(!said.full.contains("turn off") && !said.full.contains("choose Cloud"))
+        #expect(!said.full.contains("turn off") && !said.full.contains("pick a company"))
     }
 
     @Test func onboardingSaysASpeechModelKeepsLiveOff() {
         let state = onboardingState()
-        #expect(!OnboardingView(state: state, flow: .walked(to: .voice)).speechNote.contains("Live"))
-        state.speechModel = "whisper:small"
+        state.speechModel = "openai:gpt-4o-mini-transcribe"
+        #expect(OnboardingView(state: state, flow: .walked(to: .voice)).speechNote.contains("sent to OpenAI"))
+        state.speechModel = SpeechChoice.thisMac
         #expect(OnboardingView(state: state, flow: .walked(to: .voice)).speechNote.contains("Live mode stays off"))
     }
 }

@@ -30,9 +30,10 @@ func sampleList(on: Set<String> = [], accepted: Set<String> = [], ready: Set<Str
                              key_env: "OPENAI_API_KEY", requests_today: 0)
         var live = AIVoice(id: "live:gemini", job: "live", receiver: "Google", accepted: false, in_use: true,
                            key_env: "GEMINI_API_KEY", requests_today: 0)
-        #expect(AIList.keyAccounts(sampleList(voice: [speech, live])) == ["OPENAI_API_KEY"])
+        #expect(AIList.keyAccounts(sampleList(voice: [speech, live]), voices: ["speech:openai", "live:gemini"]) == ["OPENAI_API_KEY"], "picked and allowed")
+        #expect(AIList.keyAccounts(sampleList(voice: [speech, live])).isEmpty, "allowed, but not picked")
         live.accepted = true
-        #expect(AIList.keyAccounts(sampleList(on: ["openai"], accepted: ["openai"], voice: [speech, live]))
+        #expect(AIList.keyAccounts(sampleList(on: ["openai"], accepted: ["openai"], voice: [speech, live]), voices: ["speech:openai", "live:gemini"])
             == ["OPENAI_API_KEY", "GEMINI_API_KEY"], "each once")
     }
 

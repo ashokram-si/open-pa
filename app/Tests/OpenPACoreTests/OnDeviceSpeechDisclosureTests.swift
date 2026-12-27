@@ -5,6 +5,6 @@ import Testing
 @Suite struct OnDeviceSpeechDisclosureTests {
     @Test func theDisclosureNamesAppleSpeechAsOnThisMac() {
         #expect(Disclosure.onDeviceSpeech.contains("Apple's speech recognition does it on this Mac"))
-        #expect(Disclosure.onDeviceSpeech.contains("Nothing is sent"))
+        #expect(Disclosure.onDeviceSpeech.contains("Nothing is sent") && Disclosure.onDeviceSpeech.contains("unless you pick a company"))
     }
 }

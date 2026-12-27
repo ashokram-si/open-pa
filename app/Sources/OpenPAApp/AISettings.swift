@@ -71,6 +71,14 @@ final class AISettings: ObservableObject {
         changed(s)
     }
 
+    /// Another speech-to-text was picked: which one runs is not known until
+    /// the brain that was started with it says so.
+    func speechChoiceChanged() {
+        guard var l = list else { return }
+        for i in l.voice.indices where l.voice[i].job == "speech" { l.voice[i].in_use = false }
+        list = l
+    }
+
     func received(_ c: ProvidersChecked) {
         checking.remove(c.id)
         checked[c.id] = c

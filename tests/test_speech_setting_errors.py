@@ -22,7 +22,7 @@ from openpa.config import Config
 from openpa.server import session as session_mod
 from openpa.server.session import HEADER, OVERLAY_CHARS, Session
 
-VOICED = b"\x00\x10\x00\xf0" * 8000  # speech-like PCM16 at 24 kHz, not silence
+VOICED = b"\x00\x10\x00\xf0" * 8000 + bytes(4800)  # speech-like PCM16 at 24 kHz, then the voice stops
 
 
 class WS:

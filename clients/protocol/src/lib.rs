@@ -81,6 +81,9 @@ pub mod ev {
     pub const PROVIDERS_CHECKED: &str = "providers.checked";
     pub const PROVIDERS_NOTICE: &str = "providers.notice";
     pub const OLLAMA_PROGRESS: &str = "ollama.progress";
+    /// What push to talk heard, and whether it runs. Sent only to clients
+    /// with the `speech.heard` capability.
+    pub const SPEECH_HEARD: &str = "speech.heard";
 }
 
 pub const CLIENT_TO_BRAIN: [&str; 26] = [
@@ -111,7 +114,7 @@ pub const CLIENT_TO_BRAIN: [&str; 26] = [
     ev::OLLAMA_PULL,
     ev::OLLAMA_CANCEL,
 ];
-pub const BRAIN_TO_CLIENT: [&str; 24] = [
+pub const BRAIN_TO_CLIENT: [&str; 25] = [
     ev::SESSION_CREATED,
     ev::LABEL_UPDATED,
     ev::COMMANDS,
@@ -136,6 +139,7 @@ pub const BRAIN_TO_CLIENT: [&str; 24] = [
     ev::PROVIDERS_CHECKED,
     ev::PROVIDERS_NOTICE,
     ev::OLLAMA_PROGRESS,
+    ev::SPEECH_HEARD,
 ];
 
 /// Capabilities this skeleton implements. `live` and `voice.out` come later.

@@ -149,14 +149,17 @@ import Testing
     }
 
     @Test func voiceSettingsBecomeServeArguments() throws {
-        #expect(BrainLaunch.Voice().serveArguments == [])
+        // The app makes the words itself; a speech-to-text in the user's config file wins over that.
+        #expect(BrainLaunch.Voice().serveArguments == ["--app-stt", "system"])
+        #expect(BrainLaunch.Voice(model: "openai:gpt-4o-mini-transcribe").serveArguments == ["--stt", "openai:gpt-4o-mini-transcribe"])
+        #expect(BrainLaunch.Voice(local: true, model: "openai:gpt-4o-mini-transcribe").serveArguments == ["--stt", "whisper-local"])
         #expect(BrainLaunch.Voice(local: true).serveArguments == ["--stt", "whisper-local"])
         #expect(BrainLaunch.Voice(local: true, language: "es").serveArguments
             == ["--stt", "whisper-local", "--stt-language", "es"])
-        #expect(BrainLaunch.Voice(language: "ja").serveArguments == ["--stt-language", "ja"])
+        #expect(BrainLaunch.Voice(language: "ja").serveArguments == ["--app-stt", "system", "--stt-language", "ja"])
         // A stored value that is not a known code never reaches the command line.
-        #expect(BrainLaunch.Voice(language: "--provider").serveArguments == [])
-        #expect(BrainLaunch.Voice(language: "xx").serveArguments == [])
+        #expect(BrainLaunch.Voice(language: "--provider").serveArguments == ["--app-stt", "system"])
+        #expect(BrainLaunch.Voice(language: "xx").serveArguments == ["--app-stt", "system"])
         #expect(BrainLaunch.Voice.localURL.hasPrefix("http://127.0.0.1:"))
         let codes = BrainLaunch.Voice.languages.map(\.code)
         for c in ["es", "fr", "de", "pt", "ar", "hi", "zh", "ja", "ko", "ru"] { #expect(codes.contains(c)) }

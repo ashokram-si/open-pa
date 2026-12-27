@@ -16,6 +16,7 @@ from pathlib import Path
 
 from .. import draw, instant, voice_routes
 from ..app_notes import AppNotes
+from ..audio import heard as heard_text
 from ..audio import local_speech
 from ..audio.local_speech import LocalSpeechError, is_local, voice_stays_local
 from ..audio.utterance import clean_transcript, heard_speech, is_stop
@@ -465,6 +466,7 @@ class Session:
         self.fresh_after = None
         self.capture = None
         self.transcription = None
+        self.heard_task = None  # the task the last push to talk started
         # Transcribes push to talk in the pause before the keys are released
         # (audio/early.py); one per recording, handed to listen() at the end.
         # It only transcribes: nothing is planned or run before the release.
@@ -952,13 +954,30 @@ class Session:
             except Exception:
                 raise exc from None
 
-    async def heard(self, text: str) -> None:
-        """A transcript the app made on device after this brain could not
-        transcribe the recording: the same path as this brain's own (noise
-        tags dropped, a stop word stops, anything else is the user's task)."""
-        await self.listen(b"", transcript=text)
+    async def heard(self, text: str, confidence: float | None = None, clipped: bool = False) -> None:
+        """A transcript the app made on this computer: the same path as this
+        brain's own (noise tags dropped, a stop word stops, an unsure or cut
+        short one is asked about, anything else is the user's task)."""
+        await self.listen(b"", transcript=local_speech.Transcript(text, confidence), clipped=clipped)
 
-    async def listen(self, pcm, early=None, transcript: str | None = None):
+    async def corrected(self, text: str) -> None:
+        """The user edited what was heard. The task the wrong words started
+        is stopped first, so this one is not queued behind it."""
+        if self.job is not None and not self.job.done() and self.current == self.heard_task:
+            await self.stop()
+        if not self.guard_tripped():
+            await self.start(text, user=True)
+
+    async def ask_heard(self, text: str, status: str) -> None:
+        """Nothing runs: the app shows the words to edit or confirm. An app
+        that cannot show them says to try again."""
+        if "speech.heard" in self.capabilities:
+            await self.emit("speech.heard", text=text, status=status)
+        else:
+            short = "That was cut short. Say it again." if status == "cut" else "Not sure I heard that. Say it again."
+            await self.emit("error", code="audio", message=short)
+
+    async def listen(self, pcm, early=None, transcript: str | None = None, clipped: bool = False):
         try:
             failure = None
             text = transcript
@@ -973,21 +992,40 @@ class Session:
                 text = await self.transcribe(pcm) if heard_speech(pcm, 24000) else ""
             # Speech-to-text writes noise as tags ("[BLANK_AUDIO]", "(coughing)"):
             # those are not a request, so nothing is planned for them.
+            confidence = getattr(text, "confidence", None)
             text = clean_transcript(text)
             if not text:
                 await self.emit("error", code="audio", message="No speech heard")
                 return
             failure = "Speech recognized. Task did not start."
+            busy = any(job and not job.done() for job in (self.job, self.list_job))
+            # An open Drive question gets the words as they are: "I do" is a yes there.
+            if self.drive_open is None and (control := heard_text.control(text, busy=busy)):
+                text = control.text
+                if not control.sure:
+                    await self.ask_heard(text, "unsure")
+                    return
+                confidence = None  # a phrase from a short, known list
             if is_stop(text):
                 # "stop", "arrête", "توقف" ...: stop like Esc twice, even while
                 # a task runs (a new task would only be refused as busy).
                 failure = "Heard stop. Could not stop the task."
                 await self.stop()
                 return
+            status = heard_text.judge(text, confidence, clipped or (bool(pcm) and heard_text.clipped(pcm, 24000)))
+            if status != "run":
+                await self.ask_heard(text, status)
+                return
+            if "speech.heard" in self.capabilities:
+                await self.emit("speech.heard", text=text, status="run")
             if await self.answers_drive(text, "voice"):
                 return  # a yes or no to the open Drive ask, not a new task
             if not self.guard_tripped():
+                before = self.current
                 await self.start(text, user=True)  # spoken by the user
+                # None when it was queued behind a running task: a correction
+                # must not stop that one.
+                self.heard_task = self.current if self.current != before else None
         except MissingSTTKey as exc:
             await self.audio_error(
                 _fit(
@@ -1111,9 +1149,12 @@ class Session:
                     return
                 # Where a spoken "click" lands: the pointer when the talk keys
                 # were released (instant commands).
+                clipped = d.get("clipped", False)
+                if not isinstance(clipped, bool):
+                    raise ValueError("invalid speech flag")
                 self.request_pointer = _point(d.get("pointer"))
                 early, self.early = self.early, None
-                self.transcription = asyncio.create_task(self.listen(bytes(self.audio), early))
+                self.transcription = asyncio.create_task(self.listen(bytes(self.audio), early, clipped=clipped))
                 self.audio.clear()
             case "input.text.append":
                 replay = d.get("replay", False)
@@ -1127,11 +1168,26 @@ class Session:
                     required and (replay or spoken or not routines.match(self.routines, d["text"], exact=True))
                 ):
                     raise ValueError("unknown routine")
+                confidence = d.get("confidence")
+                if confidence is not None and (
+                    isinstance(confidence, bool) or not isinstance(confidence, (int, float)) or not 0 <= confidence <= 1
+                ):
+                    raise ValueError("invalid confidence")
+                clipped, corrects = d.get("clipped", False), d.get("corrects", False)
+                if not isinstance(clipped, bool) or not isinstance(corrects, bool):
+                    raise ValueError("invalid speech flag")
+                if corrects and (spoken or replay or required):
+                    raise ValueError("a correction is typed")
                 if spoken:
-                    # The app's on-device transcript of the push to talk this
-                    # brain could not transcribe (`speech_fallback`): handled
-                    # as speech, with the pointer from its input.audio.end.
-                    await self.heard(d["text"])
+                    # The app's own transcript of a push to talk: handled as
+                    # speech. The pointer is where it was as the keys came up
+                    # (after a `speech_fallback`, input.audio.end carried it).
+                    if "pointer" in d:
+                        self.request_pointer = _point(d["pointer"])
+                    await self.heard(d["text"], confidence, clipped)
+                elif corrects:
+                    self.request_pointer = None
+                    await self.corrected(d["text"])
                 elif not replay and await self.answers_drive(d["text"], "text"):
                     pass  # a yes or no to the open Drive ask, not a new task
                 else:

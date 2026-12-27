@@ -180,7 +180,7 @@ public enum Disclosure {
     /// Push to talk's last speech path (OpenPAClient/OnDeviceSpeech.swift),
     /// shown under the first-run text: it sends nothing, so it adds no company.
     public static let onDeviceSpeech =
-        "If your speech setting cannot turn a push to talk into text, Apple's speech recognition does it on this Mac. Nothing is sent for that."
+        "Your voice is turned into text on this Mac, unless you pick a company for it in Settings > Voice. If that fails, Apple's speech recognition does it on this Mac. Nothing is sent for that."
 
     /// Per-app notes (Settings > Privacy), in "What leaves your Mac" and the notes section.
     public static func appNotesLine(recipient: String?) -> String {
@@ -245,11 +245,10 @@ public enum Disclosure {
     /// Only the voice leaves this Mac: the brain reported that frames and app
     /// text do not (`session.created.screen_local`), and the one name listed is
     /// the speech-to-text company. False whenever anything else could go out or
-    /// is not known: Live, replies read by the cloud voice, an older brain, or
-    /// another company in the settings (public #2045).
-    public static func onlyVoiceLeaves(recipients: [String], stt: String?, screenLocal: Bool?, live: Bool, cloudReplies: Bool,
+    /// is not known: Live, an older brain, or another company in the settings (public #2045).
+    public static func onlyVoiceLeaves(recipients: [String], stt: String?, screenLocal: Bool?, live: Bool,
                                        baseURL: (String) -> String? = { _ in nil }) -> Bool {
-        guard screenLocal == true, !live, !cloudReplies, let speech = recipient(spec: stt, baseURL: baseURL) else { return false }
+        guard screenLocal == true, !live, let speech = recipient(spec: stt, baseURL: baseURL) else { return false }
         return recipients == [speech]
     }
 

@@ -86,15 +86,38 @@ pub struct InputTextAppend {
     /// The explicit Run button: the text names a routine, never a new prompt.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub routine_only: Option<bool>,
-    /// The Mac app's on-device transcript of a push to talk the brain could
-    /// not transcribe: handled as speech.
+    /// The app's own transcript of a push to talk: handled as speech.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spoken: Option<bool>,
+    /// With `spoken`: how sure the recognizer was of its least sure word, 0 to 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confidence: Option<f64>,
+    /// With `spoken`: the voice was still at full strength at the release.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clipped: Option<bool>,
+    /// With `spoken`: the pointer in global points at the release.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pointer: Option<Map<String, Value>>,
+    /// The user edited the last heard text: the task it started is stopped first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub corrects: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Empty {}
+
+/// The talk keys came up after a recording the brain transcribes.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
+#[serde(deny_unknown_fields)]
+pub struct InputAudioEnd {
+    /// The pointer in global points at the release.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pointer: Option<Map<String, Value>>,
+    /// The microphone changed or went away: the brain asks before it acts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clipped: Option<bool>,
+}
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -456,7 +479,7 @@ pub struct OllamaPull {
 pub enum ClientEvent {
     SessionCreate(SessionCreate),
     InputTextAppend(InputTextAppend),
-    InputAudioEnd,
+    InputAudioEnd(InputAudioEnd),
     CommandResults(CommandResults),
     InputNack(InputNack),
     TaskActivate(TaskAction),
@@ -501,7 +524,7 @@ impl ClientEvent {
         Ok(match kind {
             ev::SESSION_CREATE => ClientEvent::SessionCreate(d(kind, data)?),
             ev::INPUT_TEXT_APPEND => ClientEvent::InputTextAppend(d(kind, data)?),
-            ev::INPUT_AUDIO_END => d::<Empty>(kind, data).map(|_| ClientEvent::InputAudioEnd)?,
+            ev::INPUT_AUDIO_END => ClientEvent::InputAudioEnd(d(kind, data)?),
             ev::COMMAND_RESULTS => ClientEvent::CommandResults(d(kind, data)?),
             ev::INPUT_NACK => ClientEvent::InputNack(d(kind, data)?),
             ev::TASK_ACTIVATE => ClientEvent::TaskActivate(d(kind, data)?),
@@ -535,7 +558,7 @@ impl ClientEvent {
         match self {
             ClientEvent::SessionCreate(_) => ev::SESSION_CREATE,
             ClientEvent::InputTextAppend(_) => ev::INPUT_TEXT_APPEND,
-            ClientEvent::InputAudioEnd => ev::INPUT_AUDIO_END,
+            ClientEvent::InputAudioEnd(_) => ev::INPUT_AUDIO_END,
             ClientEvent::CommandResults(_) => ev::COMMAND_RESULTS,
             ClientEvent::InputNack(_) => ev::INPUT_NACK,
             ClientEvent::TaskActivate(_) => ev::TASK_ACTIVATE,

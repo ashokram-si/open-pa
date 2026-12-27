@@ -124,6 +124,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             self?.popover.performClose(nil)
             self?.commandPanel?.close()
         }
+        state.openCommandBox = { [weak self] in self?.openCommandBox() }
+        state.prepareDictation()
         state.shortcutsChanged = { [weak self] in self?.registerShortcuts() }
         registerShortcuts()
         state.recordStatus()  // what `openpa-client doctor` reports for this app, not for a terminal
@@ -315,7 +317,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let talk = state.companion.talk
         refreshIndicator()  // the tooltip names the chosen talk shortcut
         let h = Hotkey(id: 1, keyCode: UInt32(talk.keyCode), modifiers: talk.carbonModifiers,
-                       down: { [weak self] in self?.state.startListening() },
+                       down: { [weak self] in self?.state.startListening(byKey: true) },
                        up: { [weak self] in self?.state.stopListening() })
         if h.registered { hotkey = h } else { taken.append(talk.display) }
         if let stop = state.companion.stop {
