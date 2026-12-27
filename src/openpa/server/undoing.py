@@ -30,7 +30,7 @@ from ..safety.acting import AgentActing, acting
 from ..safety.gate import AX_FOCUS_FAILED, SECURE_FIELD, Verdict, describe_command, typed_key
 from ..undo import Journal, UndoEngine, receipt
 from ..undo import journal as j
-from ..undo.approval import Approvals, fingerprint
+from ..undo.approval import HANDS, Approvals, fingerprint
 from ..undo.boundary import Boundary, where
 from ..undo.classify import MOUSE, MOVE_KEYS, ORDER, TEXT_ROLES, Facts, _role, classify, needs_hand, stricter, unread
 from ..undo.engine import NOT_POSSIBLE, Conflict
@@ -1036,7 +1036,8 @@ class SessionUndo:
         """Say what an undo would undo, and ask; True unless the user agrees.
         Asked when it was spoken, because speech to text also writes "undo the
         last task" for other sentences, and long after the last change, when
-        it probably means something else. Not asked otherwise."""
+        it probably means something else. Not asked otherwise. A voice can't
+        agree to a spoken one: it is what may have been misheard."""
         find = self.journal and (self.journal.last_undoable if scope == "task" else self.journal.last_change)
         action = find() if find else None
         if action is not None and task is not None and action.task != task:
@@ -1062,7 +1063,8 @@ class SessionUndo:
             countdown_s=60,
             action_class=j.UNDOABLE,
         )
-        return yes is not True
+        by = self.confirm_by.pop(key, None)
+        return yes is not True or (spoken and by not in HANDS)
 
     def newest_is_in(self, app: str) -> bool:
         action = self.journal.last_undoable() if self.journal is not None else None
