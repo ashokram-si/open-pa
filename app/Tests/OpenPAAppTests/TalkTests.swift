@@ -384,6 +384,20 @@ import Testing
         #expect(!w.sent.contains { $0.type == EventType.undoRequest } && w.texts.isEmpty)
     }
 
+    @Test func theYesNamesTheTaskAndLetsTheBrainAskAboutAnOldOne() {
+        let w = world()
+        w.state.receipts.connected(undo: true)
+        var clock = 0.0
+        w.state.receipts.now = { clock }
+        w.state.undoShortcutPressed()
+        w.state.receipts.received(Receipt(task: "t1", request: "Type hello", outcome: "finished", provider: "Gemini", local: false, sent: [:], started: 0,
+                                          lines: [ReceiptLine(text: "Typed 5 characters", state: "done", canUndo: true, approved: false)]))
+        clock = 1
+        w.state.receipts.confirmAsked()
+        let sent = w.sent.filter { $0.type == EventType.undoRequest }
+        #expect(sent.count == 1 && sent.first?.data["task"] == .string("t1") && sent.first?.data["ask_old"] == .bool(true))
+    }
+
     @Test func whatTheOtherRecognizerWroteGoesToTheBrain() async {
         let w = world()
         w.dictation.answer = .success(Heard("I'll do that", confidence: 0.6, alternatives: ["Undo that."]))
