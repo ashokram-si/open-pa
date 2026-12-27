@@ -413,12 +413,13 @@ async def _local_servers(cfg: Config, transport=None) -> list[tuple[str, str]]:
     tag = selected_model.rsplit("/", 1)[-1].partition(":")[2].lower()
     local_ollama_model = selected_model if tag != "cloud" and not tag.endswith("-cloud") else ""
     # Loopback servers skip HTTP(S)_PROXY: a proxy cannot reach this Mac's localhost.
+    local = httpx.AsyncClient(timeout=0.5, trust_env=False, transport=transport)
     try:
         remote = httpx.AsyncClient(timeout=0.5, transport=transport)
     except (ValueError, ImportError):  # a proxy httpx cannot use (freefall 3132)
         remote = None
     async with (
-        httpx.AsyncClient(timeout=0.5, trust_env=False, transport=transport) as local_c,
+        local as local_c,
         remote or nullcontext() as remote_c,
     ):
         for vendor in ("ollama", "lmstudio", "vllm"):

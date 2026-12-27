@@ -306,9 +306,11 @@ def readings(text: str) -> list[str]:
     same with a space at each case change (apiKey as api Key)."""
     out: dict[str, None] = {}
     for form in (text, _CAMEL.sub(" ", text)):
-        n = _CJK_EDGE.sub(" ", normalize(form))
-        s = strip_marks(n)
-        out |= dict.fromkeys((n, s, n.translate(_LOOKALIKES), s.translate(_LOOKALIKES)))
+        plain = normalize(form)
+        # Both: names written across two scripts ("このMacについて") stay one name.
+        for n in dict.fromkeys((plain, _CJK_EDGE.sub(" ", plain))):
+            s = strip_marks(n)
+            out |= dict.fromkeys((n, s, n.translate(_LOOKALIKES), s.translate(_LOOKALIKES)))
     return list(out)
 
 
@@ -361,10 +363,11 @@ def risky(text: str, hinglish: bool = True) -> bool:
 
     `hinglish=False`: without the Latin-script Hindi verbs (RISKY_HINGLISH)."""
     for form in dict.fromkeys((text, _CAMEL.sub(" ", text))):
-        n = _CJK_EDGE.sub(" ", normalize(form).replace("_", " "))
-        for t in (n, strip_marks(_MARKED_SAFE.sub(" ", n))):
-            if _match(t, hinglish) or _match(t.translate(_LOOKALIKES), hinglish):
-                return True
+        plain = normalize(form).replace("_", " ")
+        for n in dict.fromkeys((plain, _CJK_EDGE.sub(" ", plain))):
+            for t in (n, strip_marks(_MARKED_SAFE.sub(" ", n))):
+                if _match(t, hinglish) or _match(t.translate(_LOOKALIKES), hinglish):
+                    return True
     return False
 
 

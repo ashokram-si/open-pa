@@ -38,7 +38,8 @@ _OTHER_SHELL = re.compile(
 # from stdin: `| python3 -X utf8`, `| node --max-old-space-size=100`,
 # `| osascript -l JavaScript` (Freefall PRs 1854 and 1859).
 _INTERPRETER = re.compile(
-    r"\b(?:(pythonw?[\d.]*|pyw?)|(perl[\d.]*|ruby)|(node(?:js)?)|(php[\d.]*)|(osascript))(?:\.exe)?(?=\s)", re.I | re.A
+    r"(?<![\w.-])(?:(pythonw?[\d.]*|pyw?)|(perl[\d.]*|ruby)|(node(?:js)?)|(php[\d.]*)|(osascript))(?:\.exe)?(?=\s)",
+    re.I | re.A,
 )
 _LONG_VALUE = r"\s+--(?!eval|print|command)[\w-]+=[^\s;&|()]+"
 _VALUE_OPTIONS = tuple(

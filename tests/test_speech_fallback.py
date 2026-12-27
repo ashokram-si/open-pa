@@ -31,7 +31,7 @@ def _route(monkeypatch, configured, local=None, downloaded="parakeet:v3"):
         return local if spec == downloaded else configured
 
     monkeypatch.setattr(session_mod, "make_stt", make)
-    monkeypatch.setattr(local_speech, "downloaded", lambda exclude="": downloaded if downloaded != exclude else None)
+    monkeypatch.setattr(local_speech, "downloaded", lambda *tried: None if downloaded in tried else downloaded)
     return asked
 
 
@@ -139,7 +139,7 @@ def test_downloaded_picks_a_ready_model_other_than_the_configured_one(monkeypatc
     ready = {"canary:180m-flash", "whisper:small"}
     monkeypatch.setattr(local_speech, "problem", lambda spec: None if spec in ready else "not downloaded")
     assert local_speech.downloaded() == "canary:180m-flash"
-    assert local_speech.downloaded(exclude="canary:180m-flash") == "whisper:small"
+    assert local_speech.downloaded("canary:180m-flash") == "whisper:small"
     monkeypatch.setattr(local_speech, "problem", lambda spec: "not downloaded")
     assert local_speech.downloaded() is None
 
