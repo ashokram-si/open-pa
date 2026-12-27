@@ -2,19 +2,23 @@
 //! window list (EnumWindows, visible, not cloaked). The decisions are in
 //! [`crate::winlist`]; this only reads the raw values.
 
+use std::collections::HashMap;
 use std::ffi::c_void;
 
-use openpa_client_core::privacy::{ProcessProbe, WindowInfo, is_never_touch};
+use openpa_client_core::privacy::{self, ProcessProbe, WindowInfo, is_never_touch};
 use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, HWND, LPARAM, RECT, WAIT_TIMEOUT};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
+use windows::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+};
 use windows::Win32::System::Threading::{
     GetProcessTimes, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
     QueryFullProcessImageNameW, WaitForSingleObject,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumChildWindows, EnumWindows, GWL_EXSTYLE, GetClassNameW, GetWindowDisplayAffinity, GetWindowLongPtrW,
-    GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, WS_EX_APPWINDOW, WS_EX_LAYERED,
-    WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+    EnumChildWindows, EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetWindow, GetWindowDisplayAffinity,
+    GetWindowLongPtrW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
+    WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
 };
 use windows::core::{BOOL, PWSTR};
 
@@ -95,7 +99,7 @@ pub fn far_end((me, far): (std::net::SocketAddr, std::net::SocketAddr)) -> Optio
 /// [`start_time`] remembered per pid for one read (a tree has thousands of
 /// nodes from a handful of processes).
 pub fn memo_start_time() -> impl Fn(u32) -> Option<u64> {
-    let seen = std::cell::RefCell::new(std::collections::HashMap::new());
+    let seen = std::cell::RefCell::new(HashMap::new());
     move |pid| *seen.borrow_mut().entry(pid).or_insert_with(|| start_time(pid))
 }
 
@@ -214,6 +218,7 @@ fn raw_window(h: HWND) -> RawWindow {
         RawWindow {
             hwnd: h.0 as isize,
             pid,
+            owned_by: GetWindow(h, GW_OWNER).map_or(0, |o| o.0 as isize),
             hosted: hosted(h, &class),
             frame_host: frame_host(pid, &class),
             class,
@@ -245,9 +250,11 @@ pub fn password_manager_windows() -> Vec<[f64; 4]> {
 /// On-screen password manager windows for `target_pid` (Private mode: only
 /// that process's own windows can cover its vaults; None for full screen).
 pub fn password_manager_windows_for(target_pid: Option<u32>) -> Vec<[f64; 4]> {
-    let seen = std::cell::RefCell::new(std::collections::HashMap::new());
+    let seen = std::cell::RefCell::new(HashMap::new());
     let exe = |pid: u32| seen.borrow_mut().entry(pid).or_insert_with(|| image_path(pid)).clone();
-    winlist::password_manager_rects_for(&raw_windows(), target_pid, &exe, &title)
+    let (family, helpers) = (Family::read(), std::cell::RefCell::new(HashMap::new()));
+    let helper = |pid: u32| *helpers.borrow_mut().entry(pid).or_insert_with(|| family.is_helper(pid));
+    winlist::password_manager_rects_for(&raw_windows(), target_pid, &exe, &helper, &title)
 }
 
 /// The real process probe for the frame guard.
@@ -262,8 +269,49 @@ impl ProcessProbe for WinProbe {
     }
 }
 
-/// A process Open PA leaves alone: itself, a password manager, an app the
-/// user added, or one that shows a system password window. A running process
+/// Which process started which, read in one go.
+struct Family(HashMap<u32, u32>);
+
+impl Family {
+    fn read() -> Family {
+        let mut all = HashMap::new();
+        // SAFETY: a snapshot handle we own and close once; `e` is a valid out
+        // struct of the size it says.
+        unsafe {
+            if let Ok(h) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) {
+                let h = Process(h);
+                let mut e = PROCESSENTRY32W {
+                    dwSize: size_of::<PROCESSENTRY32W>() as u32,
+                    ..Default::default()
+                };
+                let mut next = Process32FirstW(h.0, &mut e);
+                while next.is_ok() {
+                    all.insert(e.th32ProcessID, e.th32ParentProcessID);
+                    next = Process32NextW(h.0, &mut e);
+                }
+            }
+        }
+        Family(all)
+    }
+
+    /// The parent while it still runs: a pid is used again, and a parent is
+    /// never younger than its child.
+    fn parent(&self, pid: u32) -> Option<u32> {
+        let up = *self.0.get(&pid)?;
+        (start_time(up)? <= start_time(pid)?).then_some(up)
+    }
+
+    /// A helper of an app never touched (`privacy::is_helper`).
+    fn is_helper(&self, pid: u32) -> bool {
+        let Some(exe) = image_path(pid) else { return false };
+        let up = std::iter::successors(self.parent(pid), |p| self.parent(*p));
+        let ancestors: Vec<String> = up.take(8).filter_map(image_path).collect();
+        privacy::is_helper(&exe, &ancestors)
+    }
+}
+
+/// A process Open PA leaves alone: itself, a password manager or a helper of
+/// one, an app the user added, or one that shows a system password window. A running process
 /// whose program cannot be read counts too.
 pub fn never_touch(pid: u32) -> bool {
     if pid == std::process::id() {
@@ -272,10 +320,18 @@ pub fn never_touch(pid: u32) -> bool {
     let Some(exe) = image_path(pid) else {
         return start_time(pid).is_some();
     };
-    is_never_touch(&exe, "")
-        || raw_windows()
-            .iter()
-            .any(|w| w.visible && !w.cloaked && winlist::owner(w).0 == pid && is_never_touch(&exe, &title(w.hwnd)))
+    let family = Family::read();
+    let helper = |pid: u32| family.is_helper(pid);
+    if is_never_touch(&exe, "") || helper(pid) {
+        return true;
+    }
+    let raws = raw_windows();
+    raws.iter().any(|w| {
+        w.visible
+            && !w.cloaked
+            && winlist::owner(w).0 == pid
+            && winlist::is_listed(&raws, w, &image_path, &helper, &title)
+    })
 }
 
 #[cfg(test)]

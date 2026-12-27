@@ -196,7 +196,7 @@ public final class Executor {
     public var listUnreadable: () -> Bool = { PasswordManagers.list.unreadable }
     private var listedError: String { listUnreadable() ? Self.neverTouchUnread : Self.neverTouch }
     /// A process on that list (`PasswordManagers`). Replaceable in tests.
-    public var neverTouched: (pid_t) -> Bool = { ElementReader.isVault(NSRunningApplication(processIdentifier: $0)) }
+    public var neverTouched: (pid_t) -> Bool = { ElementReader.isVault(NSRunningApplication(processIdentifier: $0)) || ElementReader.isPart($0) }
     /// The process that owns the window on top at a global point. Replaceable in tests.
     public lazy var windowOwnerAt: (CGPoint) -> pid_t? = { [unowned self] p in self.topOwnerNow(p) }
     /// The menu bar is the front app's, but its window is the system's.
@@ -1542,7 +1542,8 @@ public final class Executor {
         let bundle = Bundle(url: app)
         let names = [app.deletingPathExtension().lastPathComponent] + ["CFBundleDisplayName", "CFBundleName"]
             .compactMap { bundle?.object(forInfoDictionaryKey: $0) as? String }
-        return names.contains { PasswordManagers.matches(bundleID: bundle?.bundleIdentifier, appName: $0, title: nil) }
+        return PasswordManagers.isInsideListed(app.path)
+            || names.contains { PasswordManagers.matches(bundleID: bundle?.bundleIdentifier, appName: $0, title: nil) }
     }
 
     /// `open "name"`: no input events. Dry-run resolves and reports only.

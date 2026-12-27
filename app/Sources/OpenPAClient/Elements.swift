@@ -47,8 +47,17 @@ public enum ElementReader {
         func matches(_ title: String?) -> Bool {
             PasswordManagers.matches(bundleID: app.bundleIdentifier, appName: app.localizedName, title: title)
         }
-        guard app.bundleIdentifier == PasswordManagers.settingsBundle else { return matches(nil) }
+        guard app.bundleIdentifier == PasswordManagers.settingsBundle else { return matches(nil) || isPart(app.processIdentifier) }
         return AXNode.application(pid: app.processIdentifier).allWindows.contains { matches($0.title) }
+    }
+
+    /// A program of an app on the list: a helper inside it, or its file dialog.
+    static func isPart(_ pid: pid_t) -> Bool {
+        PasswordManagers.isPart(path: SecureFieldMask.processPath(pid),
+                                bundleID: NSRunningApplication(processIdentifier: pid)?.bundleIdentifier) {
+            guard let front = Apps.frontmost, front.processIdentifier != pid else { return false }
+            return isVault(front)
+        }
     }
 
     /// How long one read of the app in front may take: the brain waits 0.3 s

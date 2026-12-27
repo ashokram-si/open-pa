@@ -186,6 +186,20 @@ pub fn never_touch_error() -> &'static str {
     }
 }
 
+/// A helper program of an app on the list, under any name: one of the
+/// programs that started it (`ancestors`, full paths) is listed, and it lies
+/// in that program's own folder. A browser the app opened lies elsewhere, and
+/// another app in the same folder was not started by it.
+pub fn is_helper(exe: &str, ancestors: &[String]) -> bool {
+    let low = |s: &str| s.replace('/', "\\").to_lowercase();
+    let exe = low(exe);
+    ancestors.iter().any(|a| {
+        let folder = low(a);
+        let folder = &folder[..folder.rfind('\\').map_or(0, |i| i + 1)];
+        !folder.is_empty() && exe.starts_with(folder) && is_never_touch(a, "")
+    })
+}
+
 /// The parts of `hide` inside `display`, for the plan.
 pub fn hidden_rects(hide: &[[f64; 4]], display: [f64; 4]) -> Vec<[f64; 4]> {
     hide.iter().filter_map(|r| intersect(*r, display)).collect()
@@ -1133,8 +1147,16 @@ mod tests {
         set_never_touch(&["FixtureBank".into(), " ".into()]);
         assert!(is_never_touch(bank, "") && is_never_touch("fixturebank", ""));
         assert!(!is_never_touch(r"C:\x\FixtureBankTwo.exe", "") && !is_never_touch("", ""));
+        let started_by = |exe: &str, by: &str| is_helper(exe, &[r"C:\Windows\cmd.exe".into(), by.into()]);
+        assert!(started_by(r"c:\program files\fixture\bin\Sync.exe", bank));
+        assert!(!started_by(r"C:\Program Files\Browser\browser.exe", bank));
+        assert!(!started_by(
+            r"C:\Program Files\Fixture\Sync.exe",
+            r"C:\Windows\explorer.exe"
+        ));
+        assert!(!started_by(r"C:\Program Files\Fixture2\Sync.exe", bank) && !started_by("Sync.exe", "FixtureBank.exe"));
         set_never_touch(&[]);
-        assert!(!is_never_touch(bank, ""));
+        assert!(!is_never_touch(bank, "") && !started_by(r"C:\Program Files\Fixture\Sync.exe", bank));
         assert!(
             is_never_touch("Bitwarden.exe", ""),
             "a password manager cannot be taken off"

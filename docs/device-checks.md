@@ -24,7 +24,9 @@ About 5 minutes. In Settings, Privacy, add Notes to the list and open a note.
 3. Ask what it sees. It doesn't describe the note, and Notes is black in the picture (with **Let the model see Open PA** off or on).
 4. Put Notes in front and ask for a click in its menu bar. It refuses.
 5. Do steps 1 and 3 with Keychain Access, which was never added. The same happens.
-6. Take Notes off the list. Step 1 works again.
+6. With Notes on the list and in front, open its **File > Export as PDF...** dialog yourself. Ask what the dialog says and ask for a click on **Cancel**. The dialog is black in the picture and the click is refused. The same dialog of an app that is not on the list works. Do it once with your Mac set to another language.
+7. A panel that floats over other apps, such as a password manager's quick search: open it yourself over TextEdit and ask to type a word in TextEdit. Note where the word goes. It must not be the panel (OPA-sec-92, not covered yet).
+8. Take Notes off the list. Step 1 works again.
 
 ### Saving a receipt
 
