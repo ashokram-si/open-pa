@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import nullcontext
 
 import pytest
 from brain_host import as_brain_host
@@ -105,9 +106,13 @@ def test_app_confirmation_summary_escapes_the_line_and_target(monkeypatch):
         cmd_id = "c_1"
         confirmations = True
         platform = "linux"
+        planning = None
 
         def __init__(self):
             self.asked = {}
+
+        def user_wait(self, _brain):
+            return nullcontext()
 
         async def label(self, _label):
             pass
