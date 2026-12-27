@@ -75,7 +75,14 @@ pub struct StartedBrain {
 impl StartedBrain {
     /// Start `cmd` and wait up to `wait` for it to listen at `addr`. The
     /// error says why it did not, with what the brain printed.
-    pub fn start(mut cmd: Command, addr: SocketAddr, wait: Duration) -> Result<Self, String> {
+    pub fn start(cmd: Command, addr: SocketAddr, wait: Duration) -> Result<Self, String> {
+        Self::start_polling(cmd, addr, wait, POLL_EVERY)
+    }
+
+    /// [`start`](Self::start), looking at least every `poll`. Every line the
+    /// brain prints, and its end, wakes the wait at once: it says itself when
+    /// it listens ("brain listening on ...").
+    fn start_polling(mut cmd: Command, addr: SocketAddr, wait: Duration, poll: Duration) -> Result<Self, String> {
         let mut child = cmd
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -88,13 +95,15 @@ impl StartedBrain {
                 )
             })?;
         let output = Arc::new(Mutex::new(Vec::new()));
+        let (news, heard) = std::sync::mpsc::channel();
         let mut readers = Vec::new();
         if let Some(out) = child.stdout.take() {
-            readers.push(read_lines(out, output.clone()));
+            readers.push(read_lines(out, output.clone(), news.clone()));
         }
         if let Some(err) = child.stderr.take() {
-            readers.push(read_lines(err, output.clone()));
+            readers.push(read_lines(err, output.clone(), news.clone()));
         }
+        drop(news);
         let mut brain = StartedBrain { child, output, readers };
         let start = Instant::now();
         loop {
@@ -117,7 +126,12 @@ impl StartedBrain {
                     brain.printed()
                 ));
             }
-            std::thread::sleep(Duration::from_millis(200));
+            let left = wait.saturating_sub(start.elapsed());
+            if let Err(std::sync::mpsc::RecvTimeoutError::Disconnected) = heard.recv_timeout(poll.min(left)) {
+                // Both outputs are closed: it is about to exit, or keeps
+                // quiet from now on. Look at it the plain way.
+                std::thread::sleep(Duration::from_millis(20).min(left));
+            }
         }
     }
 
@@ -215,7 +229,15 @@ impl Drop for StartedBrain {
     }
 }
 
-fn read_lines(stream: impl Read + Send + 'static, output: Arc<Mutex<Vec<String>>>) -> JoinHandle<()> {
+/// How often to look whether a brain that says nothing listens.
+const POLL_EVERY: Duration = Duration::from_millis(200);
+
+/// Keeps what `stream` prints; `news` hears of every line, and ends with it.
+fn read_lines(
+    stream: impl Read + Send + 'static,
+    output: Arc<Mutex<Vec<String>>>,
+    news: std::sync::mpsc::Sender<()>,
+) -> JoinHandle<()> {
     std::thread::spawn(move || {
         let mut reader = BufReader::new(stream);
         let mut buf = Vec::new();
@@ -227,6 +249,8 @@ fn read_lines(stream: impl Read + Send + 'static, output: Arc<Mutex<Vec<String>>
             if lines.len() > KEEP_LINES {
                 lines.remove(0);
             }
+            drop(lines);
+            let _ = news.send(());
         }
     })
 }
@@ -409,6 +433,30 @@ mod tests {
         let mut cmd = Command::new("sh");
         cmd.args(["-c", script]);
         cmd
+    }
+
+    /// A look every 60 s only: the line it prints, or its end, ends the wait.
+    #[cfg(unix)]
+    #[test]
+    fn what_the_brain_says_ends_the_wait() {
+        let slow = Duration::from_secs(60);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        drop(listener);
+        // Listens, then says so, as the brain does.
+        let python = Command::new("python3");
+        let mut cmd = python;
+        cmd.args([
+            "-c",
+            "import socket,sys,time\ntime.sleep(0.3)\ns=socket.create_server(('127.0.0.1',int(sys.argv[1])))\n\
+             print('brain listening',flush=True)\ntime.sleep(30)",
+            &addr.port().to_string(),
+        ]);
+        assert!(StartedBrain::start_polling(cmd, addr, slow, slow).is_ok());
+        let err = StartedBrain::start_polling(sh("sleep 0.2; exit 3"), free_addr(), slow, slow)
+            .err()
+            .unwrap();
+        assert!(err.contains("exit code 3"), "{err}");
     }
 
     #[cfg(unix)]

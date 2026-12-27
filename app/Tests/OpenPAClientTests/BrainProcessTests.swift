@@ -108,6 +108,30 @@ import Testing
         #expect(!b.running)
     }
 
+    /// The brain says when it listens, and that wakes the app at once. With a
+    /// look every 60 s only, a start that needed one would run out of time.
+    @Test(.enabled(if: BrainProcessTests.hasVenv)) func theBrainsOwnWordEndsTheWait() {
+        let b = repoBrain("ready"), port = freePort()
+        b.pollEvery = 60
+        #expect(ensure(b, port: port, keys: { [:] }) == .started)
+        #expect(BrainProcess.listening(host: "127.0.0.1", port: port))
+        b.stop()
+    }
+
+    /// So does its end: a brain that exits is explained without a look.
+    @Test func aBrainThatExitsEndsTheWait() {
+        let b = BrainProcess()
+        b.install = BrainLaunch.Install(python: "/usr/bin/false", root: NSTemporaryDirectory())
+        b.logURL = scratchLog("exits")
+        b.pollEvery = 60
+        b.startTimeout = 100  // `ensure` below gives up after 30 s
+        guard case .failed(let why) = ensure(b, port: freePort(), keys: { [:] }) else {
+            Issue.record("a brain that exits must not count as started")
+            return
+        }
+        #expect(why != "timeout")
+    }
+
     @Test func userRunBrainGetsNoKeys() {
         let b = BrainProcess()
         b.isOpenPABrain = { _, _ in true }  // an Open PA brain someone else started
