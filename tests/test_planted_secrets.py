@@ -60,11 +60,11 @@ def place(monkeypatch, tmp_path, caplog, capfd):
     monkeypatch.chdir(kept)
     with recorded(monkeypatch) as net:
 
-        def run(body, before=None, **cfg):
+        def run(body, before=None, caps=("undo",), **cfg):
             async def main():
                 hub = Hub(net.config(kept, **cfg), owner_token=APP_OWNER_TOKEN)
                 try:
-                    async with app(monkeypatch, kept, hub=hub) as a:
+                    async with app(monkeypatch, kept, hub=hub, capabilities=list(caps)) as a:
                         a.net = net
                         await body(a)
                         tasks = {r[0] for r in a.journal._db.execute("SELECT task FROM events")}
@@ -147,6 +147,54 @@ def test_in_the_users_own_words(place, request_, end):
         await shown
 
     nowhere(place(body), value)
+
+
+# What the recognizers wrote for made-up secrets said by synthetic voices
+# (benchmarks/speech): several words, split digits, commas, a digit too few.
+SPOKEN = [
+    ("My password is Blue Horse Staple. Sign in.", ["Blue", "Horse", "Staple"]),
+    ("my password is blue horse staple sign in", ["blue", "horse", "staple"]),
+    ("My password is Hunter two", ["Hunter", "two"]),
+    ("Type my password, Hunter 2.", ["Hunter"]),
+    ("My pin is 40 417 and open mail", ["40 417 and", "417 and"]),
+    ("Pay with card 411-1111 1111 1111", ["411-1111", "1111 1111"]),
+    ("Pay with card, 411, 1111, 1111, 1111.", ["411, 1111", "1111, 1111"]),
+    ("My card number is 411, 11, 11, 11, one, one, one, one, one, one, one.", ["411, 11", "one, one"]),
+]
+
+
+@pytest.mark.parametrize("said, parts", SPOKEN)
+@pytest.mark.parametrize("how", ["runs", "asked", "cut", "other"])
+def test_in_what_was_heard(place, said, parts, how):
+    """Run, asked about, cut short, or heard so by the second recognizer only;
+    then the undo shortcut shows that task."""
+
+    async def body(a):
+        a.net.turns = ['type "hi"\n', 'done "ok"\n']
+        await a.state()
+        more = {
+            "runs": {"confidence": 0.9, "alternatives": [said]},
+            "asked": {"confidence": 0.1, "alternatives": []},
+            "cut": {"confidence": 0.9, "clipped": True, "alternatives": [said]},
+            "other": {"confidence": 0.9, "alternatives": [said]},
+        }[how]
+        end = a.until("receipt.show" if how == "runs" else "speech.heard")
+        text = "" if how == "other" else said
+        await a.send("input.text.append", text=text, spoken=True, pointer={"x": 30, "y": 30}, **more)
+        await a.look()
+        got = await end
+        if how == "runs":
+            shown = a.until("receipt.show")
+            await a.send("undo.preview")
+            assert (await shown)["receipt"]["request"] == got["receipt"]["request"]
+        else:
+            assert got["status"] != "run" and got["text"] == said  # on the screen, to edit
+            a.net.turns = ['type "hi"\n', 'done "ok"\n']
+            await a.ask("write hi")  # so that something is kept
+
+    ran = place(body, caps=("undo", "speech.heard"))
+    for part in parts:
+        nowhere(ran, part)
 
 
 def test_on_the_screen(place):
@@ -258,10 +306,19 @@ def test_paused_tasks_and_the_command_lines_history(tmp_path):
 
 
 def test_ordinary_words_are_not_hidden():
-    from openpa.typed_text import scrub
+    from openpa.typed_text import hide_secrets, scrub
 
-    for text in ("open the password settings", "pin the tab", "call 555 0100", "order 1234567890123"):
+    for text in (
+        "open the password settings",
+        "pin the tab",
+        "call 555 0100",
+        "order 1234567890123",
+        "reset my password on that site",
+        "pay with the card ending in 4417",
+        "open card number 12",
+    ):
         assert scrub(text) == text
+    assert hide_secrets("type my password into the box") == "type my password into the box"
     once = scrub("my PIN is 4417 and password: x")
     assert once == "my PIN is [hidden] and password: [hidden]" == scrub(once)
 

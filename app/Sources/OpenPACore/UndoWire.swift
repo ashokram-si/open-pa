@@ -175,12 +175,18 @@ extension UndoRestored {
 
 extension UndoRequest {
     public init(from decoder: Decoder) throws {
-        let f = try StrictFields(decoder, only: ["scope", "task"])
+        let f = try StrictFields(decoder, only: ["scope", "task", "ask_old"])
         scope = try f.word("scope", ["last", "task"])
         task = try f.maybe("task")
+        ask_old = try f.maybe("ask_old")
     }
 
-    public func encode(to encoder: Encoder) throws { try writeAll(encoder, ["scope": text(scope), "task": text(task)]) }
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: StrictFields.Key.self)
+        try c.encode(scope, forKey: .init("scope"))
+        try c.encode(text(task), forKey: .init("task"))
+        try c.encodeIfPresent(ask_old, forKey: .init("ask_old"))
+    }
 }
 
 extension UndoReportRow {

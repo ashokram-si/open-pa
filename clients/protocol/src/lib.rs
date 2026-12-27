@@ -57,6 +57,7 @@ pub mod ev {
     pub const UNDO_REQUEST: &str = "undo.request";
     pub const UNDO_KEEP: &str = "undo.keep";
     pub const RECEIPT_GET: &str = "receipt.get";
+    pub const UNDO_PREVIEW: &str = "undo.preview";
     pub const DEMO_START: &str = "demo.start";
     // brain -> client
     pub const SESSION_CREATED: &str = "session.created";
@@ -100,7 +101,7 @@ pub mod ev {
     pub const SPEECH_HEARD: &str = "speech.heard";
 }
 
-pub const CLIENT_TO_BRAIN: [&str; 32] = [
+pub const CLIENT_TO_BRAIN: [&str; 33] = [
     ev::SESSION_CREATE,
     ev::INPUT_TEXT_APPEND,
     ev::INPUT_AUDIO_END,
@@ -132,6 +133,7 @@ pub const CLIENT_TO_BRAIN: [&str; 32] = [
     ev::UNDO_REQUEST,
     ev::UNDO_KEEP,
     ev::RECEIPT_GET,
+    ev::UNDO_PREVIEW,
     ev::DEMO_START,
 ];
 pub const BRAIN_TO_CLIENT: [&str; 30] = [
@@ -382,6 +384,9 @@ pub struct ClientState {
     /// a value, never another app's. Absent: nothing focused, or unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ax_focus: Option<brain::AxFocus>,
+    /// Why no picture is sent now. The last one is not the current screen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frames_held: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]

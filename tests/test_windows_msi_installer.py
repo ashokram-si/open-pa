@@ -196,124 +196,63 @@ def test_openpa_brain_cmd_works_by_name_from_path():
         assert needle in CHECK, needle
 
 
-def test_the_launcher_starts_the_brain_once_and_runs_tasks_in_dry_run():
+def test_the_launcher_leaves_the_brain_its_token_and_the_tasks_to_the_client():
+    """freefall 2275: other programs of the same user can read a process's
+    environment, and the launcher kept the brain's owner token there."""
     assert START.isascii()
-    lines = [ln.strip() for ln in START.splitlines() if not ln.strip().lower().startswith(("rem", "echo"))]
-    body = "\n".join(lines)
-    # Start the brain only when no brain answers the connection check. The
-    # check runs on fake backends: no input hooks, no screen frame, and no
-    # sharing notice. Leave missing key warnings visible on stdout. Only exit
-    # 0 is ready and only 1 starts a brain; any other code, negative ones
-    # included, stops (see the cmd.exe run below).
-    assert '"%CLIENT%" --fake 2>nul\nset "CODE=%errorlevel%"\nif "%CODE%"=="0" goto ready' in body
-    assert 'if not "%CODE%"=="1" goto client_failed' in body
-    assert "if not errorlevel 1 goto ready" not in body, "a negative code is not ready"
-    assert '"%CLIENT%" --fake 2>nul && goto ready' in body
-    probes = re.findall(r'"%CLIENT%"[^\n]*>nul', body)
-    assert len(probes) == 2 and all("--fake" in p for p in probes), probes
+    body = "\n".join(ln.strip() for ln in START.splitlines() if not ln.strip().lower().startswith(("rem", "echo")))
+    # Set only to nothing: one left in the environment is cleared.
+    assert re.findall(r'set "OPENPA_OWNER_\w+=(.*)"', body) == ["", ""] and "token" not in body.replace("_TOKEN=", "")
+    assert re.findall(r'^"%CLIENT%".*', body, re.M) == ['"%CLIENT%" --ask'], "one run asks for every task"
+    assert "start " not in body and "python" not in body, "the client starts the brain"
     # Says plainly, before anything, that the Windows preview does not act yet.
     notice = START.index("It does not click or type yet.")
     assert notice < START.index('"%CLIENT%"') and "plans each task and shows what it would do" in START
-    assert 'start "Open PA brain" /min "%HERE%openpa-brain.cmd" --only-named-hosted' in body
-    # A typed task stays text: delayed expansion, quotes dropped, one argument.
-    assert "setlocal EnableDelayedExpansion" in body and 'set "TASK=!TASK:"=!"' in body
-    assert '"!CLIENT!" --text "!TASK!"' in body
     assert "--mode" not in body, "the Start menu entry runs in the client's default mode, dry-run"
-
-
-_FAKE_CLIENT = r"""@echo off
-setlocal
-set /a n=0
-if exist "%~dp0count.txt" set /p n=<"%~dp0count.txt"
-set /a n+=1
->"%~dp0count.txt" echo %n%
-set "c="
-if exist "%~dp0code%n%.txt" set /p c=<"%~dp0code%n%.txt"
-if not defined c set /p c=<"%~dp0default.txt"
-exit /b %c%
-"""
+    source = (PKG.parent / "src/lib.rs").read_text(encoding="utf-8")
+    assert "ask::args(&given)" in source
+    # freefall 2555: options were dropped and another task was asked for.
+    assert body.index('if not "%~1"=="" goto no_options') < body.index('"%CLIENT%"')
+    assert "takes no options" in START.split(":no_options", 1)[1]
+    # freefall 1826: this code is Smart App Control stopping the client.
+    assert 'if not "%CODE%"=="1073751882" goto stop\necho Windows may have blocked it: Smart App Control' in START
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="runs the launcher in cmd.exe")
-def test_the_launcher_stops_when_the_client_fails_and_never_says_ready(tmp_path):
-    """A missing client, exit 2 or a negative code (Windows could not load or
-    stopped it) used to start the brain and print ready, or wait out every
-    probe; a missing brain file did too. The launcher runs in cmd.exe from a
-    folder with spaces, parentheses and &, with a .cmd stand-in for the client
-    (called with call) that exits with the codes given, and the brain start
-    and task prompt replaced, so nothing waits, opens or listens."""
+def test_the_launcher_says_why_when_the_client_fails(tmp_path):
+    """The launcher runs in cmd.exe from a folder with spaces, parentheses and
+    &, with a .cmd stand-in for the client that exits with the code given."""
     script = START.replace(r"bin\openpa-windows.exe", r"bin\openpa-windows.cmd")
-    script = script.replace('"%CLIENT%" --fake', 'call "%CLIENT%" --fake')
-    script = script.replace('start "Open PA brain" /min "%HERE%', 'call "%HERE%')
-    script = script.replace('set /p "TASK=What should Open PA do? "', "echo TASK-PROMPT& exit /b 0")
-    # The owner token comes from the bundled Python; the stand-in prints a fixed one.
-    token_call = 'call "%MISSING%" -I -B -c "import secrets; print(secrets.token_hex(32))"'
-    assert token_call in script
-    script = script.replace(token_call, "echo 0000000000000000000000000000000000000000000000000000000000000000")
-    assert script.count('call "%CLIENT%" --fake') == 2 and "TASK-PROMPT" in script and 'start "' not in script
+    script = script.replace('"%CLIENT%" --ask', 'call "%CLIENT%" --ask')
+    assert 'call "%CLIENT%" --ask' in script
 
-    def run(codes, default=0, *, client=True, brain=True, python=True, env=None):
+    def run(code, env=None):
         here = tmp_path / f"case {len(list(tmp_path.iterdir()))}" / "Open PA (x86) & co"
         (here / "bin").mkdir(parents=True)
         (here / "openpa.cmd").write_text(script, encoding="ascii")
-        if client:
-            (here / "bin/openpa-windows.cmd").write_text(_FAKE_CLIENT, encoding="ascii")
-        for i, code in enumerate(codes, 1):
-            (here / f"bin/code{i}.txt").write_text(f"{code}\n", encoding="ascii")
-        (here / "bin/default.txt").write_text(f"{default}\n", encoding="ascii")
-        if brain:
-            # The brain records the owner token it was started with.
-            brain_cmd = '@echo off\n>"%~dp0started.txt" echo %OPENPA_OWNER_TOKEN% %OPENPA_OWNER_BRAIN%\n'
-            (here / "openpa-brain.cmd").write_text(brain_cmd, encoding="ascii")
-        if python:
-            (here / "brain/python").mkdir(parents=True)
-            (here / "brain/python/python.exe").write_bytes(b"MZ")
-        # stdin from nul: timeout and pause return at once.
+        if code is not None:
+            client = f"@echo off\necho args %* token [%OPENPA_OWNER_TOKEN%]\nexit /b {code}\n"
+            (here / "bin/openpa-windows.cmd").write_text(client, encoding="ascii")
+        # stdin from nul: pause returns at once.
         done = subprocess.run(
             ["cmd.exe", "/d", "/c", "call", str(here / "openpa.cmd")],
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             timeout=120,
-            env=None if env is None else {**os.environ, **env},
+            env={**os.environ, **(env or {})},
         )
-        count = here / "bin/count.txt"
-        probes = int(count.read_text().strip()) if count.exists() else 0
-        started = here / "started.txt"
-        if started.exists():
-            assert started.read_text().split() == ["0" * 64, "ws://127.0.0.1:8765/v1/session"]
-        return done.returncode, done.stdout, probes, started.exists()
-
-    connected = "Connected to the Open PA brain"
-
-    def stopped(result, *named):
-        code, out, _, started = result
-        assert code == 1 and connected not in out and "TASK-PROMPT" not in out and not started, out
-        for text in named:
-            assert text in out, (text, out)
+        return done.returncode, done.stdout
 
     client = "Open PA (x86) & co\\bin\\openpa-windows.cmd"
-    stopped(run([], client=False), "client is missing", client)
-    stopped(run([2]), "code 2:", client)
-    stopped(run([-1073741515]), "code -1073741515:", client)
-    # Another Open PA's brain answers and serves only its own Open PA (exit 3):
-    # say so at once instead of starting a brain that cannot get the port.
-    stopped(run([3]), "Open PA is already running", '"Open PA brain" window')
-    # An ERRORLEVEL variable in the environment must not stand in for the code.
-    stopped(run([2], env={"ERRORLEVEL": "0"}), "code 2:", client)
-    # A token left in the environment is cleared: only the fresh one reaches the brain.
-    code, _, _, started = run([1, 0], env={"OPENPA_OWNER_TOKEN": "stale" * 8})
-    assert code == 0 and started
-    stopped(run([1], brain=False), "Open PA (x86) & co\\openpa-brain.cmd")
-    stopped(run([1], python=False), "Open PA (x86) & co\\brain\\python\\python.exe")
-    # Unchanged: a brain that answers is reused without its files; one that
-    # starts is waited for, through a crash on a retry; 61 probes then stop.
-    code, out, probes, started = run([0], brain=False, python=False)
-    assert code == 0 and connected in out and "TASK-PROMPT" in out and probes == 1 and not started
-    code, out, probes, started = run([1, -1073741819])
-    assert code == 0 and connected in out and probes == 3 and started
-    code, out, probes, started = run([], default=1)
-    assert code == 1 and "within a minute" in out and connected not in out and probes == 61 and started
+    code, out = run(0, env={"OPENPA_OWNER_TOKEN": "stale" * 8})
+    assert code == 0 and "args --ask token []" in out and "cannot" not in out
+    code, out = run(None)
+    assert code == 1 and "client is missing" in out and client in out
+    for given, said in ((1, ""), (2, "code 2:"), (3, "already running"), (-1073741515, "code -1073741515:")):
+        code, out = run(given, env={"ERRORLEVEL": "0"})
+        assert code == 1 and said in out, (given, out)
+        assert ("cannot start" in out) == (given not in (1, 3)), out
 
 
 def test_the_check_installs_checks_and_removes_the_msi():

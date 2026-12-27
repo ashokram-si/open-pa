@@ -187,3 +187,43 @@ fn another_apps_focus_and_full_screen_sessions_report_nothing() {
     assert!(states(&sent(&mut brain)).is_empty());
     assert!(h.ax_reads.borrow().is_empty());
 }
+
+/// Without a word from the client the brain takes the last picture for the
+/// current one, and tells the model its step changed nothing (freefall 3401).
+#[test]
+fn a_minimized_shared_window_holds_the_last_picture() {
+    let (mut c, mut brain, h) = session(true);
+    *h.tree.borrow_mut() = notepad();
+    assert!(c.capture_once().unwrap());
+    sent(&mut brain);
+
+    h.minimized.set(true);
+    assert!(!c.capture_once().unwrap());
+    let s = states(&sent(&mut brain));
+    assert_eq!(s.len(), 1);
+    assert_eq!(
+        s[0]["frames_held"],
+        json!("the shared window is minimized, hidden or closed")
+    );
+    assert_eq!(s[0]["ax_focus"]["title"], json!("Text editor"));
+    assert!(!c.capture_once().unwrap());
+    assert!(states(&sent(&mut brain)).is_empty(), "said once");
+
+    // Back again: the hold ends before the new picture, never after it.
+    h.minimized.set(false);
+    assert!(c.capture_once().unwrap());
+    let (mut kinds, mut frames) = (Vec::new(), 0);
+    while let Ok(Some(m)) = brain.recv(Duration::from_millis(20)) {
+        match m {
+            Incoming::Text(t) => {
+                let v: Value = serde_json::from_str(&t).unwrap();
+                assert_eq!(v["data"].get("frames_held"), None);
+                kinds.push((v["type"].as_str().unwrap().to_string(), frames));
+            }
+            Incoming::Binary(_) => frames += 1,
+            Incoming::Closed => break,
+        }
+    }
+    assert_eq!(kinds[0], (ev::CLIENT_STATE.to_string(), 0), "{kinds:?}");
+    assert_eq!(frames, 1);
+}

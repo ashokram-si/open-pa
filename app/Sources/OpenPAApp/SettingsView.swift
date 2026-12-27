@@ -21,8 +21,8 @@ struct SettingsView: View {
     }
 
     @ObservedObject var state: AppState
-    @StateObject var mic = MicrophonePermission()
     @StateObject var appNotes = AppNotesModel()
+    @StateObject var speechModels = SpeechModels()  // here, so a download outlives a change of page
     @ViewState var reportNote: String?
     @ViewState var noteApp = ""
     @ViewState var noteText = ""
@@ -246,30 +246,7 @@ struct SettingsView: View {
             }
             memorySection
             appNotesSection
-            Section(header: FormHeader("Permissions")) {
-                let granted = state.currentPermissions()
-                permissionRow("Screen Recording", granted.screenRecordingWorks) {
-                    PermissionsModel.open("Privacy_ScreenCapture")
-                }
-                permissionRow(ControlPermission.name(), granted.accessibility) {
-                    PermissionsModel.open("Privacy_Accessibility")
-                }
-                if let note = ControlPermission.note() {
-                    Text(note).font(T.callout).foregroundStyle(P.ink2)
-                }
-                if let stale = InputReadiness.staleGrantNote(granted) {
-                    Text(stale).font(T.callout).foregroundStyle(P.ink2)
-                }
-                permissionRow("Microphone", mic.status == .authorized,
-                              button: mic.status == .notDetermined ? "Allow" : "Open") {
-                    Task { await mic.resolve { PermissionsModel.open("Privacy_Microphone") } }
-                }
-                .disabled(mic.requesting)
-                .onAppear { mic.refresh() }
-                .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-                    mic.refresh()
-                }
-            }
+            PermissionsSection(state: state)
         }
     }
 
@@ -280,34 +257,34 @@ struct SettingsView: View {
         return apps
     }
 
-    func permissionRow(_ name: String, _ ok: Bool, button: String = "Open", action: @escaping () -> Void) -> some View {
-        LabeledContent(name) {
-            HStack {
-                Image(systemName: ok ? "checkmark.circle.fill" : "circle").foregroundStyle(ok ? P.landed : P.ink3)
-                Button(button, action: action)
-            }
-        }
-    }
-
     var shortcuts: some View {
         Form {
             Section(header: FormHeader("Keys")) {
                 LabeledContent("Push to talk (hold)") {
-                    ShortcutRecorder(current: state.companion.talk, others: [state.companion.stop, state.companion.open],
+                    ShortcutRecorder(current: state.companion.talk, others: [state.companion.stop, state.companion.open, state.companion.undo],
                                      clearable: false) { s in
                         if let s { state.companion.talk = s }
                     }
                 }
                 LabeledContent("Open the command box") {
-                    ShortcutRecorder(current: state.companion.open, others: [state.companion.talk, state.companion.stop],
+                    ShortcutRecorder(current: state.companion.open, others: [state.companion.talk, state.companion.stop, state.companion.undo],
                                      clearable: true) { s in
                         state.companion.open = s
                     }
                 }
                 if let note = state.openShortcutNote { Text(note).font(T.callout).foregroundStyle(P.cutaway) }
+                LabeledContent("Undo the last task") {
+                    ShortcutRecorder(current: state.companion.undo,
+                                     others: [state.companion.talk, state.companion.stop, state.companion.open], clearable: true) { s in
+                        state.companion.undo = s
+                    }
+                }
+                if let note = state.undoShortcutNote { Text(note).font(T.callout).foregroundStyle(P.cutaway) }
+                Text("Works from any app. It shows what would be undone; Return undoes it, Esc keeps it. You can also say \u{201C}\(ReceiptModel.clearPhrase)\u{201D}.")
+                    .font(T.callout).foregroundStyle(P.ink2)
                 LabeledContent("Stop everything") { Keycap(text: "Esc Esc") }
                 LabeledContent("Also stop with") {
-                    ShortcutRecorder(current: state.companion.stop, others: [state.companion.talk, state.companion.open],
+                    ShortcutRecorder(current: state.companion.stop, others: [state.companion.talk, state.companion.open, state.companion.undo],
                                      clearable: true) { s in
                         state.companion.stop = s
                     }
@@ -362,7 +339,7 @@ struct SettingsView: View {
                 Text("The language you speak. It goes to speech to text and tells the model how to read your request. Applies to the brain Open PA starts.")
                     .font(T.callout).foregroundStyle(P.ink2)
             }
-            SpeechRecognitionSection(state: state)
+            SpeechRecognitionSection(state: state, models: speechModels)
             spokenReplies
         }
         .onAppear { microphoneList = state.microphones.inputDevices() }
@@ -437,6 +414,12 @@ struct SettingsView: View {
                     Text("Remember my recent tasks and preferences")
                     Text("Kept only on this Mac in ~/.openpa/memory.json (readable by you alone). A short summary goes to the AI in use with each request, so it plans with your context. Nothing else leaves the Mac.")
                         .font(T.callout).foregroundStyle(P.ink2)
+                    let omitted = state.companion.memoryEnabled ? MemoryStore.omittedFromContext(memoryContents) : 0
+                    if omitted > 0 {
+                        Text(omitted == 1 ? "1 saved entry does not fit in the summary. It stays saved here."
+                             : "\(omitted) saved entries do not fit in the summary. They stay saved here.")
+                            .font(T.callout).foregroundStyle(P.ink2)
+                    }
                 }
             }
             if memoryContents.isEmpty {
@@ -537,6 +520,51 @@ struct SettingsView: View {
                     if let reportNote { Text(reportNote).font(T.caption).foregroundStyle(P.ink2) }
                 }
                 Text(DiagnosticReport.contents).font(T.callout).foregroundStyle(P.ink2)
+            }
+        }
+    }
+}
+
+/// Settings > Privacy: what macOS allows now, read again on each return to the app.
+struct PermissionsSection: View {
+    @ObservedObject var state: AppState
+    @StateObject var mic = MicrophonePermission()
+    @ViewState private var returns = 0
+
+    var body: some View {
+        Section(header: FormHeader("Permissions")) {
+            let _ = returns  // read them again after each return to the app
+            let granted = state.currentPermissions()
+            permissionRow("Screen Recording", granted.screenRecordingWorks) {
+                PermissionsModel.open("Privacy_ScreenCapture")
+            }
+            permissionRow(ControlPermission.name(), granted.accessibility) {
+                PermissionsModel.open("Privacy_Accessibility")
+            }
+            if let note = ControlPermission.note() {
+                Text(note).font(T.callout).foregroundStyle(P.ink2)
+            }
+            if let stale = InputReadiness.staleGrantNote(granted) {
+                Text(stale).font(T.callout).foregroundStyle(P.ink2)
+            }
+            permissionRow("Microphone", mic.status == .authorized,
+                          button: mic.status == .notDetermined ? "Allow" : "Open") {
+                Task { await mic.resolve { PermissionsModel.open("Privacy_Microphone") } }
+            }
+            .disabled(mic.requesting)
+            .onAppear { mic.refresh() }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                mic.refresh()
+                returns += 1
+            }
+        }
+    }
+
+    func permissionRow(_ name: String, _ ok: Bool, button: String = "Open", action: @escaping () -> Void) -> some View {
+        LabeledContent(name) {
+            HStack {
+                Image(systemName: ok ? "checkmark.circle.fill" : "circle").foregroundStyle(ok ? P.landed : P.ink3)
+                Button(button, action: action)
             }
         }
     }

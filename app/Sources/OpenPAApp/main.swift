@@ -26,6 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     var hotkey: Hotkey?
     var stopHotkey: Hotkey?
     var openHotkey: Hotkey?
+    var undoHotkey: Hotkey?
     /// The command box as a floating window, when the menu-bar icon cannot hold the popover.
     var commandPanel: NSPanel?
     /// Notes each app other than Open PA that becomes active (AppState.appActivated).
@@ -117,6 +118,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         state.receipts.show = { [weak self] in
             if self?.state.firstLook != true { self?.receiptPanel.show() }  // the first page shows its own receipt
         }
+        state.receipts.focus = { [weak self] in self?.receiptPanel.show(key: true) }
         state.receipts.hide = { [weak self] in self?.receiptPanel.hide() }
         state.runOnboarding = { [weak self] in self?.rerunOnboarding() }
         // Drive: an ask closes the box and gives the keyboard back (AppState.returnFocus)
@@ -322,6 +324,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         hotkey = nil
         stopHotkey = nil
         openHotkey = nil
+        undoHotkey = nil
         var taken: [String] = []
         let talk = state.companion.talk
         refreshIndicator()  // the tooltip names the chosen talk shortcut
@@ -350,6 +353,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             }
         }
         state.openShortcutNote = openProblem
+        // The undo shortcut only shows what would be undone.
+        var undoProblem: String?
+        if let undo = c.undo {
+            let fix = "Pick another in Settings > Shortcuts > Undo the last task."
+            if [c.talk, c.stop, c.open].contains(undo) {
+                undoProblem = "\(undo.display) is another Open PA shortcut. \(fix)"
+            } else if systemHolds(undo) {
+                undoProblem = "\(undo.display) switches the keyboard input source on this Mac. \(fix)"
+            } else {
+                let u = Hotkey(id: 4, keyCode: UInt32(undo.keyCode), modifiers: undo.carbonModifiers,
+                               down: { [weak self] in self?.state.undoShortcutPressed() }, up: {})
+                if u.registered { undoHotkey = u } else { undoProblem = "\(undo.display) is already used by another app. \(fix)" }
+            }
+        }
+        state.undoShortcutNote = undoProblem
         let held = systemHolds(talk)
         state.shortcutNote = !taken.isEmpty
             ? "\(taken.joined(separator: " and ")) is already used by another app. Pick another shortcut."

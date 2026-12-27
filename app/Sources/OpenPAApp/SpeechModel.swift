@@ -47,14 +47,17 @@ final class SpeechModels: ObservableObject {
     }
 
     /// Downloads one model (only when the user picked it); `done` gets it once ready.
-    func install(_ id: String, then done: @escaping () -> Void) {
-        guard process == nil, flow.begin(id) else { return }
+    /// False when no download started.
+    @discardableResult
+    func install(_ id: String, then done: @escaping () -> Void) -> Bool {
+        guard process == nil, flow.begin(id) else { return false }
         removalErrors[id] = nil
         run(["install", id]) { [weak self] line in
             self?.flow.install(line: line)
         } end: { [weak self] _ in
             if self?.flow.ended() == id { done() }
         }
+        return flow.working == id  // a missing tool ends the attempt at once
     }
 
     /// Removes one model; `done` gets whether it is gone, so the caller can
@@ -139,7 +142,7 @@ final class SpeechModels: ObservableObject {
 /// Settings > Voice: who turns speech into text.
 struct SpeechRecognitionSection: View {
     @ObservedObject var state: AppState
-    @StateObject private var models = SpeechModels()
+    @ObservedObject var models: SpeechModels
 
     var body: some View {
         Section(header: FormHeader("Speech recognition")) {
@@ -192,7 +195,7 @@ struct SpeechRecognitionSection: View {
                 case .checking, .unavailable:
                     if models.statusError == nil { ProgressView().controlSize(.small) }
                 case .missing, .failed:
-                    Button("Download") { models.install(m.id) { state.speechModel = m.id } }
+                    Button("Download") { state.downloadSpeechModel(m.id, using: models) }
                         .disabled(models.working != nil || models.needsRuntime)
                 case .downloading(let p):
                     ProgressView(value: p).frame(width: 110)

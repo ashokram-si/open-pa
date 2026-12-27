@@ -368,7 +368,7 @@ def _is_loopback(url: str) -> bool:
         return False
 
 
-OLLAMA_MODEL_NOT_LISTED = " (configured model not listed)"
+MODEL_NOT_LISTED = " (configured model not listed)"
 
 
 def _ollama_model_name(model: str) -> str:
@@ -384,7 +384,7 @@ def _ollama_model_name(model: str) -> str:
     return "/".join(parts)
 
 
-def _local_server_status(r, url: str, *, ollama_model: str = "") -> str:
+def _local_server_status(r, url: str, *, ollama_model: str = "", model: str = "") -> str:
     if r.status_code != 200:
         return f"HTTP {r.status_code} ({url})"
     try:
@@ -402,41 +402,46 @@ def _local_server_status(r, url: str, *, ollama_model: str = "") -> str:
     status = f"reachable at {url} ({count} models)"
     if ollama_model and data and all(isinstance(item, dict) and isinstance(item.get("id"), str) for item in data):
         if _ollama_model_name(ollama_model) not in {_ollama_model_name(item["id"]) for item in data}:
-            status += OLLAMA_MODEL_NOT_LISTED
+            status += MODEL_NOT_LISTED
+    if model and data and all(isinstance(item, dict) and isinstance(item.get("id"), str) for item in data):
+        if model not in {item["id"] for item in data}:
+            status += MODEL_NOT_LISTED
     return status
 
 
 async def _local_servers(cfg: Config, transport=None) -> list[tuple[str, str]]:
     import httpx
 
-    out = []
     selected_vendor, selected_model = split_spec(cfg.provider)
     # Ollama may serve cloud models that do not appear in the local list.
     tag = selected_model.rsplit("/", 1)[-1].partition(":")[2].lower()
     local_ollama_model = selected_model if tag != "cloud" and not tag.endswith("-cloud") else ""
     # Loopback servers skip HTTP(S)_PROXY: a proxy cannot reach this Mac's localhost.
-    local = httpx.AsyncClient(timeout=0.5, trust_env=False, transport=transport)
+    # A server with many models takes seconds to list them, and Windows tries
+    # localhost as IPv6 first (freefall 1838). All are asked at once.
+    wait = httpx.Timeout(5.0, connect=2.5)
+    local = httpx.AsyncClient(timeout=wait, trust_env=False, transport=transport)
     try:
-        remote = httpx.AsyncClient(timeout=0.5, transport=transport)
+        remote = httpx.AsyncClient(timeout=wait, transport=transport)
     except (ValueError, ImportError):  # a proxy httpx cannot use (freefall 3132)
         remote = None
     async with (
         local as local_c,
         remote or nullcontext() as remote_c,
     ):
-        for vendor in ("ollama", "lmstudio", "vllm"):
+
+        async def ask(vendor: str) -> str:
             try:
                 url = cfg.base_url(vendor)
             except ValueError as exc:
-                out.append((vendor, f"misconfigured: {exc}"))
-                continue
+                return f"misconfigured: {exc}"
             loopback = _is_loopback(url)
             c = local_c if loopback else remote_c
             if c is None:
                 from .providers._http import PROXY_UNUSABLE
 
-                out.append((vendor, f"not checked ({url}): {PROXY_UNUSABLE}"))
-                continue
+                return f"not checked ({url}): {PROXY_UNUSABLE}"
+            listed = selected_model if loopback and vendor == selected_vendor != "ollama" else ""
             model = local_ollama_model if loopback and vendor == selected_vendor == "ollama" else ""
             # A gateway that asks for a key (public #1283): the vendor's own key,
             # to that vendor's configured address only.
@@ -444,16 +449,24 @@ async def _local_servers(cfg: Config, transport=None) -> list[tuple[str, str]]:
             headers = {"authorization": f"Bearer {key}"} if key else None
             try:
                 r = await c.get(f"{url}/models", headers=headers)
-                out.append((vendor, _local_server_status(r, url, ollama_model=model)))
+                if vendor == CUSTOM_SERVER and r.status_code in (404, 405):
+                    return f"reachable at {url} (it lists no models)"
+                return _local_server_status(r, url, ollama_model=model, model=listed)
             except Exception:
-                out.append((vendor, f"not running ({url})"))
-    return out
+                return f"not running ({url})"
+
+        vendors = ["ollama", "lmstudio", "vllm"]
+        if selected_vendor == CUSTOM_SERVER and cfg.base_urls.get(CUSTOM_SERVER):
+            vendors.append(CUSTOM_SERVER)  # the user's own server may need no key (freefall 2453)
+        return list(zip(vendors, await asyncio.gather(*map(ask, vendors))))
 
 
+CUSTOM_SERVER = "openai-compatible"
 LOCAL_SERVERS = {
     "ollama": ("Ollama", "ollama serve"),
     "lmstudio": ("LM Studio", "start the server in LM Studio"),
     "vllm": ("vLLM", "vllm serve <model>"),
+    CUSTOM_SERVER: ("your own server", "your server's own command"),
 }
 
 
@@ -764,6 +777,9 @@ def doctor_notes(cfg: Config) -> list[str]:
             f"The safety checker {cfg.decider} has no key, so Open PA uses the offline 'local' checker. "
             f"That works; set {env} for a smarter one."
         )
+    for name in ("provider", "decider", "stt"):
+        if os.environ.get(f"OPENPA_{name.upper()}"):
+            notes.append(f"OPENPA_{name.upper()} is set here, so a {name} line in the config file is not used.")
     return notes
 
 
@@ -801,7 +817,7 @@ LOCAL_STT_START = (
 def voice_check(cfg: Config, probe=None) -> tuple[str, str | None]:
     """(status line, fix or None) for speech-to-text. Sends no audio."""
     from .audio import local_speech
-    from .audio.stt import LOCAL_VENDOR, language_name, probe_local, safe_url
+    from .audio.stt import LOCAL_VENDOR, NOT_IN_LIST, language_name, probe_local, safe_url
 
     vendor, _ = split_spec(cfg.stt)
     lang = f", language {language_name(cfg.stt_language)}" if cfg.stt_language else ", language auto"
@@ -820,6 +836,12 @@ def voice_check(cfg: Config, probe=None) -> tuple[str, str | None]:
         # Built-in on-device model: check the runtime and the weights, nothing is sent.
         issue = local_speech.problem(cfg.stt)
         status = "ready" if issue is None else "not ready"
+        model = local_speech.MODELS.get(cfg.stt)
+        if cfg.stt_language and model and model.languages and cfg.stt_language not in model.languages:
+            # The model has to be told a language it knows (freefall 3233).
+            used = language_name(local_speech.language(model.languages))
+            asked = language_name(cfg.stt_language)
+            lang = f", language {used} (this model does not know {asked}; pick another speech model for it)"
         if issue and "stt" not in cfg.named:
             # The default nobody asked for yet: typing works, and the apps bring
             # their own dictation, so this is a note and not a thing to fix.
@@ -848,9 +870,15 @@ def voice_check(cfg: Config, probe=None) -> tuple[str, str | None]:
             )
         return line, fix
     raw = cfg.base_url_unchecked(LOCAL_VENDOR)
-    status = redact(asyncio.run((probe or probe_local)(raw)))
+    model = split_spec(cfg.stt)[1]
+    status = redact(asyncio.run(probe(raw) if probe else probe_local(raw, model=model)))
     base = safe_url(raw)
     line = f"{cfg.stt}, audio stays on {THIS_COMPUTER}: {status}{lang}"
+    if status.endswith(NOT_IN_LIST):
+        return line, (
+            f"The local speech server does not list the speech model {model}. If push to talk fails, choose a listed "
+            "one with --stt whisper-local:<model>."
+        )
     if status.startswith("answers"):
         return line, None
     if status.startswith("REFUSED"):
@@ -973,14 +1001,16 @@ def cmd_doctor(args) -> int:
     selection = (None, None) if sys.platform == "win32" else app_selection()
     for line in [*selected_key_report(cfg, *selection), *ai_list_report(cfg)]:
         print_report(line, rest="  ")
-    brain_up = _port_open("127.0.0.1", 8765)
+    port = getattr(args, "port", None) or 8765
+    brain_up = _port_open("127.0.0.1", port)
     if sys.platform == "win32":
         how = "start with openpa serve"
     else:
         how = "OpenPA.app starts one by itself; by hand: openpa serve"
-    print_report("Brain on 127.0.0.1:8765: " + ("running" if brain_up else f"not running ({how})"), rest="  ")
-    failed_pings = []
-    if args.ping:
+    listening = "a program is listening (doctor did not check that it is Open PA)"
+    print_report(f"Brain on 127.0.0.1:{port}: " + (listening if brain_up else f"not running ({how})"), rest="  ")
+    failed_pings, unpinged = [], ""
+    if args.ping or args.ping_spec:
         print("\nPing (tiny text requests, provider charges may apply):")
         specs = args.ping_spec or _ping_specs(cfg)
         for spec in specs:
@@ -988,6 +1018,10 @@ def cmd_doctor(args) -> int:
             print(f"  {spec:<40} {message}")
             if not ok:
                 failed_pings.append(spec)
+        if not specs:
+            unpinged = f"Nothing was pinged: no provider here has a key. Name one: --ping-spec {cfg.provider}"
+        elif cfg.provider not in specs:
+            print_report(f"  {cfg.provider} was not pinged. To ask it: --ping-spec {cfg.provider}", rest="  ")
     point_line, point_fix = pointer_check(cfg)
     print_report(f"Pointer lane: {point_line}", rest="  ")
     voice_line, voice_fix = voice_check(cfg)
@@ -1008,7 +1042,15 @@ def cmd_doctor(args) -> int:
             print(f"\nNote (only for openpa run in this terminal, OpenPA.app does not need it): {fix}")
     if failed_pings:
         fixes.append(f"Check the ping results above for {', '.join(failed_pings)}. Verify the model name and access.")
-    if dict(local).get("ollama", "").endswith(OLLAMA_MODEL_NOT_LISTED):
+    if unpinged:
+        fixes.append(unpinged)
+    chosen = split_spec(cfg.provider)[0]
+    if chosen != "ollama" and dict(local).get(chosen, "").endswith(MODEL_NOT_LISTED):
+        fixes.append(
+            f"The server does not list the configured model {cfg.provider}. If a request fails, choose a listed "
+            f"model; to try this one: openpa doctor --ping-spec {cfg.provider}"
+        )
+    if dict(local).get("ollama", "").endswith(MODEL_NOT_LISTED):
         fixes.append(
             f"Ollama did not list the configured model {cfg.provider}. "
             "Run ollama list to check the name and tag. Select a listed model or pull the one you want."
@@ -1313,7 +1355,11 @@ async def _run_async(args, cfg: Config) -> int:
             monitor.stop()
         if voice_task:
             voice_task.cancel()
-        await aclose_all()
+        try:
+            await aclose_all()
+        finally:
+            tele.close()
+            tasks.close()
 
     if n > 1:
         out(queue.report(ended, n))
@@ -1330,8 +1376,6 @@ async def _run_async(args, cfg: Config) -> int:
         f"encode {cs['encode_ms']} ms" + (f", errors {cs['errors']} ({capturer.last_error})" if cs["errors"] else "")
     )
     print(f"log: {tele.path}")
-    tele.close()
-    tasks.close()
     ok = {"done", "asked", "max_turns"} | ({"unverified"} if not live else set())  # dry-run cannot verify
     if n > 1:
         # Every task of the list ran and ended well (a question for the user ends the list early).
@@ -1584,8 +1628,9 @@ def cmd_replay(args) -> int:
         emit(f"cannot replay {path}: not a regular file", file=sys.stderr)
         return 1
     if path.is_dir():
+        # The app opens a log before the first task: an empty one shows no run.
         latest = max(
-            (entry for entry in path.glob("*.jsonl") if entry.is_file()),
+            (entry for entry in path.glob("*.jsonl") if entry.is_file() and entry.stat().st_size),
             key=lambda entry: (entry.stat().st_mtime_ns, entry.name),
             default=None,
         )
@@ -1593,8 +1638,7 @@ def cmd_replay(args) -> int:
             emit(f"no runs in {path}")
             return 1
         path = latest
-    events = []
-    timings = []
+    parts: list[tuple[list[str], list[str]]] = [([], [])]  # (events, timing rows), one pair for each task
     seen = False
     incomplete = False
     try:
@@ -1602,7 +1646,10 @@ def cmd_replay(args) -> int:
             # Only retain printable rows. A corrupt later record must still suppress output.
             seen = True
             kind = event["type"]
-            if kind == "session":
+            events, timings = parts[-1]
+            if kind == "task_start":  # numbers start again at 1.1 in each task (freefall 3237)
+                parts.append(([f"\ntask {event.get('task_id')} ({event.get('mode')})"], []))
+            elif kind == "session":
                 events.append(
                     f"session: provider={event.get('provider')} decider={event.get('decider')} live={event.get('live')}"
                 )
@@ -1629,12 +1676,16 @@ def cmd_replay(args) -> int:
         emit(f"cannot replay {path}: {exc.strerror}", file=sys.stderr)
         return 1
     emit(f"replay {path}")
-    for line in events:
-        emit(line)
-    if timings:
-        emit("\n" + timing_header())
-        for row in timings:
-            emit(row)
+    if not seen:
+        emit("nothing was recorded in this log")
+        return 1
+    for events, timings in parts:
+        for line in events:
+            emit(line)
+        if timings:
+            emit("\n" + timing_header())
+            for row in timings:
+                emit(row)
     return 1 if incomplete else 0
 
 
@@ -1853,7 +1904,8 @@ def build_parser() -> argparse.ArgumentParser:
     d = sub.add_parser("doctor", help="check permissions, keys and providers")
     common(d)
     d.add_argument("--ping", action="store_true", help="send a tiny request to each provider with a key")
-    d.add_argument("--ping-spec", action="append", help="provider spec to ping (repeatable)")
+    d.add_argument("--ping-spec", action="append", help="provider spec to ping, alone or with --ping (repeatable)")
+    d.add_argument("--port", type=int, default=8765, help="the port to look for the brain on (default 8765)")
     d.add_argument("--stt", help="check this speech-to-text spec instead of the configured one (e.g. whisper-local)")
     d.add_argument("--stt-language", metavar="CODE", help=STT_LANGUAGE_HELP)
     d.set_defaults(func=cmd_doctor)

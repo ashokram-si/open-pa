@@ -174,6 +174,7 @@ fn client_payloads_fit_the_spec() {
                 after_cmd: Some("c_1".into()),
                 bundle: None,
             }),
+            frames_held: Some("minimized".into()),
         },
     );
     let me = TargetBinding { pid: 1, start_time: 2 };

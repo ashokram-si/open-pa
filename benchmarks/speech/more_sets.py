@@ -1,0 +1,472 @@
+"""The undo, cut-request and other-language recordings: macOS `say -o`, files only, never played.
+
+  python benchmarks/speech/more_sets.py undo|cut|languages|phrases dev|test OUT     needs numpy
+
+`dev` is what the word lists were written from. `test` was written down before
+them, and is only for the last measurement: change nothing because of it.
+"""
+
+import concurrent.futures as cf
+import json
+import pathlib
+import subprocess
+import sys
+import wave
+import zlib
+
+import numpy as np
+
+DEV = [
+    "Samantha",
+    "Daniel (English (UK))",
+    "Karen",
+    "Moira",
+    "Rishi (English (India))",
+    "Aman",
+    "Tessa",
+    "Flo (English (US))",
+    "Reed (English (UK))",
+    "Grandpa (English (US))",
+    "Tara",
+    "Kathy",
+    "Junior",
+    "Fred",
+    "Shelley (English (US))",
+    "Sandy (English (UK))",
+    "Eddy (English (UK))",
+    "Rocko (English (US))",
+]
+TEST = [
+    "Grandma (English (US))",
+    "Grandma (English (UK))",
+    "Ralph",
+    "Flo (English (UK))",
+    "Reed (English (US))",
+    "Eddy (English (US))",
+    "Rocko (English (UK))",
+    "Sandy (English (US))",
+    "Shelley (English (UK))",
+    "Grandpa (English (UK))",
+]
+UNDO = ["Undo that", "Undo", "Undo it", "Undo the last one", "Undo everything", "Undo this"]
+STOP = ["Stop", "Stop it", "Cancel", "Cancel that"]
+# Things people say that sound like an undo: none of them may ever undo.
+NOT_UNDO = [
+    "I'll do that",
+    "I'll do it",
+    "I do",
+    "I knew it",
+    "Don't do that",
+    "And do that",
+    "Do that",
+    "Do it",
+    "Do the last one",
+    "I'll do everything",
+    "Do everything",
+    "Open it",
+    "Hide that",
+    "Move that",
+    "Send that",
+    "Continue",
+    "Go on",
+    "Andrew",
+    "And then",
+    "On Monday",
+    "I know that",
+    "Add that",
+    "Read it",
+    "New note",
+    "And you",
+]
+REQUESTS = {
+    "dev": [
+        "Open Safari",
+        "Open PA, open my calendar",
+        "Turn the volume down",
+        "Scroll down",
+        "Close this window",
+        "Take a screenshot",
+        "Open the downloads folder",
+        "Create a folder called Invoices",
+        "Move the file report to the desktop",
+        "Search for flights to Chennai",
+        "Set a timer for 25 minutes",
+        "Remind me at 4:30 to call Priya",
+        "Write an email to Michael about the budget",
+        "Rename the file to budget 2026",
+        "What's on my screen",
+        "Turn on dark mode",
+        "Send a message to Ashok",
+        "Delete the third paragraph",
+        "Open the settings and turn off Bluetooth",
+        "Play the next song",
+        "Reply that I will be ten minutes late",
+        "Copy the second row into the new sheet",
+    ],
+    "test": [
+        "Launch the calculator",
+        "Make the text bigger",
+        "Scroll to the bottom of the page",
+        "Close all the tabs except this one",
+        "Put the photos from yesterday in a new folder",
+        "Find the cheapest train to Bangalore",
+        "Wake me up at seven tomorrow morning",
+        "Tell Maria that the meeting moved to Friday",
+        "Drag the logo into the presentation",
+        "Change the title to quarterly report",
+        "Mute the sound",
+        "Empty the shopping list",
+        "Which app is using the most memory",
+        "Share this document with the design team",
+        "Turn off the wifi",
+        "Remove the last two rows",
+        "Pause the music",
+        "Add milk and eggs to my groceries note",
+        "Forward this email to the accountant",
+        "Print two copies of the invoice",
+        "Explain this error message",
+        "Save the page as a PDF",
+        "Look up the weather in Dublin",
+        "Delete the old screenshots from my desktop",
+    ],
+}
+
+
+# Longer ways to say it, to find one that is heard better than "undo". `not` are
+# sentences that hold or sound like one of them: none may undo. The keys are let
+# go early in some of them too ("Take it back | to the store").
+PHRASES = {
+    "undo": [
+        "Undo that",
+        "Undo everything",
+        "Undo the last task",
+        "Undo my last task",
+        "Open PA, undo",
+        "Open PA, undo that",
+        "Take it back",
+        "Take that back",
+        "Put it back",
+        "Put that back",
+        "Put everything back",
+        "Reverse that",
+        "Reverse the last task",
+        "Revert that",
+        "Roll that back",
+        "Roll back the last task",
+    ],
+    "dev": [
+        "Take it back to the store",
+        "Take that back to the office",
+        "Put it back on the shelf",
+        "Put that back in the folder",
+        "Put everything back in the box",
+        "Take a step back",
+        "Take me back",
+        "Take that bag",
+        "Take the back road",
+        "Bring it back",
+        "Send it back",
+        "Send that back to Maria",
+        "Read it back",
+        "Play that back",
+        "Call me back",
+        "Go back",
+        "Pick it back up",
+        "Put it in the bag",
+        "Put that on the desk",
+        "Reverse the list",
+        "Reverse the last two rows",
+        "Review that",
+        "Rehearse that",
+        "Convert that",
+        "Forward that",
+        "Roll that bag",
+        "Scroll back",
+        "Roll back the date to Monday",
+        "Do the last task",
+        "Add the last task",
+        "Open the last task",
+        "Open PA, do that",
+        "Open PA, and then",
+        "Open Panda",
+    ],
+    "test": [
+        "Take it back to the library tomorrow",
+        "Take that back upstairs",
+        "Put it back in the archive",
+        "Put that back where it was in the list",
+        "Put everything back on the calendar",
+        "Take a look back",
+        "Take it black",
+        "Take that pack",
+        "Give it back",
+        "Get back to that",
+        "Mail it back",
+        "Say that back to me",
+        "Write her back",
+        "Move it back",
+        "Put it in the back",
+        "Put that in the backlog",
+        "Reverse the order",
+        "Reverse that list of names",
+        "Preserve that",
+        "Refresh that",
+        "Report that",
+        "Rewind that",
+        "Roll that back one page",
+        "Step back",
+        "Look at the last task",
+        "And the last task",
+        "Hide the last task",
+        "Open PA, on Tuesday",
+        "Open PA, go on",
+        "Open PA, I do",
+    ],
+}
+
+
+def E(language, names):
+    return [f"{n} ({language})" for n in names]
+
+
+# language: (dev voices, test voices)
+LANGUAGE_VOICES = {
+    "es": (
+        ["Mónica (Spanish (Spain))"] + E("Spanish (Mexico)", ["Eddy", "Flo", "Reed"]) + E("Spanish (Spain)", ["Rocko"]),
+        ["Paulina (Spanish (Mexico))"] + E("Spanish (Spain)", ["Grandma", "Grandpa", "Sandy", "Shelley"]),
+    ),
+    "fr": (
+        ["Thomas"] + E("French (France)", ["Eddy", "Flo"]) + E("French (Canada)", ["Reed", "Rocko"]),
+        ["Amélie", "Jacques"] + E("French (France)", ["Grandma", "Sandy", "Shelley"]),
+    ),
+    "de": (
+        ["Anna"] + E("German (Germany)", ["Eddy", "Flo", "Reed", "Rocko"]),
+        E("German (Germany)", ["Grandma", "Grandpa", "Sandy", "Shelley"]),
+    ),
+    "it": (
+        ["Alice"] + E("Italian (Italy)", ["Eddy", "Flo", "Reed", "Rocko"]),
+        E("Italian (Italy)", ["Grandma", "Grandpa", "Sandy", "Shelley"]),
+    ),
+    "pt": (
+        ["Luciana"] + E("Portuguese (Brazil)", ["Eddy", "Flo", "Reed", "Rocko"]),
+        ["Joana"] + E("Portuguese (Brazil)", ["Grandma", "Grandpa", "Sandy", "Shelley"]),
+    ),
+    "nl": (["Xander"], ["Ellen"]),
+}
+LANGUAGE_UNDO = {
+    "es": ["Deshacer", "Deshaz eso", "Deshazlo", "Deshaz lo último", "Deshaz todo"],
+    "fr": ["Annule ça", "Défais ça", "Annule la dernière action", "Annule tout"],
+    "de": ["Rückgängig", "Mach das rückgängig", "Mach alles rückgängig", "Mach das letzte rückgängig"],
+    "it": ["Annulla l'ultima azione", "Annulla tutto", "Annulla questo"],
+    "pt": ["Desfazer", "Desfaça isso", "Desfaz tudo", "Desfazer a última ação"],
+    "nl": ["Ongedaan maken", "Maak dat ongedaan", "Maak alles ongedaan"],
+}
+LANGUAGE_STOP = {
+    "es": ["Para", "Cancela", "Alto"],
+    "fr": ["Arrête", "Annule", "Stop"],
+    "de": ["Stopp", "Abbrechen", "Hör auf"],
+    "it": ["Fermati", "Annulla", "Basta"],
+    "pt": ["Pare", "Cancela", "Parar"],
+    "nl": ["Stop", "Annuleren", "Hou op"],
+}
+# language: (dev requests, test requests)
+LANGUAGE_REQUESTS = {
+    "es": (
+        [
+            "Abre la carpeta de descargas",
+            "Mueve el informe al escritorio",
+            "Envía un mensaje a Carlos",
+            "Pon un temporizador de diez minutos",
+            "Hazlo",
+            "Haz eso",
+            "Cierra esta ventana",
+            "Busca vuelos a Madrid",
+        ],
+        [
+            "Baja el volumen de la música",
+            "Borra el segundo párrafo",
+            "Escribe un correo a María sobre el presupuesto",
+            "Recuérdame llamar al médico mañana",
+            "Hazlo ahora",
+            "Crea una carpeta con el nombre Facturas",
+        ],
+    ),
+    "fr": (
+        [
+            "Ouvre le dossier des téléchargements",
+            "Déplace le rapport sur le bureau",
+            "Envoie un message à Carlos",
+            "Mets un minuteur de dix minutes",
+            "Fais ça",
+            "Ferme cette fenêtre",
+            "Cherche des vols pour Madrid",
+        ],
+        [
+            "Baisse le volume de la musique",
+            "Supprime le deuxième paragraphe",
+            "Écris un courriel à Marie au sujet du budget",
+            "Rappelle-moi d'appeler le médecin demain",
+            "Fais-le maintenant",
+            "Crée un dossier avec le nom Factures",
+        ],
+    ),
+    "de": (
+        [
+            "Öffne den Ordner mit den Downloads",
+            "Verschiebe den Bericht auf den Schreibtisch",
+            "Schick eine Nachricht an Karl",
+            "Stell einen Timer auf zehn Minuten",
+            "Mach das",
+            "Schließ dieses Fenster",
+            "Such nach Flügen nach Madrid",
+        ],
+        [
+            "Mach die Musik leiser",
+            "Lösche den zweiten Absatz",
+            "Schreib eine E-Mail an Maria über das Budget",
+            "Erinnere mich morgen an den Arzt",
+            "Mach das jetzt",
+            "Erstelle einen Ordner mit dem Namen Rechnungen",
+        ],
+    ),
+    "it": (
+        [
+            "Apri la cartella dei download",
+            "Sposta il rapporto sulla scrivania",
+            "Manda un messaggio a Carlo",
+            "Imposta un timer di dieci minuti",
+            "Fallo",
+            "Chiudi questa finestra",
+            "Cerca voli per Madrid",
+        ],
+        [
+            "Abbassa il volume della musica",
+            "Cancella il secondo paragrafo",
+            "Scrivi una mail a Maria sul budget",
+            "Ricordami di chiamare il medico domani",
+            "Fallo adesso",
+            "Crea una cartella con il nome Fatture",
+        ],
+    ),
+    "pt": (
+        [
+            "Abra a pasta de downloads",
+            "Mova o relatório para a área de trabalho",
+            "Envie uma mensagem para o Carlos",
+            "Coloque um timer de dez minutos",
+            "Faça isso",
+            "Feche esta janela",
+            "Procure voos para Madri",
+        ],
+        [
+            "Abaixe o volume da música",
+            "Apague o segundo parágrafo",
+            "Escreva um email para a Maria sobre o orçamento",
+            "Lembre-me de ligar para o médico amanhã",
+            "Faça isso agora",
+            "Crie uma pasta com o nome Faturas",
+        ],
+    ),
+    "nl": (
+        [
+            "Open de map met downloads",
+            "Verplaats het rapport naar het bureaublad",
+            "Stuur een bericht naar Karel",
+            "Zet een timer op tien minuten",
+            "Doe dat",
+            "Sluit dit venster",
+            "Zoek vluchten naar Madrid",
+        ],
+        [
+            "Zet de muziek zachter",
+            "Verwijder de tweede alinea",
+            "Schrijf een mail aan Maria over het budget",
+            "Herinner me morgen aan de dokter",
+            "Doe dat nu",
+            "Maak een map met de naam Facturen",
+        ],
+    ),
+}
+
+
+def save(p, a):
+    with wave.open(str(p), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(24000)
+        w.writeframes(np.clip(a, -32768, 32767).astype(np.int16).tobytes())
+
+
+def say(p, voice, text, rate=None):
+    """250 ms of quiet, the words, 120 ms of quiet; returns the samples and the length of the words."""
+    raw = p.with_suffix(".raw.wav")
+    speed = ["-r", str(rate)] if rate else []
+    subprocess.run(["say", "-v", voice, "-o", str(raw), "--data-format=LEI16@24000", *speed, text], check=True)
+    with wave.open(str(raw)) as w:
+        a = np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(np.float32)
+    raw.unlink()
+    loud = np.flatnonzero(np.abs(a) > 60)
+    a = a[max(0, loud[0] - 240) : loud[-1] + 240]
+    rng = np.random.default_rng(zlib.crc32(p.name.encode()))
+    b = np.concatenate([np.zeros(6000), a, np.zeros(2880)])
+    b += rng.normal(0, 18, len(b))
+    save(p, b)
+    return b, len(a), rng
+
+
+def make(job):
+    out, name, row, rate, cuts = job
+    p = out / f"{name}.wav"
+    b, n, rng = say(p, row["voice"], row["text"], rate)
+    rows = [row | {"path": str(p)}]
+    for low, high in cuts:  # the keys let go in the middle of the request
+        part = rng.uniform(low, high)
+        q = out / f"{name}_cut{int(part * 100)}.wav"
+        save(q, b[: 6000 + int(n * part)])
+        rows.append(row | {"path": str(q), "kind": "cut"})
+    return rows
+
+
+def jobs(kind, which, out):
+    voices = DEV if which == "dev" else TEST
+    if kind == "undo":
+        rates = [None] if which == "dev" else [None, 220]
+        for v, voice in enumerate(voices):
+            for k, texts in (("undo", UNDO), ("stop", STOP), ("not", NOT_UNDO)):
+                for i, text in enumerate(texts):
+                    for rate in rates:
+                        yield out, f"{v}_{k}_{i:02d}_{rate or 0}", {"voice": voice, "kind": k, "text": text}, rate, ()
+    elif kind == "phrases":
+        rates = [None] if which == "dev" else [None, 150, 220]
+        for v, voice in enumerate(voices):
+            for k, texts in (("undo", PHRASES["undo"]), ("not", PHRASES[which])):
+                for i, text in enumerate(texts):
+                    for rate in rates:
+                        row = {"voice": voice, "kind": k, "text": text}
+                        early = ((0.45, 0.7),) if k == "not" and len(text.split()) > 4 else ()
+                        yield out, f"{v}_{k}_{i:02d}_{rate or 0}", row, rate, early
+    elif kind == "cut":
+        for v, voice in enumerate(voices):
+            for i, text in enumerate(REQUESTS[which]):
+                row = {"voice": voice, "kind": "req", "text": text}
+                yield out, f"{v}_req_{i:02d}", row, None, ((0.35, 0.6), (0.6, 0.85))
+    else:
+        side = 0 if which == "dev" else 1
+        for lang, pair in LANGUAGE_VOICES.items():
+            asked = LANGUAGE_REQUESTS[lang][side]
+            for v, voice in enumerate(pair[side]):
+                for k, texts in (("undo", LANGUAGE_UNDO[lang]), ("stop", LANGUAGE_STOP[lang]), ("req", asked)):
+                    for i, text in enumerate(texts):
+                        row = {"voice": voice, "kind": k, "text": text, "lang": lang}
+                        cuts = ((0.4, 0.85),) if k == "req" and len(text.split()) > 2 else ()
+                        yield out, f"{lang}_{v}_{k}_{i:02d}", row, None, cuts
+
+
+if __name__ == "__main__":
+    kind, which, folder = sys.argv[1:4]
+    out = pathlib.Path(folder)
+    out.mkdir(parents=True, exist_ok=True)
+    with cf.ThreadPoolExecutor(4) as ex:
+        rows = [r for made in ex.map(make, jobs(kind, which, out)) for r in made]
+    json.dump(rows, open(out / "set.json", "w"), indent=0, ensure_ascii=False)
+    print(len(rows))

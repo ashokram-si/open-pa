@@ -31,7 +31,7 @@ def _route(monkeypatch, configured, local=None, downloaded="parakeet:v3"):
         return local if spec == downloaded else configured
 
     monkeypatch.setattr(session_mod, "make_stt", make)
-    monkeypatch.setattr(local_speech, "downloaded", lambda *tried: None if downloaded in tried else downloaded)
+    monkeypatch.setattr(local_speech, "downloaded", lambda *tried, **_: None if downloaded in tried else downloaded)
     return asked
 
 

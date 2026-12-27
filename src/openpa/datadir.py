@@ -27,7 +27,8 @@ UNDO_FILE = "undo.sqlite"
 CATALOG_DIR = "catalog"
 RUNS_DIR = "runs"
 # What telemetry names a session log: YYYYMMDD-HHMMSS-xxxxxx.jsonl.
-LOG_NAME = re.compile(r"\d{8}-\d{6}-[0-9a-f]{6}\.jsonl")
+# The brain behind the app names it for its session: s_<32 hex>.jsonl.
+LOG_NAME = re.compile(r"(\d{8}-\d{6}-[0-9a-f]{6}|s_[0-9a-f]{32})\.jsonl")
 
 
 @dataclass(frozen=True)
@@ -98,9 +99,11 @@ def _writable(folder: Path) -> str:
 
 def _notes_problem(path: Path) -> str:
     try:
-        text = path.read_text(encoding="utf-8")
+        text = path.read_text(encoding="utf-8-sig")
     except FileNotFoundError:
         return ""
+    except UnicodeDecodeError:
+        return "cannot be read (not UTF-8 text; fix or delete it, or run: openpa notes clear)"
     except OSError as exc:
         return f"cannot be read ({exc.strerror or type(exc).__name__})"
     if not text.strip():
@@ -111,6 +114,8 @@ def _notes_problem(path: Path) -> str:
         return "is not valid JSON (fix or delete it, or run: openpa notes clear)"
     if not isinstance(data, dict) or not isinstance(data.get("apps"), dict):
         return "has no apps table (fix or delete it, or run: openpa notes clear)"
+    if data.get("version", 1) != 1:
+        return "was written by a newer Open PA, so its notes are not used"
     return ""
 
 
