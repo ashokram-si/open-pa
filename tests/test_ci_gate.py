@@ -6,6 +6,7 @@ import ast
 import importlib.util
 import re
 import sys
+import time
 import tomllib
 from pathlib import Path
 
@@ -167,3 +168,17 @@ def test_windows_skip_list_names_only_tests_that_exist():
         if name not in names:
             missing.append(node_id)
     assert missing == []
+
+
+def test_a_long_line_is_scanned_in_linear_time(gate):
+    """freefall 1090: 40,000 letters took 2.5 s, four times as long as 20,000."""
+    start = time.perf_counter()
+    assert gate.emails("a" * 400_000) == []
+    assert gate.emails("a" * 200_000 + "@" + "b" * 200_000) == []
+    assert time.perf_counter() - start < 2
+
+
+def test_every_address_on_a_line_is_found(gate):
+    at = "@"
+    two = f"x{at}example.com+ann{at}corp.io, <bob.b+c{at}mail.corp.io> a{at}b{at}c.de {at}only.com 0.22{at}1.2"
+    assert gate.emails(two) == [f"x{at}example.com", f"+ann{at}corp.io", f"bob.b+c{at}mail.corp.io", f"b{at}c.de"]
