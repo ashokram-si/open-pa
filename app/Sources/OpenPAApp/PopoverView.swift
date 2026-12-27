@@ -364,9 +364,13 @@ struct PopoverView: View {
             ForEach(state.recent) { t in
                 HStack(spacing: 8) {
                     StepGlyph(status: t.historyStatus.glyph)
-                    Text(t.title).font(T.body).foregroundStyle(P.ink).lineLimit(1).truncationMode(.middle)
+                    Text(t.question ?? t.title).font(T.body).foregroundStyle(P.ink).lineLimit(1).truncationMode(.middle)
                     Spacer()
-                    Text(formatDuration(t.duration)).font(T.mono.monospacedDigit()).foregroundStyle(P.ink3)
+                    if t.question == nil {
+                        Text(formatDuration(t.duration)).font(T.mono.monospacedDigit()).foregroundStyle(P.ink3)
+                    } else {
+                        Text("Needs an answer").font(T.caption).foregroundStyle(P.ink2).fixedSize()
+                    }
                     Text(ago(t.started)).font(T.caption).foregroundStyle(P.ink3).frame(width: 34, alignment: .trailing)
                 }
                 .frame(height: 26)

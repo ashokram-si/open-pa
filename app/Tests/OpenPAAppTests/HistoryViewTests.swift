@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import OpenPAApp
+@testable import OpenPACore
 
 @Test func historyDetailIgnoresASelectionHiddenBySearch() {
     let date = Date(timeIntervalSince1970: 0)
@@ -63,4 +64,25 @@ import Testing
         "done \"Caption set to [typed 17 chars]\"\t1.00 s",
     ].joined(separator: "\n"))
     #expect(task.steps[1].text == "Typed \"Abendlicht am See\"")  // the record itself is unchanged
+}
+
+/// freefall 3442: a task that ended on a question was listed as "Completed".
+@Test func historySaysWhenATaskNeedsAnAnswer() throws {
+    func update(_ outcome: String?) throws -> TaskUpdated {
+        let extra = outcome.map { ",\"outcome\":\"\($0)\"" } ?? ""
+        let json = "{\"task_id\":7,\"state\":\"done\",\"title\":\"Prepare a draft\",\"notes\":[\"Which folder?\"]\(extra)}"
+        return try JSONDecoder().decode(TaskUpdated.self, from: Data(json.utf8))
+    }
+    var tasks: [TaskRecord] = []
+    TaskBook.update(try update("needs_input"), session: "s", mode: "background", in: &tasks)
+    #expect(tasks[0].historyStatus.label == "Needs an answer" && tasks[0].historyStatus.glyph != .done)
+    #expect(tasks[0].question == "Which folder?")
+
+    let saved = try JSONDecoder().decode([TaskRecord].self, from: JSONEncoder().encode(tasks))
+    #expect(saved[0].question == "Which folder?")
+
+    TaskBook.update(try update("completed"), session: "s", mode: "background", in: &tasks)  // settled later
+    #expect(tasks[0].historyStatus.label == "Completed" && tasks[0].question == nil)
+    TaskBook.update(try update(nil), session: "old", mode: "background", in: &tasks)  // an older brain
+    #expect(tasks[0].historyStatus.label == "Completed")
 }

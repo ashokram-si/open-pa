@@ -149,6 +149,8 @@ pub const CAPABILITIES: [&str; 2] = ["ax.query", "ax.elements"];
 /// Sent on top by a client that can read old values and put them back, and
 /// that can show the receipt. No client here sends it yet.
 pub const UNDO_CAPABILITY: &str = "undo";
+/// Sent on top by a client that shows a task ended on a question as such.
+pub const OUTCOME_CAPABILITY: &str = "task.outcome";
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[serde(rename_all = "kebab-case")]
@@ -528,6 +530,10 @@ pub struct TaskUpdated {
     /// "user", or "model" for a task the planner added.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<String>,
+    /// How a finished task ended ("needs_input": on a question to the user),
+    /// for a client that sends `OUTCOME_CAPABILITY`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<String>,
 }
 
 /// A decoded brain event. Events this skeleton does not act on stay `Other`.

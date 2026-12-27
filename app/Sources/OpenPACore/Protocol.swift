@@ -815,6 +815,9 @@ public struct TaskUpdated: Codable, Equatable, Sendable {
     /// "user" when the user started it (typed, spoken, re-activated); "model"
     /// for a task the model added. Memory keeps only "user" tasks.
     public var origin: String?
+    /// How a finished task ended: "completed", "needs_input" (on a question,
+    /// its last note) or "stopped". Nil from an older brain.
+    public var outcome: String?
     public init(taskID: String, state: String, title: String, notes: [String]? = nil, origin: String? = nil) {
         self.task_id = taskID
         self.state = state
@@ -824,6 +827,7 @@ public struct TaskUpdated: Codable, Equatable, Sendable {
     }
 
     public var startedByUser: Bool { origin == "user" }
+    public var needsAnswer: Bool { state == "done" && outcome == "needs_input" }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -843,6 +847,7 @@ public struct TaskUpdated: Codable, Equatable, Sendable {
             notes = nil
         }
         origin = try? c.decode(String.self, forKey: .origin)
+        outcome = try? c.decode(String.self, forKey: .outcome)
         routine = try? c.decode(RoutinePlan.self, forKey: .routine)
     }
 }
@@ -1133,7 +1138,7 @@ public enum OpenPA {
     public static let liveVoiceOutput = false
     /// `focus.bundle`: every `ax_focus` names the app it was read in.
     /// `undo`: the old value is read before a change and can be put back.
-    public static let capabilities = ["ax.query", "ax.elements", "live", "focus.bundle", "undo"] + (liveVoiceOutput ? ["voice.out"] : [])
+    public static let capabilities = ["ax.query", "ax.elements", "live", "focus.bundle", "undo", "task.outcome"] + (liveVoiceOutput ? ["voice.out"] : [])
     /// Instant commands that need no model or key (src/openpa/instant.py).
     public static let instantExamples = ["scroll down", "next tab", "zoom in", "open Safari", "again"]
 }

@@ -77,7 +77,7 @@ import Testing
     @Test func sessionCreateAdvertisesLiveCapabilities() throws {
         let c = SessionCreate(displays: [], mode: .background, inputBackend: "pid-events")
         // no voice.out: v0.4.0 does not speak back; focus.bundle: focus reports name their app
-        #expect(c.capabilities == ["ax.query", "ax.elements", "live", "focus.bundle", "undo"])
+        #expect(c.capabilities == ["ax.query", "ax.elements", "live", "focus.bundle", "undo", "task.outcome"])
     }
 
     @Test func voiceFramesRoundTrip() throws {

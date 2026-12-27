@@ -1200,6 +1200,11 @@ class SessionBrain(Brain):
             return False
         return not any(_same_element(a, now) for a in asked)
 
+    def _task_cmd(self, cmd):
+        super()._task_cmd(cmd)
+        if cmd.args["op"] == "done":  # its question is settled (freefall 3442)
+            self.executor.s.asked.discard(cmd.args["id"])
+
     def _may_have_sent(self, cmd, error):
         """A line the Windows app refused for another window in front, after
         it may have sent part of it (a Return in a typed text can have gone

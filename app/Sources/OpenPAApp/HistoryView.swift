@@ -65,7 +65,7 @@ struct HistoryView: View {
             StepGlyph(status: t.historyStatus.glyph)
             VStack(alignment: .leading, spacing: 1) {
                 Text(t.title).font(T.body).lineLimit(1)
-                Text(t.started.formatted(date: .omitted, time: .shortened)).font(T.caption).foregroundStyle(P.ink3)
+                Text(t.started.formatted(date: .omitted, time: .shortened) + (t.question == nil ? "" : " · Needs an answer")).font(T.caption).foregroundStyle(P.ink3)
             }
             Spacer()
             Text(formatDuration(t.duration)).font(T.mono.monospacedDigit()).foregroundStyle(P.ink3)
@@ -88,6 +88,9 @@ struct HistoryView: View {
                     Text(t.notes.joined(separator: " ")).font(T.body).foregroundStyle(P.ink2)
                         .padding(12).frame(maxWidth: .infinity, alignment: .leading)
                         .background(RoundedRectangle(cornerRadius: Theme.Radius.card).fill(P.surfaceSunken))
+                }
+                if t.question != nil {
+                    Text("Ask again with your answer in the request.").font(T.callout).foregroundStyle(P.ink)
                 }
                 legend
                 VStack(spacing: 0) {

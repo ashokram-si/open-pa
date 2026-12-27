@@ -1728,3 +1728,28 @@ fn a_client_without_a_ui_refuses_ink_and_says_so() {
     assert_eq!(r[0]["error"], json!("bad_command: this client cannot draw"));
     assert_eq!(r[1]["observed"]["via"], json!("noop"));
 }
+
+#[test]
+fn a_task_that_ended_on_a_question_does_not_look_done() {
+    // freefall 3442: the companion showed success while a question was open.
+    use openpa_client_core::ui::{CompanionState, UiEvent};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    let (mut c, mut brain, _h) = session(Mode::DryRun, false);
+    let state = Rc::new(RefCell::new(CompanionState::Thinking));
+    let sink = state.clone();
+    c.set_observer(Box::new(move |e: UiEvent| {
+        let next = sink.borrow().next(&e);
+        *sink.borrow_mut() = next;
+    }));
+    for (outcome, done) in [(Some("needs_input"), false), (Some("completed"), true), (None, true)] {
+        *state.borrow_mut() = CompanionState::Thinking;
+        let mut data = json!({"task_id": 1, "state": "done", "title": "Draft", "notes": ["Which folder?"]});
+        if let Some(o) = outcome {
+            data["outcome"] = json!(o);
+        }
+        brain.say("task.updated", data);
+        c.pump(T).unwrap();
+        assert_eq!(*state.borrow() == CompanionState::Done, done, "{outcome:?}");
+    }
+}

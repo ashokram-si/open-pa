@@ -172,3 +172,11 @@ list can be edited but is not used, and its limits do not apply.
   had started. What it did is kept for 48 hours. Send `task.activate` with the
   same task, or the same request again, to go on.
 - `providers.notice` needs the `providers` capability in `session.create`.
+
+## How a task ended
+
+A client that sends the capability `task.outcome` gets `outcome` on
+`task.updated` once a task has finished: `completed`, `stopped`, or
+`needs_input` when it ended on a question to the user. The question is the last
+note. The run is over; the user answers with a new request. Closing the task
+settles the question. Active and queued tasks have no `outcome`.

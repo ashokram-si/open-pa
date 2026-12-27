@@ -355,7 +355,7 @@ impl<T: Transport> Client<T> {
             CaptureScope::Private { name, .. } => Some(name.clone()),
             CaptureScope::FullScreen { .. } => None,
         };
-        let mut capabilities = vec![CAPABILITIES[0].to_string()];
+        let mut capabilities = vec![CAPABILITIES[0].to_string(), OUTCOME_CAPABILITY.to_string()];
         if target_app.is_some() {
             capabilities.push(CAPABILITIES[1].to_string()); // element tables need a bound target
         }
@@ -685,7 +685,11 @@ impl<T: Transport> Client<T> {
                 )?;
             }
             BrainEvent::TaskUpdated(t) => self.notify(UiEvent::Task {
-                state: t.state.clone(),
+                // Not done: it waits for the user's answer (freefall 3442).
+                state: match t.outcome.as_deref() {
+                    Some("needs_input") if t.state == "done" => "needs_input".into(),
+                    _ => t.state.clone(),
+                },
                 title: t.title.clone(),
             }),
             // Sent only to a client with the `undo` capability, which this one

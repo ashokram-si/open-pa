@@ -1333,7 +1333,7 @@ public final class ClientSession {
                     openedForTask = t.task_id
                     work.async { [executor] in executor.openedApp = nil }
                 }
-                if t.state == "done", overlay?.model.state != .error { overlay?.model.set(state: .done) }
+                if t.state == "done", !t.needsAnswer, overlay?.model.state != .error { overlay?.model.set(state: .done) }
                 events.task(t)
             }
         case EventType.axQuery:
