@@ -1579,3 +1579,95 @@ fn pointer_lines_on_an_expired_frame_fail_closed() {
     );
     assert_eq!(r[0]["ok"], json!(true), "{r:?}");
 }
+
+#[test]
+fn a_stop_during_the_accessibility_read_withholds_the_element_table() {
+    let (mut c, mut brain, h) = session(Mode::Background, true);
+    c.set_user_monitor(monitor(vec![vec![], vec![esc(1.0), esc(1.1)]]));
+    c.capture_once().unwrap();
+    assert!(c.stopped());
+    assert_eq!(h.ax_reads.borrow().len(), 1);
+    brain.expect("media");
+    brain.expect("media.frame.meta");
+    brain.expect("computer.input.nack");
+    assert!(brain.idle(), "no controls may be sent after Stop");
+}
+
+#[test]
+fn takeover_while_drive_is_planning_stops_late_input() {
+    let (mut c, mut brain, h) = drive_session();
+    c.send_text("open the editor").unwrap();
+    brain.expect("input.text.append");
+    assert_eq!(c.on_user_event(CLICK).unwrap(), Decision::Interrupt);
+    assert!(c.stopped());
+    brain.expect("computer.input.nack");
+    brain.say("computer.commands", json!({"cmds": [cmd("late", "press a")]}));
+    c.pump(T).unwrap();
+    assert!(h.posted.borrow().is_empty());
+}
+
+#[test]
+fn drawings_never_cover_a_password_field() {
+    use openpa_client_core::ui::UiEvent;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    let (mut c, mut brain, h) = session(Mode::Guide, true);
+    h.tree.borrow_mut().extend([
+        button("Search", [100, 100, 80, 30], true),
+        AxNode {
+            role: "field".into(),
+            title: Some("Password".into()),
+            secure: true,
+            enabled: true,
+            owner: Some(APP),
+            rect: [600, 300, 80, 30],
+            ..Default::default()
+        },
+    ]);
+    let seen: Rc<RefCell<Vec<UiEvent>>> = Rc::default();
+    let sink = seen.clone();
+    c.set_observer(Box::new(move |e| sink.borrow_mut().push(e)));
+    assert!(c.capture_once().unwrap());
+    brain.expect("media");
+    brain.expect("media.frame.meta");
+    brain.expect("ax.elements");
+    let r = command(
+        &mut brain,
+        &mut c,
+        json!([
+            {"cmd_id": "d1", "line": "circle 640 315 40", "frame_seq": 1, "mode": "guide"},
+            {"cmd_id": "d2", "line": "highlight 590 290 20 20", "frame_seq": 1, "mode": "guide"},
+            {"cmd_id": "d3", "line": "point 300 300", "frame_seq": 1, "mode": "guide"},
+            {"cmd_id": "d4", "line": "arrow 10 10 200 50", "frame_seq": 1, "mode": "guide"}
+        ]),
+    );
+    assert_eq!(r[0]["ok"], json!(false), "{r:?}");
+    assert!(r[0]["error"].as_str().unwrap().contains("password field"), "{r:?}");
+    assert_eq!(r[1]["ok"], json!(false), "touching the field's corner is over it");
+    assert_eq!(r[2]["ok"], json!(true));
+    assert_eq!(r[3]["ok"], json!(true));
+    let drawn = seen
+        .borrow()
+        .iter()
+        .filter(|e| matches!(e, UiEvent::Draw { .. }))
+        .count();
+    assert_eq!(drawn, 2, "only the two clear of the password field were drawn");
+}
+
+#[test]
+fn a_client_without_a_ui_refuses_ink_and_says_so() {
+    let (mut c, mut brain, _h) = session(Mode::DryRun, false);
+    assert!(c.capture_once().unwrap());
+    brain.expect("media");
+    brain.expect("media.frame.meta");
+    let r = command(
+        &mut brain,
+        &mut c,
+        json!([
+            {"cmd_id": "d1", "line": "circle 640 315 40", "frame_seq": 1, "mode": "dry-run"},
+            {"cmd_id": "d2", "line": "point 300 300", "frame_seq": 1, "mode": "dry-run"}
+        ]),
+    );
+    assert_eq!(r[0]["error"], json!("bad_command: this client cannot draw"));
+    assert_eq!(r[1]["observed"]["via"], json!("noop"));
+}
