@@ -129,7 +129,7 @@ if [ "$MODE" = notarize ]; then
   spctl --assess --type open --context context:primary-signature --verbose "$DMG"
 fi
 hdiutil verify -quiet "$DMG"
-( cd "$DIST" && shasum -a 256 OpenPA.dmg > SHA256SUMS )
+"$HOST_PY" "$ROOT/scripts/release_parts.py" "$DIST" >/dev/null  # SHA256SUMS and the parts list
 
 # ---------------------------------------------------------------- done
 END=$(date +%s)

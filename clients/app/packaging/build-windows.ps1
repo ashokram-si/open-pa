@@ -87,11 +87,14 @@ Write-Host "5/6 the program starts on a PC without Microsoft's C++ runtime"
 & $HostPython -I (Join-Path $Root "scripts\ci\check_msi.py") imports (Join-Path $Target "release\openpa-app.exe")
 if ($LASTEXITCODE -ne 0) { throw "the app needs a Visual C++ runtime file (see above)" }
 
-Write-Host "6/6 checksum"
+Write-Host "6/6 checksum and parts list"
 $Dist = Join-Path $Here "dist"
 if (Test-Path -LiteralPath $Dist) { Remove-Item -LiteralPath $Dist -Recurse -Force }
 $Files = @(Get-ChildItem -LiteralPath $Bundle -Recurse -File -Filter "*.exe" | ForEach-Object { $_.FullName })
 if ($Files.Count -ne 1) { throw "expected one installer, found $($Files.Count)" }
 & $HostPython -I (Join-Path $Here "sums.py") write $Dist @Files
 if ($LASTEXITCODE -ne 0) { throw "SHA256SUMS failed" }
+# The parts list, and SHA256SUMS again with it in: the same command as for the Mac app.
+& $HostPython -I (Join-Path $Root "scripts\release_parts.py") $Dist
+if ($LASTEXITCODE -ne 0) { throw "the parts list failed" }
 Write-Host "built (not signed, not published): $Dist"
