@@ -264,3 +264,14 @@ def test_ordinary_words_are_not_hidden():
         assert scrub(text) == text
     once = scrub("my PIN is 4417 and password: x")
     assert once == "my PIN is [hidden] and password: [hidden]" == scrub(once)
+
+
+@pytest.mark.parametrize("line", [f"my password is {PASSWORD}", f"pay with {CARD}", f"use {TOKEN}"])
+def test_a_note_can_not_hold_a_secret(tmp_path, line):
+    from openpa.app_notes import AppNotes, AppNotesError
+
+    notes = AppNotes(tmp_path / "app_notes.json")
+    with pytest.raises(AppNotesError, match="password"):
+        notes.add("Safari", line)
+    assert notes.add("Safari", "the password settings are under General")
+    assert not any(found(v, tmp_path) for v in (PASSWORD, CARD, TOKEN))
