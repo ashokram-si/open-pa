@@ -83,7 +83,7 @@ app -> brain  demo.start     {}                              the demo, without A
 
 - `task` in `undo.request` is optional: without it, the last task with something to undo.
 - `rows` in `undo.report`: `{action, kind, outcome, reason, ours, now}`. `outcome` is `undone`, `conflict`, `not_possible` or `unknown`. `ours` is what Open PA left there and `now` is what is there. `stopped` is true when something was left as it is.
-- `receipt`: `{task, request, outcome, provider, local, sent, started, lines, can_undo}`. `outcome` is `finished`, `stopped`, `failed`, `interrupted` or `still running`. `sent` counts requests and screenshots, and is null if the task was cut off. `started` is in seconds since 1970.
+- `receipt`: `{task, request, outcome, provider, local, sent, started, lines, can_undo}`. `outcome` is `finished`, `stopped`, `failed`, `paused`, `interrupted`, `still running` or `not recorded`. `provider` names every service that got something. `sent` counts requests, screenshots, voice recordings, Live and pointer sessions, and is null if the task was cut off. `local` is only about AI services: the task itself may have sent a mail. `started` is in seconds since 1970.
 - `lines` in a receipt: `{text, state, can_undo, approved}`. `state` is `done`, `undone`, `not done` or `unclear`.
 - `tasks` in `undo.recover`: a list of receipts.
 
@@ -107,7 +107,7 @@ The AI can make a class stricter. It can never relax one.
 
 One SQLite file, readable only by the user. Each row holds the task, action, class, target, old and new value, approval, outcome, time and a hash of the row before it. The hash shows accidental or casual edits. It does not stop someone who controls the computer.
 
-Rows expire after 30 days by default. Detected secrets are not stored, so those actions are not undoable and ask first.
+Rows expire after 30 days, also those with an unknown outcome and those in a damaged history that was set aside. Detected secrets are not stored, so those actions are not undoable and ask first.
 
 ## Undo
 
@@ -119,7 +119,7 @@ File actions run in the brain, so Mac and Windows share one implementation. Only
 
 ## Approval
 
-An approval covers one journal row: action, target, content and screen state. It works once and expires after 120 seconds. Not undoable actions need a click or a key press, because a voice can come from a video.
+An approval covers one journal row: action, target, content and screen state. A yes to one file or folder does not cover its folder or what is in it. It works once and expires after 120 seconds. Not undoable actions need a click or a key press, because a voice can come from a video.
 
 ## What we defend against
 
