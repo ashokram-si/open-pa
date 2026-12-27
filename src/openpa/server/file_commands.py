@@ -44,7 +44,7 @@ def _root(boundary, path: str, folder: bool) -> Path:
     real = Path(os.path.realpath(p))
     for f in boundary.folders:
         top = Path(os.path.realpath(f))
-        if real == top or real.is_relative_to(top):
+        if real.is_relative_to(top) and (real != top or top.is_dir()):  # a named file is in its own folder
             return top
     return real if folder else real.parent
 
@@ -98,7 +98,7 @@ async def run(brain, cmd) -> tuple[bool, str]:
             return False, "the user said no"
         for p, why in outside:
             if why:
-                undo.widen("folder", p if verb == "tidy" else str(Path(p).expanduser().parent))
+                undo.widen("folder", p)  # exactly what was asked about, never the folder it is in
     if brain._stopping():
         return False, "stopped"
     return await _work(brain, undo, actions, verb, args, todo)
