@@ -1428,10 +1428,7 @@ class SessionBrain(Brain):
     def sending(self, images: int) -> None:
         undo = getattr(self.executor.s, "undo", None)
         if undo is not None and isinstance(self.executor, WireSink):
-            if getattr(self.provider, "route", None) is not None:
-                undo.count_routed(self.provider, images)
-            else:
-                undo.count("provider", self.executor.provider, images)
+            undo.count_turn(self.provider, self.executor.provider, images)
 
     async def _file_command(self, cmd, timing, frame, assessment) -> None:
         """mkdir, move, rename, copy, trash, tidy: run here, not by the app."""
