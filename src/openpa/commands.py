@@ -247,7 +247,10 @@ Parsed = Union[Command, Rejected]
 
 _PREFIX = re.compile(r"^\s*(?:[-*•>]+\s*|\d+[.)]\s+|`+)?")
 _NUM = r"-?\d+(?:\.\d+)?"
-_SMART = str.maketrans({"“": '"', "”": '"', "„": '"', "‘": "'", "’": "'"})
+_SMART = {"“": '"', "”": '"', "„": '"', "‘": "'", "’": "'"}
+# Lines that hold no text to type or say, or (open) a name or a link: a curly
+# quote there is a slip, and every one is read as a straight one.
+_PLAIN_QUOTE_VERBS = frozenset("move click double drag scroll press hold release wait inspect copy focus open".split())
 
 
 def _unquote(text: str) -> str:
@@ -284,8 +287,47 @@ def _unterminated_quote(text: str) -> bool:
     return True
 
 
+def _straight_delimiters(line: str) -> str:
+    """The curly quotes around a line's text become straight ones; the rest
+    stays as written, so `type "It’s „gut“"` types the curly quotes. The text
+    opens at the line's first quote, when that starts a word, and closes at
+    the last quote of the same kind. A lone curly opening quote still opens a
+    text (a cut-off line stays refused), and an escaped curly quote is an
+    escaped straight one."""
+    word = re.match(r"[A-Za-z_]+", _PREFIX.sub("", line.strip(), count=1))
+    verb = word.group(0).lower() if word else ""
+    if VERB_ALIASES.get(verb, verb) in _PLAIN_QUOTE_VERBS:
+        return line.translate(str.maketrans(_SMART))
+    out, kinds, escaped = list(line), [_SMART.get(ch, ch) for ch in line], False
+    for i, ch in enumerate(line):
+        if escaped and ch in _SMART:
+            out[i] = kinds[i]
+        escaped = ch == "\\" and not escaped
+    first = next((i for i, k in enumerate(kinds) if k in ("'", '"')), None)
+    if first is None:
+        return "".join(out)
+    before = _PREFIX.sub("", line[:first], count=1)  # `type“x”` and `type #3“x”` open a text too
+    if (
+        before
+        and not before[-1].isspace()
+        and before[-1] not in ":(,"
+        and not re.fullmatch(r"[A-Za-z_]+(?:\s*#\d+)?", before)
+    ):
+        return "".join(out)
+    last = max(i for i, k in enumerate(kinds) if k == kinds[first])
+    if last > first:
+        out[first] = out[last] = kinds[first]
+    elif line[first] in "“„‘":
+        out[first] = kinds[first]
+    return "".join(out)
+
+
 def _clean(line: str) -> str:
-    s = line.translate(_SMART).strip()
+    return _strip_line(_straight_delimiters(line))
+
+
+def _strip_line(line: str) -> str:
+    s = line.strip()
     s = _PREFIX.sub("", s, count=1)
     s = s.rstrip("`").strip()
     # click(10, 20) / click 10,20 -> click 10 20
@@ -412,7 +454,7 @@ def _unquoted_line_break(text: str) -> bool:
 # File commands, run by the brain itself (server/file_commands.py), never by
 # the client. Only for a planner that was told about them (`files=True`).
 FILE_VERBS = {"file.mkdir", "file.move", "file.rename", "file.copy", "file.trash", "file.tidy"}
-_FILE_LINE = re.compile(r"(?:file\s+)?(mkdir|move|rename|copy|trash|tidy)\s+([\"'].*)$", re.I)
+_FILE_LINE = re.compile(r"(?:file\s+)?(mkdir|move|rename|copy|trash|tidy)\s+([\"'“”„‘’].*)$", re.I)
 _FILE_PATH = re.compile(r"(?:~?/|[A-Za-z]:[\\/])[^\x00-\x1f]*$")
 _FILE_USE = {
     "mkdir": 'mkdir "~/Folder/New name"',
@@ -427,8 +469,10 @@ _FILE_USE = {
 def parse_file_line(line: str, index: int = 0) -> Parsed | None:
     """A file command, or None when the line is something else. Its paths are
     always quoted, so `move 10 20` and `copy 0 0 50 50` stay screen commands.
-    Only `\\"` is an escape: a Windows path is full of backslashes."""
-    s = _clean(line)
+    Only `\\"` is an escape: a Windows path is full of backslashes. A curly
+    quote inside a path is part of the name, as `Don’t.txt` is another file
+    than `Don't.txt`: one closes a path only where the word ends."""
+    s = _strip_line(line)
     m = _FILE_LINE.match(s)
     if m is None:
         return None
@@ -438,11 +482,16 @@ def parse_file_line(line: str, index: int = 0) -> Parsed | None:
         return Rejected(s, f"{reason}. Write {_FILE_USE[verb]}", index)
 
     parts = []
-    while rest[:1] in ('"', "'"):
-        quote_, i, out = rest[0], 1, []
-        while i < len(rest) and rest[i] != quote_:
-            if rest[i] == "\\" and rest[i + 1 : i + 2] == quote_:
+    while (kind := _SMART.get(rest[:1], rest[:1])) in ("'", '"'):
+        i, out = 1, []
+        straight = rest[0] == kind and re.search(rf"(?<!\\){kind}", rest[1:])
+        while i < len(rest):
+            if rest[i] == "\\" and rest[i + 1 : i + 2] == kind:
                 i += 1
+            elif straight and rest[i] == kind:
+                break
+            elif not straight and _SMART.get(rest[i], rest[i]) == kind and not rest[i + 1 : i + 2].strip():
+                break
             out.append(rest[i])
             i += 1
         if i >= len(rest):

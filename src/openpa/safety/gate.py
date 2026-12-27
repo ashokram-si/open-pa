@@ -1431,6 +1431,15 @@ def ansi_c_strings_v1(text: str) -> str:
     return _ANSI_C_V1.sub(lambda m: _ANSI_C_V1_ESCAPE.sub(_ansi_c_v1_char, m.group(1)).split("\0", 1)[0], text)
 
 
+# PowerShell reads each of these as a quote.
+CURLY_QUOTES = str.maketrans("“”„‟‘’‚‛", "\"\"\"\"''''")
+
+
+def plain_quotes(text: str) -> str:
+    """`text` with straight quotes: typed text keeps curly ones as written."""
+    return text.translate(CURLY_QUOTES)
+
+
 def ansi_c_spells_command(text: str) -> bool:
     r"""Whether a $'...' anywhere in the text (also inside quotes) has a
     \x, \u, \U or octal escape that decodes to an ASCII letter or digit, the
@@ -2976,7 +2985,12 @@ class SafetyGate:
 
     def text_rules(self, text: str) -> Verdict | None:
         """The deny and agent rules for typed text, on one `type` line or on
-        the whole line typed before a Return (`typed_line`)."""
+        the whole line typed before a Return (`typed_line`). Read as written
+        and with its curly quotes as straight ones; the stricter answer counts."""
+        found = [v for t in dict.fromkeys((text, plain_quotes(text))) if (v := self._text_rules(t)) is not None]
+        return max(found, key=lambda v: (v.action == "deny", v.force), default=None)
+
+    def _text_rules(self, text: str) -> Verdict | None:
         # The Windows check reads the raw text: normalize_for_deny drops
         # backslashes, which are path separators on Windows.
         joined = join_continuations(text)
