@@ -3,6 +3,7 @@ AI says it did."""
 
 from __future__ import annotations
 
+import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -12,6 +13,17 @@ from .journal import DONE, FAILED, KEPT, NO_EFFECT, PREPARED, RUNNING, UNDOABLE,
 
 TASK = "task.info"
 NOT_KNOWN = "not known"
+
+
+# Line breaks, other control characters and marks that turn the text direction.
+BREAKS = re.compile("[\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]+")
+
+
+def one_line(text: str, most: int = 200) -> str:
+    """A name from the screen or the disk, so that it can't add a line of its
+    own to a receipt or a question."""
+    text = " ".join(BREAKS.sub(" ", text).split())
+    return text if len(text) <= most else text[: most - 3] + "..."
 
 
 class TaskRecord:
@@ -68,7 +80,7 @@ class Receipt:
 
     def as_text(self) -> str:
         out = [f"Open PA receipt, {time.strftime('%d %b %Y %H:%M', time.localtime(self.started))}"]
-        out += [f"You asked: {self.request}", f"Result: {self.outcome}", ""]
+        out += [f"You asked: {one_line(self.request, 2000)}", f"Result: {self.outcome}", ""]
         for x in self.lines:
             notes = [x.state] if x.state != "done" else []
             notes += ["you approved this"] if x.approved else []
@@ -148,6 +160,6 @@ def build(journal: Journal, task: str) -> Receipt:
             continue  # the same line went out again as its own row
         state = words.get(a.state, "unclear")
         receipt.lines.append(
-            Line(describe(a), state, a.state == DONE and a.klass == UNDOABLE, bool(a.data.get("approved")))
+            Line(one_line(describe(a), 400), state, a.state == DONE and a.klass == UNDOABLE, bool(a.data.get("approved")))
         )
     return receipt

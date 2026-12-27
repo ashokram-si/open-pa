@@ -423,7 +423,7 @@ class SessionUndo:
             line.secret = facts.password or self.service_secret(line.content)
         name = "a password field" if facts.password else raw.get("label") or target.get("label") or ""
         app = target.get("app") or ""
-        line.where = f"{name or raw.get('role') or 'the screen'}{f' in {app}' if app else ''}"
+        line.where = receipt.one_line(f"{name or raw.get('role') or 'the screen'}{f' in {app}' if app else ''}")
 
     @staticmethod
     def service_secret(text: str) -> bool:
@@ -694,7 +694,7 @@ class SessionUndo:
     async def undo(self, action: j.Action) -> None:
         """The engine's handler for screen changes."""
         d = action.data
-        what = d.get("label") or d.get("app") or "It"
+        what = receipt.one_line(d.get("label") or d.get("app") or "It")
         if "after" not in d or "target" not in d:
             raise Conflict(f"{what}: its new value isn't known, so it was left as it is.")
         if d["restore"] == "toggle" and d["after"] == d["before"] or d["after"] == d["before"]:

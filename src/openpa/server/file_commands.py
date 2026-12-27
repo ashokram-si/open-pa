@@ -18,6 +18,7 @@ from ..undo import journal as j
 from ..undo import tidy
 from ..undo.approval import fingerprint
 from ..undo.files import FileActions, Refused, identity
+from ..undo.receipt import one_line
 
 ACTION = {
     "mkdir": "Create a folder",
@@ -114,11 +115,11 @@ async def _ask(brain, undo, verb, summary, why, shown, paths, now) -> str | None
         60,
         confirm_id=key,
         cmd_id=s.cmd_id,
-        summary=" ".join([summary, *why]),
+        summary=one_line(" ".join([summary, *why]), 4000),
         countdown_s=60,
         action_class=j.UNDOABLE,
         action=ACTION[verb],
-        target=", ".join(_short(p) for p in paths),
+        target=one_line(", ".join(_short(p) for p in paths), 4000),
         content="",
     )
     await s.label("Working")
