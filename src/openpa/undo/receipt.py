@@ -208,5 +208,8 @@ def build(journal: Journal, task: str) -> Receipt:
         kind = "files" if a.kind.startswith("file.") else "text"
         if kind not in receipt.holds:
             receipt.holds.append(kind)
-        receipt.lines.append(Line(one_line(describe(a), 400), state, _can_undo(a), bool(a.data.get("approved"))))
+        text = describe(a)
+        if a.state == FAILED and kind == "files" and a.data.get("why"):
+            text += f": {a.data['why']}"
+        receipt.lines.append(Line(one_line(text, 400), state, _can_undo(a), bool(a.data.get("approved"))))
     return receipt

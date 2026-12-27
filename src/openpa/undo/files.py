@@ -44,6 +44,10 @@ BAD_WINDOWS_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]|[. ]$|^(con|prn|aux|nul|co
 ELSEWHERE = "That is on another computer, so I leave it alone."
 
 
+# Undo needs the names, and the journal never keeps such a one.
+SECRET_NAME = "a name here looks like a card number, password or key, and I never write those down"
+
+
 # Letters for the ten digits, see part_name.
 _NO_DIGITS = str.maketrans("0123456789", "ghijklmnop")
 
@@ -179,8 +183,8 @@ class FileActions:
         }
         action = self.journal.prepare(task, kind, UNDOABLE, data)
         if action.klass != UNDOABLE:  # the name itself was withheld as a secret
-            self.journal.mark(action.id, FAILED)
-            raise Refused(f"{first.name} looks like it holds a secret, so I leave it alone.")
+            self.journal.mark(action.id, FAILED, why=SECRET_NAME)
+            raise Refused(f"I left {first.name} alone: {SECRET_NAME}. Nothing was changed.")
         self.journal.mark(action.id, RUNNING)
         try:
             after = act() or {}
