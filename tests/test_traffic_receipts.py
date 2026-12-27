@@ -292,3 +292,92 @@ def test_the_companys_own_address_is_not_spelled_out(tmp_path):
     cfg.base_urls["openai"] = "https://user:pass@gateway.example.com/v1"
     assert through("openai-responses", cfg) == through("realtime", cfg) == "gateway.example.com"
     assert through("openai-compatible", cfg) != "gateway.example.com"
+
+
+# -- the user's own AI list, a pause and the rest of the task
+
+
+def listed(net, tmp_path, *order):
+    """The provider list with these companies on it, each allowed by the user."""
+    from openpa import route_settings
+
+    cfg = net.config(tmp_path, provider="routes:")
+    s = route_settings.open_settings(cfg)
+    s.change("openrouter", enabled=False)
+    ledger = route_settings.open_ledger(cfg)
+    for rid in order:
+        extra = {"tier": "paid"} if rid == "gemini" else {}
+        s.change(rid, enabled=True, model="test-model", usd_per_day=1.0, usd_in=1.0, usd_out=2.0, vision=True, **extra)
+        ledger.accept(route_settings.one(rid, s.rows[rid], cfg).route)
+    s.change(order=list(order))
+
+
+def test_the_next_company_on_the_list_is_named_too(monkeypatch, tmp_path, net):
+    listed(net, tmp_path, "anthropic", "gemini")
+
+    async def body(a):
+        net.turns = [(402, {"error": {"message": "no credit"}}), 'type "hi"\n', 'done "ok"\n']
+        receipt = await a.ask("write hi")
+        assert net.posts("anthropic") and net.posts("gemini")
+        check(net, receipt)
+
+    go(monkeypatch, tmp_path, net, body, provider="routes:")
+
+
+def test_a_paused_and_a_continued_task_each_say_who_got_what(monkeypatch, tmp_path, net):
+    listed(net, tmp_path, "anthropic", "gemini")
+
+    async def body(a):
+        net.turns = ['type "hi"\n', (402, {"error": {"message": "no credit"}})]
+        first = await a.ask("write hi", state=True)
+        assert first["outcome"] == "paused" and not net.posts("gemini")  # never switched halfway
+        check(net, first)
+        since = len(net.requests)
+        net.turns = [(402, {"error": {"message": "no credit"}}), 'done "ok"\n']
+        second = await a.ask("write hi", state=True)
+        assert second["task"] != first["task"] and net.posts("gemini")
+        check(net, second, since)
+
+    go(monkeypatch, tmp_path, net, body, provider="routes:")
+
+
+def test_a_stopped_task_says_what_it_sent(monkeypatch, tmp_path, net):
+    async def body(a):
+        net.turns = ["wait 4000\n"]
+        shown = a.until("receipt.show")
+        await a.send("input.text.append", text="wait for it")
+        await a.look()
+        while not net.posts("anthropic"):
+            await asyncio.sleep(0.01)
+        await a.s.stop()
+        receipt = (await shown)["receipt"]
+        assert receipt["outcome"] == "stopped"
+        check(net, receipt)
+
+    go(monkeypatch, tmp_path, net, body)
+
+
+# -- without a task
+
+
+def test_a_brain_with_nothing_to_do_talks_to_nobody(monkeypatch, tmp_path, net):
+    async def body(a):
+        await a.send("providers.list")
+        await a.until("providers.state") if not a.kinds("providers.state") else None
+        await a.look()
+        await a.state()
+        await asyncio.sleep(0.3)
+        assert not net.requests and not net.names
+
+    go(monkeypatch, tmp_path, net, body)
+
+
+def test_a_key_check_asks_only_that_company_and_shows_it_nothing(monkeypatch, tmp_path, net):
+    async def body(a):
+        checked = a.until("providers.checked")
+        await a.send("providers.check", id="deepseek")
+        await checked
+        assert {r.host for r in net.requests} == {"second.example.com"}
+        assert all(r.method == "GET" and not r.body for r in net.requests)
+
+    go(monkeypatch, tmp_path, net, body)
