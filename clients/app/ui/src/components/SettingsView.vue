@@ -172,7 +172,6 @@ onBeforeUnmount(() => {
       </button>
       <button type="button" @click="set({ talk_shortcut: view.default_talk })">{{ t('voice.reset') }}</button>
     </div>
-    <p v-if="view.layouts > 1" class="muted">{{ t('voice.layouts') }}</p>
     <label class="check"><input type="checkbox" :checked="s.voice_on" @change="set({ voice_on: ($event.target as HTMLInputElement).checked })" /> {{ t('voice.speak') }}</label>
     <p class="muted">{{ t('voice.speak.hint') }}</p>
     <label v-if="s.voice_on" for="rate">{{ t('voice.rate') }}</label>

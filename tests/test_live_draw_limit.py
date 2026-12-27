@@ -8,11 +8,11 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from freefall.capture.ring import FrameRing
-from freefall.clock import SessionClock
-from freefall.live.agent import DRAW_LINE_LIMIT, TOOLS, LiveAgent
-from freefall.live.base import LiveEvent
-from freefall.live.fake import FakeLiveBackend
+from openpa.capture.ring import FrameRing
+from openpa.clock import SessionClock
+from openpa.live.agent import DRAW_LINE_LIMIT, TOOLS, LiveAgent
+from openpa.live.base import LiveEvent
+from openpa.live.fake import FakeLiveBackend
 
 LINE = "box 1 1 20 20"
 

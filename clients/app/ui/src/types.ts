@@ -107,7 +107,7 @@ export interface Settings {
   drive_consent: boolean
 }
 
-export type HotkeySupport = { state: 'global' } | { state: 'wayland' } | { state: 'failed'; detail: string }
+export type HotkeySupport = { state: 'global' } | { state: 'failed'; detail: string }
 
 export interface SettingsView {
   settings: Settings
@@ -116,7 +116,6 @@ export interface SettingsView {
   hotkey: HotkeySupport
   talk_display: string
   drive_available: boolean
-  layouts: number
   default_talk: string
   voice_local: boolean
   providers: Provider[]

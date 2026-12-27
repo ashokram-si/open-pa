@@ -2,7 +2,7 @@
 
 import pytest
 
-from freefall.capture.gate import fit_size
+from openpa.capture.gate import fit_size
 
 
 @pytest.mark.parametrize(

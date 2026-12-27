@@ -13,8 +13,8 @@ import sys
 
 from websockets.asyncio.server import serve
 
-from freefall.config import Config
-from freefall.server import Hub, take_owner_token
+from openpa.config import Config
+from openpa.server import Hub, take_owner_token
 
 
 async def main(args) -> None:
@@ -25,7 +25,7 @@ async def main(args) -> None:
         stt_language="en" if args.local_whisper else "",
         data_dir=args.data_dir,
     )
-    # FREEFALL_OWNER_TOKEN, as `serve` reads it: tests of the owner proof set it.
+    # OPENPA_OWNER_TOKEN, as `serve` reads it: tests of the owner proof set it.
     hub = Hub(cfg, owner_token=take_owner_token())
     async with serve(hub.websocket, "127.0.0.1", 0, max_size=8 << 20, origins=[None]) as server:
         port = server.sockets[0].getsockname()[1]

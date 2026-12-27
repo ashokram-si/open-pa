@@ -1,6 +1,6 @@
 //! The model providers, speech models and languages the app offers. Mirrors
 //! `BrainLaunch.providers` and `LocalSpeechModel` in the Swift app
-//! (`app/Sources/FreefallCore`). Provider ids and model names are checked
+//! (`app/Sources/OpenPACore`). Provider ids and model names are checked
 //! here before they reach the brain's command line.
 
 use serde::Serialize;
@@ -124,7 +124,7 @@ pub fn effective_mode<'a>(provider_id: &str, requested: &'a str) -> &'a str {
     }
 }
 
-/// On-device speech models the brain can download (`freefall speech-model`).
+/// On-device speech models the brain can download (`openpa speech-model`).
 pub const SPEECH_MODELS: [&str; 4] = ["parakeet:v3", "canary:180m-flash", "whisper:small", "whisper:turbo"];
 pub const DEFAULT_SPEECH_MODEL: &str = "parakeet:v3";
 /// Speech-to-text on a Whisper server on this computer (loopback only).

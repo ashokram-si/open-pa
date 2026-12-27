@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from freefall.instant import pointer_in_frame
+from openpa.instant import pointer_in_frame
 
 
 @pytest.mark.parametrize(

@@ -104,7 +104,7 @@ mod tests {
     #[test]
     fn lookup_falls_back_to_the_key() {
         assert_eq!(t(Lang::Nl, "tasks.stop"), "Stop");
-        assert_eq!(t(Lang::Nl, "tray.quit"), "Freefall afsluiten");
+        assert_eq!(t(Lang::Nl, "tray.quit"), "Open PA afsluiten");
         assert_eq!(t(Lang::En, "no.such.key"), "no.such.key");
     }
 }

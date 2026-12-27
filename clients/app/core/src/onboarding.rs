@@ -1,5 +1,5 @@
 //! The first-run flow as a pure state machine, so its gates are tested. Ported
-//! from `app/Sources/FreefallCore/Onboarding.swift`: Agent, What is sent,
+//! from `app/Sources/OpenPACore/Onboarding.swift`: Agent, What is sent,
 //! Permissions, Voice, Practice, then a closing Done page.
 //!
 //! Two pages are gates that Skip never passes:

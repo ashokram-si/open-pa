@@ -24,15 +24,15 @@ from pathlib import Path
 
 import pytest
 
-from freefall.safety import acting
-from freefall.safety.acting import AgentActing
+from openpa.safety import acting
+from openpa.safety.acting import AgentActing
 
 SRC = str(Path(__file__).resolve().parents[1] / "src")
 
 HOLDER = """
 import sys, time
 from pathlib import Path
-from freefall.safety import acting
+from openpa.safety import acting
 acting.lock_path = lambda: Path(sys.argv[1])
 with acting.acting():
     print("held", flush=True)
@@ -42,7 +42,7 @@ with acting.acting():
 RACER = """
 import sys, time
 from pathlib import Path
-from freefall.safety import acting
+from openpa.safety import acting
 acting.lock_path = lambda: Path(sys.argv[1])
 start = float(sys.argv[2])
 while time.time() < start:
@@ -58,7 +58,7 @@ except acting.AgentActing:
 
 @pytest.fixture
 def lock(tmp_path, monkeypatch):
-    path = tmp_path / ".freefall" / acting.FILE_NAME
+    path = tmp_path / ".openpa" / acting.FILE_NAME
     monkeypatch.setattr(acting, "lock_path", lambda: path)
     return path
 

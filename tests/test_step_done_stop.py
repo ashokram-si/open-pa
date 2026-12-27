@@ -14,7 +14,7 @@ import time
 
 import pytest
 
-from freefall.decide.fake import FakeDecider
+from openpa.decide.fake import FakeDecider
 
 from test_brain import clicks, make
 

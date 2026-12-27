@@ -23,14 +23,14 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from freefall.brain import loop
-from freefall.commands import parse_line
-from freefall.config import Config
-from freefall.live.agent import act_failed
-from freefall.safety.gate import AX_FOCUS_FAILED, Verdict
-from freefall.server.dispatch import RECOVERY_HINTS, WireGate, recoverable
-from freefall.server.session import Session
-from freefall.types import Frame
+from openpa.brain import loop
+from openpa.commands import parse_line
+from openpa.config import Config
+from openpa.live.agent import act_failed
+from openpa.safety.gate import AX_FOCUS_FAILED, Verdict
+from openpa.server.dispatch import RECOVERY_HINTS, WireGate, recoverable
+from openpa.server.session import Session
+from openpa.types import Frame
 
 UNKNOWN = "sent, no acknowledgement: it may have run"
 # Read this way so the file runs against the old brain too: the no-resend

@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use freefall_client_core::safety::UserEvent;
+use openpa_client_core::safety::UserEvent;
 use windows::Win32::Foundation::{HINSTANCE, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentThreadId;
@@ -127,7 +127,7 @@ impl Monitor {
         let thread_lost = lost.clone();
         let (ready_tx, ready_rx) = channel::<Result<u32, String>>();
         let handle = match std::thread::Builder::new()
-            .name("freefall-input-monitor".into())
+            .name("openpa-input-monitor".into())
             .spawn(move || {
                 let _owner = worker_owner;
                 // SAFETY: hooks are installed and removed on this thread, which
@@ -240,13 +240,13 @@ impl Drop for Monitor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use freefall_client_core::safety::{Decision, InputArbiter};
+    use openpa_client_core::safety::{Decision, InputArbiter};
 
     static TEST_LOCK: Mutex<()> = Mutex::new(());
 
     fn desktop_tests_enabled() -> bool {
-        if std::env::var("FREEFALL_WINDOWS_E2E").as_deref() != Ok("1") {
-            eprintln!("skipped: set FREEFALL_WINDOWS_E2E=1 on a Windows desktop you can give to the test");
+        if std::env::var("OPENPA_WINDOWS_E2E").as_deref() != Ok("1") {
+            eprintln!("skipped: set OPENPA_WINDOWS_E2E=1 on a Windows desktop you can give to the test");
             return false;
         }
         true

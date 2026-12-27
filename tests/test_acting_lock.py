@@ -11,9 +11,9 @@ from pathlib import Path
 
 import pytest
 
-from freefall import cli
-from freefall.safety import acting
-from freefall.safety.acting import AgentActing
+from openpa import cli
+from openpa.safety import acting
+from openpa.safety.acting import AgentActing
 
 from test_brain import make
 
@@ -23,7 +23,7 @@ HOLDER = """
 import os
 import sys
 from pathlib import Path
-from freefall.safety import acting
+from openpa.safety import acting
 acting.lock_path = lambda: Path(sys.argv[1])
 with acting.acting():
     print("held", os.getpid(), flush=True)
@@ -33,7 +33,7 @@ with acting.acting():
 
 def test_a_second_holder_is_refused_and_the_lock_is_let_go():
     with acting.acting():
-        with pytest.raises(AgentActing, match="Another Freefall agent is acting"):
+        with pytest.raises(AgentActing, match="Another Open PA agent is acting"):
             with acting.acting():
                 pass
     with acting.acting():
@@ -80,7 +80,7 @@ def test_the_lock_is_fixed_per_user_not_per_data_dir(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
-    assert real_lock_path() == tmp_path / ".freefall" / "acting.lock"
+    assert real_lock_path() == tmp_path / ".openpa" / "acting.lock"
 
 
 def test_a_live_run_refuses_while_another_agent_acts():
@@ -157,7 +157,7 @@ def test_a_routine_replay_takes_it_before_it_dispatches():
     # A saved routine's replay dispatches lines itself, outside Brain.run.
     from types import SimpleNamespace
 
-    from freefall.server import routines
+    from openpa.server import routines
 
     dispatched = []
 
@@ -178,4 +178,4 @@ def test_the_cli_says_why_it_refused(monkeypatch, capsys):
     monkeypatch.setattr(cli, "_run_async", refused)
     args = cli.build_parser().parse_args(["run", "--text", "x", "--provider", "fake:s"])
     assert cli.cmd_run(args) == 2
-    assert "Another Freefall agent is acting" in capsys.readouterr().err
+    assert "Another Open PA agent is acting" in capsys.readouterr().err

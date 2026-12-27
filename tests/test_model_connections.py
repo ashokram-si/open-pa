@@ -9,13 +9,13 @@ import json
 import httpx
 import pytest
 
-from freefall.config import Config
-from freefall.decide.base import Question
-from freefall.decide.jev import JevDecider
-from freefall.providers import _http
-from freefall.providers.base import Message
-from freefall.providers.openai_responses import OpenAIResponses
-from freefall.server.session import HEADER, Session
+from openpa.config import Config
+from openpa.decide.base import Question
+from openpa.decide.jev import JevDecider
+from openpa.providers import _http
+from openpa.providers.base import Message
+from openpa.providers.openai_responses import OpenAIResponses
+from openpa.server.session import HEADER, Session
 
 import conftest
 
@@ -139,8 +139,8 @@ async def _sse_server(accepted: list, hold: float = 0.05, closed: list | None = 
 
 
 def _providers(base):
-    from freefall.providers.anthropic import AnthropicProvider
-    from freefall.providers.openai_compatible import OpenAICompatibleProvider
+    from openpa.providers.anthropic import AnthropicProvider
+    from openpa.providers.openai_compatible import OpenAICompatibleProvider
 
     return (
         OpenAICompatibleProvider("m", "k", base),
@@ -334,7 +334,7 @@ def test_session_warms_the_planner_and_decider_servers_that_have_keys(monkeypatc
 def test_session_warms_before_the_task_path_loaded(monkeypatch):
     # A warm-up that runs before Session.create loaded the task path (a test,
     # a bench) loads it itself instead of failing on an unbound _http.
-    from freefall.server import session
+    from openpa.server import session
 
     monkeypatch.delattr(session, "_http")
     monkeypatch.setattr(session, "_task_path_loaded", False)
@@ -378,7 +378,7 @@ async def _over_the_wire(cfg, work):
     from websockets.asyncio.client import unix_connect
     from websockets.asyncio.server import unix_serve
 
-    from freefall.server import Hub
+    from openpa.server import Hub
 
     hub = Hub(cfg)
     with TemporaryDirectory(dir="/tmp" if sys.platform != "win32" else None) as tmp:

@@ -14,13 +14,13 @@ from http.server import BaseHTTPRequestHandler
 import pytest
 from loopback_http import LoopbackHTTPServer
 
-from freefall import catalog
-from freefall.cli import main
-from freefall.config import Config, load_config
-from freefall.providers import get_provider
-from freefall.providers.base import Frame, Message, ProviderError, ToolSpec
-from freefall.providers.openai_compatible import is_ollama
-from freefall.providers.vercel import tool_call_line
+from openpa import catalog
+from openpa.cli import main
+from openpa.config import Config, load_config
+from openpa.providers import get_provider
+from openpa.providers.base import Frame, Message, ProviderError, ToolSpec
+from openpa.providers.openai_compatible import is_ollama
+from openpa.providers.vercel import tool_call_line
 
 KEY = "vck_test0000secret0000value0000"
 OR_KEY = "sk-or-v1-test0000secret0000value"
@@ -158,7 +158,7 @@ def tool_call_events(name="click", args='{"x": 120, "y": 340}'):
 
 def vercel_cfg(monkeypatch, server) -> Config:
     monkeypatch.setenv("AI_GATEWAY_API_KEY", KEY)
-    monkeypatch.setenv("FREEFALL_VERCEL_BASE_URL", server.url + "/v1")
+    monkeypatch.setenv("OPENPA_VERCEL_BASE_URL", server.url + "/v1")
     return Config()
 
 
@@ -214,7 +214,7 @@ def test_tool_call_lines_follow_the_declared_argument_order():
 
 
 def test_run_dry_run_with_vercel_against_the_fake_gateway(offline, server, monkeypatch, tmp_path, capsys):
-    """Done check: `freefall run --provider vercel:<model>` plans in dry run
+    """Done check: `openpa run --provider vercel:<model>` plans in dry run
     through the fake gateway (tool call turn, then a text turn)."""
     from test_voice_local import _fake_capture
 
@@ -226,7 +226,7 @@ def test_run_dry_run_with_vercel_against_the_fake_gateway(offline, server, monke
     )
     server.routes[("POST", "/v1/chat/completions")] = lambda body: sse(*next(turns))
     vercel_cfg(monkeypatch, server)
-    monkeypatch.setattr("freefall.act.backend.live_backend", lambda: pytest.fail("unexpected live input"))
+    monkeypatch.setattr("openpa.act.backend.live_backend", lambda: pytest.fail("unexpected live input"))
     conf = tmp_path / "c.toml"
     conf.write_text(f'data_dir = "{tmp_path.as_posix()}"\nruns_dir = "{(tmp_path / "runs").as_posix()}"\n')
     _fake_capture(monkeypatch)
@@ -312,8 +312,8 @@ VERCEL_BODY = {
 
 
 def catalog_cfg(monkeypatch, server, tmp_path) -> Config:
-    monkeypatch.setenv("FREEFALL_OPENROUTER_BASE_URL", server.url + "/api/v1")
-    monkeypatch.setenv("FREEFALL_VERCEL_BASE_URL", server.url + "/v1")
+    monkeypatch.setenv("OPENPA_OPENROUTER_BASE_URL", server.url + "/api/v1")
+    monkeypatch.setenv("OPENPA_VERCEL_BASE_URL", server.url + "/v1")
     server.routes[("GET", "/api/v1/models")] = lambda _: (200, "application/json", json.dumps(OR_BODY).encode())
     server.routes[("GET", "/v1/models")] = lambda _: (200, "application/json", json.dumps(VERCEL_BODY).encode())
     return Config(data_dir=str(tmp_path))
@@ -367,13 +367,13 @@ def test_catalog_cache_fresh_stale_and_offline_fallback(offline, server, monkeyp
 
 
 def test_catalog_with_no_network_and_no_cache_is_a_plain_error(offline, monkeypatch, tmp_path):
-    monkeypatch.setenv("FREEFALL_OPENROUTER_BASE_URL", "http://127.0.0.1:9/api/v1")  # discard port: refused
+    monkeypatch.setenv("OPENPA_OPENROUTER_BASE_URL", "http://127.0.0.1:9/api/v1")  # discard port: refused
     with pytest.raises(catalog.CatalogError, match="no cached copy"):
         catalog.load("openrouter", Config(data_dir=str(tmp_path)))
 
 
 def test_models_command_lists_only_qualifying_models(offline, server, monkeypatch, tmp_path, capsys):
-    """Done check: `freefall models --provider openrouter --vision --tools`."""
+    """Done check: `openpa models --provider openrouter --vision --tools`."""
     catalog_cfg(monkeypatch, server, tmp_path)
     conf = tmp_path / "c.toml"
     conf.write_text(f'data_dir = "{tmp_path.as_posix()}"\n')
@@ -450,7 +450,7 @@ def test_ollama_is_detected_by_spec_or_its_loopback_port():
 
 
 def test_doctor_lists_the_vercel_key_by_name_only(monkeypatch, capsys):
-    from freefall import cli
+    from openpa import cli
 
     monkeypatch.setenv("AI_GATEWAY_API_KEY", KEY)
     monkeypatch.setattr(cli, "_perm_checks", lambda: [])
@@ -474,7 +474,7 @@ def test_doctor_lists_the_vercel_key_by_name_only(monkeypatch, capsys):
 
 
 def test_vercel_key_shape_is_redacted():
-    from freefall.redact import redact
+    from openpa.redact import redact
 
     assert redact("bad key vck_AbCdEf0123456789xyz here") == "bad key [redacted] here"
 
@@ -522,28 +522,28 @@ def test_ollama_thinking_off_wins_over_reasoning_effort():
 
 
 def test_a_cloned_repo_config_cannot_set_reasoning_effort(tmp_path, monkeypatch, capsys):
-    import freefall.config as config
+    import openpa.config as config
 
     repo = tmp_path / "repo"
     repo.mkdir()
     monkeypatch.setattr(config, "CONFIG_PATHS", [tmp_path / "none.toml", config.CWD_CONFIG])
     monkeypatch.chdir(repo)
-    monkeypatch.delenv("FREEFALL_REASONING_EFFORT", raising=False)
-    (repo / "freefall.toml").write_text('reasoning_effort = "high"\nring_size = 7\n', encoding="utf-8")
+    monkeypatch.delenv("OPENPA_REASONING_EFFORT", raising=False)
+    (repo / "openpa.toml").write_text('reasoning_effort = "high"\nring_size = 7\n', encoding="utf-8")
     cfg = config.load_config()
     assert cfg.reasoning_effort == "" and cfg.ring_size == 7
     assert "reasoning_effort" in capsys.readouterr().err
     # The user's own config (or --config) and the real environment still set it.
-    assert config.load_config(repo / "freefall.toml").reasoning_effort == "high"
-    monkeypatch.setenv("FREEFALL_REASONING_EFFORT", "none")
+    assert config.load_config(repo / "openpa.toml").reasoning_effort == "high"
+    monkeypatch.setenv("OPENPA_REASONING_EFFORT", "none")
     assert config.load_config().reasoning_effort == "none"
 
 
 @pytest.mark.parametrize("value", ["none", "minimal", "low", "medium", "high", "xhigh", " High ", ""])
 def test_reasoning_effort_accepts_the_known_values(tmp_path, monkeypatch, value):
-    import freefall.config as config
+    import openpa.config as config
 
-    monkeypatch.delenv("FREEFALL_REASONING_EFFORT", raising=False)
+    monkeypatch.delenv("OPENPA_REASONING_EFFORT", raising=False)
     p = tmp_path / "config.toml"
     p.write_text(f'reasoning_effort = "{value}"\n', encoding="utf-8")
     assert config.load_config(p).reasoning_effort == value.strip().lower()
@@ -558,9 +558,9 @@ OPENAI_PROVIDERS = [
 @pytest.mark.parametrize("provider", OPENAI_PROVIDERS, ids=["openai", "compatible-at-openai"])
 @pytest.mark.parametrize("value", ["hihg", "max", "off", "false", "0", "very high"])
 def test_reasoning_effort_rejects_unknown_values_for_openai_at_load(tmp_path, monkeypatch, value, provider):
-    import freefall.config as config
+    import openpa.config as config
 
-    monkeypatch.delenv("FREEFALL_REASONING_EFFORT", raising=False)
+    monkeypatch.delenv("OPENPA_REASONING_EFFORT", raising=False)
     p = tmp_path / "config.toml"
     p.write_text(f'reasoning_effort = "{value}"\n{provider}', encoding="utf-8")
     with pytest.raises(config.ConfigError, match="is not one of OpenAI's values"):
@@ -568,15 +568,15 @@ def test_reasoning_effort_rejects_unknown_values_for_openai_at_load(tmp_path, mo
     # The environment is checked the same way.
     p.write_text(provider, encoding="utf-8")
     monkeypatch.setattr(config, "CONFIG_PATHS", [p])
-    monkeypatch.setenv("FREEFALL_REASONING_EFFORT", value)
-    with pytest.raises(config.ConfigError, match="FREEFALL_REASONING_EFFORT"):
+    monkeypatch.setenv("OPENPA_REASONING_EFFORT", value)
+    with pytest.raises(config.ConfigError, match="OPENPA_REASONING_EFFORT"):
         config.load_config()
 
 
 def test_reasoning_effort_override_is_checked_too(monkeypatch, tmp_path):
-    import freefall.config as config
+    import openpa.config as config
 
-    monkeypatch.delenv("FREEFALL_REASONING_EFFORT", raising=False)
+    monkeypatch.delenv("OPENPA_REASONING_EFFORT", raising=False)
     p = tmp_path / "config.toml"
     p.write_text(OPENAI_PROVIDERS[0], encoding="utf-8")
     monkeypatch.setattr(config, "CONFIG_PATHS", [p])
@@ -588,10 +588,10 @@ def test_reasoning_effort_override_is_checked_too(monkeypatch, tmp_path):
 def test_another_servers_own_reasoning_effort_is_sent_with_a_warning(tmp_path, monkeypatch, capsys):
     # Groq documents reasoning_effort "default" for Qwen 3: not one of
     # OpenAI's values, but that server takes it. Warn, never refuse.
-    import freefall.config as config
+    import openpa.config as config
 
-    monkeypatch.delenv("FREEFALL_REASONING_EFFORT", raising=False)
-    monkeypatch.delenv("FREEFALL_OPENAI_COMPATIBLE_BASE_URL", raising=False)
+    monkeypatch.delenv("OPENPA_REASONING_EFFORT", raising=False)
+    monkeypatch.delenv("OPENPA_OPENAI_COMPATIBLE_BASE_URL", raising=False)
     p = tmp_path / "config.toml"
     p.write_text(
         'reasoning_effort = "default"\nprovider = "openai-compatible:qwen/qwen3-32b"\n'

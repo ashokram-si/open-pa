@@ -92,7 +92,7 @@ impl BrainCli {
     fn command(&self, args: &[&str]) -> Command {
         let mut c = Command::new(&self.python);
         // -I: isolated, as the brain itself; no keys are handed to these commands.
-        c.args(["-I", "-B", "-m", "freefall.cli"]).args(args);
+        c.args(["-I", "-B", "-m", "openpa.cli"]).args(args);
         for k in crate::keys::KEY_NAMES {
             c.env_remove(k);
         }

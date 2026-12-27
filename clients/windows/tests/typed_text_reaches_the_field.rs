@@ -5,7 +5,7 @@
 //! the line. The real Python brain (fake model and decider), fake OS
 //! backends, any OS.
 //!
-//! Runs when FREEFALL_PYTHON points at a Python with the brain installed
+//! Runs when OPENPA_PYTHON points at a Python with the brain installed
 //! (`make test-clients` sets it); skipped otherwise.
 
 use std::io::{BufRead, BufReader};
@@ -13,14 +13,14 @@ use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use freefall_client_core::fakes::{self, FakeHandles};
-use freefall_client_core::plan::PlannedEvent;
-use freefall_client_core::privacy::{AxNode, CaptureScope};
-use freefall_client_core::protocol::{BrainEvent, Mode};
-use freefall_client_core::runner::{DRY_RUN_NOTE, FAKE_TARGET};
-use freefall_client_core::session::FOCUS_SETTLE;
-use freefall_client_core::transport::WsTransport;
-use freefall_client_core::{Client, ClientConfig};
+use openpa_client_core::fakes::{self, FakeHandles};
+use openpa_client_core::plan::PlannedEvent;
+use openpa_client_core::privacy::{AxNode, CaptureScope};
+use openpa_client_core::protocol::{BrainEvent, Mode};
+use openpa_client_core::runner::{DRY_RUN_NOTE, FAKE_TARGET};
+use openpa_client_core::session::FOCUS_SETTLE;
+use openpa_client_core::transport::WsTransport;
+use openpa_client_core::{Client, ClientConfig};
 
 struct Brain(Child);
 
@@ -33,8 +33,8 @@ impl Drop for Brain {
 }
 
 fn brain(name: &str) -> Option<(Brain, String)> {
-    let Ok(python) = std::env::var("FREEFALL_PYTHON") else {
-        eprintln!("skipped: set FREEFALL_PYTHON to a Python with the brain installed");
+    let Ok(python) = std::env::var("OPENPA_PYTHON") else {
+        eprintln!("skipped: set OPENPA_PYTHON to a Python with the brain installed");
         return None;
     };
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("..");
@@ -45,7 +45,7 @@ fn brain(name: &str) -> Option<(Brain, String)> {
         .arg("--data-dir")
         .arg(&data)
         .current_dir(&root)
-        // Its own home: the acting lock (~/.freefall) is per user, and
+        // Its own home: the acting lock (~/.openpa) is per user, and
         // these brains run side by side.
         .env("HOME", &data)
         .env("USERPROFILE", &data)
@@ -73,7 +73,7 @@ fn brain(name: &str) -> Option<(Brain, String)> {
 #[test]
 fn a_dry_run_result_line_says_nothing_was_typed() {
     let Some((_b, url)) = brain("dry-run") else { return };
-    let out = Command::new(env!("CARGO_BIN_EXE_freefall-windows"))
+    let out = Command::new(env!("CARGO_BIN_EXE_openpa-windows"))
         .args([
             "--fake",
             "--private",
@@ -135,7 +135,7 @@ fn background_run(url: &str, focused: bool, text: &str) -> (FakeHandles, usize, 
 fn background_runs(url: &str, focused: bool, texts: &[&str]) -> (FakeHandles, usize, Vec<String>) {
     let (backends, h) = fakes::backends(Some(FAKE_TARGET));
     *h.tree.borrow_mut() = notepad(focused);
-    let mut cfg = ClientConfig::new(freefall_windows::CLIENT_NAME);
+    let mut cfg = ClientConfig::new(openpa_windows::CLIENT_NAME);
     cfg.mode = Mode::Background;
     cfg.scope = CaptureScope::Private {
         display: 1,

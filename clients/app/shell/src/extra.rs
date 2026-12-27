@@ -1,16 +1,16 @@
 //! Settings, voice and speech-model commands of the shell. Every value the
-//! webview sends is validated in `freefall-app-core` before it is stored or
+//! webview sends is validated in `openpa-app-core` before it is stored or
 //! reaches the brain's command line.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use freefall_app_core::brain;
-use freefall_app_core::brain_cli::{BrainCli, InstallLine, SpeechStatus};
-use freefall_app_core::bridge::AppError;
-use freefall_app_core::hotkey::{self, HotkeySupport, Shortcut};
-use freefall_app_core::models::{self, PROVIDERS, Provider};
-use freefall_app_core::settings::Settings;
+use openpa_app_core::brain;
+use openpa_app_core::brain_cli::{BrainCli, InstallLine, SpeechStatus};
+use openpa_app_core::bridge::AppError;
+use openpa_app_core::hotkey::{DEFAULT_TALK, HotkeySupport, Shortcut};
+use openpa_app_core::models::{self, PROVIDERS, Provider};
+use openpa_app_core::settings::Settings;
 use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -28,7 +28,6 @@ pub struct SettingsView {
     talk_display: String,
     /// Drive mode can be allowed in this version.
     drive_available: bool,
-    layouts: usize,
     default_talk: &'static str,
     voice_local: bool,
     providers: &'static [Provider],
@@ -40,7 +39,6 @@ pub struct SettingsView {
 
 pub fn view(app: &App) -> SettingsView {
     let s = app.settings.get();
-    let layouts = hotkey::layouts_now();
     SettingsView {
         recipients: s.recipients(),
         consent_covered: s.consent_covered(),
@@ -49,8 +47,7 @@ pub fn view(app: &App) -> SettingsView {
             .map(|x| x.accelerator())
             .unwrap_or_default(),
         drive_available: crate::DRIVE_VERIFIED,
-        layouts,
-        default_talk: hotkey::default_talk(layouts),
+        default_talk: DEFAULT_TALK,
         voice_local: s.voice_local(),
         providers: PROVIDERS,
         speech_models: models::SPEECH_MODELS,
@@ -115,11 +112,11 @@ fn apply_change(handle: &AppHandle, app: &Arc<App>, before: &Settings, after: &S
 pub fn accept_consent(app: State<'_, Arc<App>>) -> Result<SettingsView, String> {
     let recipients = app.settings.get().recipients();
     // The same answer the client core keeps for the command-line clients
-    // (~/.freefall/client-consent.json), so the run's own consent step, which
+    // (~/.openpa/client-consent.json), so the run's own consent step, which
     // checks the brain's live recipients, finds it. `--fake` keeps nothing.
     if !app.fake {
-        let mut gate = freefall_client_core::consent::Gate::new(
-            freefall_client_core::consent::default_path(),
+        let mut gate = openpa_client_core::consent::Gate::new(
+            openpa_client_core::consent::default_path(),
             true,
             Box::new(|_, _| None),
         );
@@ -171,16 +168,10 @@ pub fn ptt_release(handle: AppHandle, app: State<'_, Arc<App>>) {
     app.ptt.release();
 }
 
-/// (Re)register the talk shortcut for this session. Wayland has no global
-/// shortcuts; the state says so and the UI offers the Talk button.
+/// (Re)register the talk shortcut for this session.
 pub fn register_talk(handle: &AppHandle, app: &Arc<App>) {
-    let support = hotkey::support(&|k| std::env::var(k).ok());
     let gs = handle.global_shortcut();
     let _ = gs.unregister_all();
-    if support != HotkeySupport::Global {
-        *app.hotkey.lock().unwrap() = support;
-        return;
-    }
     let text = app.settings.get().talk_shortcut;
     let Some(sc) = Shortcut::parse(&text) else {
         *app.hotkey.lock().unwrap() = HotkeySupport::Failed {
@@ -205,7 +196,7 @@ fn cli(_app: &App) -> Result<BrainCli, String> {
     let exe = std::env::current_exe().unwrap_or_default();
     brain::find_python(&exe, crate::resource_dir().as_deref(), &|k| std::env::var(k).ok())
         .map(|p| BrainCli::new(&p))
-        .ok_or_else(|| "no brain was found (set FREEFALL_BRAIN_PYTHON for a development brain)".to_string())
+        .ok_or_else(|| "no brain was found (set OPENPA_BRAIN_PYTHON for a development brain)".to_string())
 }
 
 #[tauri::command]
@@ -276,11 +267,11 @@ pub async fn speech_remove(app: State<'_, Arc<App>>, model: String) -> Result<()
 
 // ---- History, app notes, permissions, onboarding ----
 
-use freefall_app_core::brain_cli::{NotesAction, NotesAnswer};
-use freefall_app_core::chatgpt::SignIn;
-use freefall_app_core::history::Entry;
-use freefall_app_core::onboarding::{Facts, Flow, Step};
-use freefall_app_core::permissions::{self, Row};
+use openpa_app_core::brain_cli::{NotesAction, NotesAnswer};
+use openpa_app_core::chatgpt::SignIn;
+use openpa_app_core::history::Entry;
+use openpa_app_core::onboarding::{Facts, Flow, Step};
+use openpa_app_core::permissions::{self, Row};
 
 #[tauri::command]
 pub fn history_list(app: State<'_, Arc<App>>) -> Vec<Entry> {
@@ -486,7 +477,7 @@ pub async fn codex_models(app: State<'_, Arc<App>>) -> Result<Value, String> {
 /// The microphones the user can choose from (Windows; empty elsewhere).
 #[tauri::command]
 pub async fn list_mics() -> Result<Vec<String>, String> {
-    tauri::async_runtime::spawn_blocking(freefall_app_core::mic::input_devices)
+    tauri::async_runtime::spawn_blocking(openpa_app_core::mic::input_devices)
         .await
         .map_err(|e| e.to_string())
 }

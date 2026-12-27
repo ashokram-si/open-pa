@@ -108,7 +108,7 @@ def stat(xs: list) -> dict:
 
 
 def verdicts(pairs) -> dict:
-    from freefall.capture.gate import ChangeGate
+    from openpa.capture.gate import ChangeGate
 
     out = {}
     for name, a, b, want in pairs:
@@ -121,7 +121,7 @@ def verdicts(pairs) -> dict:
 
 
 def check_ms(pairs) -> dict:
-    from freefall.capture.gate import ChangeGate
+    from openpa.capture.gate import ChangeGate
 
     by = {p[0]: p for p in pairs}
     a, small, page = by["typed one character"][1], by["typed one character"][2], by["new page"][2]
@@ -149,10 +149,10 @@ class _Backend:
 
 
 def _one(before, after, rng) -> tuple[float | None, float | None]:
-    from freefall.capture.capturer import Capturer
-    from freefall.capture.gate import ChangeGate
-    from freefall.capture.ring import FrameRing
-    from freefall.clock import SessionClock
+    from openpa.capture.capturer import Capturer
+    from openpa.capture.gate import ChangeGate
+    from openpa.capture.ring import FrameRing
+    from openpa.clock import SessionClock
 
     clock, ring, be = SessionClock(), FrameRing(16), _Backend(before)
     cap = Capturer(be, None, clock, ring, fps=4.0, gate=ChangeGate(1.5, 2.0)).start()
@@ -254,7 +254,7 @@ def main() -> int:
     if args.json:
         print(json.dumps(measure(args.runs)))
         return 0
-    print("Synthetic frames drawn with Pillow, no screen and no model; Freefall's change gate only.")
+    print("Synthetic frames drawn with Pillow, no screen and no model; Open PA's change gate only.")
     report("this checkout", measure(args.runs))
     if args.ref:
         report(args.ref, run_ref(args.ref, args.runs))

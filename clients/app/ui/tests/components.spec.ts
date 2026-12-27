@@ -68,7 +68,7 @@ describe('TaskList', () => {
 describe('BrainLine', () => {
   it('offers a retry only when disconnected, with the reason', async () => {
     const ok = mount(BrainLine, { props: { status: { state: 'started' } } })
-    expect(ok.text()).toContain('Brain started by Freefall')
+    expect(ok.text()).toContain('Brain started by Open PA')
     expect(ok.find('button').exists()).toBe(false)
     const bad = mount(BrainLine, { props: { status: { state: 'disconnected', detail: 'nothing answers' } } })
     expect(bad.text()).toContain('Brain not reachable')

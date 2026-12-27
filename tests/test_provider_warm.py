@@ -18,10 +18,10 @@ from websockets.asyncio.server import unix_serve
 import pytest
 from test_chatgpt_provider import STUB, _ignore_real_codex_install, jpeg_frame, send  # noqa: F401  (autouse fixture)
 
-from freefall.config import Config
-from freefall.providers import chatgpt
-from freefall.server import Hub
-from freefall.server import session as session_mod
+from openpa.config import Config
+from openpa.providers import chatgpt
+from openpa.server import Hub
+from openpa.server import session as session_mod
 
 pytestmark = pytest.mark.skipif(
     sys.platform == "win32", reason="the stub Codex is a #! script and the session runs over a Unix socket"
@@ -114,7 +114,7 @@ def test_a_session_closed_right_after_session_created_starts_no_app_server(codex
     connection, not even a route built to find its server."""
     import conftest
 
-    from freefall import decide, providers
+    from openpa import decide, providers
 
     monkeypatch.setenv("OPENAI_API_KEY", "k")  # a decider whose server would be warmed
     built = []
@@ -233,7 +233,7 @@ def test_the_first_audio_of_a_request_starts_the_warm_up_once():
     The first chunk of a request starts both warm-ups through start_warming:
     Codex's app-server once per session, the model server connections once
     per request (one round at a time); later chunks start nothing."""
-    from freefall.server.session import HEADER, Session
+    from openpa.server.session import HEADER, Session
 
     async def go():
         s = Session.__new__(Session)

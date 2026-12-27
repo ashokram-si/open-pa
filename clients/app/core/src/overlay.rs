@@ -2,7 +2,7 @@
 //! draw, reduced from the session's [`UiEvent`]s. Pure data, so it is tested
 //! without a window; the shell sends each new snapshot to the webviews.
 
-use freefall_client_core::ui::{CompanionState, DrawOp, UiEvent};
+use openpa_client_core::ui::{CompanionState, DrawOp, UiEvent};
 use serde::Serialize;
 
 const MAX_DRAWINGS: usize = 50;

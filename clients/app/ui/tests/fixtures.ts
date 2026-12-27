@@ -16,7 +16,7 @@ export const providers = [
 
 export const view = (over: Partial<SettingsView> = {}, s: Partial<Settings> = {}): SettingsView => ({
   settings: settings(s), recipients: [], consent_covered: true, hotkey: { state: 'global' }, talk_display: 'Ctrl+Space', drive_available: false,
-  layouts: 1, default_talk: 'ctrl+space', voice_local: false, providers, speech_models: ['parakeet:v3', 'whisper:small'],
+  default_talk: 'ctrl+space', voice_local: false, providers, speech_models: ['parakeet:v3', 'whisper:small'],
   stt_languages: ['', 'en', 'nl'], mic: 'fake', recording: false, ...over,
 })
 

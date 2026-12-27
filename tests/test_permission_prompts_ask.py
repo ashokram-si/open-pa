@@ -15,14 +15,14 @@ import pytest
 
 from brain_host import as_brain_host
 
-from freefall.commands import parse_line
-from freefall.config import Config
-from freefall.decide.fake import FakeDecider
-from freefall.elements import parse_table
-from freefall.safety import permission_prompts as perm
-from freefall.safety.gate import SafetyGate
-from freefall.server.dispatch import WireGate
-from freefall.server.session import Session
+from openpa.commands import parse_line
+from openpa.config import Config
+from openpa.decide.fake import FakeDecider
+from openpa.elements import parse_table
+from openpa.safety import permission_prompts as perm
+from openpa.safety.gate import SafetyGate
+from openpa.server.dispatch import WireGate
+from openpa.server.session import Session
 
 UNC = "com.apple.usernotificationcenter"
 UIAGENT = "com.apple.coreservices.uiagent"
@@ -33,50 +33,50 @@ SETTINGS = "com.apple.systempreferences"
 PROMPTS = [
     (
         "local network",
-        "“Freefall” would like to find devices on local networks. This will allow the app to discover, "
+        "“Open PA” would like to find devices on local networks. This will allow the app to discover, "
         "connect to, and collect data from devices on your networks.",
         "local network",
     ),
     (
         "automation",
-        "“Freefall” wants access to control “Finder”. Allowing control will provide access to documents and "
+        "“Open PA” wants access to control “Finder”. Allowing control will provide access to documents and "
         "data in “Finder”, and to perform actions within that app.",
         "automation",
     ),
     ("camera", "“Zoom” would like to access the camera.", "camera"),
     ("contacts", "“Mail” would like to access your contacts.", "contacts"),
     ("files", "“Terminal” would like to access files in your Documents folder.", "files and folders"),
-    ("keystrokes", "“Freefall” would like to receive keystrokes from any application.", "input monitoring"),
-    ("screen", "“Freefall” would like to record this computer's screen and audio.", "screen recording"),
+    ("keystrokes", "“Open PA” would like to receive keystrokes from any application.", "input monitoring"),
+    ("screen", "“Open PA” would like to record this computer's screen and audio.", "screen recording"),
 ]
 LOCALIZED = [
-    ("de", "„Freefall“ möchte Geräte in deinem lokalen Netzwerk finden.", "local network"),
-    ("fr", "« Freefall » souhaite trouver des appareils sur vos réseaux locaux.", "local network"),
-    ("es", "“Freefall” quiere encontrar dispositivos en las redes locales.", "local network"),
-    ("pt", "“Freefall” gostaria de encontrar dispositivos em redes locais.", "local network"),
-    ("it", "“Freefall” vorrebbe trovare dispositivi sulle reti locali.", "local network"),
-    ("nl", "“Freefall” wil apparaten op je lokale netwerken vinden.", "local network"),
-    ("pl", "„Freefall” chce znajdować urządzenia w sieciach lokalnych.", "local network"),
-    ("tr", "“Freefall” yerel ağlardaki aygıtları bulmak istiyor.", "local network"),
-    ("ru", "«Freefall» запрашивает доступ к устройствам в локальных сетях.", "local network"),
-    ("uk", "«Freefall» хоче отримати доступ до пристроїв у локальних мережах.", "local network"),
-    ("ar", "يريد ”Freefall“ الوصول إلى الأجهزة على الشبكات المحلية.", "local network"),
-    ("hi", "“Freefall” लोकल नेटवर्क पर डिवाइस ढूँढना चाहता है।", "local network"),
-    ("zh", "“Freefall”想要查找本地网络上的设备。", "local network"),
-    ("zh-tw", "「Freefall」想要尋找區域網路上的裝置。", "local network"),
-    ("ja", "“Freefall”がローカルネットワーク上のデバイスを検出しようとしています。", "local network"),
-    ("ko", "‘Freefall’이(가) 로컬 네트워크에서 기기를 찾으려고 합니다.", "local network"),
-    ("de-automation", "„Freefall“ möchte „Finder“ steuern.", "automation"),
+    ("de", "„Open PA“ möchte Geräte in deinem lokalen Netzwerk finden.", "local network"),
+    ("fr", "« Open PA » souhaite trouver des appareils sur vos réseaux locaux.", "local network"),
+    ("es", "“Open PA” quiere encontrar dispositivos en las redes locales.", "local network"),
+    ("pt", "“Open PA” gostaria de encontrar dispositivos em redes locais.", "local network"),
+    ("it", "“Open PA” vorrebbe trovare dispositivi sulle reti locali.", "local network"),
+    ("nl", "“Open PA” wil apparaten op je lokale netwerken vinden.", "local network"),
+    ("pl", "„Open PA” chce znajdować urządzenia w sieciach lokalnych.", "local network"),
+    ("tr", "“Open PA” yerel ağlardaki aygıtları bulmak istiyor.", "local network"),
+    ("ru", "«Open PA» запрашивает доступ к устройствам в локальных сетях.", "local network"),
+    ("uk", "«Open PA» хоче отримати доступ до пристроїв у локальних мережах.", "local network"),
+    ("ar", "يريد ”Open PA“ الوصول إلى الأجهزة على الشبكات المحلية.", "local network"),
+    ("hi", "“Open PA” लोकल नेटवर्क पर डिवाइस ढूँढना चाहता है।", "local network"),
+    ("zh", "“Open PA”想要查找本地网络上的设备。", "local network"),
+    ("zh-tw", "「Open PA」想要尋找區域網路上的裝置。", "local network"),
+    ("ja", "“Open PA”がローカルネットワーク上のデバイスを検出しようとしています。", "local network"),
+    ("ko", "‘Open PA’이(가) 로컬 네트워크에서 기기를 찾으려고 합니다.", "local network"),
+    ("de-automation", "„Open PA“ möchte „Finder“ steuern.", "automation"),
     ("ja-access", "“Zoom”がカメラへのアクセスを求めています。", "camera"),
 ]
 NAMES = {
-    "local network": "allow Freefall to find devices on my local network",
-    "automation": "let Freefall control Finder",
+    "local network": "allow Open PA to find devices on my local network",
+    "automation": "let Open PA control Finder",
     "camera": "give Zoom camera access",
     "contacts": "let Mail use my contacts",
     "files and folders": "let Terminal open files in Documents",
-    "input monitoring": "turn on input monitoring for Freefall",
-    "screen recording": "allow screen recording for Freefall",
+    "input monitoring": "turn on input monitoring for Open PA",
+    "screen recording": "allow screen recording for Open PA",
 }
 
 _runner: asyncio.Runner | None = None
@@ -199,7 +199,7 @@ def test_a_prompt_agent_in_front_asks_when_the_request_names_permissions():
 PANE = [
     el(1, "AXRow", "Privacy & Security"),
     el(2, "AXHeading", "Local Network"),
-    el(3, "AXCheckBox", "Freefall"),
+    el(3, "AXCheckBox", "Open PA"),
     el(4, "AXButton", "+"),
     el(5, "AXButton", "Back"),
 ]
@@ -258,7 +258,7 @@ WEB_AND_APP = [
     ("example.com wants to know your location", "Block"),
     ("“Notion” would like to access your Google Calendar.", "Allow"),
     ("Zoom wants to use the camera for this meeting.", "OK"),
-    ("“Freefall” would like to find devices on local networks.", "Allow"),
+    ("“Open PA” would like to find devices on local networks.", "Allow"),
 ]
 
 

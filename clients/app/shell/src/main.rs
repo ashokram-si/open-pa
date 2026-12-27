@@ -1,10 +1,10 @@
-//! Freefall desktop app shell (Tauri 2). Based on Freefall PR #1706 by
+//! Open PA desktop app shell (Tauri 2). Based on Freefall PR #1706 by
 //! sathvik3115 and PR #1979 by sricharan1710 (MIT).
 //!
 //! A tray / menu-bar item opens a popover window (ask field, mode switch,
 //! task list with Stop, brain status line). Everything else is in
-//! `freefall-app-core`: the brain launcher, the session bridge (the existing
-//! `freefall-client-core` session with the OS backend), key storage and i18n.
+//! `openpa-app-core`: the brain launcher, the session bridge (the existing
+//! `openpa-client-core` session with the OS backend), key storage and i18n.
 //!
 //! `--fake` runs with the fake backends and an in-memory key store: nothing
 //! on this machine is captured or touched and the OS credential store is not
@@ -19,22 +19,22 @@ mod system;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
-use freefall_app_core::brain::{self, BrainManager, BrainStatus};
-use freefall_app_core::bridge::{AppError, Bridge, BridgeConfig, EventSink, MODES, TaskInfo};
-use freefall_app_core::history::History;
-use freefall_app_core::hotkey::HotkeySupport;
-use freefall_app_core::i18n::{self, Lang};
-use freefall_app_core::keys::KeyStore;
-use freefall_app_core::mic;
-use freefall_app_core::onboarding::Flow;
-use freefall_app_core::os::AppEntry;
-use freefall_app_core::os::{BackendFactory, FakeFactory, OsFactory};
-use freefall_app_core::overlay::OverlayModel;
-use freefall_app_core::settings::SettingsStore;
-use freefall_app_core::speech::{self, Voice};
-use freefall_app_core::voice::Ptt;
-use freefall_client_core::protocol::DEFAULT_BRAIN_URL;
-use freefall_client_core::ui::CompanionState;
+use openpa_app_core::brain::{self, BrainManager, BrainStatus};
+use openpa_app_core::bridge::{AppError, Bridge, BridgeConfig, EventSink, MODES, TaskInfo};
+use openpa_app_core::history::History;
+use openpa_app_core::hotkey::HotkeySupport;
+use openpa_app_core::i18n::{self, Lang};
+use openpa_app_core::keys::KeyStore;
+use openpa_app_core::mic;
+use openpa_app_core::onboarding::Flow;
+use openpa_app_core::os::AppEntry;
+use openpa_app_core::os::{BackendFactory, FakeFactory, OsFactory};
+use openpa_app_core::overlay::OverlayModel;
+use openpa_app_core::settings::SettingsStore;
+use openpa_app_core::speech::{self, Voice};
+use openpa_app_core::voice::Ptt;
+use openpa_client_core::protocol::DEFAULT_BRAIN_URL;
+use openpa_client_core::ui::CompanionState;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent};
@@ -87,9 +87,9 @@ struct Sink {
 
 impl EventSink for Sink {
     fn task_changed(&self, task: &TaskInfo) {
-        if task.state != freefall_app_core::bridge::TaskState::Running
+        if task.state != openpa_app_core::bridge::TaskState::Running
             && let Some(app) = self.app.try_state::<Arc<App>>()
-            && (task.state != freefall_app_core::bridge::TaskState::Done || !app.ptt.live())
+            && (task.state != openpa_app_core::bridge::TaskState::Done || !app.ptt.live())
         {
             app.ptt.abort_task(task.id);
         }
@@ -156,9 +156,7 @@ fn apply_overlay_windows(app: &AppHandle, m: &OverlayModel) {
                 let _ = w.set_position(*mon.position());
                 let _ = w.set_size(*mon.size());
             }
-            // Show first: on Linux the input region can only be set on a window
-            // that exists on screen (tao panics on a hidden one). The overlay
-            // never takes a click or focus; it only draws.
+            // The overlay never takes a click or focus; it only draws.
             let _ = w.show();
             let _ = w.set_ignore_cursor_events(true);
         }
@@ -246,7 +244,7 @@ fn ask(
         });
     }
     // The Demo model never acts; this also keeps the talk key and the box alike.
-    let mode = freefall_app_core::models::effective_mode(&s.provider, &mode).to_string();
+    let mode = openpa_app_core::models::effective_mode(&s.provider, &mode).to_string();
     app.voice.stop();
     if mode == "drive" {
         hide(&handle, POPOVER);
@@ -472,7 +470,7 @@ fn main() {
         ])
         .setup(move |tauri_app| {
             let handle = tauri_app.handle().clone();
-            let url = std::env::var("FREEFALL_BRAIN_URL").unwrap_or_else(|_| DEFAULT_BRAIN_URL.to_string());
+            let url = std::env::var("OPENPA_BRAIN_URL").unwrap_or_else(|_| DEFAULT_BRAIN_URL.to_string());
             let factory: Arc<dyn BackendFactory> = if fake {
                 Arc::new(FakeFactory)
             } else {
@@ -578,8 +576,8 @@ fn main() {
                             .try_state::<Arc<App>>()
                             .map(|a| (a.settings.get().onboarded, a.ptt.recording()))
                             .unwrap_or((true, false));
-                        // FREEFALL_KEEP_POPOVER=1 keeps it open for screenshots and tests.
-                        if onboarded && !recording && std::env::var_os("FREEFALL_KEEP_POPOVER").is_none() {
+                        // OPENPA_KEEP_POPOVER=1 keeps it open for screenshots and tests.
+                        if onboarded && !recording && std::env::var_os("OPENPA_KEEP_POPOVER").is_none() {
                             *BLUR_HIDDEN.lock().unwrap() = Some(std::time::Instant::now());
                             let _ = hide.hide();
                         }
@@ -620,7 +618,7 @@ fn main() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("error while building the Freefall app");
+        .expect("error while building the Open PA app");
 
     app.run(|handle, event| {
         // No window is "the app": closing the popover keeps the tray item.

@@ -12,21 +12,21 @@ import json
 import httpx
 import pytest
 
-from freefall.act.executor import Executor
-from freefall.act.quartz import DryRunBackend
-from freefall.brain import Brain, BrainConfig
-from freefall.capture.ring import FrameRing
-from freefall.cli import _ping
-from freefall.clock import SessionClock
-from freefall.config import Config
-from freefall.decide.fake import FakeDecider
-from freefall.providers import _http
-from freefall.providers.base import StreamTiming
-from freefall.redact import MARK, describe_error, redact
-from freefall.safety.gate import SafetyGate
-from freefall.safety.killswitch import KillSwitch
-from freefall.telemetry import Telemetry
-from freefall.types import DisplayGeometry, Frame
+from openpa.act.executor import Executor
+from openpa.act.quartz import DryRunBackend
+from openpa.brain import Brain, BrainConfig
+from openpa.capture.ring import FrameRing
+from openpa.cli import _ping
+from openpa.clock import SessionClock
+from openpa.config import Config
+from openpa.decide.fake import FakeDecider
+from openpa.providers import _http
+from openpa.providers.base import StreamTiming
+from openpa.redact import MARK, describe_error, redact
+from openpa.safety.gate import SafetyGate
+from openpa.safety.killswitch import KillSwitch
+from openpa.telemetry import Telemetry
+from openpa.types import DisplayGeometry, Frame
 
 KEY = "AQ." + "Zq7" * 16  # no known token shape: only caught as a configured value
 PASTED = " " + KEY + "\r\n"  # what a careless paste leaves in the env var

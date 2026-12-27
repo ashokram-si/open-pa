@@ -1,6 +1,6 @@
-//! Provider keys in the OS credential store (Keychain, Credential Manager,
-//! Secret Service), the same service and account scheme as the macOS app:
-//! service `ai.freefall.app`, account = the env var name the brain reads.
+//! Provider keys in the OS credential store (Windows Credential Manager; the
+//! Keychain on macOS), the same service and account scheme as the macOS app:
+//! service `io.github.ashokram-si.openpa`, account = the env var name the brain reads.
 //!
 //! Rules: a key is written by the UI and then never read back into the UI
 //! (only "is set" is). The only reader is [`KeyStore::brain_env`], which
@@ -10,9 +10,9 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-pub const SERVICE: &str = "ai.freefall.app";
+pub const SERVICE: &str = "io.github.ashokram-si.openpa";
 
-/// The env var names the brain reads keys from (`freefall.cli`).
+/// The env var names the brain reads keys from (`openpa.cli`).
 pub const KEY_NAMES: &[&str] = &[
     "OPENROUTER_API_KEY",
     "OPENAI_API_KEY",
@@ -22,8 +22,8 @@ pub const KEY_NAMES: &[&str] = &[
     "AI_GATEWAY_API_KEY",
 ];
 
-/// Names the brain is told about (`FREEFALL_APP_KEYS`), never values.
-pub const APP_KEYS_ENV: &str = "FREEFALL_APP_KEYS";
+/// Names the brain is told about (`OPENPA_APP_KEYS`), never values.
+pub const APP_KEYS_ENV: &str = "OPENPA_APP_KEYS";
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct Secret(String);
@@ -154,7 +154,7 @@ impl KeyStore {
     }
 
     /// The environment for the brain this app starts: each stored key, and
-    /// `FREEFALL_APP_KEYS` with the names only. The one place values leave.
+    /// `OPENPA_APP_KEYS` with the names only. The one place values leave.
     pub fn brain_env(&self) -> Result<Vec<(String, Secret)>, String> {
         let mut env = Vec::new();
         let mut names = Vec::new();

@@ -19,7 +19,7 @@ Backends:
 this commit unless --allow-commit-diff).
 
 Agents (sim backend):
-  stub      Freefall's real loop with the scripted fake provider (the default)
+  stub      Open PA's real loop with the scripted fake provider (the default)
   scripted  the same loop, with model replies built from each case's oracle
             steps (scripted.py): proves the loop, the task list and the waits
             end to end with no model, never an agent's skill
@@ -175,13 +175,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="sim backend with --stack wire: a fault real runs met (scripts/e2e/wire.py SCENARIOS)",
     )
     p.add_argument(
-        "--provider", default=None, help="tart and local backends: the provider spec Freefall runs with (fake:scripted)"
+        "--provider", default=None, help="tart and local backends: the provider spec Open PA runs with (fake:scripted)"
     )
+    p.add_argument("--decider", help="local backend: the safety decider spec (OPENPA_DECIDER); default from the config")
     p.add_argument(
-        "--decider", help="local backend: the safety decider spec (FREEFALL_DECIDER); default from the config"
-    )
-    p.add_argument(
-        "--live", action="store_true", help="tart and local backends: let Freefall act in the VM (needs a real model)"
+        "--live", action="store_true", help="tart and local backends: let Open PA act in the VM (needs a real model)"
     )
     p.add_argument(
         "--via",
@@ -209,7 +207,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--today", help="sim backend: the date the VM thinks it is (YYYY-MM-DD)")
     p.add_argument("--out", help="results folder (default .scratch/e2e/<time>)")
     p.add_argument("--results-md", help="append a results section to this markdown file")
-    p.add_argument("--src", help="the Freefall source tree under test (default: this checkout's src)")
+    p.add_argument("--src", help="the Open PA source tree under test (default: this checkout's src)")
     p.add_argument("--src-commit", help="the commit --src was taken from, for the results (e.g. a git archive)")
     p.add_argument("--json", action="store_true", help="print the summary as JSON")
     p.add_argument(
@@ -691,7 +689,7 @@ def write_md(path: Path, meta: dict, summary: dict) -> None:
     lines = [
         f"\n## {meta['date']}: {meta['backend']} backend, {meta['agent']}",
         "",
-        f"- Commit: `{meta['commit']}` (Freefall under test: `{meta['freefall_commit']}`)",
+        f"- Commit: `{meta['commit']}` (Open PA under test: `{meta['openpa_commit']}`)",
         f"- Command: `{meta['command']}`",
         f"- Machine: {meta['machine']}",
         f"- Pass rate: {summary['passed']}/{summary['cases']}",
@@ -717,14 +715,14 @@ def needs_venv() -> bool:
     if sys.version_info < (3, 11):
         return True
     try:
-        import freefall  # noqa: F401
+        import openpa  # noqa: F401
         import PIL  # noqa: F401
     except ImportError:
         return True
     return False
 
 
-DROPPED_ENV = ("FREEFALL_FAKE_",)
+DROPPED_ENV = ("OPENPA_FAKE_",)
 
 
 def clean_env(env=None, stash: dict | None = None) -> list[str]:
@@ -755,7 +753,7 @@ def recheck(path: Path, chosen: list[dict], args) -> int:
         return 2
     bad: list[str] = []
     head = commit()
-    recorded = meta.get("freefall_commit") or meta.get("commit")
+    recorded = meta.get("openpa_commit") or meta.get("commit")
     print(f"recorded: {path}")
     print(f"  command  {meta.get('command')}")
     print(f"  machine  {meta.get('machine_id')} ({meta.get('machine')}), {meta.get('date')}")
@@ -827,7 +825,7 @@ def main(argv: list[str] | None = None) -> int:
         if rechecking:
             return recheck(Path(args.results), chosen, args)
         if args.backend == "sim" and args.agent != "oracle" and needs_venv():
-            # The stub runs Freefall itself: Python 3.11+ and the package.
+            # The stub runs Open PA itself: Python 3.11+ and the package.
             if VENV_PY.exists() and Path(sys.executable).resolve() != VENV_PY.resolve():
                 os.execv(str(VENV_PY), [str(VENV_PY), str(ROOT / "scripts" / "e2e_suite.py"), *argv])
             print("the stub agent needs the repo's .venv (make venv)", file=sys.stderr)
@@ -871,11 +869,11 @@ def main(argv: list[str] | None = None) -> int:
         from .local import LocalMac, NotTestVM
 
         # The keys this run was started with reach only the agent service and
-        # the brain it starts, and only when Freefall may act (--live).
+        # the brain it starts, and only when Open PA may act (--live).
         env = dict(keys) if args.live else {}
-        env["FREEFALL_PROVIDER"] = args.provider
+        env["OPENPA_PROVIDER"] = args.provider
         if args.decider:
-            env["FREEFALL_DECIDER"] = args.decider
+            env["OPENPA_DECIDER"] = args.decider
         try:
             vm_backend = LocalMac(env=env, trace=args.trace_gate)
         except NotTestVM as exc:
@@ -928,7 +926,7 @@ def main(argv: list[str] | None = None) -> int:
     meta = {
         "date": date.today().isoformat(),
         "commit": commit(),
-        "freefall_commit": args.src_commit or (commit(Path(args.src)) if args.src else commit()),
+        "openpa_commit": args.src_commit or (commit(Path(args.src)) if args.src else commit()),
         "command": "python3 scripts/e2e_suite.py " + " ".join(argv),
         "backend": args.backend,
         "agent": args.agent if sim else f"provider {args.provider}",
@@ -947,7 +945,7 @@ def main(argv: list[str] | None = None) -> int:
     }
     for rec in records:
         rec.update({k: meta[k] for k in ("planner", "decider", "machine_id", "label", "via", "command")})
-        rec["commit"] = meta["freefall_commit"]
+        rec["commit"] = meta["openpa_commit"]
     text = json.dumps({"meta": meta, "summary": summary, "cases": records}, indent=1) + "\n"
     (out / "results.json").write_text(text)
     if args.results:

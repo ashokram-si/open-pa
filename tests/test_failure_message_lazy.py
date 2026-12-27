@@ -13,8 +13,8 @@ import subprocess
 import sys
 
 CHECK = """
-from freefall.brain.loop import REFUSED_STUCK, RunResult
-from freefall.server import session
+from openpa.brain.loop import REFUSED_STUCK, RunResult
+from openpa.server import session
 assert not session._task_path_loaded, "the check needs the task path unloaded"
 refused = RunResult("stuck", error=REFUSED_STUCK + " in 3 turns in a row, so nothing ran")
 print(session.failure_message(refused))

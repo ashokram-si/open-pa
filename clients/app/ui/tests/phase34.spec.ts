@@ -65,9 +65,8 @@ describe('TalkButton', () => {
     await b.trigger('pointerleave')
     expect(api.pttRelease).toHaveBeenCalledTimes(1)
   })
-  it('says why there is no global shortcut on Wayland, and the shortcut where there is one', () => {
+  it('says the shortcut, or why it could not be registered', () => {
     const { api } = mockApi()
-    expect(mount(TalkButton, { props: { api, view: view({ hotkey: { state: 'wayland' } }) } }).get('[data-testid="talk-hint"]').text()).toContain('Wayland')
     expect(mount(TalkButton, { props: { api, view: view() } }).get('[data-testid="talk-hint"]').text()).toContain('Hold Ctrl+Space anywhere')
     expect(mount(TalkButton, { props: { api, view: view({ hotkey: { state: 'failed', detail: 'in use' } }) } }).text()).toContain('in use')
   })
@@ -287,7 +286,7 @@ describe('OnboardingView', () => {
     })
     const w = mount(OnboardingView, { props: { api: m.api, view: view() } })
     await flushPromises()
-    expect(w.get('[data-perm="elevated"]').text()).toContain('Esc twice may not reach Freefall')
+    expect(w.get('[data-perm="elevated"]').text()).toContain('Esc twice may not reach Open PA')
     expect(w.get('[data-perm="microphone"]').text()).toContain('Windows Settings')
     setLang('nl')
     const nl = mount(OnboardingView, { props: { api: m.api, view: view() } })

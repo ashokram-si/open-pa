@@ -8,8 +8,8 @@ import asyncio
 
 import pytest
 
-from freefall import cli, providers
-from freefall.config import Config
+from openpa import cli, providers
+from openpa.config import Config
 
 TOKEN = "zq81" + "x7" * 10  # synthetic, built at runtime (as tests/test_redact.py)
 

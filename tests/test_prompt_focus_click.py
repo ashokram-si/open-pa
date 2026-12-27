@@ -12,9 +12,9 @@ import types
 
 import pytest
 
-from freefall.act import focus
-from freefall.brain import loop
-from freefall.brain.loop import (
+from openpa.act import focus
+from openpa.brain import loop
+from openpa.brain.loop import (
     ANSWER_GRACE_S,
     CLICK_TARGET_CLOSED,
     CLICK_TARGET_GONE,

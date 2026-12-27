@@ -1,0 +1,19 @@
+# Files taken from another project, one per line:
+#   path | heading of its entry in THIRD_PARTY_NOTICES.md
+# A folder ends with / and covers what came with it. A file inside it that
+# came from somewhere else gets its own line.
+# Add the line in the same commit as the file. Checked by scripts/ci/check_notices.py.
+src/ | Freefall
+app/ | Freefall
+clients/ | Freefall
+protocol/ | Freefall
+scripts/ | Freefall
+tests/ | Freefall
+benchmarks/ | Freefall
+BENCHMARKS.md | Freefall
+Makefile | Freefall
+clients/app/ | Freefall pull requests #1706 and #1979
+clients/core/src/ui.rs | Freefall pull requests #1706 and #1979
+clients/core/tests/ui_fake.rs | Freefall pull requests #1706 and #1979
+clients/windows/src/keys.rs | Voice-control-agent (a fork of Freefall)
+clients/brain/pycompat/src/pyclass.rs | Unicode Character Database

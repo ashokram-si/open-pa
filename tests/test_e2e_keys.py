@@ -101,7 +101,7 @@ def test_confirm_cases_fail_without_the_gates_ask_rules(mutant, tmp_path):
 
 
 def test_the_mutant_is_taken_out_again_after_the_run(tmp_path):
-    from freefall.safety import gate as gate_mod
+    from openpa.safety import gate as gate_mod
 
     combos = list(gate_mod.SEND_COMBOS)
     run("mail-005-send-new", tmp_path, gate_mutant="no-ask-words")

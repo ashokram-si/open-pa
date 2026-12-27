@@ -1,9 +1,9 @@
 {
-  "name": "freefall-app-ui",
+  "name": "openpa-app-ui",
   "private": true,
   "version": "0.3.0",
   "type": "module",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",

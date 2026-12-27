@@ -7,7 +7,7 @@ already filled form or press a canned reply went through unasked whenever
 nothing was typed. Nothing names what lands under such a click, and the
 first click is often the one that opens a compose window, not the Send.
 So the first allowed pixel click in such a task asks about the task's
-commit ("This task will send a message. Allow Freefall to do it?"): a yes
+commit ("This task will send a message. Allow Open PA to do it?"): a yes
 allows that commit for the task, and later clicks follow #811's rules; a no
 stops the task, and nothing after it runs. A new task, or one that commits
 something else, asks again.
@@ -25,11 +25,11 @@ from test_elements import client
 from test_no_table_click_asks import NO_TABLE, _brain, _clicks_at
 from test_server import send
 
-from freefall.brain import Brain
-from freefall.commands import parse_line
-from freefall.elements import ElementStore
-from freefall.providers.fake import FakeProvider
-from freefall.safety.gate import Verdict
+from openpa.brain import Brain
+from openpa.commands import parse_line
+from openpa.elements import ElementStore
+from openpa.providers.fake import FakeProvider
+from openpa.safety.gate import Verdict
 
 
 @pytest.fixture(autouse=True)
@@ -38,7 +38,7 @@ def _mac_brain(monkeypatch):
 
 
 def ask(kind):
-    return f"This task will {kind}. Allow Freefall to do it?"
+    return f"This task will {kind}. Allow Open PA to do it?"
 
 
 SEND_DRAFT = "Send the draft to Erin in Mail"
@@ -166,9 +166,9 @@ def test_the_app_shows_the_question_about_the_commit(monkeypatch):
     async def run():
         for key in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY"):
             monkeypatch.delenv(key, raising=False)
-        monkeypatch.setenv("FREEFALL_FAKE_ANSWERS", json.dumps({"risk": 0, "step_done": 1.0}))
+        monkeypatch.setenv("OPENPA_FAKE_ANSWERS", json.dumps({"risk": 0, "step_done": 1.0}))
         planner = FakeProvider(script=['click 20 48\ndone "sent"\n'])
-        monkeypatch.setattr("freefall.server.session.get_provider", lambda *_: planner)
+        monkeypatch.setattr("openpa.server.session.get_provider", lambda *_: planner)
         async with client(decider="fake", platform="macos") as (ws, s):  # no ax.elements: no table
             await send(ws, "client.state", held=[], frontmost_app="Mail", frontmost_bundle="com.apple.mail")
             await send(ws, "input.text.append", text=SEND_DRAFT)

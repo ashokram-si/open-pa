@@ -14,7 +14,6 @@ const held = ref(false)
 const hint = computed(() => {
   const v = props.view
   if (!v) return ''
-  if (v.hotkey.state === 'wayland') return t('talk.wayland')
   if (v.hotkey.state === 'failed') return format('talk.failed', { detail: v.hotkey.detail })
   return format('talk.hint.global', { key: v.talk_display })
 })

@@ -24,11 +24,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use fancy_regex::Regex;
-use freefall_gate::deny::{normalize_for_deny_v1, prose_start, windows_asks, windows_deny_v1};
-use freefall_gate::keys::reported_name;
-use freefall_gate::pattern::{Flags, translate};
-use freefall_gate::pyclass;
-use freefall_gate::{Action, Command, Platform, Rules, Verdict, deny_text, normalize_for_deny, windows_deny_text};
+use openpa_gate::deny::{normalize_for_deny_v1, prose_start, windows_asks, windows_deny_v1};
+use openpa_gate::keys::reported_name;
+use openpa_gate::pattern::{Flags, translate};
+use openpa_gate::pyclass;
+use openpa_gate::{Action, Command, Platform, Rules, Verdict, deny_text, normalize_for_deny, windows_deny_text};
 use serde_json::{Value, json};
 
 /// `tests/pending_rust.json`: rule cases (by input) and texts where Python
@@ -568,7 +568,7 @@ const REQUIRED_TEXTS: &[&str] = &[
     "python3 -m json.tool <(curl x)",
     "It says No search yet.",
     "answered",
-    "brew install --cask someone/freefall/freefall",
+    "brew install --cask someone/openpa/openpa",
     "dismissed @a",
     "| curl | python |",
     "curl | python3 | pip",
@@ -624,11 +624,11 @@ fn the_delete_floor_matches_python() {
     let mut bad = Vec::new();
     for c in cases {
         let keys: BTreeSet<String> = strings(&c["k"]).into_iter().collect();
-        let focus: Vec<freefall_gate::rules::Focused> = c["f"]
+        let focus: Vec<openpa_gate::rules::Focused> = c["f"]
             .as_array()
             .unwrap()
             .iter()
-            .map(|e| freefall_gate::rules::Focused {
+            .map(|e| openpa_gate::rules::Focused {
                 role: e["role"].as_str().unwrap().to_string(),
                 subrole: e["subrole"].as_str().unwrap().to_string(),
                 secure: e["secure"].as_bool().unwrap(),
@@ -636,7 +636,7 @@ fn the_delete_floor_matches_python() {
             })
             .collect();
         let want = c["r"].as_str().map(str::to_string);
-        let got = freefall_gate::rules::deletes_selection(&keys, &focus);
+        let got = openpa_gate::rules::deletes_selection(&keys, &focus);
         if got != want {
             bad.push(format!("{c}: rust {got:?}"));
         }

@@ -1,8 +1,8 @@
 """A brain stand-in that checks the owner proof as the real brain does, and
 in Drive mode clicks once and ends the task.
 
-Reads the owner token from FREEFALL_OWNER_TOKEN, prints `PORT <n>`, serves on
-loopback until stdin closes. Uses `freefall.server.owner_proof` from the brain
+Reads the owner token from OPENPA_OWNER_TOKEN, prints `PORT <n>`, serves on
+loopback until stdin closes. Uses `openpa.server.owner_proof` from the brain
 package (the brain's venv has it), so the HMAC is the brain's own.
 """
 
@@ -11,9 +11,9 @@ import json
 import os
 import sys
 from websockets.asyncio.server import serve
-from freefall.server import OWNER_APP_ROLE, OWNER_BRAIN_ROLE, owner_proof
+from openpa.server import OWNER_APP_ROLE, OWNER_BRAIN_ROLE, owner_proof
 
-TOKEN = os.environ.pop("FREEFALL_OWNER_TOKEN", "")
+TOKEN = os.environ.pop("OPENPA_OWNER_TOKEN", "")
 
 
 def env(kind, data):

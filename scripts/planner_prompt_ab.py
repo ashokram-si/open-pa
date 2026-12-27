@@ -47,7 +47,7 @@ def acts(cmd) -> bool:
     """Not a line that only marks up the screen or remembers (box #N, arrow,
     note): the first acting command is the one after those. A written answer
     counts: it is what a question case expects."""
-    from freefall.draw import DRAW_VERBS
+    from openpa.draw import DRAW_VERBS
 
     verb = cmd.verb.removeprefix("el_")
     return cmd.verb == "answer" or not (cmd.verb in MARK_VERBS or verb in DRAW_VERBS)
@@ -55,10 +55,10 @@ def acts(cmd) -> bool:
 
 def ref_prompt_module(ref: str, where: Path = SCRATCH):
     """brain/prompt.py as it is at `ref`, imported next to this checkout's."""
-    import freefall.brain  # noqa: F401  (the package the module's relative imports resolve in)
+    import openpa.brain  # noqa: F401  (the package the module's relative imports resolve in)
 
     text = subprocess.run(
-        ["git", "-C", str(ROOT), "show", f"{ref}:src/freefall/brain/prompt.py"],
+        ["git", "-C", str(ROOT), "show", f"{ref}:src/openpa/brain/prompt.py"],
         capture_output=True,
         text=True,
         check=True,
@@ -66,7 +66,7 @@ def ref_prompt_module(ref: str, where: Path = SCRATCH):
     where.mkdir(parents=True, exist_ok=True)
     path = where / "prompt_ref.py"
     path.write_text(text, encoding="utf-8")
-    spec = importlib.util.spec_from_file_location("freefall.brain._prompt_ref", path)
+    spec = importlib.util.spec_from_file_location("openpa.brain._prompt_ref", path)
     mod = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = mod
     spec.loader.exec_module(mod)
@@ -74,7 +74,7 @@ def ref_prompt_module(ref: str, where: Path = SCRATCH):
 
 
 def table_for(case: dict, frame_size: list[int]):
-    from freefall.elements import parse_table
+    from openpa.elements import parse_table
 
     els = []
     for n, row in enumerate(case["elements"], start=1):
@@ -87,14 +87,14 @@ def table_for(case: dict, frame_size: list[int]):
 
 
 def frame_for(frame_size: list[int]):
-    from freefall.types import DisplayGeometry, Frame
+    from openpa.types import DisplayGeometry, Frame
 
     w, h = frame_size
     return Frame(jpeg=b"", width=w, height=h, t=12.0, seq=1, display=DisplayGeometry(1, 0, 0, w, h, 1.0))
 
 
 def messages_for(mod, case: dict, table, frame) -> list:
-    from freefall.types import Message
+    from openpa.types import Message
 
     confirmed = case.get("confirmed", [])
     system = mod.system_prompt("pixels", elements=True, platform="macos", app_client=True, draw=True)
@@ -144,8 +144,8 @@ def hit(table, x: int, y: int) -> dict | None:
 
 async def gate_verdicts(cmds: list, case: dict, table) -> list[str]:
     """The gate's verdict on each line in order, offline risk check (no decider)."""
-    from freefall.commands import element_describe
-    from freefall.safety.gate import SafetyGate
+    from openpa.commands import element_describe
+    from openpa.safety.gate import SafetyGate
 
     gate = SafetyGate(decider=None, platform="macos")
     screen = list(table.elements.values())
@@ -176,14 +176,14 @@ def judge(case: dict, table, cmds: list) -> dict:
 
 
 def parse_reply(text: str, table, frame) -> list:
-    from freefall.commands import Command, LineParser
+    from openpa.commands import Command, LineParser
 
     p = LineParser(width=frame.width, height=frame.height, elements=table)
     return [c for c in [*p.feed(text), *p.flush()] if isinstance(c, Command)]
 
 
 async def call(provider, messages, table, frame) -> dict:
-    from freefall.commands import Command, LineParser
+    from openpa.commands import Command, LineParser
 
     parser = LineParser(width=frame.width, height=frame.height, elements=table)
     row: dict = {}
@@ -219,8 +219,8 @@ def stat(xs: list) -> dict:
 
 
 async def run(args) -> dict:
-    from freefall.brain import prompt as head_mod
-    from freefall.providers import get_provider
+    from openpa.brain import prompt as head_mod
+    from openpa.providers import get_provider
 
     data = json.loads(Path(args.cases).read_text(encoding="utf-8"))
     size = data["frame"]
@@ -357,7 +357,7 @@ def expected_line(m: dict) -> str:
 async def check_cases(path: str) -> int:
     """Every case's first expected line parses against its own table, and on a
     confirmation case the gate asks on it; nothing is sent anywhere."""
-    from freefall.commands import parse_line
+    from openpa.commands import parse_line
 
     data = json.loads(Path(path).read_text(encoding="utf-8"))
     size = data["frame"]

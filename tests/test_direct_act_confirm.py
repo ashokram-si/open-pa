@@ -14,13 +14,13 @@ from contextlib import asynccontextmanager
 
 import pytest
 
-import freefall.server.session as session_mod
-from freefall.commands import parse_line
-from freefall.decide import DECIDERS
-from freefall.decide.base import Answer
-from freefall.decide.fake import FakeDecider
-from freefall.decide.local import LocalDecider
-from freefall.safety.gate import SafetyGate
+import openpa.server.session as session_mod
+from openpa.commands import parse_line
+from openpa.decide import DECIDERS
+from openpa.decide.base import Answer
+from openpa.decide.fake import FakeDecider
+from openpa.decide.local import LocalDecider
+from openpa.safety.gate import SafetyGate
 
 from brain_host import as_brain_host
 from test_elements import FIELD, SEARCH, SEND, client, payload
@@ -48,7 +48,7 @@ CONFIRM = dict(
 
 
 def _decider_class(module_name):
-    module = importlib.import_module(f"freefall.decide.{module_name}")
+    module = importlib.import_module(f"openpa.decide.{module_name}")
     classes = [
         c
         for _, c in inspect.getmembers(module, inspect.isclass)

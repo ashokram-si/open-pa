@@ -1,6 +1,6 @@
 //! Audio for push to talk: any microphone format to the 24 kHz mono 16-bit
 //! little-endian PCM the brain takes, in 20 to 40 ms chunks. Mirrors
-//! `PCMConverter`, `PCMChunker` and `AudioLevel` in `app/Sources/FreefallClient/Audio.swift`.
+//! `PCMConverter`, `PCMChunker` and `AudioLevel` in `app/Sources/OpenPAClient/Audio.swift`.
 
 /// `audio_in` sample rate (protocol: PCM16 24 kHz mono).
 pub const RATE: u32 = 24_000;

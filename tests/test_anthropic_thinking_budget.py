@@ -14,11 +14,11 @@ import json
 import httpx
 import pytest
 
-from freefall.cli import _ping
-from freefall.config import Config
-from freefall.providers import _http, get_provider
-from freefall.providers.anthropic import MAX_OUTPUT_CAP, THINKING_HEADROOM, build_payload, output_budget
-from freefall.providers.base import Message
+from openpa.cli import _ping
+from openpa.config import Config
+from openpa.providers import _http, get_provider
+from openpa.providers.anthropic import MAX_OUTPUT_CAP, THINKING_HEADROOM, build_payload, output_budget
+from openpa.providers.base import Message
 from test_brain import make
 
 REPLY = ["click ", "640 ", "300\n", 'done "', 'clicked"\n']  # one token each

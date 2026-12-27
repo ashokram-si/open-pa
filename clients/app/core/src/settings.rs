@@ -149,12 +149,12 @@ impl Settings {
     }
 
     /// Everyone who would receive data with these settings, as the client's
-    /// consent step names them (`freefall_client_core::disclosure`): the
+    /// consent step names them (`openpa_client_core::disclosure`): the
     /// planner's company. The live list also names the safety check and
     /// speech service the brain reports; the session asks again for those.
     pub fn recipients(&self) -> Vec<String> {
         let spec = models::spec(&self.provider, &self.model).unwrap_or_default();
-        freefall_client_core::disclosure::recipient(&spec, &|_| None)
+        openpa_client_core::disclosure::recipient(&spec, &|_| None)
             .into_iter()
             .collect()
     }

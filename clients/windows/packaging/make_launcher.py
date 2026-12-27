@@ -1,16 +1,16 @@
-"""Write bin\\freefall.exe for the MSI: pip's own console-script launcher.
+"""Write bin\\openpa.exe for the MSI: pip's own console-script launcher.
 
 build-msi.ps1 runs this with the build venv's Python (the one that installs
 the brain), so the launcher is the one pip writes for every console script:
-distlib's t64.exe with a small zip holding `from freefall.cli import main`.
+distlib's t64.exe with a small zip holding `from openpa.cli import main`.
 No program of our own ships.
 
 The shebang names the bundled Python relative to the launcher
 (`<launcher_dir>\\..\\brain\\python\\python.exe`), so it works wherever the MSI
 installs, and holds no build-machine path. The launcher hands its own command
 line on to that Python as it was typed: cmd.exe does not parse it a second
-time, so `freefall run "a&calc"` passes `a&calc` as one argument and runs
-nothing else (public #2555; a freefall.cmd with %* ran the tail).
+time, so `openpa run "a&calc"` passes `a&calc` as one argument and runs
+nothing else (public #2555; an openpa.cmd with %* ran the tail).
 
   python -I make_launcher.py <bin dir> [--python REL] [--entry "name = module:function"]
 """
@@ -22,11 +22,11 @@ import os
 import sys
 
 DEFAULT_PYTHON = "..\\brain\\python\\python.exe"
-DEFAULT_ENTRY = "freefall = freefall.cli:main"
+DEFAULT_ENTRY = "openpa = openpa.cli:main"
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(description="write pip's console-script launcher for the freefall command")
+    p = argparse.ArgumentParser(description="write pip's console-script launcher for the openpa command")
     p.add_argument("bin_dir", help="folder to write the launcher into")
     p.add_argument("--python", default=DEFAULT_PYTHON, help="python.exe relative to the launcher's folder")
     p.add_argument("--entry", default=DEFAULT_ENTRY, help="console-script spec: name = module:function")

@@ -5,7 +5,7 @@
 Run it with each provider's key in the environment (OPENAI_API_KEY,
 OPENROUTER_API_KEY, GEMINI_API_KEY); a route without its key reports errors.
 
-Each planner route gets Freefall's real planner system prompt and one short
+Each planner route gets Open PA's real planner system prompt and one short
 task line, nothing else: no screenshot, no element table, nothing from any
 screen. Each decision route gets one yes/no question about a short sentence.
 Calls go through the brain's own provider and decider classes (their pooled
@@ -42,9 +42,9 @@ def pct(xs: list[float], q: float) -> float | None:
 
 
 async def planner_calls(spec: str, runs: int, max_tokens: int = MAX_TOKENS) -> list[dict]:
-    from freefall.brain.prompt import system_prompt
-    from freefall.providers import get_provider
-    from freefall.types import Message
+    from openpa.brain.prompt import system_prompt
+    from openpa.providers import get_provider
+    from openpa.types import Message
 
     provider = get_provider(spec)
     # The same bytes on every call, so a route's prompt cache can hit from the second call on.
@@ -72,8 +72,8 @@ async def planner_calls(spec: str, runs: int, max_tokens: int = MAX_TOKENS) -> l
 
 
 async def decider_calls(spec: str, runs: int) -> list[dict]:
-    from freefall.decide import get_decider
-    from freefall.decide.base import Question
+    from openpa.decide import get_decider
+    from openpa.decide.base import Question
 
     decider = get_decider(spec)
     q = Question("claim_true", "predicate", "Is the statement in `text` about a finished search true as written?")

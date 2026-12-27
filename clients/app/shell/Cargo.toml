@@ -6,17 +6,18 @@
 [workspace]
 
 [package]
-name = "freefall-app"
-description = "Freefall desktop app shell (Tauri 2): tray, popover, brain launcher, session bridge"
+name = "openpa-app"
+description = "Open PA desktop app shell (Tauri 2): tray, popover, brain launcher, session bridge"
 version = "0.3.1"
 edition = "2024"
 rust-version = "1.98"
-license = "MIT"
+# Based on Freefall (MIT): see THIRD_PARTY_NOTICES.md.
+license = "Apache-2.0"
 publish = false
 build = "build.rs"
 
 [[bin]]
-name = "freefall-app"
+name = "openpa-app"
 path = "src/main.rs"
 
 [features]
@@ -24,13 +25,13 @@ path = "src/main.rs"
 custom-protocol = ["tauri/custom-protocol"]
 
 [dependencies]
-freefall-app-core = { path = "../core" }
-freefall-client-core = { path = "../../core" }
+openpa-app-core = { path = "../core" }
+openpa-client-core = { path = "../../core" }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
 # Pinned exactly; Cargo.lock holds every transitive crate with its checksum.
 # `tray-icon` is the tray/menu-bar item. Default features keep wry (the system
-# webview), the X11 backend and compression; no devtools, no plugins.
+# webview) and compression; no devtools, no plugins.
 tauri = { version = "=2.13.1", features = ["tray-icon"] }
 # Global shortcut for push to talk (press and release events). Registered from
 # Rust only: no webview can register or listen to shortcuts.

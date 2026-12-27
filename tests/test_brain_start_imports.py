@@ -12,10 +12,10 @@ import subprocess
 import sys
 from pathlib import Path
 
-from freefall import audio, brain, capture, safety
-from freefall.audio import languages, local_speech, stt
-from freefall.server import dispatch
-from freefall.server import session as session_mod
+from openpa import audio, brain, capture, safety
+from openpa.audio import languages, local_speech, stt
+from openpa.server import dispatch
+from openpa.server import session as session_mod
 
 TESTS = Path(__file__).resolve().parent
 
@@ -24,11 +24,11 @@ TESTS = Path(__file__).resolve().parent
 TASK_PATH_MODULES = [
     "httpx",
     "PIL.Image",
-    "freefall.safety.gate",
-    "freefall.brain.loop",
-    "freefall.server.dispatch",
-    "freefall.audio.stt",
-    "freefall.act.executor",
+    "openpa.safety.gate",
+    "openpa.brain.loop",
+    "openpa.server.dispatch",
+    "openpa.audio.stt",
+    "openpa.act.executor",
 ]
 
 
@@ -45,12 +45,12 @@ def test_the_serve_start_path_loads_no_task_path_module():
     # What cmd_serve runs before it listens: its imports and its start notes.
     got = fresh(
         "import json, sys\n"
-        "from freefall import cli\n"
-        "from freefall.server import serve\n"
-        "from freefall.typed_text import scrub_console\n"
-        "from freefall.safety.egress import keep_unnamed_local\n"
-        "from freefall.audio import local_speech\n"
-        "from freefall.config import Config\n"
+        "from openpa import cli\n"
+        "from openpa.server import serve\n"
+        "from openpa.typed_text import scrub_console\n"
+        "from openpa.safety.egress import keep_unnamed_local\n"
+        "from openpa.audio import local_speech\n"
+        "from openpa.config import Config\n"
         "cli.serve_notes(Config(provider='fake:scripted', decider='fake', stt='fake:', stt_language='es'))\n"
         "local_speech.is_local('fake:')\n"
         f"print(json.dumps([m for m in {TASK_PATH_MODULES!r} if m in sys.modules]))\n"
@@ -62,9 +62,9 @@ def test_session_created_goes_out_before_the_task_path_and_the_first_request_aft
     got = fresh(
         "import asyncio, json, sys\n"
         "from ws_test_server import socket_dir, ws_connection\n"
-        "from freefall.config import Config\n"
-        "from freefall.server import Hub\n"
-        "from freefall.server.session import HEADER\n"
+        "from openpa.config import Config\n"
+        "from openpa.server import Hub\n"
+        "from openpa.server.session import HEADER\n"
         "from io import BytesIO\n"
         "from PIL import Image\n"
         "buf = BytesIO()\n"
@@ -81,7 +81,7 @@ def test_session_created_goes_out_before_the_task_path_and_the_first_request_aft
         "    seen = {}\n"
         "    with socket_dir() as tmp:\n"
         "        async with ws_connection(hub.websocket, tmp + '/ws') as ws:\n"
-        "            seen['before'] = 'freefall.safety.gate' in sys.modules\n"
+        "            seen['before'] = 'openpa.safety.gate' in sys.modules\n"
         "            await send(ws, 'session.create', mode='dry-run', modes=['dry-run'])\n"
         "            await until(ws, 'session.created')\n"
         "            await ws.send(HEADER.pack(1, 0.5, 17) + JPEG)\n"
@@ -89,7 +89,7 @@ def test_session_created_goes_out_before_the_task_path_and_the_first_request_aft
         "            await send(ws, 'input.text.append', text='hello')\n"
         "            await until(ws, 'task.updated')\n"
         f"            seen['after'] = [m for m in {TASK_PATH_MODULES[2:5]!r} if m not in sys.modules]\n"
-        "            seen['loaded'] = sys.modules['freefall.server.session']._task_path_loaded\n"
+        "            seen['loaded'] = sys.modules['openpa.server.session']._task_path_loaded\n"
         "    return seen\n"
         "print(json.dumps(asyncio.run(run())))\n"
     )
@@ -100,11 +100,11 @@ def test_a_stand_in_set_before_the_load_stays():
     # The speed bench sets `session.make_stt` before any session exists.
     got = fresh(
         "import json\n"
-        "from freefall.server import session\n"
+        "from openpa.server import session\n"
         "stand_in = lambda spec, cfg: None\n"
         "session.make_stt = stand_in\n"
         "session.load_task_modules()\n"
-        "from freefall.audio import stt\n"
+        "from openpa.audio import stt\n"
         "print(json.dumps([session.make_stt is stand_in, session.setting_detail is stt.setting_detail]))\n"
     )
     assert got == [True, True]
@@ -113,8 +113,8 @@ def test_a_stand_in_set_before_the_load_stays():
 def test_task_path_names_resolve_from_outside_the_session_module():
     assert session_mod.WireGate is dispatch.WireGate
     assert session_mod.MissingKey is dispatch.MissingKey
-    from freefall.safety.gate import TypedLine as gate_typed_line
-    from freefall.server.session import TypedLine
+    from openpa.safety.gate import TypedLine as gate_typed_line
+    from openpa.server.session import TypedLine
 
     assert TypedLine is gate_typed_line
     try:
@@ -126,7 +126,7 @@ def test_task_path_names_resolve_from_outside_the_session_module():
 
 
 def test_every_session_but_the_hubs_loads_the_task_path_at_once():
-    from freefall.config import Config
+    from openpa.config import Config
 
     s = session_mod.Session(Config(provider="fake", decider="fake", stt="fake:search"))
     assert session_mod._task_path_loaded
@@ -134,10 +134,10 @@ def test_every_session_but_the_hubs_loads_the_task_path_at_once():
 
 
 def test_package_names_still_import_and_list():
-    from freefall.audio import FakeSTT, make_stt
-    from freefall.brain import Brain, BrainConfig, system_prompt
-    from freefall.capture import ChangeGate, FrameRing
-    from freefall.safety import KillSwitch, SafetyGate, Verdict, terminal_confirm
+    from openpa.audio import FakeSTT, make_stt
+    from openpa.brain import Brain, BrainConfig, system_prompt
+    from openpa.capture import ChangeGate, FrameRing
+    from openpa.safety import KillSwitch, SafetyGate, Verdict, terminal_confirm
 
     for pkg, names in (
         (safety, (SafetyGate, Verdict, KillSwitch, terminal_confirm)),

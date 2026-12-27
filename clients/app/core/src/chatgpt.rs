@@ -1,6 +1,6 @@
 //! "Use my ChatGPT plan": the brain plans through the Codex CLI the user
 //! installed and signed in with (`codex login`). Ported from
-//! `ChatGPTPlan.swift`. Freefall never installs Codex and never opens its
+//! `ChatGPTPlan.swift`. Open PA never installs Codex and never opens its
 //! credential files: it only runs `codex login status`, and keeps one category
 //! of the answer (with an API key sign-in the text holds a masked key).
 

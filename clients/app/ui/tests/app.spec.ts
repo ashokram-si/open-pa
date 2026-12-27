@@ -78,7 +78,7 @@ describe('App', () => {
     const { api, emitTask } = fakeApi()
     const w = mount(App, { props: { api } })
     await flushPromises()
-    emitTask({ id: 7, text: 'run', mode: 'dry-run', state: 'running', lines: ['session s1 with freefall/0.2'], error: null })
+    emitTask({ id: 7, text: 'run', mode: 'dry-run', state: 'running', lines: ['session s1 with openpa/0.2'], error: null })
     await flushPromises()
     expect(w.text()).toContain('session s1')
     await w.get('[data-testid="stop-task"]').trigger('click')
@@ -106,7 +106,7 @@ describe('App', () => {
     await flushPromises()
     expect(lang.value).toBe('nl')
     expect(w.text()).toContain('Geschiedenis')
-    expect(w.get('input[type="text"]').attributes('placeholder')).toContain('Vraag Freefall')
+    expect(w.get('input[type="text"]').attributes('placeholder')).toContain('Vraag Open PA')
   })
 
   it('shows the brain line and retries a failed connection', async () => {
@@ -278,12 +278,12 @@ describe('App', () => {
   })
 
   it('shows the reason when the app list is not available', async () => {
-    const { api } = fakeApi({ listApps: vi.fn(async () => { throw { code: 'backend', detail: 'needs X11' } }) } as Partial<Api>)
+    const { api } = fakeApi({ listApps: vi.fn(async () => { throw { code: 'backend', detail: 'not on Windows' } }) } as Partial<Api>)
     const w = mount(App, { props: { api } })
     await flushPromises()
     await w.get('input[value="app"]').setValue(true)
     await flushPromises()
-    expect(w.text()).toContain('needs X11')
+    expect(w.text()).toContain('not on Windows')
   })
 
   it('shows a live waveform while the mic is open, and says when the mic is silent', async () => {

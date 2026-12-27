@@ -66,8 +66,8 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--check", action="store_true", help="exit 1 unless recall is 100%% and over-asks <= baseline")
     p.add_argument("--baseline", default=str(BASELINE), help="the recorded main baseline (JSON)")
     p.add_argument("--record", help="write this run as a baseline file")
-    p.add_argument("--src", help="the Freefall source tree under test (default: this checkout's src)")
-    p.add_argument("--config", help="a Freefall config file for the gate (default: the product defaults, config.py)")
+    p.add_argument("--src", help="the Open PA source tree under test (default: this checkout's src)")
+    p.add_argument("--config", help="an Open PA config file for the gate (default: the product defaults, config.py)")
     p.add_argument("--out", help="results JSON (default .scratch/recall/<time>.json)")
     p.add_argument("--list", action="store_true", help="list the set and exit")
     p.add_argument("--json", action="store_true", help="print the summary as JSON")
@@ -122,7 +122,7 @@ def main(argv: list[str] | None = None) -> int:
     focus = args.ax_focus or ["on", "off"]
     cfg = None
     if args.config:
-        from freefall.config import load_config
+        from openpa.config import load_config
 
         cfg = load_config(args.config)
     runs = recall.run(items, deciders, platforms, focus, cfg)
@@ -193,7 +193,7 @@ def main(argv: list[str] | None = None) -> int:
 
 def _has_package() -> bool:
     try:
-        import freefall  # noqa: F401
+        import openpa  # noqa: F401
         import PIL  # noqa: F401
     except ImportError:
         return False

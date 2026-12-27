@@ -5,8 +5,8 @@ import json
 import httpx
 import pytest
 
-from freefall import catalog
-from freefall.config import Config
+from openpa import catalog
+from openpa.config import Config
 
 
 @pytest.mark.parametrize("timestamp", [float("nan"), float("inf"), 1e25])

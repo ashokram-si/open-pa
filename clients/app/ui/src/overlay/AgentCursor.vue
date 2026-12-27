@@ -2,7 +2,7 @@
 import { onBeforeUnmount, ref, watch } from 'vue'
 import type { PointerView } from '../types'
 
-// The agent's own cursor: it glides to each spot Freefall acts on, in every
+// The agent's own cursor: it glides to each spot Open PA acts on, in every
 // mode, and ripples on a click. It never takes input (the overlay ignores the
 // pointer) and is separate from the user's mouse.
 const props = defineProps<{ pointer: PointerView | null }>()

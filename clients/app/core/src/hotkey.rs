@@ -1,5 +1,4 @@
-//! The talk shortcut: parsing, display, conflicts, and whether this session
-//! can register a global one at all. Registration itself is in the shell
+//! The talk shortcut: parsing, display and conflicts. Registration itself is in the shell
 //! (Tauri's global-shortcut plugin); this part is pure and tested.
 
 use serde::Serialize;
@@ -140,61 +139,18 @@ fn valid_key(k: &str) -> bool {
         || (k.starts_with('f') && k[1..].parse::<u8>().is_ok_and(|n| (1..=12).contains(&n)))
 }
 
-/// The default talk shortcut: Ctrl+Space, or Ctrl+Shift+Space when the
-/// keyboard has several layouts (Ctrl+Space often switches the input source).
-pub fn default_talk(layouts: usize) -> &'static str {
-    if layouts > 1 { "ctrl+shift+space" } else { "ctrl+space" }
-}
+/// The default talk shortcut.
+pub const DEFAULT_TALK: &str = "ctrl+space";
 
-/// Number of keyboard layouts from `setxkbmap -query` output (`layout:     us,ru`).
-pub fn layouts_from_xkb(query: &str) -> usize {
-    query
-        .lines()
-        .find_map(|l| l.strip_prefix("layout:"))
-        .map(|v| v.split(',').filter(|x| !x.trim().is_empty()).count())
-        .unwrap_or(1)
-        .max(1)
-}
-
-/// The keyboard layouts this session has (Linux X11 only; 1 when unknown).
-pub fn layouts_now() -> usize {
-    #[cfg(target_os = "linux")]
-    {
-        std::process::Command::new("setxkbmap")
-            .arg("-query")
-            .output()
-            .ok()
-            .map(|o| layouts_from_xkb(&String::from_utf8_lossy(&o.stdout)))
-            .unwrap_or(1)
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        1
-    }
-}
-
-/// Can this session register a global shortcut?
+/// Is the shortcut registered with the OS?
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "state", rename_all = "kebab-case")]
 pub enum HotkeySupport {
-    /// The OS lets the app register one (Windows, X11).
     Global,
-    /// Wayland: no global shortcuts without the GlobalShortcuts portal, which
-    /// this app does not use yet. The UI says so and offers the Talk button.
-    Wayland,
     /// Registering failed (another program owns it, or the OS refused).
-    Failed { detail: String },
-}
-
-pub fn support(get: &dyn Fn(&str) -> Option<String>) -> HotkeySupport {
-    let wayland = get("XDG_SESSION_TYPE").is_some_and(|t| t.eq_ignore_ascii_case("wayland"))
-        || get("WAYLAND_DISPLAY").is_some_and(|d| !d.is_empty());
-    // XWayland sessions still have DISPLAY, but their global grabs do not see native Wayland windows.
-    if cfg!(target_os = "linux") && wayland {
-        HotkeySupport::Wayland
-    } else {
-        HotkeySupport::Global
-    }
+    Failed {
+        detail: String,
+    },
 }
 
 #[cfg(test)]
@@ -236,21 +192,7 @@ mod tests {
     }
 
     #[test]
-    fn the_default_avoids_the_input_source_switch_with_several_layouts() {
-        assert_eq!(default_talk(1), "ctrl+space");
-        assert_eq!(default_talk(2), "ctrl+shift+space");
-        assert_eq!(layouts_from_xkb("rules: evdev\nlayout:     us,ru\nvariant:"), 2);
-        assert_eq!(layouts_from_xkb("layout: us\n"), 1);
-        assert_eq!(layouts_from_xkb(""), 1);
-    }
-
-    #[test]
-    fn wayland_has_no_global_shortcut() {
-        let wl = |k: &str| (k == "XDG_SESSION_TYPE").then(|| "wayland".to_string());
-        let x11 = |k: &str| (k == "XDG_SESSION_TYPE").then(|| "x11".to_string());
-        assert_eq!(support(&x11), HotkeySupport::Global);
-        if cfg!(target_os = "linux") {
-            assert_eq!(support(&wl), HotkeySupport::Wayland);
-        }
+    fn the_default_is_usable() {
+        assert_eq!(Shortcut::parse(DEFAULT_TALK).unwrap().conflict(), None);
     }
 }

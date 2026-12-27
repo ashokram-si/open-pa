@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 use crate::keys::Secret;
 use crate::owner::{OwnerToken, TOKEN_ENV};
-use freefall_client_core::owner;
+use openpa_client_core::owner;
 
 pub const START_WAIT: Duration = Duration::from_secs(60);
 /// How long the probe of an address waits (connect, then the handshake and close).
@@ -28,23 +28,19 @@ const KEEP_LINES: usize = 200;
 const STOP_WAIT: Duration = Duration::from_secs(5);
 
 /// Dev override: a Python that has the brain installed (a venv).
-pub const PYTHON_ENV: &str = "FREEFALL_BRAIN_PYTHON";
+pub const PYTHON_ENV: &str = "OPENPA_BRAIN_PYTHON";
 
 /// The brain's Python for the app at `exe`, by install layout:
-/// - Windows MSI: `<root>\bin\app.exe` -> `<root>\brain\python\python.exe`
-/// - Linux AppImage: `<root>/usr/bin/app` -> `<root>/python/bin/python3`
-///
+/// Windows MSI: `<root>\bin\app.exe` -> `<root>\brain\python\python.exe`.
 /// None outside an install (a cargo build, a copied binary).
 pub fn bundled_python(exe: &Path) -> Option<PathBuf> {
     let bin = exe.parent()?;
-    let windows = bin.parent()?.join("brain").join("python").join("python.exe");
-    let appimage = bin.parent()?.parent()?.join("python").join("bin").join("python3");
-    [windows, appimage].into_iter().find(|p| p.is_file())
+    let python = bin.parent()?.join("brain").join("python").join("python.exe");
+    python.is_file().then_some(python)
 }
 
 /// The brain's Python in the app's resource folder (Tauri bundles: MSI and
-/// NSIS put it next to the program, deb and rpm under `/usr/lib/<name>`, an
-/// AppImage inside its mount, a dmg in `Contents/Resources`): `brain/python`.
+/// NSIS put it next to the program): `brain/python`.
 pub fn resource_python(resource_dir: &Path) -> Option<PathBuf> {
     let base = resource_dir.join("brain").join("python");
     [base.join("python.exe"), base.join("bin").join("python3")]
@@ -74,7 +70,7 @@ pub fn command(
 ) -> Command {
     let mut cmd = Command::new(python);
     // -I: isolated, so user site-packages and PYTHONPATH cannot load code into the brain.
-    cmd.args(["-I", "-B", "-m", "freefall.cli", "serve", "--host"])
+    cmd.args(["-I", "-B", "-m", "openpa.cli", "serve", "--host"])
         .arg(addr.ip().to_string())
         .arg("--port")
         .arg(addr.port().to_string())
@@ -85,7 +81,7 @@ pub fn command(
         .arg("--only-named-hosted")
         // Turns, seconds and tokens stay at the brain's own limits: the app
         // sets none of them.
-        .env("FREEFALL_EXIT_WITH_APP", "1");
+        .env("OPENPA_EXIT_WITH_APP", "1");
     crate::quiet(&mut cmd);
     // The brain this app starts serves this app only, and the proof of this
     // token is what lets it honour the user's Drive consent. Environment only.
@@ -141,7 +137,7 @@ impl StartedBrain {
             // On Windows the TCP listener exists before the brain has finished
             // opening its control endpoint. Wait for the sessionless handshake.
             let ready = if cfg!(windows) {
-                owner::listener(addr, PROBE_WAIT) == owner::Listener::Freefall
+                owner::listener(addr, PROBE_WAIT) == owner::Listener::OpenPA
             } else {
                 listening(addr)
             };
@@ -274,7 +270,7 @@ pub struct BrainManager {
 
 impl BrainManager {
     pub fn new(url: &str) -> Result<Self, String> {
-        let addr = freefall_client_core::transport::loopback_addr(url)?;
+        let addr = openpa_client_core::transport::loopback_addr(url)?;
         Ok(BrainManager {
             url: url.to_string(),
             addr,
@@ -310,7 +306,7 @@ impl BrainManager {
             }
         }
         // What holds the address (the client core's probe, as the command-line
-        // clients): a Freefall brain is used; another program is not talked to,
+        // clients): an Open PA brain is used; another program is not talked to,
         // and our brain starts on the next free port instead.
         let place = match owner::place(self.addr, &|a| owner::listener(a, PROBE_WAIT)) {
             Ok(p) => p,
@@ -334,7 +330,7 @@ impl BrainManager {
         }
         let Some(python) = python else {
             return self.down(
-                "no brain answers and no bundled brain was found (set FREEFALL_BRAIN_PYTHON for a development brain)",
+                "no brain answers and no bundled brain was found (set OPENPA_BRAIN_PYTHON for a development brain)",
             );
         };
         let env = match env() {
@@ -365,7 +361,7 @@ impl BrainManager {
             }
         }
         match owner::listener(self.addr, PROBE_WAIT) {
-            owner::Listener::Freefall => {
+            owner::Listener::OpenPA => {
                 if self.started.is_some() {
                     BrainStatus::Started
                 } else {
@@ -374,7 +370,7 @@ impl BrainManager {
             }
             owner::Listener::Other => BrainStatus::Disconnected {
                 detail: format!(
-                    "another program (not a Freefall brain) answers on {}; Freefall does not talk to it",
+                    "another program (not an Open PA brain) answers on {}; Open PA does not talk to it",
                     self.addr
                 ),
             },
@@ -416,27 +412,24 @@ mod tests {
     fn python_is_found_by_install_layout_or_override() {
         let root = std::env::temp_dir().join(format!("ff-app-layout-{}", std::process::id()));
         let win = root.join("brain/python");
-        let img = root.join("python/bin");
+        let dev = root.join("venv/bin");
         std::fs::create_dir_all(&win).unwrap();
-        std::fs::create_dir_all(&img).unwrap();
+        std::fs::create_dir_all(&dev).unwrap();
         std::fs::create_dir_all(root.join("bin")).unwrap();
-        std::fs::create_dir_all(root.join("usr/bin")).unwrap();
         let none = |_: &str| None;
-        let msi = root.join("bin/freefall-app.exe");
-        let apx = root.join("usr/bin/freefall-app");
+        let msi = root.join("bin/openpa-app.exe");
         assert_eq!(find_python(&msi, None, &none), None);
         std::fs::write(win.join("python.exe"), b"").unwrap();
-        std::fs::write(img.join("python3"), b"").unwrap();
+        std::fs::write(dev.join("python3"), b"").unwrap();
         assert_eq!(find_python(&msi, None, &none), Some(win.join("python.exe")));
-        assert_eq!(find_python(&apx, None, &none), Some(img.join("python3")));
         // A Tauri bundle: the resource folder holds brain/python.
         assert_eq!(resource_python(&root), Some(win.join("python.exe")));
         assert_eq!(
             find_python(Path::new("x"), Some(&root), &none),
             Some(win.join("python.exe"))
         );
-        let over = |k: &str| (k == PYTHON_ENV).then(|| img.join("python3").to_string_lossy().into_owned());
-        assert_eq!(find_python(Path::new("x"), None, &over), Some(img.join("python3")));
+        let over = |k: &str| (k == PYTHON_ENV).then(|| dev.join("python3").to_string_lossy().into_owned());
+        assert_eq!(find_python(Path::new("x"), None, &over), Some(dev.join("python3")));
         let missing = |k: &str| (k == PYTHON_ENV).then(|| "/no/such/python".to_string());
         assert_eq!(find_python(Path::new("x"), None, &missing), None);
         std::fs::remove_dir_all(&root).unwrap();
@@ -454,7 +447,7 @@ mod tests {
                 "-I",
                 "-B",
                 "-m",
-                "freefall.cli",
+                "openpa.cli",
                 "serve",
                 "--host",
                 "127.0.0.1",
@@ -466,13 +459,13 @@ mod tests {
         assert!(!args.iter().any(|a| a.contains("<KEY>")), "no key in arguments");
         let envs: Vec<_> = cmd.get_envs().collect();
         assert!(envs.contains(&("OPENAI_API_KEY".as_ref(), Some("<KEY>".as_ref()))));
-        assert!(envs.contains(&("FREEFALL_EXIT_WITH_APP".as_ref(), Some("1".as_ref()))));
+        assert!(envs.contains(&("OPENPA_EXIT_WITH_APP".as_ref(), Some("1".as_ref()))));
         for limit in [
-            "FREEFALL_MAX_TURNS",
-            "FREEFALL_MAX_SECONDS",
-            "FREEFALL_MAX_OUTPUT_TOKENS",
-            "FREEFALL_EARLY_DONE",
-            "FREEFALL_IDLE_DONE_CHECK",
+            "OPENPA_MAX_TURNS",
+            "OPENPA_MAX_SECONDS",
+            "OPENPA_MAX_OUTPUT_TOKENS",
+            "OPENPA_EARLY_DONE",
+            "OPENPA_IDLE_DONE_CHECK",
         ] {
             assert!(
                 !envs.iter().any(|(k, _)| *k == limit),
@@ -480,7 +473,7 @@ mod tests {
             );
         }
         assert!(
-            envs.contains(&("FREEFALL_OWNER_TOKEN".as_ref(), None)),
+            envs.contains(&("OPENPA_OWNER_TOKEN".as_ref(), None)),
             "no token unless this app owns the brain"
         );
         let t = OwnerToken::from_string("<TOKEN>");
@@ -492,7 +485,7 @@ mod tests {
         );
         assert!(
             cmd.get_envs()
-                .any(|e| e == ("FREEFALL_OWNER_TOKEN".as_ref(), Some("<TOKEN>".as_ref())))
+                .any(|e| e == ("OPENPA_OWNER_TOKEN".as_ref(), Some("<TOKEN>".as_ref())))
         );
     }
 
@@ -501,7 +494,7 @@ mod tests {
         assert!(BrainManager::new("ws://example.com:8765/v1/session").is_err());
     }
 
-    /// A stand-in Freefall brain: upgrades the probe, then closes it with 1008
+    /// A stand-in Open PA brain: upgrades the probe, then closes it with 1008
     /// (`server/__init__.py`), as the client core's probe expects.
     fn stand_in_brain() -> (TcpListener, std::thread::JoinHandle<()>) {
         use tungstenite::protocol::frame::coding::CloseCode;
@@ -523,7 +516,7 @@ mod tests {
     }
 
     #[test]
-    fn a_running_freefall_brain_is_used_and_not_stopped() {
+    fn a_running_openpa_brain_is_used_and_not_stopped() {
         let (l, t) = stand_in_brain();
         let url = format!("ws://{}/v1/session", l.local_addr().unwrap());
         let mut m = BrainManager::new(&url).unwrap();
@@ -554,7 +547,7 @@ mod tests {
         }
         // No Python to start: the place was chosen (the next port), and the reason is the missing brain.
         match m.ensure(None, || Ok(vec![]), &[], START_WAIT) {
-            BrainStatus::Disconnected { detail } => assert!(detail.contains("FREEFALL_BRAIN_PYTHON"), "{detail}"),
+            BrainStatus::Disconnected { detail } => assert!(detail.contains("OPENPA_BRAIN_PYTHON"), "{detail}"),
             other => panic!("{other:?}"),
         }
         assert_ne!(m.url(), url, "the brain's URL moved off the other program's port");
@@ -567,7 +560,7 @@ mod tests {
         let url = format!("ws://{}/v1/session", free_addr());
         let mut m = BrainManager::new(&url).unwrap();
         match m.ensure(None, || Ok(vec![]), &[], START_WAIT) {
-            BrainStatus::Disconnected { detail } => assert!(detail.contains("FREEFALL_BRAIN_PYTHON")),
+            BrainStatus::Disconnected { detail } => assert!(detail.contains("OPENPA_BRAIN_PYTHON")),
             other => panic!("{other:?}"),
         }
     }
@@ -575,10 +568,10 @@ mod tests {
     #[test]
     fn a_missing_program_names_only_the_program() {
         let env = vec![("OPENAI_API_KEY".to_string(), Secret::new("<KEY>"))];
-        let cmd = command(Path::new("freefall-no-such-python"), free_addr(), &env, &[], None);
+        let cmd = command(Path::new("openpa-no-such-python"), free_addr(), &env, &[], None);
         let err = StartedBrain::start(cmd, free_addr(), START_WAIT).err().unwrap();
         assert!(
-            err.starts_with("cannot start the brain (freefall-no-such-python):"),
+            err.starts_with("cannot start the brain (openpa-no-such-python):"),
             "{err}"
         );
         assert!(!err.contains("<KEY>"));

@@ -67,8 +67,8 @@ def _no_real_speech_models(tmp_path_factory: pytest.TempPathFactory, monkeypatch
     """Push to talk falls back to a speech model downloaded on this computer:
     tests never see the real models folder, or a developer's downloaded model
     would answer where the test expects an error. Tests that need one set
-    FREEFALL_MODELS_DIR themselves."""
-    monkeypatch.setenv("FREEFALL_MODELS_DIR", str(tmp_path_factory.mktemp("speech-models")))
+    OPENPA_MODELS_DIR themselves."""
+    monkeypatch.setenv("OPENPA_MODELS_DIR", str(tmp_path_factory.mktemp("speech-models")))
 
 
 @pytest.fixture(autouse=True)
@@ -77,8 +77,8 @@ def _no_callers_data_dirs(monkeypatch: pytest.MonkeyPatch):
     in the shell that runs the tests would replace each test's temporary one:
     a second run read the first run's catalog cache, and runs wrote outside
     their temporary folder. Tests that need one set it themselves."""
-    monkeypatch.delenv("FREEFALL_DATA_DIR", raising=False)
-    monkeypatch.delenv("FREEFALL_RUNS_DIR", raising=False)
+    monkeypatch.delenv("OPENPA_DATA_DIR", raising=False)
+    monkeypatch.delenv("OPENPA_RUNS_DIR", raising=False)
 
 
 @pytest.fixture(autouse=True)
@@ -86,7 +86,7 @@ def _typed_values_per_test():
     """Values a test typed are scrubbed from what the brain writes for the
     rest of the process (typed_text.py): each test starts with none, so one
     test's typed "Jev" does not change another's task titles."""
-    from freefall import typed_text
+    from openpa import typed_text
 
     typed_text.forget_all()
     yield
@@ -100,7 +100,7 @@ def _no_real_connection_warm_up(request: pytest.FixtureRequest, monkeypatch: pyt
     records the URL instead, unless a test sets `real_warm` to test it."""
     if request.node.get_closest_marker("real_warm"):
         return
-    from freefall.providers import _http
+    from openpa.providers import _http
 
     async def recorded(base_url: str) -> bool:
         WARMED.append(base_url)
@@ -117,20 +117,20 @@ WARMED: list[str] = []
 def _acting_lock_per_test(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch):
     """A live brain takes the acting lock (safety/acting.py): each test gets
     its own, never the one in the real home folder."""
-    from freefall.safety import acting
+    from openpa.safety import acting
 
     path = tmp_path_factory.mktemp("acting") / acting.FILE_NAME
     monkeypatch.setattr(acting, "lock_path", lambda: path)
 
 
 @pytest.fixture(autouse=True)
-def _no_installed_freefall_app(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch):
-    """`freefall doctor` looks for Freefall.app and its readiness.json: each test
+def _no_installed_openpa_app(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch):
+    """`openpa doctor` looks for OpenPA.app and its readiness.json: each test
     sees an empty home and no /Applications copy, never this computer's."""
-    from freefall import app_status
+    from openpa import app_status
 
     home = tmp_path_factory.mktemp("app-home")
-    monkeypatch.setattr(app_status, "APP_PLACES", (home / "Applications/Freefall.app",))
+    monkeypatch.setattr(app_status, "APP_PLACES", (home / "Applications/OpenPA.app",))
     real_check = app_status.check
     monkeypatch.setattr(app_status, "check", lambda home_=None, now=None: real_check(home_ or home, now))
 
@@ -139,8 +139,8 @@ def _no_installed_freefall_app(tmp_path_factory: pytest.TempPathFactory, monkeyp
 def _tests_do_not_depend_on_the_host(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch):
     import brain_host
 
-    from freefall.safety import gate
-    from freefall.safety.gate import SafetyGate
+    from openpa.safety import gate
+    from openpa.safety.gate import SafetyGate
 
     gate_test = request.node.nodeid.replace("\\", "/").startswith(GATE_TESTS)
     if gate_test:

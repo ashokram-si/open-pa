@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Build the Freefall Windows bundles (MSI and NSIS) from the Tauri shell, with
+  Build the Open PA Windows bundles (MSI and NSIS) from the Tauri shell, with
   the brain on the python.org embeddable Python. Builds only; never uploads.
 
 .EXAMPLE
@@ -40,7 +40,7 @@ Write-Host "3/4 bundles (msi, nsis)"
 # No build-machine paths in the binary, as build-msi.ps1.
 $CargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME ".cargo" }
 $PreviousRustFlags = $env:RUSTFLAGS
-$env:RUSTFLAGS = "--remap-path-prefix=$Root=freefall --remap-path-prefix=$CargoHome=cargo"
+$env:RUSTFLAGS = "--remap-path-prefix=$Root=openpa --remap-path-prefix=$CargoHome=cargo"
 $env:CARGO_TARGET_DIR = Join-Path $Here "out\target"
 Push-Location (Join-Path $App "shell")
 try {

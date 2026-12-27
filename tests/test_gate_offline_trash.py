@@ -13,10 +13,10 @@ No real model is called.
 
 import asyncio
 
-from freefall.commands import parse_line
-from freefall.decide.fake import FakeDecider
-from freefall.elements import parse_table
-from freefall.safety.gate import SafetyGate
+from openpa.commands import parse_line
+from openpa.decide.fake import FakeDecider
+from openpa.elements import parse_table
+from openpa.safety.gate import SafetyGate
 
 from test_elements import payload
 

@@ -2,7 +2,7 @@
 
     python brain_trace.py serve --runs-dir DIR     (scripts/e2e_suite.py --backend local --trace-gate)
 
-Runs `freefall.cli` unchanged, after wrapping three methods so the
+Runs `openpa.cli` unchanged, after wrapping three methods so the
 session's own run log (the telemetry JSONL, same `t` session clock, same
 typed-text scrubbing) also gets:
 
@@ -35,10 +35,10 @@ import sys
 import time
 from pathlib import Path
 
-from freefall import cli
-from freefall.safety import gate as gate_mod
-from freefall.server import dispatch as dispatch_mod
-from freefall.server import session as session_mod
+from openpa import cli
+from openpa.safety import gate as gate_mod
+from openpa.server import dispatch as dispatch_mod
+from openpa.server import session as session_mod
 
 
 def _event(sess, type_: str, **fields) -> None:
@@ -252,8 +252,8 @@ def install() -> None:
     dispatch_mod.WireGate.ask = ask
 
 
-MARKER = Path("/etc/freefall-e2e-vm")  # fixed on purpose, as in scripts/e2e/local.py and agent_service.sh
-MARKER_TEXT = "freefall-e2e-vm"
+MARKER = Path("/etc/openpa-e2e-vm")  # fixed on purpose, as in scripts/e2e/local.py and agent_service.sh
+MARKER_TEXT = "openpa-e2e-vm"
 
 
 def is_test_vm(marker: Path = MARKER) -> bool:
@@ -269,7 +269,7 @@ def main(argv: list[str], marker: Path = MARKER) -> int:
     anything is wrapped or started."""
     if not is_test_vm(marker):
         print(
-            f"brain_trace.py: refusing to run: {marker} is missing, so this is not the Freefall e2e test VM "
+            f"brain_trace.py: refusing to run: {marker} is missing, so this is not the Open PA e2e test VM "
             "(tests/e2e_macos/README.md, The agent in the VM)",
             file=sys.stderr,
         )

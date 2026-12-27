@@ -10,8 +10,8 @@
 //! is left (shared caches and cores) slows both sizes alike: it cannot fail a
 //! linear search, and a real blowup still grows far past the limits.
 //!
-//! Two sets, picked by `FREEFALL_BACKTRACKING` (`make ci-rust` passes
-//! `BACKTRACKING`; CI sets `pr` on pull requests). Both run every check on
+//! Two sets, picked by `OPENPA_BACKTRACKING` (`make ci-rust` passes
+//! `BACKTRACKING`). Both run every check on
 //! every prefix with every unit: no pattern is left out.
 //! - The full set (unset or `full`; pushes to main, the nightly run, local
 //!   `make ci-rust`): each case is timed as below.
@@ -28,8 +28,8 @@ use std::path::PathBuf;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use freefall_gate::agent::{agent_search, starts_freefall_agent};
-use freefall_gate::deny::{deny_text, normalize_for_deny, windows_asks, windows_deny_text};
+use openpa_gate::agent::{agent_search, starts_openpa_agent};
+use openpa_gate::deny::{deny_text, normalize_for_deny, windows_asks, windows_deny_text};
 use serde_json::Value;
 
 /// Below this a timing is mostly noise, so growth is not judged on it.
@@ -71,15 +71,15 @@ enum Set {
 }
 
 fn set() -> Set {
-    match std::env::var("FREEFALL_BACKTRACKING").as_deref() {
+    match std::env::var("OPENPA_BACKTRACKING").as_deref() {
         Ok("pr") => Set::Pr,
         Ok("full" | "") | Err(_) => Set::Full,
-        Ok(other) => panic!("FREEFALL_BACKTRACKING={other:?}: want pr or full"),
+        Ok(other) => panic!("OPENPA_BACKTRACKING={other:?}: want pr or full"),
     }
 }
 
 /// A check: Python deny_text after normalize_for_deny, windows_deny, or the
-/// typed Freefall agent rule.
+/// typed Open PA agent rule.
 type Check = fn(&str) -> bool;
 
 /// This thread's CPU time in ms. Time the scheduler gives to other work does
@@ -315,9 +315,9 @@ fn deny(t: &str) -> bool {
     deny_text(&normalize_for_deny(t))
 }
 
-/// The typed Freefall agent rule (agent.rs): denies or asks, or neither.
+/// The typed Open PA agent rule (agent.rs): denies or asks, or neither.
 fn agent(t: &str) -> bool {
-    starts_freefall_agent(t).is_some()
+    starts_openpa_agent(t).is_some()
 }
 
 #[test]
@@ -489,10 +489,10 @@ fn no_adversarial_repeat_reaches_the_backtrack_limit() {
         for unit in &f.units {
             let t = whole(prefix, unit, f.cap);
             assert!(
-                freefall_gate::deny::deny_search(&normalize_for_deny(&t)).is_ok(),
+                openpa_gate::deny::deny_search(&normalize_for_deny(&t)).is_ok(),
                 "deny {t:?}"
             );
-            assert!(freefall_gate::deny::windows_search(&t).is_ok(), "windows {t:?}");
+            assert!(openpa_gate::deny::windows_search(&t).is_ok(), "windows {t:?}");
             assert!(agent_search(&t).is_ok(), "agent {t:?}");
         }
     }

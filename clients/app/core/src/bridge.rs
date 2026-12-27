@@ -1,4 +1,4 @@
-//! Runs the existing `freefall-client-core` session for the app: one task at a
+//! Runs the existing `openpa-client-core` session for the app: one task at a
 //! time, on its own thread, against the brain, with the OS backend (or the
 //! fakes).
 //!
@@ -13,12 +13,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
-use freefall_client_core::consent;
-use freefall_client_core::protocol::Mode;
-use freefall_client_core::runner::{self, Args, UiHooks};
-use freefall_client_core::safety::{UserEvent, UserEventKind};
-use freefall_client_core::session::UserMonitor;
-use freefall_client_core::ui::{AudioMsg, CompanionState, ConfirmAnswer, UiEvent};
+use openpa_client_core::consent;
+use openpa_client_core::protocol::Mode;
+use openpa_client_core::runner::{self, Args, UiHooks};
+use openpa_client_core::safety::{UserEvent, UserEventKind};
+use openpa_client_core::session::UserMonitor;
+use openpa_client_core::ui::{AudioMsg, CompanionState, ConfirmAnswer, UiEvent};
 use serde::Serialize;
 
 use crate::os::{AppEntry, BackendFactory};
@@ -533,7 +533,7 @@ impl Bridge {
             .as_ref()
             .map(|t| t.expose().to_string());
         // Real runs: the client core asks who receives the screen before the first frame and
-        // keeps the answer in ~/.freefall/client-consent.json, as the command-line clients do.
+        // keeps the answer in ~/.openpa/client-consent.json, as the command-line clients do.
         // Here the question goes to the confirm pill and the answer comes back from it.
         if self.factory.label() != "fake" {
             let me = self.clone();

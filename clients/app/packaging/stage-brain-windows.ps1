@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Stage the brain for the Freefall Tauri bundle on Windows x64 (MSI and NSIS).
+  Stage the brain for the Open PA Tauri bundle on Windows x64 (MSI and NSIS).
 
 .DESCRIPTION
   The same steps, pins and checks as clients/windows/packaging/build-msi.ps1
@@ -157,7 +157,7 @@ Remove-Item -LiteralPath $BuildVenv -Recurse -Force
 # Strip this machine's paths, as the macOS DMG build does:
 # - direct_url.json records the checkout this was installed from (file:///...);
 # - console-script launchers (site-packages\bin) embed the build-time python.exe path
-#   (the brain runs as `python.exe -m freefall.cli`, pip as `python -m pip`);
+#   (the brain runs as `python.exe -m openpa.cli`, pip as `python -m pip`);
 # - byte-code is compiled once here with the stage folder stripped (-s) and a
 #   neutral prefix (-p), and unchecked-hash so it stays valid wherever it lands.
 #   -B and -f, as the macOS DMG build does: -I ignores PYTHONDONTWRITEBYTECODE,
@@ -199,7 +199,7 @@ foreach ($Scripts in @((Join-Path $SitePackages "bin"), (Join-Path $PyDir "Scrip
 Get-ChildItem -LiteralPath $PyDir -Recurse -Directory -Filter "__pycache__" | Remove-Item -Recurse -Force
 & $Python -I -B -m compileall -f -q -j 0 --invalidation-mode unchecked-hash -s $PyDir -p "brain\python" (Join-Path $PyDir "Lib")
 if ($LASTEXITCODE -ne 0) { throw "compileall failed" }
-& $Python -I -B -c "import freefall, sys; print('brain', freefall.__name__, sys.version)"
+& $Python -I -B -c "import openpa, sys; print('brain', openpa.__name__, sys.version)"
 if ($LASTEXITCODE -ne 0) { throw "the bundled brain does not import" }
 # What mcp needs of the pruned pywin32 (Job Objects for stdio child processes).
 & $Python -I -B -c "import pywintypes, win32api, win32con, win32job, mcp.os.win32.utilities; print('pywin32 ok')"
@@ -208,8 +208,8 @@ if ($LASTEXITCODE -ne 0) { throw "pywin32 as pruned does not import" }
 # Nothing in what we stage may name the checkout or the stage folder (the same
 # rule build-msi.ps1 applies to the MSI): fail if the brain's own files do.
 $Needles = @($Root, $Stage) | ForEach-Object { $_; $_.Replace('\', '/') } | Select-Object -Unique
-$Own = @(Get-ChildItem -LiteralPath (Join-Path $SitePackages "freefall") -Recurse -File) +
-  @(Get-ChildItem -LiteralPath $SitePackages -Directory -Filter "freefall-*.dist-info" | ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -Recurse -File })
+$Own = @(Get-ChildItem -LiteralPath (Join-Path $SitePackages "openpa") -Recurse -File) +
+  @(Get-ChildItem -LiteralPath $SitePackages -Directory -Filter "openpa-*.dist-info" | ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -Recurse -File })
 foreach ($f in $Own) {
   $bytes = [IO.File]::ReadAllBytes($f.FullName)
   $text = [Text.Encoding]::GetEncoding(28591).GetString($bytes)

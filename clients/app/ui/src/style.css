@@ -91,7 +91,7 @@ nav button.on { outline: 2px solid Highlight; }
 .history pre { max-height: 160px; overflow: auto; font-size: 11px; white-space: pre-wrap; }
 .danger { color: #b00020; }
 
-/* The bar: a rounded launcher card on a transparent window (Windows and Linux app). */
+/* The bar: a rounded launcher card on a transparent window (Windows app). */
 body:has(.bar-ui) { background: transparent; }
 .app.bar-ui { padding: 8px; height: auto; overflow: visible; gap: 0; background: transparent; color-scheme: dark; }
 .bar-ui .card { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-radius: 28px; color: #e8ecf6;

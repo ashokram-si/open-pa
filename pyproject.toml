@@ -3,18 +3,20 @@ requires = ["setuptools==84.2.1"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "freefall"
+name = "openpa"
 version = "0.3.1"
 description = "Open-source, model-agnostic voice-and-screen computer-use agent for macOS, with an experimental Windows CLI"
 readme = "README.md"
-license = { text = "MIT" }
+# Open PA is Apache-2.0. Most of the code comes from Freefall, which is MIT:
+# its notice is in LICENSES/ and THIRD_PARTY_NOTICES.md and ships with the package.
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "LICENSES/*"]
 requires-python = ">=3.11"
-authors = [{ name = "Freefall contributors" }]
+authors = [{ name = "Open PA contributors" }]
 classifiers = [
   "Operating System :: MacOS :: MacOS X",
   "Operating System :: Microsoft :: Windows",
   "Programming Language :: Python :: 3",
-  "License :: OSI Approved :: MIT License",
 ]
 # Exact pins on purpose: this tool injects input into your computer, so the
 # dependency set is fixed and reviewed. Bump deliberately.
@@ -78,7 +80,7 @@ dependencies = [
 # Live microphone input. Not needed for --voice-file.
 voice = ["sounddevice==0.5.6"]
 # On-device speech-to-text (audio/local_speech.py), about 121 MB. Not in the
-# default dependencies: Freefall.dmg's brain ships with these pins (hashed in
+# default dependencies: OpenPA.dmg's brain ships with these pins (hashed in
 # scripts/brain-lock.txt) and install.sh adds them on Python 3.12 or 3.13.
 # Nothing installs them at runtime. onnx-asr has the preprocessing and
 # decoding of each model family. 1.23.2 is the last ONNX Runtime with Intel
@@ -95,27 +97,27 @@ local-stt = [
   "humanfriendly==10.1; python_version >= '3.12' and python_version < '3.14'",
   "packaging==26.4; python_version >= '3.12' and python_version < '3.14'",
 ]
-# coverage: the CI gate's coverage floor (make ci-python); no dependencies of its own.
+# coverage: the local gate's coverage floor (make ci-python); no dependencies of its own.
 dev = ["pytest==9.2.0", "iniconfig==2.3.1", "packaging==26.4", "pluggy==1.7.0", "pygments==2.21.0",
        "coverage==7.18.0"]
 
 [project.scripts]
-freefall = "freefall.cli:main"
+openpa = "openpa.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
 # tested_models.json: the providers catalog. update_keys.json: public keys that
-# sign the update manifest (design: src/freefall/update.py).
-freefall = ["tested_models.json", "update_keys.json", "model_picks.json"]
+# sign the update manifest (design: src/openpa/update.py).
+openpa = ["tested_models.json", "update_keys.json", "model_picks.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
 markers = ["real_warm: the test calls providers._http.warm itself (conftest stubs it everywhere else)"]
 
-# CI gate (make ci, docs in CONTRIBUTING.md). Ruff runs on every Python file in
+# The local gate (make ci, docs in CONTRIBUTING.md). Ruff runs on every Python file in
 # the repo; files ignored by git are skipped.
 [tool.ruff]
 line-length = 120
@@ -136,14 +138,16 @@ line-ending = "lf"
 # until the count reaches zero; then make ci-lint runs it as a gate.
 [tool.mypy]
 python_version = "3.11"
-files = ["src/freefall"]
+files = ["src/openpa"]
 ignore_missing_imports = true
 warn_unused_configs = true
 
 [tool.coverage.run]
-source = ["freefall"]
+source = ["openpa"]
 branch = false
 data_file = ".scratch/coverage/.coverage"
+# ci-coverage combines the shards' data, which may come from another folder.
+relative_files = true
 
 [tool.coverage.report]
 precision = 2

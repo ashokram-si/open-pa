@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="100 100 824 824" role="img" aria-label="Open PA: a receipt with an undo arrow">
+  <!-- The same mark as app/scripts/make_icon.swift. -->
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#ffd02e"/>
+  <path d="M302 212 L722 212 L722 806 L687 750 L652 806 L617 750 L582 806 L547 750 L512 806 L477 750 L442 806 L407 750 L372 806 L337 750 L302 806Z" fill="#fffef9" stroke="#17150f" stroke-width="34" stroke-linejoin="round"/>
+  <path d="M376 316H648" stroke="#17150f" stroke-width="38"/>
+  <path d="M450 470H545A85 85 0 0 1 545 640H420" fill="none" stroke="#d3122a" stroke-width="54"/>
+  <path d="M368 470L466 390V550Z" fill="#d3122a" stroke="#d3122a" stroke-width="16" stroke-linejoin="round"/>
+</svg>

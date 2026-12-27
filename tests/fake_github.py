@@ -25,13 +25,13 @@ from urllib.parse import urlsplit
 
 from loopback_http import LoopbackHTTPServer
 
-from freefall.update import FEED_REPO as REPO  # the one place the feed repo is named
+from openpa.update import FEED_REPO as REPO  # the one place the feed repo is named
 
-MANIFEST = "freefall-update.json"
+MANIFEST = "openpa-update.json"
 NAMES = {
-    "macos-arm64": "Freefall-macOS.dmg",
-    "windows-x64": "Freefall-windows-x64.msi",
-    "linux-x86_64": "Freefall-linux-x86_64.AppImage",
+    "macos-arm64": "OpenPA-macOS.dmg",
+    "windows-x64": "OpenPA-windows-x64.msi",
+    "linux-x86_64": "OpenPA-linux-x86_64.AppImage",
 }
 
 

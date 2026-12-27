@@ -120,7 +120,7 @@ onBeforeUnmount(() => stopTasks?.())
       <h2>{{ t('onb.voice.title') }}</h2>
       <p class="muted">{{ t('onb.voice.sub') }}</p>
       <p>
-        {{ view.hotkey.state === 'global' ? format('talk.hint.global', { key: view.talk_display }) : view.hotkey.state === 'wayland' ? t('talk.wayland') : format('talk.failed', { detail: view.hotkey.detail }) }}
+        {{ view.hotkey.state === 'global' ? format('talk.hint.global', { key: view.talk_display }) : format('talk.failed', { detail: view.hotkey.detail }) }}
       </p>
       <p class="muted">{{ view.voice_local ? t('stt.local.note') : t('stt.cloud.note') }}</p>
     </div>

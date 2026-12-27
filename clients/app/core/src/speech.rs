@@ -1,10 +1,8 @@
 //! Spoken replies. Off by default (answers are written on screen); when on,
 //! what the agent says is read aloud, and Esc twice, Stop or the talk key
-//! stops it at once. The engine sits behind a trait: a fake for tests,
-//! `spd-say` (speech-dispatcher) on Linux, WinRT speech through the `tts`
-//! crate on Windows.
+//! stops it at once. The engine sits behind a trait: a fake for tests, WinRT
+//! speech through the `tts` crate on Windows.
 
-use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 
 pub const MAX_SPOKEN_CHARS: usize = 1000;
@@ -49,50 +47,16 @@ impl Speaker for FakeSpeaker {
     }
 }
 
-/// A program that speaks its last argument: `spd-say`. The text always comes
-/// after `--`, so it can never be read as an option.
-pub struct CommandSpeaker {
-    program: String,
-    stop_args: Vec<String>,
-}
+/// Where the app has no speech engine (macOS development builds).
+#[cfg(not(windows))]
+struct NoSpeaker;
 
-impl CommandSpeaker {
-    pub fn spd_say() -> Self {
-        CommandSpeaker {
-            program: "spd-say".into(),
-            stop_args: vec!["-S".into()],
-        }
+#[cfg(not(windows))]
+impl Speaker for NoSpeaker {
+    fn speak(&mut self, _text: &str, _rate: f64) -> Result<(), String> {
+        Err("spoken replies work on Windows only".into())
     }
-    pub fn with_program(program: &str, stop_args: &[&str]) -> Self {
-        CommandSpeaker {
-            program: program.into(),
-            stop_args: stop_args.iter().map(|s| s.to_string()).collect(),
-        }
-    }
-}
-
-impl Speaker for CommandSpeaker {
-    fn speak(&mut self, text: &str, rate: f64) -> Result<(), String> {
-        self.stop();
-        // spd-say rate is -100..100; 0.5 is normal.
-        let r = (((rate.clamp(0.1, 1.0) - 0.5) * 200.0).round() as i32).to_string();
-        Command::new(&self.program)
-            .args(["-r", &r, "--", text])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .map(|_| ())
-            .map_err(|e| format!("cannot speak with {}: {e}", self.program))
-    }
-    fn stop(&mut self) {
-        let _ = Command::new(&self.program)
-            .args(&self.stop_args)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-    }
+    fn stop(&mut self) {}
 }
 
 /// The platform's speaker.
@@ -103,11 +67,11 @@ pub fn system_speaker() -> Box<dyn Speaker> {
     }
     #[cfg(not(windows))]
     {
-        Box::new(CommandSpeaker::spd_say())
+        Box::new(NoSpeaker)
     }
 }
 
-/// Windows (WinRT speech through `tts`). Unverified: type-checked from Linux only.
+/// Windows (WinRT speech through `tts`). Unverified: type-checked only.
 #[cfg(windows)]
 mod winrt {
     use super::Speaker;
@@ -194,49 +158,5 @@ mod tests {
         assert_eq!(fake.said.lock().unwrap().as_slice(), [("hello".to_string(), 0.7)]);
         v.stop();
         assert_eq!(*fake.stops.lock().unwrap(), 1);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn the_text_goes_after_the_double_dash_so_it_is_never_an_option() {
-        let dir = std::env::temp_dir().join(format!("ff-speak-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let log = dir.join("args");
-        let script = dir.join("fake-spd");
-        std::fs::write(
-            &script,
-            format!(
-                "#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"$a\" >> '{}'; done\n",
-                log.display()
-            ),
-        )
-        .unwrap();
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let mut s = CommandSpeaker::with_program(script.to_str().unwrap(), &["-S"]);
-        s.speak("--help; rm -rf /", 1.0).unwrap();
-        let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while !std::fs::read_to_string(&log)
-            .map(|t| t.contains("rm -rf"))
-            .unwrap_or(false)
-        {
-            assert!(std::time::Instant::now() < end, "never ran");
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
-        let args: Vec<String> = std::fs::read_to_string(&log)
-            .unwrap()
-            .lines()
-            .map(String::from)
-            .collect();
-        let i = args.iter().position(|a| a == "--").unwrap();
-        assert_eq!(args[i + 1], "--help; rm -rf /");
-        assert!(args.contains(&"-r".to_string()) && args.contains(&"100".to_string()));
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn a_missing_engine_is_an_error_line_not_a_panic() {
-        let mut s = CommandSpeaker::with_program("freefall-no-such-tts", &[]);
-        assert!(s.speak("hi", 0.5).unwrap_err().contains("freefall-no-such-tts"));
     }
 }

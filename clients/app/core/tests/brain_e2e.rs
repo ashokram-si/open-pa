@@ -2,7 +2,7 @@
 //! scripted fake model (`clients/scripts/fake_brain.py`), over loopback.
 //! Fake OS backends: nothing on this machine is captured or touched.
 //!
-//! Runs when FREEFALL_PYTHON points at a Python with the brain installed
+//! Runs when OPENPA_PYTHON points at a Python with the brain installed
 //! (`make test-clients` sets it); skipped otherwise, with a message.
 
 use std::io::{BufRead, BufReader, Write};
@@ -11,12 +11,12 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use freefall_app_core::brain::{BrainManager, BrainStatus, START_WAIT};
-use freefall_app_core::bridge::{Bridge, BridgeConfig, EventSink, NullSink, TaskInfo, TaskState};
-use freefall_app_core::keys::KeyStore;
-use freefall_app_core::os::FakeFactory;
-use freefall_app_core::overlay::OverlayModel;
-use freefall_client_core::ui::{CompanionState, DrawOp};
+use openpa_app_core::brain::{BrainManager, BrainStatus, START_WAIT};
+use openpa_app_core::bridge::{Bridge, BridgeConfig, EventSink, NullSink, TaskInfo, TaskState};
+use openpa_app_core::keys::KeyStore;
+use openpa_app_core::os::FakeFactory;
+use openpa_app_core::overlay::OverlayModel;
+use openpa_client_core::ui::{CompanionState, DrawOp};
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -26,9 +26,9 @@ fn root() -> PathBuf {
 }
 
 fn python() -> Option<String> {
-    let p = std::env::var("FREEFALL_PYTHON").ok();
+    let p = std::env::var("OPENPA_PYTHON").ok();
     if p.is_none() {
-        eprintln!("skipped: set FREEFALL_PYTHON to a Python with the brain installed");
+        eprintln!("skipped: set OPENPA_PYTHON to a Python with the brain installed");
     }
     p
 }
@@ -378,8 +378,8 @@ fn loud(secs: f64) -> Vec<i16> {
 
 #[test]
 fn push_to_talk_reaches_the_real_brain_and_starts_the_spoken_task() {
-    use freefall_app_core::mic::FakeMic;
-    use freefall_app_core::voice::Ptt;
+    use openpa_app_core::mic::FakeMic;
+    use openpa_app_core::voice::Ptt;
     let Some(py) = python() else { return };
     let brain = fake_brain(&py); // stt = fake:search: a scripted transcript
     let b = bridge(&brain.url, 30);
@@ -406,8 +406,8 @@ fn push_to_talk_reaches_the_real_brain_and_starts_the_spoken_task() {
 
 #[test]
 fn live_voice_starts_two_tasks_on_pauses_and_stops_when_dismissed() {
-    use freefall_app_core::mic::FakeMic;
-    use freefall_app_core::voice::Ptt;
+    use openpa_app_core::mic::FakeMic;
+    use openpa_app_core::voice::Ptt;
     let Some(py) = python() else { return };
     let brain = fake_brain(&py);
     let b = bridge(&brain.url, 30);
@@ -438,9 +438,9 @@ fn live_voice_starts_two_tasks_on_pauses_and_stops_when_dismissed() {
 #[test]
 #[ignore = "needs a local Whisper server listening on 127.0.0.1:8178"]
 fn live_voice_transcribes_a_request_and_spoken_stop_with_local_whisper() {
-    use freefall_app_core::mic::FakeMic;
-    use freefall_app_core::voice::Ptt;
-    let py = python().expect("FREEFALL_PYTHON");
+    use openpa_app_core::mic::FakeMic;
+    use openpa_app_core::voice::Ptt;
+    let py = python().expect("OPENPA_PYTHON");
     let brain = test_server(&py, &["--local-whisper"]);
     let b = bridge(&brain.url, 30);
     let mic = FakeMic::default();
@@ -448,7 +448,7 @@ fn live_voice_transcribes_a_request_and_spoken_stop_with_local_whisper() {
     ptt.begin("dry-run", None, None, true).unwrap();
     for (index, name) in ["en_open_type", "en_stop"].iter().enumerate() {
         let waveform = Command::new(&py)
-            .args(["-I", "-c", "import sys; from pathlib import Path; from freefall.audio import read_wav; from freefall.audio.sources import resample; sys.stdout.buffer.write(resample(*read_wav(Path(sys.argv[1])),24000))"])
+            .args(["-I", "-c", "import sys; from pathlib import Path; from openpa.audio import read_wav; from openpa.audio.sources import resample; sys.stdout.buffer.write(resample(*read_wav(Path(sys.argv[1])),24000))"])
             .arg(root().join(format!("tests/fixtures/voice/{name}.wav")))
             .output().unwrap();
         assert!(
@@ -513,8 +513,8 @@ fn redirect_waits_for_the_old_session_and_rejects_a_stale_parent() {
 
 #[test]
 fn silence_is_not_transcribed_and_the_voice_task_ends_with_the_reason() {
-    use freefall_app_core::mic::FakeMic;
-    use freefall_app_core::voice::Ptt;
+    use openpa_app_core::mic::FakeMic;
+    use openpa_app_core::voice::Ptt;
     let Some(py) = python() else { return };
     let brain = fake_brain(&py);
     let b = bridge(&brain.url, 30);
@@ -532,7 +532,7 @@ fn silence_is_not_transcribed_and_the_voice_task_ends_with_the_reason() {
 
 #[test]
 fn the_brains_own_tools_answer_for_speech_models_and_notes() {
-    use freefall_app_core::brain_cli::{BrainCli, NotesAction, SpeechRuntime};
+    use openpa_app_core::brain_cli::{BrainCli, NotesAction, SpeechRuntime};
     let Some(py) = python() else { return };
     let cli = BrainCli::new(std::path::Path::new(&py));
     let st = cli.speech_status().unwrap();
@@ -551,12 +551,12 @@ fn the_brains_own_tools_answer_for_speech_models_and_notes() {
 
 mod drive {
     use super::*;
-    use freefall_app_core::os::{BackendFactory, Prepared};
-    use freefall_app_core::owner::OwnerToken;
-    use freefall_client_core::backend::Input;
-    use freefall_client_core::plan::PlannedEvent;
-    use freefall_client_core::privacy::TargetBinding;
-    use freefall_client_core::protocol::Mode;
+    use openpa_app_core::os::{BackendFactory, Prepared};
+    use openpa_app_core::owner::OwnerToken;
+    use openpa_client_core::backend::Input;
+    use openpa_client_core::plan::PlannedEvent;
+    use openpa_client_core::privacy::TargetBinding;
+    use openpa_client_core::protocol::Mode;
     use std::io::{BufRead, BufReader};
     use std::process::{Command, Stdio};
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -604,12 +604,12 @@ mod drive {
             let posts = self.posts.clone();
             let inner = std::mem::replace(
                 &mut p.backends.input,
-                Box::new(freefall_client_core::fakes::FakeInput::default()),
+                Box::new(openpa_client_core::fakes::FakeInput::default()),
             );
             p.backends.input = Box::new(CountInput { inner, posts });
             Ok(p)
         }
-        fn list_apps(&self) -> Result<Vec<freefall_app_core::os::AppEntry>, String> {
+        fn list_apps(&self) -> Result<Vec<openpa_app_core::os::AppEntry>, String> {
             Ok(vec![])
         }
     }
@@ -687,7 +687,7 @@ mod drive {
                 "-I",
                 std::concat!(env!("CARGO_MANIFEST_DIR"), "/../scripts/owner_brain.py"),
             ])
-            .env("FREEFALL_OWNER_TOKEN", token.expose())
+            .env("OPENPA_OWNER_TOKEN", token.expose())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
@@ -774,7 +774,7 @@ mod drive {
         let t = finished(&b, id);
         assert_eq!(t.state, TaskState::Failed, "{t:?}");
         let why = t.error.unwrap();
-        assert!(why.contains("serves only the Freefall that started it"), "{why}");
+        assert!(why.contains("serves only the Open PA that started it"), "{why}");
         drop(m);
     }
 }

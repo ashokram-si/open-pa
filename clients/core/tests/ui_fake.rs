@@ -5,13 +5,13 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use freefall_client_core::fakes;
-use freefall_client_core::media;
-use freefall_client_core::protocol::Mode;
-use freefall_client_core::safety::{ConfirmPolicy, UserEvent, UserEventKind};
-use freefall_client_core::transport::{Incoming, MemTransport, Transport, mem_pair};
-use freefall_client_core::ui::{ConfirmAnswer, DrawOp, UiEvent};
-use freefall_client_core::{Client, ClientConfig};
+use openpa_client_core::fakes;
+use openpa_client_core::media;
+use openpa_client_core::protocol::Mode;
+use openpa_client_core::safety::{ConfirmPolicy, UserEvent, UserEventKind};
+use openpa_client_core::transport::{Incoming, MemTransport, Transport, mem_pair};
+use openpa_client_core::ui::{ConfirmAnswer, DrawOp, UiEvent};
+use openpa_client_core::{Client, ClientConfig};
 use serde_json::{Value, json};
 
 const T: Duration = Duration::from_millis(200);
@@ -52,10 +52,10 @@ type Answers = Rc<RefCell<Vec<ConfirmAnswer>>>;
 fn session(mode: Mode, ask: bool) -> (Client<MemTransport>, Brain, Events, Answers) {
     let (client_end, brain_end) = mem_pair();
     let (backends, _h) = fakes::backends(None);
-    let mut cfg = ClientConfig::new("freefall-test/0.1");
+    let mut cfg = ClientConfig::new("openpa-test/0.1");
     cfg.mode = mode;
     let mut brain = Brain(brain_end);
-    brain.say("session.created", json!({"session": "s_1", "brain": "freefall/0.2"}));
+    brain.say("session.created", json!({"session": "s_1", "brain": "openpa/0.2"}));
     let mut c = Client::new(cfg, client_end, backends);
     c.start(Duration::from_secs(1)).unwrap();
     brain.expect("session.create");
@@ -318,7 +318,7 @@ fn without_a_ui_policy_confirmations_are_still_denied() {
 
 #[test]
 fn push_to_talk_audio_goes_out_as_audio_in_frames_then_the_end_event() {
-    use freefall_client_core::ui::AudioMsg;
+    use openpa_client_core::ui::AudioMsg;
     let (mut c, mut brain, _events, _) = session(Mode::DryRun, false);
     let queue: Rc<RefCell<Vec<AudioMsg>>> = Rc::default();
     let src = queue.clone();
@@ -344,7 +344,7 @@ fn push_to_talk_audio_goes_out_as_audio_in_frames_then_the_end_event() {
 
 #[test]
 fn audio_after_a_stop_is_never_sent() {
-    use freefall_client_core::ui::AudioMsg;
+    use openpa_client_core::ui::AudioMsg;
     let (mut c, mut brain, _events, _) = session(Mode::DryRun, false);
     c.on_user_event(esc(0.0)).unwrap();
     c.on_user_event(esc(0.1)).unwrap();

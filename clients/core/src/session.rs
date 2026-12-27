@@ -26,7 +26,7 @@ use crate::ui::{AnswerSource, AudioMsg, AudioSource, ConfirmAnswer, DrawOp, UiEv
 
 #[derive(Debug, Clone)]
 pub struct ClientConfig {
-    /// `client` in session.create, e.g. "freefall-windows/0.2".
+    /// `client` in session.create, e.g. "openpa-windows/0.2".
     pub client_name: String,
     pub mode: Mode,
     pub scope: CaptureScope,
@@ -61,16 +61,16 @@ impl ClientConfig {
 
 /// `start` with an owner token, when the brain did not prove it holds it.
 pub const NOT_OURS: &str = "brain not verified: the program at the brain's address did not prove it is the brain \
-     this launch started, so nothing was sent. Another program may hold the port; close Freefall and start it again";
+     this launch started, so nothing was sent. Another program may hold the port; close Open PA and start it again";
 
 /// The brain's close reason when it serves only the app that started it
 /// (in the brain's server/__init__.py).
 const OWNER_ONLY_REASON: &str = "serves only the app that started it";
 
-/// Said instead of a bare close when another Freefall's brain holds the port.
-pub const ANOTHER_FREEFALL: &str = "another Freefall is running, and its brain serves only the Freefall that started it, \
-     so this run sent nothing. Close that Freefall first (on Windows, the \"Freefall brain\" window on the taskbar), \
-     then start Freefall again";
+/// Said instead of a bare close when another Open PA's brain holds the port.
+pub const ANOTHER_OPENPA: &str = "another Open PA is running, and its brain serves only the Open PA that started it, \
+     so this run sent nothing. Close that Open PA first (on Windows, the \"Open PA brain\" window on the taskbar), \
+     then start Open PA again";
 
 fn closed(reason: Option<String>) -> String {
     match reason {
@@ -79,11 +79,11 @@ fn closed(reason: Option<String>) -> String {
     }
 }
 
-/// A session refused because another Freefall started the brain gets the
+/// A session refused because another Open PA started the brain gets the
 /// plain words; any other error stays as it is.
-fn another_freefall(error: String) -> String {
+fn another_openpa(error: String) -> String {
     if error.contains(OWNER_ONLY_REASON) {
-        ANOTHER_FREEFALL.into()
+        ANOTHER_OPENPA.into()
     } else {
         error
     }
@@ -396,7 +396,7 @@ impl<T: Transport> Client<T> {
         let left = || deadline.saturating_duration_since(Instant::now());
         let Some(expected) = expected else {
             while Instant::now() < deadline {
-                let event = self.pump(left()).map_err(another_freefall)?;
+                let event = self.pump(left()).map_err(another_openpa)?;
                 if let Some(BrainEvent::SessionCreated(c)) = event {
                     return Ok(c);
                 }
@@ -414,7 +414,7 @@ impl<T: Transport> Client<T> {
                 Ok(Some(Incoming::Text(t))) => t,
                 Ok(Some(Incoming::Closed)) => {
                     let why = closed(self.t.close_reason());
-                    return Err(another_freefall(format!("{NOT_OURS} ({why})")));
+                    return Err(another_openpa(format!("{NOT_OURS} ({why})")));
                 }
                 Err(e) => return Err(format!("{NOT_OURS} ({e})")),
             };
@@ -1461,7 +1461,7 @@ mod tests {
     fn client(token: Option<&str>) -> (Client<crate::transport::MemTransport>, crate::transport::MemTransport) {
         let (transport, brain) = crate::transport::mem_pair();
         let (backends, _) = crate::fakes::backends(None);
-        let mut cfg = ClientConfig::new("freefall-test/0.1");
+        let mut cfg = ClientConfig::new("openpa-test/0.1");
         cfg.owner_token = token.map(str::to_string);
         (Client::new(cfg, transport, backends), brain)
     }

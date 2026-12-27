@@ -17,7 +17,7 @@ describe('i18n', () => {
   })
   it('falls back to English, then to the key', () => {
     expect(translate('nl', 'tasks.stop')).toBe('Stop')
-    expect(translate('nl', 'tray.quit')).toBe('Freefall afsluiten')
+    expect(translate('nl', 'tray.quit')).toBe('Open PA afsluiten')
     expect(translate('nl', 'no.such')).toBe('no.such')
   })
   it('has no em dashes', () => {

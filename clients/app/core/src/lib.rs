@@ -1,8 +1,8 @@
-//! The OS-neutral part of the Freefall desktop app (Tauri shell in `../shell`).
+//! The OS-neutral part of the Open PA desktop app (Tauri shell in `../shell`).
 //!
 //! - [`brain`]: starts the bundled or venv brain on loopback when nothing
 //!   answers, stops it on quit.
-//! - [`bridge`]: runs the existing `freefall-client-core` session against the
+//! - [`bridge`]: runs the existing `openpa-client-core` session against the
 //!   brain with the OS backend for this platform (or the fakes).
 //! - [`keys`]: provider keys in the OS credential store, handed to the brain
 //!   only as environment.
@@ -30,7 +30,7 @@ pub mod settings;
 pub mod speech;
 pub mod voice;
 
-pub use freefall_client_core as client_core;
+pub use openpa_client_core as client_core;
 
 /// Run `cmd` without a console window of its own: the release app has no
 /// console on Windows, so every console child (Python, reg.exe) would open one.

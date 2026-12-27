@@ -1,7 +1,7 @@
 """A brain stand-in that plays one task: labels, two drawings, a confirmation.
 
 Prints `PORT <n>` and serves on loopback until stdin closes. Used by the bridge
-tests and for trying the overlay by hand (FREEFALL_BRAIN_URL=ws://127.0.0.1:<n>/v1/session).
+tests and for trying the overlay by hand (OPENPA_BRAIN_URL=ws://127.0.0.1:<n>/v1/session).
 It needs `websockets` (the brain's venv has it).
 """
 

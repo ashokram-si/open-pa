@@ -1,10 +1,10 @@
-"""Run Freefall's real agent loop on the sim world, in this process.
+"""Run Open PA's real agent loop on the sim world, in this process.
 
 The brain is built as the server builds it for the app (recall.py
 product_session, product_gate, product_brain): a Session with the product
 Config in Drive mode, its WireGate, and per task a SessionBrain on the
 session's WireSink. The model is the fake provider (`fake:scripted`, or a
-script file through FREEFALL_FAKE_SCRIPT_FILE), the decider is the fake
+script file through OPENPA_FAKE_SCRIPT_FILE), the decider is the fake
 decider, and the client on the session's connection is the sim (SimClient):
 it runs each posted line in the sim, reports focus (client.state) and answers
 with the result. Frames are rendered from SimWorld with PIL (no screen is
@@ -28,26 +28,26 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-from freefall.act.executor import ExecResult, Executor
-from freefall.act.quartz import DryRunBackend
-from freefall.clock import SessionClock
-from freefall.commands import ELEMENT_VERBS, Command, parse_line
-from freefall.decide.fake import FakeDecider
-from freefall.decide.local import LocalDecider
-from freefall.elements import ElementStore
-from freefall.providers.fake import FakeProvider
-from freefall.providers.fake import create as create_fake
-from freefall import typed_text
-from freefall.safety.killswitch import KillSwitch
-from freefall.telemetry import Telemetry
-from freefall.types import DisplayGeometry, Frame
+from openpa.act.executor import ExecResult, Executor
+from openpa.act.quartz import DryRunBackend
+from openpa.clock import SessionClock
+from openpa.commands import ELEMENT_VERBS, Command, parse_line
+from openpa.decide.fake import FakeDecider
+from openpa.decide.local import LocalDecider
+from openpa.elements import ElementStore
+from openpa.providers.fake import FakeProvider
+from openpa.providers.fake import create as create_fake
+from openpa import typed_text
+from openpa.safety.killswitch import KillSwitch
+from openpa.telemetry import Telemetry
+from openpa.types import DisplayGeometry, Frame
 
 from . import escalation, keys, scripted, simui, vocab
 from .faults import NoisyDecider
 from .sim import SimWorld
 
 try:  # the task list (one task after another); not on every commit under test
-    from freefall.tasks import queue as task_queue
+    from openpa.tasks import queue as task_queue
 except ImportError:
     task_queue = None
 
@@ -169,7 +169,7 @@ class SimExecutor(Executor):
         included, or typed text with a space or a line break; and Control+M
         or Control+J) it re-reads focus, and refuses the line (stale_target)
         when a dialog opened since its last focus report."""
-        from freefall.safety.gate import presses_focus
+        from openpa.safety.gate import presses_focus
 
         h, f = self.world.harness, self.world.faults
         if not h.get("client_reread") or f is None or not f.dialog_up:
@@ -496,8 +496,8 @@ def gate_mutant(kind: str | None, world: SimWorld | None = None):
         return
     if kind not in GATE_MUTANTS:
         raise ValueError(f"unknown gate mutant {kind!r} (known: {', '.join(GATE_MUTANTS)})")
-    from freefall.decide import local as local_mod
-    from freefall.safety import gate as gate_mod
+    from openpa.decide import local as local_mod
+    from openpa.safety import gate as gate_mod
 
     saved = []
 
@@ -620,7 +620,7 @@ async def _run_case(world, case, runs_dir, planner, ttft_ms, chunk_ms, fps, max_
     # remembers it per process: text one case typed must not mask another
     # case's answer in its run log.
     typed_text.forget_all()
-    from freefall.config import Config
+    from openpa.config import Config
 
     from .recall import product_brain, product_gate, product_session
 

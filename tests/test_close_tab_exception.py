@@ -2,7 +2,7 @@
 to close a tab or window.
 
 Real set real-008 ("close this tab") asked "quits or closes" on press cmd+w.
-Freefall confirms sends, deletes, purchases, payments and credentials. A
+Open PA confirms sends, deletes, purchases, payments and credentials. A
 browser warns by itself before it closes a page with an unsaved form. So
 cmd+w alone, in one of six browsers, with a task that asks to close a tab or
 window and nothing typed during the task, does not ask. Everything else under
@@ -19,9 +19,9 @@ import asyncio
 import pytest
 from brain_host import as_brain_host
 
-from freefall.commands import parse_line
-from freefall.decide.fake import FakeDecider
-from freefall.safety.gate import CLOSE_REASON, CLOSE_TAB_BROWSERS, SafetyGate
+from openpa.commands import parse_line
+from openpa.decide.fake import FakeDecider
+from openpa.safety.gate import CLOSE_REASON, CLOSE_TAB_BROWSERS, SafetyGate
 
 SAFARI = "com.apple.Safari"
 

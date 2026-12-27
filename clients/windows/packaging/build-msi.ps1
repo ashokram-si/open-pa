@@ -1,9 +1,9 @@
 <#
 .SYNOPSIS
-  Build the Freefall MSI for Windows x64: the client and the bundled brain.
+  Build the Open PA MSI for Windows x64: the client and the bundled brain.
 
 .DESCRIPTION
-  1. cargo build --locked --release of freefall-windows.
+  1. cargo build --locked --release of openpa-windows.
   2. The python.org Windows embeddable Python (pinned version and SHA-256
      below). Its python.exe, DLLs and .pyd files are signed by the Python
      Software Foundation, so Windows Smart App Control (signed or reputable
@@ -15,7 +15,7 @@
      (--require-hashes --no-deps, wheels only, PyPI only, no pip config), then
      the brain built offline from this checkout, by a host Python of the same
      minor version (the embeddable one has no pip).
-  4. WiX Toolset 5 (pinned) builds out\Freefall-<version>-x64.msi.
+  4. WiX Toolset 5 (pinned) builds out\OpenPA-<version>-x64.msi.
 
   It builds a file. It does not sign, upload or publish anything. It prints
   the shipped executables, DLLs and .pyd files that are not signed (the
@@ -31,7 +31,7 @@ param(
   # one python.org lists for python-<version>-embed-amd64.zip.
   [ValidatePattern('^3\.\d+\.\d+$')] [string] $PythonVersion = "3.13.17",
   [ValidatePattern('^[0-9a-fA-F]{64}$')] [string] $PythonSha256 = "9e35319bffedab8b36ad44d8f377cb4f1733bcec257a0b6d04d94f01486ddb38",
-  # A full Python of the same major.minor that runs pip (CI: actions/setup-python).
+  # A full Python of the same major.minor that runs pip.
   [string] $HostPython = "python",
   [string] $Version = "0.3.1",
   [string] $WixVersion = "5.0.2"
@@ -53,27 +53,27 @@ Write-Host "1/4 client (release)"
 # and the cargo registry (which holds the user name); map both to neutral names.
 # The C runtime is linked in (crt-static): a clean Windows has no Visual C++
 # runtime, and the v0.2.0 client, which needed VCRUNTIME140.dll, could not
-# start there. The CI runners have it installed, so only the import check
+# start there. GitHub's runners and most PCs have it installed, so only the import check
 # below catches that.
 $CargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME ".cargo" }
 $PreviousRustFlags = $env:RUSTFLAGS
 try {
-  $env:RUSTFLAGS = "-C target-feature=+crt-static --remap-path-prefix=$Root=freefall --remap-path-prefix=$CargoHome=cargo"
+  $env:RUSTFLAGS = "-C target-feature=+crt-static --remap-path-prefix=$Root=openpa --remap-path-prefix=$CargoHome=cargo"
   # Cargo may put the release in a short CARGO_TARGET_DIR or a target-specific
   # subfolder. Only stage the executable this build reported.
   $Client = @(
-    cargo build --locked --release --manifest-path (Join-Path $Root "clients\Cargo.toml") -p freefall-windows --bin freefall-windows --message-format=json-render-diagnostics |
+    cargo build --locked --release --manifest-path (Join-Path $Root "clients\Cargo.toml") -p openpa-windows --bin openpa-windows --message-format=json-render-diagnostics |
       ForEach-Object { $_ | ConvertFrom-Json } |
-      Where-Object { $_.reason -eq "compiler-artifact" -and $_.target.name -eq "freefall-windows" -and $_.executable } |
+      Where-Object { $_.reason -eq "compiler-artifact" -and $_.target.name -eq "openpa-windows" -and $_.executable } |
       Select-Object -ExpandProperty executable
   )
   if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
 } finally {
   $env:RUSTFLAGS = $PreviousRustFlags
 }
-if ($Client.Count -ne 1) { throw "cargo did not report exactly one freefall-windows executable" }
+if ($Client.Count -ne 1) { throw "cargo did not report exactly one openpa-windows executable" }
 Copy-Item -LiteralPath $Client[0] -Destination (Join-Path $Stage "bin")
-& $HostPython -I (Join-Path $Root "scripts\ci\check_msi.py") imports (Join-Path $Stage "bin\freefall-windows.exe")
+& $HostPython -I (Join-Path $Root "scripts\ci\check_msi.py") imports (Join-Path $Stage "bin\openpa-windows.exe")
 if ($LASTEXITCODE -ne 0) { throw "the client needs a Visual C++ runtime DLL (see above)" }
 
 Write-Host "2/4 python.org embeddable Python $PythonVersion, checked and signed"
@@ -190,18 +190,18 @@ if ($LASTEXITCODE -ne 0) { throw "pip could not install the locked wheels" }
 if ($LASTEXITCODE -ne 0) { throw "pip installed something that is not an exact pin" }
 & $Pip @Common --target $SitePackages --no-build-isolation --no-index $Root
 if ($LASTEXITCODE -ne 0) { throw "pip install of the brain failed" }
-# bin\freefall.exe, the freefall command on PATH (public #2555): the console-
-# script launcher this venv's pip writes for freefall.cli, pointed at the
+# bin\openpa.exe, the openpa command on PATH (public #2555): the console-
+# script launcher this venv's pip writes for openpa.cli, pointed at the
 # bundled Python relative to itself (make_launcher.py). It hands the command
 # line on as typed, so cmd.exe never parses the arguments a second time: a
 # .cmd with %* ran whatever followed an unquoted & | < > or ^.
 & $Pip -I (Join-Path $Here "make_launcher.py") (Join-Path $Stage "bin")
-if ($LASTEXITCODE -ne 0) { throw "could not write bin\freefall.exe" }
+if ($LASTEXITCODE -ne 0) { throw "could not write bin\openpa.exe" }
 Remove-Item -LiteralPath $BuildVenv -Recurse -Force
 # Strip this machine's paths, as the macOS DMG build does:
 # - direct_url.json records the checkout this was installed from (file:///...);
 # - console-script launchers (site-packages\bin) embed the build-time python.exe path
-#   (the brain runs as `python.exe -m freefall.cli`, pip as `python -m pip`);
+#   (the brain runs as `python.exe -m openpa.cli`, pip as `python -m pip`);
 # - byte-code is compiled once here with the stage folder stripped (-s) and a
 #   neutral prefix (-p), and unchecked-hash so it stays valid wherever it lands.
 #   -B and -f, as the macOS DMG build does: -I ignores PYTHONDONTWRITEBYTECODE,
@@ -243,26 +243,30 @@ foreach ($Scripts in @((Join-Path $SitePackages "bin"), (Join-Path $PyDir "Scrip
 Get-ChildItem -LiteralPath $PyDir -Recurse -Directory -Filter "__pycache__" | Remove-Item -Recurse -Force
 & $Python -I -B -m compileall -f -q -j 0 --invalidation-mode unchecked-hash -s $PyDir -p "brain\python" (Join-Path $PyDir "Lib")
 if ($LASTEXITCODE -ne 0) { throw "compileall failed" }
-& $Python -I -B -c "import freefall, sys; print('brain', freefall.__name__, sys.version)"
+& $Python -I -B -c "import openpa, sys; print('brain', openpa.__name__, sys.version)"
 if ($LASTEXITCODE -ne 0) { throw "the bundled brain does not import" }
 # What mcp needs of the pruned pywin32 (Job Objects for stdio child processes).
 & $Python -I -B -c "import pywintypes, win32api, win32con, win32job, mcp.os.win32.utilities; print('pywin32 ok')"
 if ($LASTEXITCODE -ne 0) { throw "pywin32 as pruned does not import" }
-# The freefall command runs the bundled brain from the stage, as it will from Program Files.
-$Usage = & (Join-Path $Stage "bin\freefall.exe") --help | Out-String
-if ($LASTEXITCODE -ne 0 -or -not $Usage.Contains("usage")) { throw "bin\freefall.exe --help failed: $Usage" }
-# The launchers: freefall.cmd (the Start menu entry) starts the brain through
-# freefall-brain.cmd and asks for tasks; bin\freefall-brain.cmd runs that one
+# The openpa command runs the bundled brain from the stage, as it will from Program Files.
+$Usage = & (Join-Path $Stage "bin\openpa.exe") --help | Out-String
+if ($LASTEXITCODE -ne 0 -or -not $Usage.Contains("usage")) { throw "bin\openpa.exe --help failed: $Usage" }
+# The launchers: openpa.cmd (the Start menu entry) starts the brain through
+# openpa-brain.cmd and asks for tasks; bin\openpa-brain.cmd runs that one
 # from PATH, which holds only bin\ (public #1105). cmd.exe runs them, so no
-# new program ships (bin\freefall.exe above is pip's own launcher). Written with CRLF line ends: cmd can miss a `goto` label
+# new program ships (bin\openpa.exe above is pip's own launcher). Written with CRLF line ends: cmd can miss a `goto` label
 # in a file with LF only, whatever the checkout's line ends are.
 function Test-Ascii([string] $Text) { -not @($Text.ToCharArray() | Where-Object { [int] $_ -gt 127 }) }
-foreach ($Launcher in @("freefall.cmd", "freefall-brain.cmd", "bin\freefall-brain.cmd")) {
+foreach ($Launcher in @("openpa.cmd", "openpa-brain.cmd", "bin\openpa-brain.cmd")) {
   $Text = [IO.File]::ReadAllText((Join-Path $Here $Launcher))
   if (-not (Test-Ascii $Text)) { throw "$Launcher must be ASCII" }
   [IO.File]::WriteAllText((Join-Path $Stage $Launcher), ($Text -replace "`r?`n", "`r`n"), [Text.Encoding]::ASCII)
 }
 Copy-Item -LiteralPath (Join-Path $Root "LICENSE") -Destination (Join-Path $Stage "LICENSE.txt")
+# The notices of the projects Open PA is built from.
+Copy-Item -LiteralPath (Join-Path $Root "NOTICE") -Destination (Join-Path $Stage "NOTICE.txt")
+Copy-Item -LiteralPath (Join-Path $Root "THIRD_PARTY_NOTICES.md") -Destination $Stage
+Copy-Item -LiteralPath (Join-Path $Root "LICENSES") -Destination $Stage -Recurse
 # The installer's license page needs RTF: the LICENSE text, escaped, one
 # paragraph per line.
 $LicenseText = [IO.File]::ReadAllText((Join-Path $Root "LICENSE"))
@@ -282,9 +286,9 @@ $Body = $LicenseText.Replace('\', '\\').Replace('{', '\{').Replace('}', '\}') -r
 $Needles = @($Root, $Stage) | ForEach-Object { $_; $_.Replace('\', '/') } | Select-Object -Unique
 $CargoNeedles = @($CargoHome) | ForEach-Object { $_; $_.Replace('\', '/') } | Select-Object -Unique
 $Own = @(Get-ChildItem -LiteralPath (Join-Path $Stage "bin") -Recurse -File) +
-  @(Get-ChildItem -LiteralPath $SitePackages -Directory | Where-Object { $_.Name -eq "freefall" -or $_.Name -like "freefall-*.dist-info" } |
+  @(Get-ChildItem -LiteralPath $SitePackages -Directory | Where-Object { $_.Name -eq "openpa" -or $_.Name -like "openpa-*.dist-info" } |
     Get-ChildItem -Recurse -File) +
-  @(Get-Item -LiteralPath (Join-Path $Stage "freefall-brain.cmd"))
+  @(Get-Item -LiteralPath (Join-Path $Stage "openpa-brain.cmd"))
 if ($Own.Count -lt 3) { throw "the files to check for the cargo home were not found" }
 $Hits = @(Get-ChildItem -LiteralPath $Stage -Recurse -File | Select-String -SimpleMatch -Pattern $Needles -List) +
   @($Own | Select-String -SimpleMatch -Pattern $CargoNeedles -List)
@@ -310,7 +314,7 @@ if (-not (Test-Path -LiteralPath (Join-Path $Tools "wix.exe"))) {
   if ($LASTEXITCODE -ne 0) { throw "cannot install WiX $WixVersion" }
 }
 $Wix = Join-Path $Tools "wix.exe"
-$Msi = Join-Path $Out "Freefall-$Version-x64.msi"
+$Msi = Join-Path $Out "OpenPA-$Version-x64.msi"
 # The UI extension (license, progress and last pages), pinned to the WiX
 # version, in a cache under out\ (wix reads .wix\extensions in the current
 # folder) so no extension from this machine's global cache is used.
@@ -319,12 +323,16 @@ Push-Location -LiteralPath $Out
 try {
   & $Wix extension add $UiExt
   if ($LASTEXITCODE -ne 0) { throw "cannot add $UiExt" }
-  & $Wix build (Join-Path $Here "Freefall.wxs") -arch x64 -ext $UiExt `
+  & $Wix build (Join-Path $Here "OpenPA.wxs") -arch x64 -ext $UiExt `
     -d "Version=$Version" -d "StageDir=$Stage" -d "LicenseRtf=$LicenseRtf" -o $Msi
   if ($LASTEXITCODE -ne 0) { throw "wix build failed" }
 } finally {
   Pop-Location
 }
+
+# What the package ships: launchers, Start menu entry, PATH, setup pages.
+& $HostPython -I (Join-Path $Root "scripts\ci\check_msi.py") tables $Msi
+if ($LASTEXITCODE -ne 0) { throw "the MSI is incomplete (see above)" }
 
 $Hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $Msi).Hash
 Write-Host "built $Msi"

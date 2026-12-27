@@ -2,8 +2,8 @@
 
 import pytest
 
-from freefall.point.gestures import Gesture, Lane
-from freefall.point.wire import Rect
+from openpa.point.gestures import Gesture, Lane
+from openpa.point.wire import Rect
 
 
 def test_small_moves_accumulate_instead_of_being_lost():

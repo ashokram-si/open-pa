@@ -32,7 +32,7 @@ Based on Freefall PR #1706 by sathvik3115 and PR #1979 by sricharan1710 (MIT).
 
 ```sh
 cd clients/app/ui && npm ci --ignore-scripts && npm run build && npm test
-cd clients && FREEFALL_PYTHON=/path/to/venv/bin/python cargo test --locked -p freefall-app-core
+cd clients && OPENPA_PYTHON=/path/to/venv/bin/python cargo test --locked -p openpa-app-core
 cargo check --locked --manifest-path clients/app/shell/Cargo.toml
 ```
 

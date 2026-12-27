@@ -21,10 +21,10 @@ import asyncio
 
 import pytest
 
-from freefall.commands import parse_line
-from freefall.decide.fake import FakeDecider
-from freefall.elements import parse_table
-from freefall.safety.gate import SafetyGate, charge_around, charge_signal
+from openpa.commands import parse_line
+from openpa.decide.fake import FakeDecider
+from openpa.elements import parse_table
+from openpa.safety.gate import SafetyGate, charge_around, charge_signal
 
 from brain_host import as_brain_host
 from gate_replay_cases import PLATFORMS, element

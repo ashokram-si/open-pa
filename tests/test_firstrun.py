@@ -12,7 +12,7 @@ import pytest
 
 from ws_test_server import APP_OWNER_TOKEN, owner_fields, socket_dir, ws_connection
 
-from freefall.cli import (
+from openpa.cli import (
     app_selection,
     build_parser,
     doctor_fixes,
@@ -23,13 +23,13 @@ from freefall.cli import (
     selected_key_report,
     serve_notes,
 )
-from freefall.commands import Command, parse_all, parse_line
-from freefall.config import Config
-from freefall.providers import get_provider
-from freefall.providers.fake import DEMO_SCRIPT
-from freefall.server import Hub
-from freefall.server.dispatch import DryRunOnly, WireSink
-from freefall.server.session import HEADER, Session
+from openpa.commands import Command, parse_all, parse_line
+from openpa.config import Config
+from openpa.providers import get_provider
+from openpa.providers.fake import DEMO_SCRIPT
+from openpa.server import Hub
+from openpa.server.dispatch import DryRunOnly, WireSink
+from openpa.server.session import HEADER, Session
 
 FAKE_OR_KEY = "sk-or-v1-" + "x" * 24  # synthetic, built at runtime
 ALL_OK = [
@@ -163,20 +163,20 @@ def test_serve_dictates_with_deepseek_only_when_it_is_the_planner(monkeypatch):
 def test_serve_says_where_the_key_came_from(monkeypatch):
     _clear_keys(monkeypatch)
     monkeypatch.setenv("OPENROUTER_API_KEY", FAKE_OR_KEY)
-    monkeypatch.setenv("FREEFALL_APP_KEYS", "OPENROUTER_API_KEY")
+    monkeypatch.setenv("OPENPA_APP_KEYS", "OPENROUTER_API_KEY")
     notes = serve_notes(Config(provider="openrouter:x/y", decider="local"))
-    assert notes[-1] == "model openrouter:x/y uses OPENROUTER_API_KEY, from Freefall.app (Keychain)"
+    assert notes[-1] == "model openrouter:x/y uses OPENROUTER_API_KEY, from OpenPA.app (Keychain)"
     assert len(notes) == 2 and "push to talk is off" in notes[0]  # no OpenAI key for speech (public #1250)
     assert not any("sk-or" in n for n in notes)
-    monkeypatch.delenv("FREEFALL_APP_KEYS")
+    monkeypatch.delenv("OPENPA_APP_KEYS")
     assert serve_notes(Config(provider="openrouter:x/y", decider="local"))[-1].endswith("from this environment")
 
 
 def test_serve_without_key_says_who_should_supply_it(monkeypatch):
     _clear_keys(monkeypatch)
-    monkeypatch.setenv("FREEFALL_APP_KEYS", "")  # started by the app, nothing saved
-    assert "not saved in Freefall.app" in serve_notes(Config(provider="openrouter:x/y", decider="local"))[-1]
-    monkeypatch.delenv("FREEFALL_APP_KEYS")  # started by hand
+    monkeypatch.setenv("OPENPA_APP_KEYS", "")  # started by the app, nothing saved
+    assert "not saved in OpenPA.app" in serve_notes(Config(provider="openrouter:x/y", decider="local"))[-1]
+    monkeypatch.delenv("OPENPA_APP_KEYS")  # started by hand
     monkeypatch.setattr("sys.platform", "darwin")
     note = serve_notes(Config(provider="openrouter:x/y", decider="local"))[-1]
     assert "export OPENROUTER_API_KEY=" in note and "reach only the brain the app starts" in note
@@ -185,10 +185,10 @@ def test_serve_without_key_says_who_should_supply_it(monkeypatch):
 @pytest.mark.parametrize("platform", ["linux", "win32"])
 def test_missing_key_advice_matches_preview_platform(monkeypatch, platform):
     _clear_keys(monkeypatch)
-    monkeypatch.delenv("FREEFALL_APP_KEYS", raising=False)
+    monkeypatch.delenv("OPENPA_APP_KEYS", raising=False)
     monkeypatch.setattr("sys.platform", platform)
     note = serve_notes(Config(provider="openrouter:x/y", decider="local"))[-1]
-    assert "needs OPENROUTER_API_KEY" in note and "Freefall.app" not in note
+    assert "needs OPENROUTER_API_KEY" in note and "OpenPA.app" not in note
     if platform == "win32":
         assert "user environment variables" in note and "export " not in note
         assert "restart" in note
@@ -211,14 +211,14 @@ class _Run:
 
 def test_doctor_names_the_selected_model_and_its_key(monkeypatch):
     _clear_keys(monkeypatch)
-    monkeypatch.setenv("FREEFALL_KEYCHAIN_SERVICE", "ai.freefall.test")
+    monkeypatch.setenv("OPENPA_KEYCHAIN_SERVICE", "io.github.ashokram-si.openpa.test")
     run = _Run("OpenRouter", True)
     app = app_selection(run)
     assert app == ("OpenRouter", True)
     keychain_call = run.calls[1]
     assert keychain_call[:2] == ["/usr/bin/security", "find-generic-password"]
     assert "-w" not in keychain_call and "-g" not in keychain_call  # never reads the secret
-    assert keychain_call[keychain_call.index("-s") + 1] == "ai.freefall.test"
+    assert keychain_call[keychain_call.index("-s") + 1] == "io.github.ashokram-si.openpa.test"
     lines = selected_key_report(Config(provider="openrouter:x/y"), *app)
     assert lines[0] == (
         "Selected model: openrouter:x/y. FAIL: its key OPENROUTER_API_KEY is NOT set in this terminal, "
@@ -234,7 +234,7 @@ def test_doctor_names_the_selected_model_and_its_key(monkeypatch):
 
     assert selected_key_report(Config(provider="fake:demo"), *app_selection(_Run("Demo", True))) == [
         "Selected model: fake:demo (needs no key)",
-        "Freefall.app uses Demo, which needs no key.",
+        "OpenPA.app uses Demo, which needs no key.",
     ]
     assert app_selection(_Run(None, True)) == (None, None)  # app never opened
 
@@ -263,7 +263,7 @@ def test_serve_treats_off_and_none_pointer_as_disabled(monkeypatch, capsys):
         if on_listening is not None:
             on_listening()
 
-    monkeypatch.setattr("freefall.server.serve", fake_serve)
+    monkeypatch.setattr("openpa.server.serve", fake_serve)
     for value in ("off", "none"):
         args = build_parser().parse_args(["serve", "--provider", "fake:demo", "--decider", "local", "--pointer", value])
         assert args.func(args) in (None, 0)
@@ -277,15 +277,15 @@ def test_serve_refuses_non_loopback_host_by_default(monkeypatch, capsys):
     async def fake_serve(*args, **kwargs):
         called.append(args)
 
-    monkeypatch.delenv("FREEFALL_ALLOW_REMOTE_WS", raising=False)
-    monkeypatch.setattr("freefall.server.serve", fake_serve)
+    monkeypatch.delenv("OPENPA_ALLOW_REMOTE_WS", raising=False)
+    monkeypatch.setattr("openpa.server.serve", fake_serve)
     for host in ("0.0.0.0", "203.0.113.10", "example.com"):
         args = build_parser().parse_args(["serve", "--host", host, "--provider", "fake:demo", "--decider", "local"])
         assert args.func(args) == 2
     captured = capsys.readouterr()
     assert not called
     assert "brain listening on" not in captured.out
-    assert "FREEFALL_ALLOW_REMOTE_WS=1" in captured.err
+    assert "OPENPA_ALLOW_REMOTE_WS=1" in captured.err
 
 
 def test_serve_allows_loopback_and_explicit_remote_opt_in(monkeypatch, capsys):
@@ -294,13 +294,13 @@ def test_serve_allows_loopback_and_explicit_remote_opt_in(monkeypatch, capsys):
     async def fake_serve(host, port, cfg, **kwargs):
         seen.append(host)
 
-    monkeypatch.delenv("FREEFALL_ALLOW_REMOTE_WS", raising=False)
-    monkeypatch.setattr("freefall.server.serve", fake_serve)
+    monkeypatch.delenv("OPENPA_ALLOW_REMOTE_WS", raising=False)
+    monkeypatch.setattr("openpa.server.serve", fake_serve)
     for host in ("127.0.0.1", "localhost", "::1", "::ffff:127.0.0.1"):
         args = build_parser().parse_args(["serve", "--host", host, "--provider", "fake:demo", "--decider", "local"])
         assert args.func(args) in (None, 0)
 
-    monkeypatch.setenv("FREEFALL_ALLOW_REMOTE_WS", "1")
+    monkeypatch.setenv("OPENPA_ALLOW_REMOTE_WS", "1")
     args = build_parser().parse_args(["serve", "--host", "0.0.0.0", "--provider", "fake:demo", "--decider", "local"])
     assert args.func(args) in (None, 0)
     assert seen == ["127.0.0.1", "localhost", "::1", "::ffff:127.0.0.1", "0.0.0.0"]
@@ -308,10 +308,10 @@ def test_serve_allows_loopback_and_explicit_remote_opt_in(monkeypatch, capsys):
 
 def test_server_serve_enforces_loopback_directly(monkeypatch):
     import asyncio
-    from freefall import server
+    from openpa import server
 
-    monkeypatch.delenv("FREEFALL_ALLOW_REMOTE_WS", raising=False)
-    with pytest.raises(ValueError, match="FREEFALL_ALLOW_REMOTE_WS=1"):
+    monkeypatch.delenv("OPENPA_ALLOW_REMOTE_WS", raising=False)
+    with pytest.raises(ValueError, match="OPENPA_ALLOW_REMOTE_WS=1"):
         asyncio.run(server.serve("0.0.0.0", 0, Config()))
 
 
@@ -457,7 +457,7 @@ def test_scripted_sink_refuses_each_line_outside_dry_run():
 def test_serve_explains_a_busy_port_on_any_platform(monkeypatch, capsys):
     import errno
 
-    import freefall.server as server
+    import openpa.server as server
 
     async def busy(*args, **kwargs):
         raise OSError(errno.EADDRINUSE, "address already in use")
@@ -472,7 +472,7 @@ def test_a_port_held_by_another_program_says_so_and_never_listening(monkeypatch,
     """#1048: Docker Desktop held 8765, and the brain printed "listening" before it failed."""
     import socket
 
-    import freefall.server as server
+    import openpa.server as server
 
     monkeypatch.setattr(server, "socket_path", lambda port: tmp_path / "control.sock")
     held = socket.socket()
@@ -496,7 +496,7 @@ def test_bundled_brain_python_needs_no_manifest(tmp_path):
     (tmp_path / "brain").mkdir()
     (tmp_path / "brain" / "manifest.json").write_text("{}")
     line = interpreter_line(str(prefix / "python.exe"), str(prefix), str(prefix))
-    assert "bundled in Freefall.app" in line
+    assert "bundled in OpenPA.app" in line
 
 
 def test_cli_refuses_live_with_scripted_model(capsys):
@@ -514,7 +514,7 @@ def test_cli_live_without_a_terminal_aborts_cleanly(monkeypatch, capsys):
         raise AssertionError("_run_async should not be reached without a terminal")
 
     monkeypatch.setattr("builtins.input", no_tty)
-    monkeypatch.setattr("freefall.cli._run_async", fail_run)
+    monkeypatch.setattr("openpa.cli._run_async", fail_run)
     assert main(["run", "--live", "--provider", "openai:gpt-test", "--text", "hi"]) == 2
     assert "no terminal" in capsys.readouterr().out
 

@@ -45,7 +45,7 @@ PROFILES = {
     "macos": {"platform": "macos", "opens_closed_apps": True, "background": "all", "names_front_app": True},
     # The Windows and Linux clients open or bind only an app that is running.
     "windows": {"platform": "macos", "opens_closed_apps": False, "background": "all", "names_front_app": False},
-    # Linux Background acts on elements only (clients/linux/src/input.rs BACKGROUND_REFUSAL).
+    # Linux Background acts on elements only.
     "linux": {"platform": "macos", "opens_closed_apps": False, "background": "elements", "names_front_app": False},
 }
 LINUX_BACKGROUND_REFUSAL = (
@@ -69,11 +69,11 @@ SCENARIOS = {
         "what": "Screen mode with no target app: the client sends no element table (elements=None)",
         "fails": "element lines have no table: the planner's #ids go nowhere",
     },
-    "freefall-front": {
-        "freefall_front": True,
-        # Not modelled yet: Freefall's own windows as targets the agent can click.
-        "what": "Freefall is in front when the task starts (the user just typed the request into it)",
-        "fails": "keys and typing go to Freefall's window, not the task's app",
+    "openpa-front": {
+        "openpa_front": True,
+        # Not modelled yet: Open PA's own windows as targets the agent can click.
+        "what": "Open PA is in front when the task starts (the user just typed the request into it)",
+        "fails": "keys and typing go to Open PA's window, not the task's app",
     },
     "stale-focus": {
         "focus_lag_s": 0.3,
@@ -257,7 +257,7 @@ class WireCapture:
         self.seen, self.seq, self.tables_sent, self.sent_t = -1, 0, 0, 0.0
 
     def poll(self) -> None:
-        from freefall.server.session import HEADER
+        from openpa.server.session import HEADER
 
         from .agent_sim import H, W, render
 
@@ -322,17 +322,17 @@ async def run_case(
     scenario: str | None = None,
 ) -> Path:
     """Run the case's requests through the server's connection handler."""
-    import freefall.server as server_mod
-    import freefall.server.dispatch as dispatch_mod
-    import freefall.server.session as session_mod
-    from freefall import typed_text
-    from freefall.config import Config
-    from freefall.decide.fake import FakeDecider
-    from freefall.decide.local import LocalDecider
-    from freefall.elements import ElementStore
-    from freefall.providers.fake import FakeProvider
-    from freefall.providers.fake import create as create_fake
-    from freefall.safety.killswitch import KillSwitch
+    import openpa.server as server_mod
+    import openpa.server.dispatch as dispatch_mod
+    import openpa.server.session as session_mod
+    from openpa import typed_text
+    from openpa.config import Config
+    from openpa.decide.fake import FakeDecider
+    from openpa.decide.local import LocalDecider
+    from openpa.elements import ElementStore
+    from openpa.providers.fake import FakeProvider
+    from openpa.providers.fake import create as create_fake
+    from openpa.safety.killswitch import KillSwitch
 
     from . import agent_sim
     from .faults import NoisyDecider
@@ -362,8 +362,8 @@ async def run_case(
         # Private mode shares an app the user has open: the client binds its
         # process, and captures nothing while it has no window.
         world.open_app(app)
-    if spec.get("freefall_front"):
-        world.front = "Freefall"  # the user just typed the request into Freefall's panel
+    if spec.get("openpa_front"):
+        world.front = "Open PA"  # the user just typed the request into Open PA's panel
 
     risk = risk or "zero"
     max_turns = max_turns or (16 if planned_lines else 6)
@@ -457,7 +457,7 @@ async def run_case(
     session = None
     nonce = secrets.token_hex(16)
     create = {
-        "client": "Freefall.app/sim",
+        "client": "OpenPA.app/sim",
         "displays": [{"id": 1, "width_pt": agent_sim.W, "height_pt": agent_sim.H, "scale": 1.0, "origin": [0, 0]}],
         "modes": ["dry-run", "background", "drive", "guide"],
         "mode": mode,

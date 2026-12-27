@@ -1,10 +1,7 @@
-//! The microphone behind one trait: a fake for tests, a command source on
-//! Linux (`pw-record`, else `arecord`, already 24 kHz mono PCM16) and cpal
-//! (WASAPI) on Windows. The voice controller owns the recording lifetime
+//! The microphone behind one trait: a fake for tests and cpal (WASAPI) on
+//! Windows. The voice controller owns the recording lifetime
 //! for both single requests and timed live conversations.
 
-use std::io::Read;
-use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
@@ -17,7 +14,7 @@ pub trait Microphone: Send {
     /// Close the device. Safe to repeat.
     fn stop(&mut self);
     fn running(&self) -> bool;
-    /// A short label for the UI ("pw-record", "cpal", "fake").
+    /// A short label for the UI ("cpal", "tone", "fake").
     fn label(&self) -> &'static str;
     /// Use this input device from the next start ("" = the system default).
     /// Microphones that cannot choose ignore it.
@@ -25,7 +22,7 @@ pub trait Microphone: Send {
 }
 
 /// The input devices the user can choose from, by name. Empty where the
-/// microphone cannot choose (Linux uses the recorder program's default).
+/// microphone cannot choose.
 pub fn input_devices() -> Vec<String> {
     #[cfg(windows)]
     {
@@ -151,117 +148,25 @@ impl Microphone for ToneMic {
     }
 }
 
-/// A program that writes raw 24 kHz mono s16le PCM to its stdout. The
-/// program is started on `start` and killed on `stop`.
-pub struct CommandMic {
-    candidates: Vec<(String, Vec<String>)>,
-    label: &'static str,
-    child: Option<Child>,
-    reader: Option<JoinHandle<()>>,
-}
+/// Where the app cannot record (macOS development builds).
+#[cfg(not(windows))]
+struct NoMic;
 
-impl CommandMic {
-    /// `candidates`: programs tried in order until one starts.
-    pub fn new(label: &'static str, candidates: Vec<(String, Vec<String>)>) -> Self {
-        CommandMic {
-            candidates,
-            label,
-            child: None,
-            reader: None,
-        }
+#[cfg(not(windows))]
+impl Microphone for NoMic {
+    fn start(&mut self, _sink: SampleSink) -> Result<(), String> {
+        Err("the microphone works on Windows only".into())
     }
-
-    /// Linux: PipeWire's `pw-record`, else ALSA's `arecord`.
-    pub fn linux() -> Self {
-        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
-        CommandMic::new(
-            "pw-record",
-            vec![
-                (
-                    "pw-record".into(),
-                    s(&["--rate", "24000", "--channels", "1", "--format", "s16", "-"]),
-                ),
-                (
-                    "arecord".into(),
-                    s(&["-q", "-t", "raw", "-f", "S16_LE", "-r", "24000", "-c", "1"]),
-                ),
-            ],
-        )
-    }
-}
-
-impl Microphone for CommandMic {
-    fn start(&mut self, mut sink: SampleSink) -> Result<(), String> {
-        if self.child.is_some() {
-            return Ok(());
-        }
-        let mut last = String::from("no recorder program is set");
-        for (program, args) in &self.candidates {
-            match Command::new(program)
-                .args(args)
-                .stdin(Stdio::null())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::null())
-                .spawn()
-            {
-                Ok(mut child) => {
-                    let mut out = child.stdout.take().ok_or("no recorder output")?;
-                    self.reader = Some(std::thread::spawn(move || {
-                        let mut buf = [0u8; 4096];
-                        let mut odd: Option<u8> = None;
-                        while let Ok(n) = out.read(&mut buf) {
-                            if n == 0 {
-                                break;
-                            }
-                            let mut bytes = Vec::with_capacity(n + 1);
-                            bytes.extend(odd.take());
-                            bytes.extend_from_slice(&buf[..n]);
-                            if bytes.len() % 2 == 1 {
-                                odd = bytes.pop();
-                            }
-                            let samples: Vec<i16> = bytes
-                                .chunks_exact(2)
-                                .map(|b| i16::from_le_bytes([b[0], b[1]]))
-                                .collect();
-                            sink(&samples);
-                        }
-                    }));
-                    self.child = Some(child);
-                    self.label = if program == "arecord" { "arecord" } else { "pw-record" };
-                    return Ok(());
-                }
-                Err(e) => last = format!("cannot start {program}: {e}"),
-            }
-        }
-        Err(last)
-    }
-
-    fn stop(&mut self) {
-        if let Some(mut c) = self.child.take() {
-            let _ = c.kill();
-            let _ = c.wait();
-        }
-        if let Some(r) = self.reader.take() {
-            let _ = r.join();
-        }
-    }
-
+    fn stop(&mut self) {}
     fn running(&self) -> bool {
-        self.child.is_some()
+        false
     }
-
     fn label(&self) -> &'static str {
-        self.label
+        "none"
     }
 }
 
-impl Drop for CommandMic {
-    fn drop(&mut self) {
-        self.stop();
-    }
-}
-
-/// The platform's microphone: PipeWire or ALSA tools on Linux, cpal on Windows.
+/// The platform's microphone: cpal on Windows.
 pub fn system_mic() -> Box<dyn Microphone> {
     #[cfg(windows)]
     {
@@ -269,11 +174,11 @@ pub fn system_mic() -> Box<dyn Microphone> {
     }
     #[cfg(not(windows))]
     {
-        Box::new(CommandMic::linux())
+        Box::new(NoMic)
     }
 }
 
-/// Windows (WASAPI through cpal). Unverified: type-checked from Linux only.
+/// Windows (WASAPI through cpal). Unverified: type-checked only.
 #[cfg(windows)]
 mod cpal_mic {
     use super::{Microphone, SampleSink};
@@ -389,7 +294,7 @@ mod cpal_mic {
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     #[test]
     fn the_tone_mic_makes_real_time_audio_and_stops() {
@@ -427,55 +332,5 @@ mod tests {
         assert_eq!((m.opened(), m.closed()), (1, 1));
         m.stop();
         assert_eq!(m.closed(), 1, "stop is safe to repeat");
-    }
-
-    #[test]
-    fn a_command_mic_reads_pcm_from_the_program_and_stops_it() {
-        // `head -c` stands in for the recorder: 4001 bytes of 0x01, an odd count.
-        let mut m = CommandMic::new(
-            "test",
-            vec![(
-                "sh".into(),
-                vec![
-                    "-c".into(),
-                    "head -c 4001 /dev/zero | tr '\\0' '\\1'; exec sleep 30".into(),
-                ],
-            )],
-        );
-        let samples = Arc::new(Mutex::new(Vec::<i16>::new()));
-        let s = samples.clone();
-        m.start(Box::new(move |x| s.lock().unwrap().extend_from_slice(x)))
-            .unwrap();
-        let end = Instant::now() + Duration::from_secs(10);
-        while samples.lock().unwrap().len() < 2000 {
-            assert!(Instant::now() < end, "no samples");
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        let t = Instant::now();
-        m.stop();
-        assert!(
-            t.elapsed() < Duration::from_secs(5),
-            "the program was killed, not waited out"
-        );
-        assert!(!m.running());
-        let got = samples.lock().unwrap();
-        assert_eq!(got.len(), 2000, "the odd last byte is not a sample");
-        assert!(got.iter().all(|s| *s == 0x0101));
-    }
-
-    #[test]
-    fn a_missing_recorder_says_so_and_the_next_candidate_is_tried() {
-        let mut m = CommandMic::new("x", vec![("freefall-no-such-recorder".into(), vec![])]);
-        let err = m.start(Box::new(|_| {})).unwrap_err();
-        assert!(err.contains("freefall-no-such-recorder"), "{err}");
-        let mut m = CommandMic::new(
-            "x",
-            vec![
-                ("freefall-no-such-recorder".into(), vec![]),
-                ("sh".into(), vec!["-c".into(), "exit 0".into()]),
-            ],
-        );
-        assert!(m.start(Box::new(|_| {})).is_ok());
-        m.stop();
     }
 }

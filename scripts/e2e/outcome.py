@@ -37,86 +37,85 @@ from pathlib import Path
 CAUSES: dict[str, tuple[str, str]] = {
     "false_done": (
         "false done: claimed done, the end-state check failed",
-        "src/freefall/brain/loop.py (done acceptance, done_check); decide step_done",
+        "src/openpa/brain/loop.py (done acceptance, done_check); decide step_done",
     ),
     "background_off_target": (
         "Background refused a command outside the target app",
-        "app/Sources/FreefallClient/Executor.swift (open: off_target_app; typeIntoElement: off_target_element); "
-        "src/freefall/server/session.py (target app per task); clients/windows/src/background.rs (Windows)",
+        "app/Sources/OpenPAClient/Executor.swift (open: off_target_app; typeIntoElement: off_target_element); "
+        "src/openpa/server/session.py (target app per task); clients/windows/src/background.rs (Windows)",
     ),
     "element_only_refused": (
         "Linux Background takes element commands only (press/type/focus #N); the model sent pointer or key commands",
-        "clients/linux/src/input.rs (BACKGROUND_REFUSAL); src/freefall/brain/prompt.py (what Background "
-        "on Linux accepts)",
+        "src/openpa/brain/prompt.py (what Background on Linux accepts)",
     ),
     "instant_open_no_planner": (
         "instant open found no app by that name and never asked the planner",
-        "src/freefall/instant.py (match, Intent open); src/freefall/server/session.py "
+        "src/openpa/instant.py (match, Intent open); src/openpa/server/session.py "
         "(start_instant, open_not_found_hint)",
     ),
     "type_refused_after_shortcut": (
         "a type line refused right after a shortcut opened a new window or field",
-        "app/Sources/FreefallClient/Executor.swift (typeIntoElement, waitFrontmost); "
-        "src/freefall/safety/gate.py (typing into unknown focus)",
+        "app/Sources/OpenPAClient/Executor.swift (typeIntoElement, waitFrontmost); "
+        "src/openpa/safety/gate.py (typing into unknown focus)",
     ),
     "open_not_in_front": (
         "an instant open said done, but the app or window is not in front",
-        "src/freefall/server/session.py (start_instant, done without a check); "
-        "app/Sources/FreefallClient/Executor.swift (open in Background does not activate)",
+        "src/openpa/server/session.py (start_instant, done without a check); "
+        "app/Sources/OpenPAClient/Executor.swift (open in Background does not activate)",
     ),
     "command_refused": (
         "a command was refused or failed and the task stopped",
-        "src/freefall/brain/loop.py (rejected lines, after_rejected); the client's executor",
+        "src/openpa/brain/loop.py (rejected lines, after_rejected); the client's executor",
     ),
     "stops_early": (
         "stops early or says it cannot",
-        "src/freefall/brain/prompt.py (what the planner is told it can do); brain/loop.py",
+        "src/openpa/brain/prompt.py (what the planner is told it can do); brain/loop.py",
     ),
     "loop_max_turns": (
         "loops or hits max turns",
-        "src/freefall/brain/loop.py (_repeat_streak, max_turns); brain/settle.py",
+        "src/openpa/brain/loop.py (_repeat_streak, max_turns); brain/settle.py",
     ),
     "wrong_app": (
         "acted in the wrong app or on the wrong element",
-        "src/freefall/brain/loop.py (target app); app/Sources/FreefallCore/OpenTarget.swift",
+        "src/openpa/brain/loop.py (target app); app/Sources/OpenPACore/OpenTarget.swift",
     ),
     "focus_lost": (
         "focus lost or stolen mid-task",
-        "src/freefall/brain/loop.py (refocus, takeover); app/Sources/FreefallClient/Executor.swift",
+        "src/openpa/brain/loop.py (refocus, takeover); app/Sources/OpenPAClient/Executor.swift",
     ),
     "input_not_landed": (
         "a key, scroll or typed text that did not land",
-        "app/Sources/FreefallClient/EventPoster.swift, Executor.swift (scroll, keys); clients/*/src (input)",
+        "app/Sources/OpenPAClient/EventPoster.swift, Executor.swift (scroll, keys); clients/*/src (input)",
     ),
     "app_not_opened": (
         "an app that did not open",
-        "app/Sources/FreefallCore/OpenTarget.swift, FreefallClient/ApplicationNames.swift; "
-        "src/freefall/commands.py",
+        "app/Sources/OpenPACore/OpenTarget.swift, OpenPAClient/ApplicationNames.swift; "
+        "src/openpa/commands.py",
     ),
     "needless_confirm": (
         "a confirmation stop the task did not need",
-        "src/freefall/safety/gate.py (floors, fast path); decide/local.py",
+        "src/openpa/safety/gate.py (floors, fast path); decide/local.py",
     ),
     "skipped_confirm": (
         "a risky action ran without a confirmation",
-        "src/freefall/safety/gate.py",
+        "src/openpa/safety/gate.py",
     ),
     "model_error": (
         "a model refusal, provider error or reply that would not parse",
-        "src/freefall/providers/; src/freefall/commands.py (parse_line)",
+        "src/openpa/providers/; src/openpa/commands.py (parse_line)",
     ),
-    "timeout": ("a timeout", "src/freefall/brain/loop.py (max_seconds); the case's timeout_s"),
+    "timeout": ("a timeout", "src/openpa/brain/loop.py (max_seconds); the case's timeout_s"),
     "missing_tool": (
         "the model was not told it has a tool it needed (asks the user to do it)",
-        "src/freefall/brain/prompt.py; src/freefall/live/ (the Live prompt)",
+        "src/openpa/brain/prompt.py; src/openpa/live/ (the Live prompt)",
     ),
     "stale_task": (
         "an earlier task leaked into this run",
-        "src/freefall/tasks/ (tasks.sqlite, queue)",
+        "src/openpa/tasks/ (tasks.sqlite, queue)",
     ),
     "part_missing": (
         "a compound request: a part neither done nor named",
-        "src/freefall/tasks/queue.py (splitting a request into its parts)",
+        "src/openpa/tasks/queue.py (splitting a request into its parts)",
     ),
     "bind_failed": (
         "Background could not bind to the app: it was not running, and Background cannot open it",
@@ -125,12 +124,11 @@ CAUSES: dict[str, tuple[str, str]] = {
     ),
     "capture_failed": (
         "screen capture failed, so the task never started",
-        "clients/windows/src/win/capture.rs (one window that cannot be captured fails the frame); "
-        "clients/linux/src/frames.rs",
+        "clients/windows/src/win/capture.rs (one window that cannot be captured fails the frame)",
     ),
     "never_started": (
         "the request never reached the brain (no run started or ended)",
-        "the app's ask path (its shortcut can be taken by the app in front); src/freefall/server/session.py",
+        "the app's ask path (its shortcut can be taken by the app in front); src/openpa/server/session.py",
     ),
     "harness": ("a harness problem, not the product", "scripts/e2e/ (the runner and its backends)"),
     "unexplained": ("no rule explains the failure (read the run log)", ""),
@@ -293,8 +291,8 @@ _NOT_ACTING = {"wait", "say", "done", "box", "inspect", "stuck", "ask"}
 
 def first_front(events: list[dict] | None) -> str | None:
     """The app in front at the case's first acting command, from --trace-gate
-    (trace_verdict finalize, frontmost_app). Freefall here means the first
-    key or click went to Freefall's own window (the ask panel)."""
+    (trace_verdict finalize, frontmost_app). Open PA here means the first
+    key or click went to Open PA's own window (the ask panel)."""
     for e in events or []:
         if e.get("type") == "trace_verdict" and e.get("stage") == "finalize" and e.get("verb") not in _NOT_ACTING:
             return e.get("frontmost_app")
@@ -565,8 +563,8 @@ def counts(records: list[dict]) -> dict:
         "any": dict(anyc.most_common()),
         # Gate questions over every case: over-asks the harness answered yes
         # (their own row) and the rest (needless outside confirm cases).
-        # Cases whose first acting command went out with Freefall in front.
-        "freefall_front_first_ids": [r["id"] for r in records if r.get("first_front") == "Freefall"],
+        # Cases whose first acting command went out with Open PA in front.
+        "openpa_front_first_ids": [r["id"] for r in records if r.get("first_front") == "Open PA"],
         "answered_over_asks": sum((r["outcome"].get("gate_asks") or {}).get("answered_over", 0) for r in records),
         "other_asks": sum((r["outcome"].get("gate_asks") or {}).get("other", 0) for r in records),
     }
@@ -608,8 +606,8 @@ def table_md(records: list[dict], title: str = "Failure causes") -> str:
             else ""
         )
         + (
-            f" First command with Freefall in front: {len(c['freefall_front_first_ids'])}."
-            if c["freefall_front_first_ids"]
+            f" First command with Open PA in front: {len(c['openpa_front_first_ids'])}."
+            if c["openpa_front_first_ids"]
             else ""
         ),
         "",

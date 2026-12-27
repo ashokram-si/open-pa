@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use freefall_app_core::autostart::system_autostart;
-use freefall_app_core::settings::Settings;
+use openpa_app_core::autostart::system_autostart;
+use openpa_app_core::settings::Settings;
 
 use crate::App;
 

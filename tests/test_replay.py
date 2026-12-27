@@ -6,8 +6,8 @@ from io import BytesIO, TextIOWrapper
 
 import pytest
 
-from freefall.cli import main
-from freefall.telemetry import read_run
+from openpa.cli import main
+from openpa.telemetry import read_run
 from test_routines import app
 
 
@@ -91,7 +91,7 @@ def test_replay_releases_hidden_context_and_timing_metadata_while_reading(tmp_pa
     import gc
     import weakref
 
-    from freefall import telemetry
+    from openpa import telemetry
 
     class Payload(str):
         pass
