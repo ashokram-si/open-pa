@@ -31,7 +31,7 @@ export interface Boot {
 
 /** A refusal from the Rust side: a stable code the UI translates. */
 export interface AppError {
-  code: 'drive_gated' | 'busy' | 'empty' | 'backend' | 'brain' | 'generic' | 'pick_app' | 'no_apps' | 'consent' | 'mic' | 'drive_owner' | 'drive_unavailable' | 'undo_unavailable' | 'no_receipt' | 'restarting'
+  code: 'drive_gated' | 'busy' | 'empty' | 'backend' | 'brain' | 'generic' | 'pick_app' | 'no_apps' | 'consent' | 'mic' | 'drive_owner' | 'own_brain' | 'drive_unavailable' | 'undo_unavailable' | 'no_receipt' | 'restarting'
   detail: string | null
 }
 

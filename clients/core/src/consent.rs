@@ -13,9 +13,12 @@ use std::collections::BTreeSet;
 use std::io::{BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{RecvTimeoutError, channel};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+
+use crate::transport::Sockets;
 
 /// The file the accepted recipients live in, under `~/.openpa`.
 pub const FILE: &str = "client-consent.json";
@@ -30,6 +33,14 @@ pub type Ask = Box<dyn FnMut(&str, &mut dyn FnMut()) -> Option<String>>;
 /// How long the terminal question waits for a line before calling `idle`.
 const IDLE_EVERY: Duration = Duration::from_millis(50);
 
+/// Which program holds the brain's end of this connection, as the system says
+/// (never as the program says). None: not known, so the user is asked again.
+pub type WhichProgram = Box<dyn Fn(Sockets) -> Option<String>>;
+
+/// The program the user said yes to since the app started, when it was a brain
+/// the app did not start. Never kept on disk.
+pub type AllowedBrain = Arc<Mutex<Option<String>>>;
+
 /// Names the recipients and asks for a yes, once per recipient set.
 pub struct Gate {
     /// Where the accepted set is kept. None: nothing is remembered (no home).
@@ -41,6 +52,10 @@ pub struct Gate {
     ask: Ask,
     /// What is shared and how to stop, printed once the user said yes.
     sharing: Option<String>,
+    /// The brain is not ours: where it is, and which program when known.
+    other: Option<(String, Option<String>)>,
+    which: Option<WhichProgram>,
+    allowed: AllowedBrain,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -55,6 +70,31 @@ impl Gate {
             yes,
             ask,
             sharing: None,
+            other: None,
+            which: None,
+            allowed: AllowedBrain::default(),
+        }
+    }
+
+    /// Ask about a brain that is not ours once per program, not at every run:
+    /// `allowed` lives as long as the app.
+    pub fn once_per_program(mut self, which: WhichProgram, allowed: AllowedBrain) -> Self {
+        (self.which, self.allowed) = (Some(which), allowed);
+        self
+    }
+
+    /// This connection's brain is not one we started. No earlier yes covers it.
+    pub fn other_brain(&mut self, sockets: Option<Sockets>) {
+        let program = sockets.and_then(|s| self.which.as_ref()?(s));
+        let place = sockets.map_or("this address".into(), |(_, brain)| brain.to_string());
+        self.other = Some((place, program));
+    }
+
+    /// The user already said yes to exactly this program since the app started.
+    fn knows_brain(&self) -> bool {
+        match &self.other {
+            None => true,
+            Some((_, program)) => program.is_some() && *self.allowed.lock().unwrap() == *program,
         }
     }
 
@@ -101,7 +141,7 @@ impl Gate {
             .iter()
             .filter(|r| !before.as_ref().is_some_and(|a| a.contains(*r)))
             .collect();
-        if before.is_some() && new.is_empty() {
+        if before.is_some() && new.is_empty() && self.knows_brain() {
             output("consent: accepted on an earlier run for these recipients".into());
             output_sharing(&self.sharing, output);
             return Ok(());
@@ -114,7 +154,7 @@ impl Gate {
         if self.yes {
             output(format!("consent: accepted with --yes for {whom}"));
         } else {
-            let changed = if before.is_some() {
+            let changed = if before.is_some() && !new.is_empty() {
                 let names: Vec<&str> = new.iter().map(|s| s.as_str()).collect();
                 format!(
                     " The recipients changed since you last accepted: {} is new.",
@@ -123,8 +163,15 @@ impl Gate {
             } else {
                 String::new()
             };
+            // First, so that nothing the brain says of itself can push it away.
+            let other = self.other.as_ref().map_or(String::new(), |(place, _)| {
+                format!(
+                    "Open PA did not start the brain at {place}. Another program did, and what it says about \
+                     itself can't be checked. It can see and control the app you use. Accept only if you started it. "
+                )
+            });
             let question = format!(
-                "Open PA sends your screen, the text you type and the text of the app you use to {whom}, \
+                "{other}Open PA sends your screen, the text you type and the text of the app you use to {whom}, \
                  while this run lasts.{changed} No screen is sent before you accept. \
                  Press Enter to accept, or type n and Enter to stop: "
             );
@@ -147,6 +194,9 @@ impl Gate {
         let mut accepted = before.unwrap_or_default();
         accepted.extend(recipients.iter().cloned());
         self.remember(accepted)?;
+        if let Some((_, program)) = &self.other {
+            *self.allowed.lock().unwrap() = program.clone();
+        }
         output_sharing(&self.sharing, output);
         Ok(())
     }
@@ -284,6 +334,45 @@ mod tests {
             let mode = std::fs::metadata(path.parent().unwrap()).unwrap().permissions().mode();
             assert_eq!(mode & 0o077, 0, "~/.openpa stays private");
         }
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// Once per program since the app started: a new app, another program on
+    /// the port, or a program the system can't name is asked about again.
+    #[test]
+    fn another_brain_is_asked_about_at_each_app_start_and_when_the_program_changes() {
+        let d = dir("other");
+        let path = d.join(FILE);
+        let at: Sockets = ("127.0.0.1:50000".parse().unwrap(), "127.0.0.1:8765".parse().unwrap());
+        // One task of an app that keeps `allowed`: how often it asked.
+        let task = |allowed: &AllowedBrain, program: Option<&'static str>, answer: &str| {
+            let (g, asked) = gate(&path, false, &[Some(answer)]);
+            let mut g = g.once_per_program(Box::new(move |_| program.map(String::from)), allowed.clone());
+            g.other_brain(Some(at));
+            let ok = g.check(&[], &mut |_| {}, &mut || {}).is_ok();
+            (asked.borrow().len(), ok)
+        };
+        let app = AllowedBrain::default();
+        assert_eq!(task(&app, Some("pid 7 at 100"), "n"), (1, false), "a no is not kept");
+        assert_eq!(task(&app, Some("pid 7 at 100"), ""), (1, true));
+        assert_eq!(task(&app, Some("pid 7 at 100"), "n"), (0, true), "the same program");
+        assert_eq!(
+            task(&app, Some("pid 7 at 200"), "n"),
+            (1, false),
+            "the pid was used again"
+        );
+        assert_eq!(task(&app, Some("pid 7 at 100"), "n"), (0, true));
+        assert_eq!(task(&app, None, ""), (1, true), "not known which");
+        assert_eq!(task(&app, None, ""), (1, true), "so asked every time");
+        assert_eq!(
+            task(&AllowedBrain::default(), Some("pid 7 at 100"), ""),
+            (1, true),
+            "the app started again"
+        );
+        assert!(
+            !std::fs::read_to_string(&path).unwrap().contains("pid"),
+            "never on disk"
+        );
         std::fs::remove_dir_all(&d).unwrap();
     }
 

@@ -162,7 +162,7 @@ asyncio.run(main())
 }
 
 fn bridge(url: &str, seconds: u64) -> Bridge {
-    Bridge::new(
+    let b = Bridge::new(
         BridgeConfig {
             brain_url: url.into(),
             seconds,
@@ -170,7 +170,9 @@ fn bridge(url: &str, seconds: u64) -> Bridge {
         },
         Arc::new(FakeFactory),
         Arc::new(NullSink),
-    )
+    );
+    b.set_own_only(false); // a brain the user started
+    b
 }
 
 fn finished(b: &Bridge, id: u64) -> TaskInfo {
@@ -246,6 +248,7 @@ fn the_launcher_starts_the_brain_on_loopback_and_stops_it_on_shutdown() {
     loop {
         let port = free_port();
         m = BrainManager::new(&format!("ws://127.0.0.1:{port}/v1/session")).unwrap();
+        m.set_own_only(false); // a busy port is tried again below
         // The key store is read only because a brain is started, and only as environment.
         status = m.ensure(
             Some(std::path::Path::new(&py)),
@@ -289,6 +292,7 @@ fn the_ai_list_gives_a_key_only_after_the_yes_and_takes_it_back() {
     let start = |ai: &Ai| {
         for _ in 0..5 {
             let mut m = BrainManager::new(&format!("ws://127.0.0.1:{}/v1/session", free_port())).unwrap();
+            m.set_own_only(false); // a busy port is tried again below
             let env = || {
                 let mut env = keys.brain_env(&ai.wanted())?;
                 env.push(("OPENPA_DATA_DIR".into(), Secret::new(data.to_string_lossy())));
@@ -509,6 +513,7 @@ fn overlay_bridge(url: &str) -> (Bridge, Arc<Rec>) {
         Arc::new(FakeFactory),
         rec.clone(),
     );
+    b.set_own_only(false); // a brain the user started
     (b, rec)
 }
 
@@ -946,6 +951,7 @@ mod drive {
             let port = super::free_port();
             let url = format!("ws://127.0.0.1:{port}/v1/session");
             let mut m = BrainManager::new(&url).unwrap();
+            m.set_own_only(false); // a busy port is tried again below
             let extra = ["--provider".to_string(), "fake:demo".to_string()];
             // Its own data folder: a test must not write in the user's undo journal.
             let data = super::root().join(".scratch/app-owned-brain").display().to_string();
@@ -973,6 +979,7 @@ mod drive {
             Arc::new(NullSink),
         );
         b.set_drive_consent(consent);
+        b.set_own_only(with_owner);
         if with_owner {
             b.set_owner(m.owner());
         }

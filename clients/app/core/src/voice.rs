@@ -332,6 +332,7 @@ mod tests {
             Arc::new(FakeFactory),
             Arc::new(NullSink),
         );
+        bridge.set_own_only(false); // a brain the user started
         Ptt::new(bridge, Box::new(mic))
     }
 

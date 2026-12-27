@@ -209,6 +209,7 @@
   "drive.unavailable": "Drive mode is locked in this version: it has not been checked on a real Windows desktop yet.",
   "error.drive_unavailable": "Drive mode is not available in this version yet.",
   "error.drive_owner": "Drive mode needs the brain Open PA started itself. Turn on Start the brain automatically in Settings.",
+  "error.own_brain": "Open PA's own brain is not running, so nothing was sent. Try again in Settings. To use a brain you started yourself, turn off \"Start the brain automatically\" there.",
   "pill.consent.title": "Open PA asks before sending your screen",
   "pill.accept": "Accept",
   "error.private_app": "Choose an app before continuing.",

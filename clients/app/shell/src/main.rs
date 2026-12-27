@@ -493,6 +493,9 @@ pub(crate) fn resource_dir() -> Option<std::path::PathBuf> {
 
 pub(crate) fn ensure_brain(handle: &AppHandle, app: &Arc<App>, start: bool) -> BrainStatus {
     let mut brain = app.brain.lock().unwrap();
+    let own_only = app.settings.get().auto_start_brain || app.fake;
+    brain.set_own_only(own_only);
+    app.bridge.set_own_only(own_only);
     if !start {
         let status = brain.status();
         app.bridge.set_owner(brain.owner());

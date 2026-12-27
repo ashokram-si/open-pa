@@ -209,6 +209,7 @@
   "drive.unavailable": "Besturen is vergrendeld in deze versie: het is nog niet getest op een echte Windows-computer.",
   "error.drive_unavailable": "Besturen is nog niet beschikbaar in deze versie.",
   "error.drive_owner": "Besturen heeft de brain nodig die Open PA zelf heeft gestart. Zet Brain automatisch starten aan in Instellingen.",
+  "error.own_brain": "Het eigen brein van Open PA draait niet, dus er is niets verstuurd. Probeer het opnieuw bij Instellingen. Wil je een brein gebruiken dat je zelf startte, zet daar dan automatisch starten uit.",
   "pill.consent.title": "Open PA vraagt toestemming voordat het je scherm verstuurt",
   "pill.accept": "Akkoord",
   "error.private_app": "Kies eerst een app.",

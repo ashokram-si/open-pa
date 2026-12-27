@@ -137,6 +137,9 @@ struct Shared {
     drive_consent: bool,
     /// The token of the brain this app started (None: someone else's brain).
     owner: Option<OwnerToken>,
+    /// The app starts its own brain: without its token nothing begins, so no
+    /// other program on its port gets the screen or the voice.
+    own_only: bool,
     /// The brain is being started again: nothing begins until it is back.
     held: bool,
     /// Where the brain really is when the launcher moved it off a busy port.
@@ -150,6 +153,8 @@ pub struct Bridge {
     sink: Arc<dyn EventSink>,
     shared: Arc<Mutex<Shared>>,
     idle: Arc<Condvar>,
+    /// The brain the user started and said yes to, until this app quits.
+    other_brain: consent::AllowedBrain,
 }
 
 impl Bridge {
@@ -159,6 +164,7 @@ impl Bridge {
             factory,
             sink,
             idle: Arc::new(Condvar::new()),
+            other_brain: Default::default(),
             shared: Arc::new(Mutex::new(Shared {
                 tasks: Vec::new(),
                 thread: Vec::new(),
@@ -172,6 +178,7 @@ impl Bridge {
                 voice: false,
                 drive_consent: false,
                 owner: None,
+                own_only: true,
                 held: false,
                 brain_url: None,
             })),
@@ -220,6 +227,11 @@ impl Bridge {
         if changed {
             self.emit_receipts();
         }
+    }
+
+    /// Off only when the user turned "Start the brain automatically" off.
+    pub fn set_own_only(&self, on: bool) {
+        self.shared.lock().unwrap().own_only = on;
     }
 
     /// Keep tasks and undos from starting, so the brain can be started again.
@@ -484,6 +496,9 @@ impl Bridge {
             if s.held {
                 return Err(AppError::new("restarting"));
             }
+            if s.own_only && s.owner.is_none() {
+                return Err(AppError::new("own_brain"));
+            }
             if mode == Mode::Drive && !s.drive_consent {
                 return Err(AppError::new("drive_gated"));
             }
@@ -501,6 +516,9 @@ impl Bridge {
                 // The wait released the lock. Permission can change mid-handoff.
                 if previous < s.context_start {
                     return Err(AppError::new("follow_up"));
+                }
+                if s.own_only && s.owner.is_none() {
+                    return Err(AppError::new("own_brain"));
                 }
                 if mode == Mode::Drive && !s.drive_consent {
                     return Err(AppError::new("drive_gated"));
@@ -647,7 +665,7 @@ impl Bridge {
             .next()
             .unwrap_or(question)
             .chars()
-            .take(400)
+            .take(700)
             .collect::<String>()
             + if voice {
                 " This request also sends what you say."
@@ -731,11 +749,14 @@ impl Bridge {
         if self.factory.label() != "fake" {
             let me = self.clone();
             let voice = text.is_none();
-            prepared.hooks.consent = Some(consent::Gate::new(
+            let gate = consent::Gate::new(
                 consent::default_path(),
                 false,
                 Box::new(move |question: &str, idle: &mut dyn FnMut()| me.ask_consent(question, voice, idle)),
-            ));
+            );
+            let factory = self.factory.clone();
+            let which = Box::new(move |sockets| factory.which_program(sockets));
+            prepared.hooks.consent = Some(gate.once_per_program(which, self.other_brain.clone()));
         }
         let args = Args {
             brain,
@@ -844,7 +865,23 @@ mod tests {
             Arc::new(FakeFactory),
             rec.clone(),
         );
+        b.set_own_only(false); // a brain the user started
         (b, rec)
+    }
+
+    /// Whatever answers on the port: no task and no microphone without the
+    /// token of the brain this app started. Also when that brain has stopped
+    /// or crashed and another program took its port (OPA-sec-54).
+    #[test]
+    fn nothing_starts_without_our_own_brain() {
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        port.set_nonblocking(true).unwrap();
+        let (b, _) = bridge(&format!("ws://{}/v1/session", port.local_addr().unwrap()));
+        b.set_own_only(true);
+        assert_eq!(b.ask("hello", "dry-run", None).unwrap_err().code, "own_brain");
+        assert_eq!(b.voice_begin("dry-run", None).unwrap_err().code, "own_brain");
+        assert!(b.tasks().is_empty());
+        assert!(port.accept().is_err(), "nothing connected to it");
     }
 
     #[test]

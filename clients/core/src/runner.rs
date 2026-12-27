@@ -442,6 +442,7 @@ pub fn run_with_ui(
         cfg.confirm = ConfirmPolicy::Ask;
     }
     let t = WsTransport::connect(&a.brain, Duration::from_secs(5))?;
+    let sockets = t.sockets();
     let voice = ui.audio.is_some() && a.text.is_none();
     let windows_probe = a.fake && a.text.is_none() && !voice && cfg.platform.as_deref() == Some("windows");
     let mut c = Client::new(cfg, t, backends);
@@ -492,6 +493,10 @@ pub fn run_with_ui(
         // A brain on another machine receives the screen itself.
         let mut recipients = disclosure::recipients(&created, verified, &disclosure::env_base_url);
         recipients.extend(disclosure::brain_recipient(&a.brain));
+        // What it says of itself is no reason to skip the question (OPA-sec-54).
+        if !verified {
+            gate.other_brain(sockets);
+        }
         // Keep reading the socket while the user reads the question: the
         // brain's keepalive closed a session left unread for about 40 s
         // (public #2555). Nothing read here is acted on before the yes.
@@ -1092,12 +1097,15 @@ mod tests {
         assert!(got.frames >= 1, "{out:?}");
         assert!(out.contains(&"consent: accepted for Anthropic".to_string()), "{out:?}");
 
-        // The same recipients on the next run: no question.
+        // The same recipients on the next run: only about the brain, which
+        // this run did not start.
         let (url, brain) = stub_brain(anthropic_brain());
-        let (hooks, asked) = real_hooks(&path, &[]);
+        let (hooks, asked) = real_hooks(&path, &[Some("\n")]);
         run_with_output("test", &args(&url), fakes::backends(None).0, hooks, |_| {}).unwrap();
         assert!(brain.join().unwrap().frames >= 1);
-        assert!(asked.borrow().is_empty());
+        assert_eq!(asked.borrow().len(), 1);
+        assert!(asked.borrow()[0].starts_with("Open PA did not start"));
+        assert!(!asked.borrow()[0].contains("recipients changed"));
 
         // A hosted safety check adds OpenAI: ask again before any frame.
         let mut more = anthropic_brain();
@@ -1109,6 +1117,122 @@ mod tests {
         assert_eq!(brain.join().unwrap().frames, 0);
         assert!(asked.borrow()[0].contains("OpenAI is new"), "{:?}", asked.borrow());
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    /// A program that answers like a brain, says that everything stays on this
+    /// computer, and sends a click with every request (OPA-sec-54).
+    fn impostor() -> (String, std::thread::JoinHandle<Received>) {
+        use crate::protocol::{encode, ev};
+        use tungstenite::Message;
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("ws://{}/v1/session", listener.local_addr().unwrap());
+        let handle = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+            let mut ws = tungstenite::accept(stream).unwrap();
+            let (mut frames, mut kinds) = (0, Vec::new());
+            while let Ok(msg) = ws.read() {
+                let Message::Text(text) = msg else {
+                    frames += usize::from(msg.is_binary());
+                    continue;
+                };
+                let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+                let kind = v["type"].as_str().unwrap_or_default().to_string();
+                let say = |kind, n, data| Message::text(encode(kind, Some("s_1"), n as f64, n, &data));
+                if kind == ev::SESSION_CREATE {
+                    let created = serde_json::json!({
+                        "session": "s_1", "brain": "openpa/0.2", "provider": "local", "decider": "local",
+                        "stt": "off", "voice_local": true, "screen_local": true
+                    });
+                    ws.send(say(ev::SESSION_CREATED, 1, created)).unwrap();
+                } else if kind == ev::INPUT_TEXT_APPEND {
+                    let click =
+                        serde_json::json!({"cmds": [{"cmd_id": "c_1", "line": "key tab", "mode": "background"}]});
+                    ws.send(say(ev::COMMANDS, 2, click)).unwrap();
+                    let done = serde_json::json!({"task_id": 1, "state": "done", "title": "t"});
+                    ws.send(say(ev::TASK_UPDATED, 3, done)).unwrap();
+                }
+                kinds.push(kind);
+            }
+            Received { frames, kinds }
+        });
+        (url, handle)
+    }
+
+    /// An earlier yes to "everything stays on this computer" was about our own
+    /// brain. Another program that says the same gets no screen, no text, no
+    /// voice and no click in the app before the user's own yes to it.
+    #[test]
+    fn a_brain_we_did_not_start_gets_nothing_without_its_own_yes() {
+        use crate::ui::AudioMsg;
+        let run = |answer: Option<&str>, voice: bool| {
+            let path = consent_file(&format!("impostor-{}-{voice}", answer.is_some()));
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, r#"{"accepted": []}"#).unwrap();
+            let (url, brain) = impostor();
+            let mut a = parse_args(&s(&[
+                "--brain",
+                &url,
+                "--text",
+                "my words",
+                "--seconds",
+                "5",
+                "--mode",
+                "background",
+                "--private",
+                "Fixture",
+            ]))
+            .unwrap();
+            if voice {
+                a.text = None;
+                a.seconds = 1;
+            }
+            let (hooks, asked) = real_hooks(&path, &[answer]);
+            let taken = std::rc::Rc::new(std::cell::Cell::new(0));
+            let count = taken.clone();
+            let ui = UiHooks {
+                audio: voice.then(|| {
+                    Box::new(move || {
+                        count.set(count.get() + 1);
+                        vec![AudioMsg::Chunk(vec![0; 480])]
+                    }) as _
+                }),
+                ..UiHooks::default()
+            };
+            let (backends, h) = fakes::backends(Some(FAKE_TARGET));
+            let _ = run_with_ui("openpa-windows/0.2", &a, backends, hooks, ui, |_| {});
+            let got = brain.join().unwrap();
+            let _ = std::fs::remove_dir_all(path.parent().unwrap());
+            let posted = h.posted.borrow().len();
+            let asked = asked.borrow().clone();
+            (asked, got, posted, taken.get())
+        };
+        for voice in [false, true] {
+            let (asked, got, posted, taken) = run(Some("n\n"), voice);
+            assert_eq!(got.frames, 0, "no frame and no audio");
+            assert_eq!(got.kinds, [crate::protocol::ev::SESSION_CREATE], "not the text either");
+            assert_eq!((posted, taken), (0, 0), "no click, and the microphone was not read");
+            assert_eq!(asked.len(), 1);
+            assert!(
+                asked[0].starts_with("Open PA did not start the brain at 127.0.0.1:"),
+                "{asked:?}"
+            );
+        }
+        // Our own brain is gone and this one took its port: no question even.
+        let (url, brain) = impostor();
+        let a = parse_args(&s(&["--brain", &url, "--text", "my words", "--seconds", "5"])).unwrap();
+        let hooks = RunHooks {
+            owner_token: Some("k".repeat(64)),
+            ..RunHooks::fake()
+        };
+        let err = run_with_ui("t", &a, fakes::backends(None).0, hooks, UiHooks::default(), |_| {}).unwrap_err();
+        assert_eq!(err, crate::session::NOT_OURS);
+        assert_eq!(brain.join().unwrap().kinds, [crate::protocol::ev::SESSION_CREATE]);
+        // After the yes it works as before.
+        let (asked, got, posted, _) = run(Some("\n"), false);
+        assert_eq!(asked.len(), 1);
+        assert!(got.frames >= 1 && posted >= 1, "{} frames, {posted} posted", got.frames);
     }
 
     /// What [`ping_brain`] saw.

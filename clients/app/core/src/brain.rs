@@ -289,6 +289,9 @@ pub struct BrainManager {
     owner: Option<OwnerToken>,
     /// Said when the asked port was held by another program and the brain moved.
     moved: Option<String>,
+    /// The app starts its own brain, so one it did not start is not used. Off
+    /// only when the user turned "Start the brain automatically" off.
+    own_only: bool,
 }
 
 impl BrainManager {
@@ -301,7 +304,31 @@ impl BrainManager {
             last_error: None,
             owner: None,
             moved: None,
+            own_only: true,
         })
+    }
+
+    pub fn set_own_only(&mut self, on: bool) {
+        self.own_only = on;
+    }
+
+    /// An Open PA brain answers at our address: is it one to talk to? One this
+    /// app did not start could be another user's process, and gets nothing.
+    fn answering(&self) -> BrainStatus {
+        if self.started.is_some() {
+            BrainStatus::Started
+        } else if self.own_only {
+            BrainStatus::Disconnected {
+                detail: format!(
+                    "An Open PA brain this app did not start is using port {}, so Open PA did not connect to it. \
+                     Quit that brain, or to use a brain you started yourself, turn off \"Start the brain \
+                     automatically\" in Settings.",
+                    self.addr.port()
+                ),
+            }
+        } else {
+            BrainStatus::Connected
+        }
     }
 
     /// The owner token, while the brain this app started is the one answering.
@@ -336,13 +363,7 @@ impl BrainManager {
             Err(e) => return self.down(&e),
         };
         match place {
-            owner::Place::Use(_) => {
-                return if self.started.is_some() {
-                    BrainStatus::Started
-                } else {
-                    BrainStatus::Connected
-                };
-            }
+            owner::Place::Use(_) => return self.answering(),
             owner::Place::Start { addr, moved } => {
                 if addr != self.addr {
                     self.addr = addr;
@@ -384,13 +405,7 @@ impl BrainManager {
             }
         }
         match owner::listener(self.addr, PROBE_WAIT) {
-            owner::Listener::OpenPA => {
-                if self.started.is_some() {
-                    BrainStatus::Started
-                } else {
-                    BrainStatus::Connected
-                }
-            }
+            owner::Listener::OpenPA => self.answering(),
             owner::Listener::Other => BrainStatus::Disconnected {
                 detail: format!(
                     "another program (not an Open PA brain) answers on {}; Open PA does not talk to it",
@@ -528,11 +543,27 @@ mod tests {
         (l, t)
     }
 
+    /// It could be another user's process: only a brain with our token gets the
+    /// screen. As the Mac app (ForeignBrainTests.swift).
+    #[test]
+    fn a_brain_we_did_not_start_is_not_used_while_the_app_starts_its_own() {
+        let (l, t) = stand_in_brain();
+        let url = format!("ws://{}/v1/session", l.local_addr().unwrap());
+        let mut m = BrainManager::new(&url).unwrap();
+        match m.ensure(None, || panic!("no key is read for it"), &[], START_WAIT) {
+            BrainStatus::Disconnected { detail } => assert!(detail.contains("did not start"), "{detail}"),
+            other => panic!("{other:?}"),
+        }
+        drop(l);
+        let _ = t.join();
+    }
+
     #[test]
     fn a_running_openpa_brain_is_used_and_not_stopped() {
         let (l, t) = stand_in_brain();
         let url = format!("ws://{}/v1/session", l.local_addr().unwrap());
         let mut m = BrainManager::new(&url).unwrap();
+        m.set_own_only(false); // the user turned automatic start off
         let st = m.ensure(
             None,
             || panic!("keys are not read when a brain already answers"),
