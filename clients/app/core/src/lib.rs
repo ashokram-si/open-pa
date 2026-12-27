@@ -15,6 +15,7 @@ pub mod autostart;
 pub mod brain;
 pub mod brain_cli;
 pub mod bridge;
+pub mod forget;
 pub mod history;
 pub mod hotkey;
 pub mod i18n;

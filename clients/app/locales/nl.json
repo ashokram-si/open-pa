@@ -98,6 +98,7 @@
   "stt.use": "Gebruiken",
   "stt.ready": "Klaar",
   "stt.missing": "Niet gedownload",
+  "stt.first": "De eerste download haalt ook numpy (13 MB) op van pypi.org, een onderdeel van de spraakengine.",
   "stt.progress": "Downloaden {p} %",
   "stt.needs_runtime": "De spraakruntime van de brain is niet geïnstalleerd.",
   "stt.needs_vc": "Spraak op dit apparaat heeft de Microsoft Visual C++-runtime nodig en die staat niet op deze pc. Haal hem bij Microsoft op via aka.ms/vc14/vc_redist.x64.exe, installeer hem en start Open PA opnieuw. Tot die tijd kun je typen.",

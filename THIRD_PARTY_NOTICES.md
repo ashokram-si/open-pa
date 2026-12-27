@@ -96,7 +96,7 @@ The licence is the one its maker gives the model. The two `onnx-community` repos
 
 ## On-device speech engine
 
-Both apps' brains ship it, with the same pinned versions (`local-stt` in `pyproject.toml`). Each package's licence file is inside its folder in the installed brain.
+Both apps' brains use the same pinned versions (`local-stt` in `pyproject.toml`) and ship them, except numpy on Windows (below). Each package's licence file is inside its folder in the installed brain.
 
 | Package | Made by | Licence |
 |---|---|---|
@@ -109,11 +109,34 @@ Both apps' brains ship it, with the same pinned versions (`local-stt` in `pyproj
 | [coloredlogs](https://github.com/xolox/python-coloredlogs) 15.0.1, [humanfriendly](https://github.com/xolox/python-humanfriendly) 10.1 | Peter Odding | MIT |
 | [packaging](https://github.com/pypa/packaging) 26.4 | Donald Stufft and contributors | Apache-2.0 or BSD-2-Clause |
 
+### The Python inside the Mac app
+
+The Mac app carries CPython 3.13 from [python-build-standalone](https://github.com/astral-sh/python-build-standalone) (release 20261124). These libraries are built into it. The app ships each text below in its `Licences` folder; macOS itself provides zlib, libedit and ncurses.
+
+| Part | Made by | Licence |
+|---|---|---|
+| [CPython](https://github.com/python/cpython) | Python Software Foundation | [PSF-2.0](LICENSES/python-runtime/cpython.txt) |
+| [OpenSSL](https://github.com/openssl/openssl) 3.5.9 | The OpenSSL Project Authors | [Apache-2.0](LICENSES/python-runtime/openssl-3.txt) |
+| [SQLite](https://sqlite.org) 3.54.1 | D. Richard Hipp and others | [Public domain](LICENSES/python-runtime/sqlite.txt) |
+| [Expat](https://github.com/libexpat/libexpat) 2.11.0 | Thai Open Source Software Center Ltd, Clark Cooper, Expat maintainers | [MIT](LICENSES/python-runtime/expat.txt) |
+| [libffi](https://github.com/libffi/libffi) 3.8.1 | Anthony Green, Red Hat, Inc and others | [MIT](LICENSES/python-runtime/libffi.txt) |
+| [mpdecimal](https://www.bytereef.org/mpdecimal/) 4.0.0 | Stefan Krah | [BSD-2-Clause](LICENSES/python-runtime/mpdecimal.txt) |
+| [bzip2](https://sourceware.org/bzip2/) 1.0.8 | Julian R Seward | [bzip2-1.0.6](LICENSES/python-runtime/bzip2.txt) |
+| [XZ Utils](https://github.com/tukaani-project/xz) 5.8.4 (liblzma) | The XZ Utils authors | [0BSD](LICENSES/python-runtime/liblzma.txt) |
+
+The brain also uses [PyObjC](https://github.com/ronaldoussoren/pyobjc) 13.1 by Ronald Oussoren and others ([MIT](LICENSES/python-runtime/pyobjc.txt)), whose packages carry no licence file of their own.
+
 ### Microsoft's Visual C++ runtime on Windows
 
-The speech engine needs `msvcp140.dll` and `msvcp140_1.dll`. Open PA does not add them to its installer. Microsoft allows [passing these files on](https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files) only to licensed Visual Studio users, unmodified and under the Visual Studio licence terms. Most PCs already have them; on one that doesn't, the app names Microsoft's own [download](https://aka.ms/vc14/vc_redist.x64.exe).
+Microsoft allows [passing these files on](https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files) only to licensed Visual Studio users, under the Visual Studio licence terms. Three places need them, and each is handled apart:
 
-Two packages made by others already carry Microsoft files, unchanged by us: the embeddable Python from python.org has `vcruntime140.dll` and `vcruntime140_1.dll` (the terms are in its `LICENSE.txt`), and numpy's Windows wheel has a renamed copy of `msvcp140.dll`, which its own licence file does not mention.
+| Files | Needed by | What Open PA does |
+|---|---|---|
+| `vcruntime140.dll`, `vcruntime140_1.dll` | Python | Ships them inside python.org's embeddable Python, unchanged. [Python's documentation](https://docs.python.org/3.13/using/windows.html#the-embeddable-package) offers that package for use in another program's installer. Its `LICENSE.txt` ("Additional Conditions for this Windows binary build") allows passing it on if the notices stay, nothing suggests Microsoft made or endorses the program, it goes only to Windows, and the program is not harmful. The installer shows that text before you accept, and it stays in `brain\python\LICENSE.txt` |
+| A renamed copy of `msvcp140.dll` | numpy, whose Windows wheel carries it | Does not ship it: numpy's licence file does not mention this Microsoft file, so nothing says we may pass it on. The first speech model you download also gets numpy's own wheel from PyPI, checked against a fixed SHA-256 |
+| `msvcp140.dll`, `msvcp140_1.dll` | onnxruntime | Does not ship them. If the PC lacks them the app names Microsoft's own [download](https://aka.ms/vc14/vc_redist.x64.exe) |
+
+This is our reading of the published terms, not legal advice.
 
 ## Packages fetched at build time
 

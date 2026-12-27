@@ -307,12 +307,13 @@ public final class ClientSession {
         return (win, owner.map { SecureFields.rects(pid: $0) } ?? [])
     }
 
-    public init(config: SessionConfig, overlay: OverlayController? = nil) {
+    /// `poster`: where Drive and Background input goes; nil = this Mac. Tests record it.
+    public init(config: SessionConfig, overlay: OverlayController? = nil, poster: EventPoster? = nil) {
         self.config = config
         confirmCountdown = config.confirmCountdown
         speakLive = OpenPA.liveVoiceOutput && config.speakLive
         self.overlay = overlay
-        executor = Executor(mode: config.mode, targetApp: config.targetApp, clock: clock)
+        executor = Executor(mode: config.mode, targetApp: config.targetApp, poster: poster, clock: clock)
         executor.restrictClicksToTarget = config.captureMode.restrictsClicks(targetApp: config.targetApp)
         simulation.targetApp = config.targetApp  // element commands check the target even in dry-run
         connection = BrainConnection(url: config.brainURL)
@@ -2265,9 +2266,10 @@ public final class ClientSession {
         busy = false
         generation = UUID()
         undo.stop()  // a capture answers "stopped"; a restore changes nothing more
+        executor.askStop()  // a line half posted ends here, not at its end
         let released = work.sync {
             simulation.releaseAll()
-            return executor.releaseAll()
+            return executor.finishStop()
         }
         guard let scope else { return }
         if interruptPlan || !ids.isEmpty || scope == .escape || !released.isEmpty {

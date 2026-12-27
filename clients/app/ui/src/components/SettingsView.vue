@@ -190,6 +190,7 @@ onBeforeUnmount(() => {
         </template>
       </li>
     </ul>
+    <p v-if="speech && !speechProblem && !speech.models.some(([id]) => ready(id))" class="muted" data-testid="speech-first">{{ t('stt.first') }}</p>
     <p v-if="speechError" class="error"><small>{{ speechError }}</small></p>
     <p class="muted">{{ t('stt.restart') }}</p>
 

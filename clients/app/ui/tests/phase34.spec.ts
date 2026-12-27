@@ -162,6 +162,16 @@ describe('SettingsView', () => {
     expect(w.find('[data-action="download"]').exists()).toBe(false)
   })
 
+  it('says before the first download that numpy comes from PyPI, and not after it', async () => {
+    for (const ready of [false, true]) {
+      const { w } = mountIt({ speechStatus: vi.fn(async () => ({ runtime: { state: 'ready' }, models: [['whisper:small', ready]] })) as never })
+      await flushPromises()
+      const said = w.find('[data-testid="speech-first"]')
+      expect(said.exists()).toBe(!ready)
+      if (!ready) expect(said.text()).toContain('pypi.org')
+    }
+  })
+
   it('shows the size before a download', async () => {
     const { w } = mountIt()
     await flushPromises()

@@ -1253,6 +1253,67 @@ mod tests {
         assert!(held.is_empty());
     }
 
+    /// X02, simulated: real pauses, and a stop from another thread at 50
+    /// different moments. SendInput is a recorder.
+    #[test]
+    fn fifty_stops_while_typing_end_the_line_and_let_every_key_go() {
+        use std::sync::Mutex;
+        use std::time::{Duration, Instant};
+        let mut ms = Vec::new();
+        for i in 0..50u64 {
+            let stopped: Mutex<Option<Instant>> = Mutex::new(None);
+            let mut held = Held::default();
+            let mut sent: Vec<(Instant, Vec<Record>)> = Vec::new();
+            std::thread::scope(|threads| {
+                threads.spawn(|| {
+                    std::thread::sleep(Duration::from_millis(5 + i * 2));
+                    *stopped.lock().unwrap() = Some(Instant::now());
+                });
+                let r = drive(
+                    &[
+                        PlannedEvent::KeyDown { key: "shift".into() },
+                        PlannedEvent::Unicode {
+                            text: "a long line ".repeat(20),
+                        },
+                    ],
+                    SCREEN,
+                    &no_layout,
+                    &mut held,
+                    &mut |b| {
+                        sent.push((Instant::now(), b.to_vec()));
+                        b.len()
+                    },
+                    &mut |_| {},
+                    &mut |ms, _| {
+                        std::thread::sleep(Duration::from_millis(ms));
+                        match *stopped.lock().unwrap() {
+                            Some(_) => Err("stopped".into()),
+                            None => Ok(()),
+                        }
+                    },
+                );
+                assert_eq!(r.unwrap_err(), "stopped");
+            });
+            let at = stopped.lock().unwrap().unwrap();
+            assert!(held.is_empty());
+            let after: Vec<_> = sent.iter().filter(|(t, _)| *t > at).collect();
+            assert!(after.len() <= 2, "try {i}: one character on its way, then the release");
+            let shift_up = Record::Key {
+                vk: 0xA0,
+                scan: 0,
+                flags: KEYEVENTF_KEYUP,
+            };
+            assert_eq!(sent.last().unwrap().1, vec![shift_up], "try {i}");
+            ms.push(sent.last().unwrap().0.duration_since(at).as_secs_f64() * 1000.0);
+        }
+        ms.sort_by(f64::total_cmp);
+        println!(
+            "X02 windows (simulated) typing: 50 tries, stop to last input median {:.1} ms, worst {:.1} ms",
+            ms[25], ms[49]
+        );
+        assert!(ms[49] < 200.0, "{ms:?}");
+    }
+
     #[test]
     fn typing_watch_stops_on_input_modifiers_hooks_lost_and_window_changes() {
         use std::cell::Cell;

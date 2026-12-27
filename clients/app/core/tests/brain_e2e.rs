@@ -235,6 +235,46 @@ fn stop_ends_a_running_task_as_esc_twice() {
     assert!(t.lines.iter().any(|l| l.contains("Esc pressed twice")), "{:?}", t.lines);
 }
 
+/// X02, simulated: the app's Stop button while the brain says nothing at all.
+#[test]
+fn fifty_stops_with_a_silent_brain_end_the_task() {
+    let Some(py) = python() else { return };
+    let brain = silent_brain(&py);
+    let b = bridge(&brain.url, 60);
+    let mut ms = Vec::new();
+    for i in 0..50u64 {
+        let id = b.ask("never finishes", "dry-run", None).unwrap();
+        let up = Instant::now() + Duration::from_secs(20);
+        while !b
+            .tasks()
+            .iter()
+            .any(|t| t.id == id && t.lines.iter().any(|l| l.starts_with("session ")))
+        {
+            assert!(Instant::now() < up, "session never started");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::thread::sleep(Duration::from_millis(i * 3));
+        let at = Instant::now();
+        assert!(b.stop(id));
+        while !b
+            .tasks()
+            .iter()
+            .any(|t| t.id == id && t.lines.iter().any(|l| l.contains("Esc pressed twice")))
+        {
+            assert!(at.elapsed() < Duration::from_secs(5), "try {i}: still running");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        ms.push(at.elapsed().as_secs_f64() * 1000.0);
+        assert_eq!(finished(&b, id).state, TaskState::Stopped);
+    }
+    ms.sort_by(f64::total_cmp);
+    println!(
+        "X02 windows (simulated) Stop button, silent brain: 50 tries, median {:.1} ms, worst {:.1} ms",
+        ms[25], ms[49]
+    );
+    assert!(ms[49] < 200.0, "{ms:?}");
+}
+
 #[test]
 fn the_launcher_starts_the_brain_on_loopback_and_stops_it_on_shutdown() {
     let Some(py) = python() else { return };

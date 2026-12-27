@@ -98,3 +98,15 @@ def test_the_package_and_the_installers_carry_the_notices():
     for name in ("LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "LICENSES"):
         assert name in project["license-files"] or f"{name}/*" in project["license-files"], name
         assert f"../{name}" in bundle and f'"{name}"' in msi and f'"{name}"' in dmg, name
+
+
+def test_the_python_inside_the_mac_app_ships_its_licences():
+    """The libraries built into python-build-standalone's macOS Python, and
+    PyObjC, whose packages carry no licence file (OPA-rel-6)."""
+    text = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+    files = sorted((ROOT / "LICENSES/python-runtime").glob("*.txt"))
+    assert len(files) == 9
+    for f in files:
+        assert f"(LICENSES/python-runtime/{f.name})" in text and f.stat().st_size > 500, f.name
+    release = (ROOT / "scripts/dmg_brain.py").read_text(encoding="utf-8").split('"release": "')[1][:8]
+    assert f"release {release}" in text, "a new runtime: check what is built into it"

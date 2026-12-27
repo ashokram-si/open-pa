@@ -109,6 +109,17 @@ def test_leak_patterns(gate):
     assert not gate.EMAIL.search("cargo-deny" + "@" + "0.22.1")  # a version, not an address
 
 
+def test_only_the_authors_in_a_licence_text_may_show_an_address(gate, tmp_path, monkeypatch):
+    rel = "LICENSES/python-runtime/bzip2.txt"
+    author, other = "jseward" + "@" + "bzip.org", "someone" + "@" + "mail.test"
+    monkeypatch.setattr(gate, "ROOT", tmp_path)
+    monkeypatch.setattr(gate, "tracked_text_files", lambda: [p for p in tmp_path.rglob("*") if p.is_file()])
+    for name in (rel, "README.md"):
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(f"{author}\n{other}\n")
+    assert [p.split(": ")[0] for p in sorted(gate.leaks())] == [rel + ":2", "README.md:1", "README.md:2"]
+
+
 def test_conflict_markers_are_found(gate, tmp_path):
     ours, base, mid, theirs = "<" * 7, "|" * 7, "=" * 7, ">" * 7
     text = f"intro\n{ours} HEAD\nmine\n{base} base\nold\n{mid}\nyours\n{theirs} origin/main\nend\n"
