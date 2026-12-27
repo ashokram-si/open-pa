@@ -41,6 +41,9 @@ PROGRAM_EXT = {
 BAD_WINDOWS_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]|[. ]$|^(con|prn|aux|nul|com\d|lpt\d)(\.|$)', re.I)
 
 
+ELSEWHERE = "That is on another computer, so I leave it alone."
+
+
 class Refused(Exception):
     """A plain sentence for the user. Nothing was changed."""
 
@@ -76,6 +79,8 @@ class FileActions:
         self.journal = journal
         self.roots = []
         for r in roots:
+            if osfile.elsewhere(r):
+                raise Refused(ELSEWHERE)
             real = Path(os.path.realpath(Path(r).expanduser()))
             if not real.is_dir():
                 raise Refused(f"There is no folder called {Path(r).name}.")
@@ -91,6 +96,8 @@ class FileActions:
         p = Path(path).expanduser()
         if not p.is_absolute() or p.name in ("", ".", "..") or ".." in p.parts:
             raise Refused("That is not a full path to a file or folder.")
+        if osfile.elsewhere(p):
+            raise Refused(ELSEWHERE)
         real = Path(os.path.realpath(p.parent)) / p.name
         # Undo passes the folder the task was given, so it works after a restart.
         roots = [Path(root)] if root else self.roots
@@ -241,6 +248,8 @@ class FileActions:
             return
         # Move, rename and trash all go back to where they came from.
         src = self._inside(d["src"], roots["src"])
+        if osfile.elsewhere(d["dst"]):
+            raise Refused(ELSEWHERE)
         dst = Path(d["dst"]) if action.kind == "file.trash" else self._inside(d["dst"], roots["dst"])
         want = d["before"] if action.kind == "file.trash" else (d.get("after") or d["before"])
         now = identity(dst)
@@ -272,6 +281,8 @@ class FileActions:
         anything found out on the way.
         Removes only our own unfinished `.part` copy."""
         d = action.data
+        if any(osfile.elsewhere(d[k]) for k in ("src", "dst", "part") if d.get(k)):
+            return UNKNOWN  # a folder on the way was swapped for a link to another computer
         part = d.get("part")
         if part and Path(part).name.startswith(".openpa-") and identity(part):
             os.unlink(part)
