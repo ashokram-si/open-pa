@@ -14,7 +14,7 @@ from openpa.providers import chatgpt, openrouter_free
 from openpa.providers._http import aclose_all
 from openpa.server.session import Session, failure_message
 from openpa.tasks.paused import KEEP_S, Paused, note
-from test_protocol_spec import B2C, C2B, DEFS, SPEC, pending
+from test_protocol_spec import B2C, C2B, DEFS, SPEC, events
 from jsonschema import Draft202012Validator
 
 
@@ -28,7 +28,7 @@ def ai(monkeypatch):
 
 
 def valid(kind, data):
-    name = {**pending(C2B), **pending(B2C)}.get(kind)
+    name = {**events(C2B), **events(B2C)}.get(kind)
     if name:
         errors = list(Draft202012Validator({"$defs": DEFS, "$ref": f"#/$defs/{name}"}).iter_errors(data))
         assert not errors, (kind, errors)
@@ -81,7 +81,7 @@ def rows(state):
 
 def test_the_schema_examples_validate():
     for name, d in DEFS.items():
-        if "x-events-pending" in d:
+        if name.startswith(("Providers", "Ollama")):
             for example in d["examples"]:
                 part = Draft202012Validator({"$defs": DEFS, "$ref": f"#/$defs/{name}"})
                 assert not list(part.iter_errors(example)), name
@@ -298,10 +298,7 @@ def test_a_real_session_pauses_then_goes_on_the_next_day(ai, tmp_path):
         await s.close()
         await aclose_all()
         for f in ws.text:
-            if f["type"] in pending(B2C):
-                valid(f["type"], f["data"])
-            else:
-                assert not errors(f)
+            assert not errors(f)
         return ws.text
 
     first = asyncio.run(session(lambda e: e["type"] == "error"))
