@@ -191,6 +191,7 @@ public final class ClientSession {
     public var inputUnfinished: Bool { inFlight != nil || !queue.isEmpty || !executor.held.isEmpty }
     let work = DispatchQueue(label: "openpa.exec")
     let axWork = DispatchQueue(label: "openpa.ax")
+    private var lastSpoken: (text: String, answer: Bool)?
     /// Reads old values before actions and puts them back. Replaceable in tests.
     lazy var undo: UndoDesking = UndoDesk<AXNode>.live(executor: executor, work: work)
     /// The app an AX read looks at, and a target's process by name. Tests
@@ -1339,6 +1340,7 @@ public final class ClientSession {
             if let t = try? env.payload(TaskUpdated.self) {
                 if t.state == "active", t.task_id != openedForTask {
                     openedForTask = t.task_id
+                    lastSpoken = nil
                     work.async { [executor] in executor.openedApp = nil }
                 }
                 if t.state == "done", !t.needsAnswer, overlay?.model.state != .error { overlay?.model.set(state: .done) }
@@ -1549,8 +1551,17 @@ public final class ClientSession {
     /// Never while the user talks, or while Live is on.
     func say(_ text: String) {
         overlay?.model.say(text)
-        if live == nil, !stopped, microphoneOpen?() != true, let speaker, let said = SpokenText.make(text) { speaker.speak(said) }
+        speak(text, answer: false)
         events.say(text)
+    }
+
+    /// The voice, for a `say` line and a written answer. A model may send the
+    /// same words as both: they are heard once.
+    private func speak(_ text: String, answer: Bool) {
+        guard live == nil, !stopped, microphoneOpen?() != true, let speaker, let said = SpokenText.make(text) else { return }
+        if let last = lastSpoken, last.text == said, last.answer != answer { return }
+        lastSpoken = (said, answer)
+        speaker.speak(said)
     }
 
     /// Where ink may land: the target app's windows (the process the capture
@@ -1666,7 +1677,8 @@ public final class ClientSession {
         let target = config.targetApp
         let free = spec.shape == .answer && spec.nums.isEmpty && element == nil
         let center = CGPoint(x: place.rect.midX, y: place.rect.midY)
-        axWork.async { [weak self] in
+        // An answer in words needs nothing from the screen: it never waits for a slow read.
+        (free ? DispatchQueue.main : axWork).async { [weak self] in
             // The window it sits on (it follows that window), and that app's
             // password fields: frames only, never values, never sent.
             guard let self else { return }
@@ -1702,6 +1714,7 @@ public final class ClientSession {
                 self.events.guide(GuideMark(kind: spec.shape.rawValue,
                                             point: spec.shape == .arrow || spec.shape == .line ? place.points.last : place.anchor,
                                             rect: place.rect, label: spec.text))
+                if spec.shape == .answer, let words = spec.text { self.speak(words, answer: true) }
                 done(ExecOutcome(ok: true, via: "overlay", postedAt: self.clock.now(), cursor: place.anchor))
             }
         }

@@ -67,6 +67,37 @@ import Testing
         #expect(s.executor.postedCount == 0)
     }
 
+    /// freefall 3344: an answer in words needs nothing from the screen, but it
+    /// waited for a slow read of the controls.
+    @Test func anAnswerInWordsDoesNotWaitForTheScreen() async {
+        let (s, done, _) = session()
+        let gate = DispatchSemaphore(value: 0)
+        s.axWork.async { gate.wait() }
+        defer { gate.signal() }
+        s.queue = [WireCommand(cmdID: "c0", line: "answer \"Ready\"", mode: "guide")]
+        s.pump()
+        #expect(await waitUntil { done.value.count == 1 })
+        #expect(s.overlay?.drawing.store.items.count == 1)
+    }
+
+    /// freefall 2047: with spoken replies on, only `say` lines were heard.
+    @Test func aWrittenAnswerIsSpokenOnce() async {
+        let (s, done, _) = session()
+        let voice = FakeSpeech()
+        s.speaker = voice
+        func say(_ t: String) { s.handle(Envelope(type: EventType.say, ts: 0, data: ["text": .string(t)])) }
+        await run(s, done, ["answer \"2 + 2 is 4\""])
+        #expect(voice.spoken == ["2 + 2 is 4."], "\(voice.spoken)")
+        say("2 + 2 is 4")
+        #expect(voice.spoken.count == 1, "the same words are not said twice")
+        say("Anything else?")
+        await run(s, done, ["answer \"Anything else?\"", "box 10 10 50 50 \"Next\""])
+        #expect(voice.spoken == ["2 + 2 is 4.", "Anything else?"], "\(voice.spoken)")
+        s.microphoneOpen = { true }
+        await run(s, done, ["answer \"Not now\""])
+        #expect(voice.spoken.count == 2)
+    }
+
     @Test func drawLinesRunInEveryModeAndPostNothing() async {
         for mode in [InputMode.dryRun, .background] {
             let (s, done, _) = session(mode: mode)

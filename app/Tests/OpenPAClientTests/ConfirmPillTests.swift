@@ -1,6 +1,7 @@
 import AppKit
 import CoreGraphics
 import Foundation
+import SwiftUI
 import Testing
 
 @testable import OpenPAClient
@@ -211,6 +212,20 @@ import OpenPACore
         let pill = String(source[start.lowerBound..<end.lowerBound])
         #expect(!pill.contains(".defaultAction"))
         #expect(pill.contains(".keyboardShortcut(.cancelAction)"))
+    }
+
+    /// freefall 1804: a long line made the pill wider than the screen, so its
+    /// start was cut off. It stays inside its slot (600 x 60) on two lines.
+    @Test func aLongQuestionStaysInsideItsSlot() {
+        func size(_ text: String) -> CGSize {
+            NSHostingController(rootView: ConfirmPill(summary: text, remaining: 5, total: 5, onApprove: { _ in }, onCancel: {}))
+                .sizeThatFits(in: CGSize(width: 4000, height: 4000))
+        }
+        let long = size(String(repeating: "Type the whole message to Sam and ", count: 12))
+        #expect(long.width <= 600 && long.height <= 60, "\(long)")
+        let short = size("Click Send")
+        #expect(short.height == 34 && short.width < 330, "\(short)")
+        #expect(long.height > short.height, "the longer text uses a second line")
     }
 
     // MARK: Open PA's own input
