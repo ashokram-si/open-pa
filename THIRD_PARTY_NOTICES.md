@@ -38,6 +38,22 @@ Smaller parts of them are in `clients/core/src/runner.rs`, `clients/core/src/ses
 - Licence: Unicode-3.0, full text in [LICENSES/Unicode-3.0.txt](LICENSES/Unicode-3.0.txt)
 - Used in: `clients/brain/pycompat/src/pyclass.rs` (character tables)
 
+## Dexter
+
+- Source: https://github.com/Steelman-Labs/dexter, `StepPlayer` in `src/interfaces/vla_client/session.py`, checked at commit `5a22b339994bf4da106f709d2dfdc27c900ce743`
+- Copyright: Copyright Steelman Labs and the Dexter contributors (the repository names no holder)
+- Licence: Apache-2.0, full text in [LICENSES/Dexter-Apache-2.0.txt](LICENSES/Dexter-Apache-2.0.txt)
+- Used in: `src/openpa/point/dexter.py` (request pacing in `_Steps`)
+
+Freefall ported this part to Python and changed it. Open PA uses it only when a user connects their own Dexter server.
+
+## NOCA
+
+- Source: https://github.com/NVIDIA/NOCA, `agent/src/noca_agent/mcp_authorization_store.py` and `executor.py`, commit `0807956d52a0da2664259973ceb5d1e9122dd00f`
+- Copyright: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+- Licence: Apache-2.0, full text in [LICENSES/NOCA-Apache-2.0.txt](LICENSES/NOCA-Apache-2.0.txt)
+- Used in: `src/openpa/undo/approval.py` (an approval tied to one exact action) and `src/openpa/undo/classify.py` (unknown actions count as changing something), both rewritten for Open PA
+
 ## Packages fetched at build time
 
 Python packages are pinned in `scripts/brain-lock.txt` and `scripts/brain-lock-windows.txt`, Rust crates in `clients/Cargo.lock` and `clients/app/shell/Cargo.lock`, and npm packages in `clients/app/ui/package-lock.json`. They are not copied into this repository. Each keeps its own licence.
