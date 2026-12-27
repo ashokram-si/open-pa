@@ -181,14 +181,13 @@ enum ApplicationNames {
         let out = Pipe()
         p.standardOutput = out
         p.standardError = FileHandle.nullDevice
-        let done = DispatchSemaphore(value: 0)
-        p.terminationHandler = { _ in done.signal() }
         guard (try? p.run()) != nil else { return [] }
-        if done.wait(timeout: .now() + 1) == .timedOut {
+        var found = Data()
+        guard ToolRun.follow(p, [out], until: Date().addingTimeInterval(1), chunk: { found.append($1) }) else {
             p.terminate()
             return []
         }
-        let text = String(data: out.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        let text = String(data: found, encoding: .utf8) ?? ""
         return text.split(separator: "\n").prefix(20).map { URL(fileURLWithPath: String($0)) }
     }
 }

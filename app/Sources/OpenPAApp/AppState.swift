@@ -180,6 +180,8 @@ final class AppState: ObservableObject {
     /// The user's AI list as the brain last told it, and the connection that
     /// changes it (AISettings.swift). Its consent is in the brain's own file.
     let ai: AISettings
+    /// The macOS notification while the user is away (AwayNotice.swift).
+    let away: AwayNotice
     @Published var driveConsent: Bool {
         didSet {
             defaults.set(driveConsent, forKey: "driveConsent")
@@ -649,6 +651,7 @@ final class AppState: ObservableObject {
          loginItem: LaunchAtLogin = LaunchAtLogin(), microphones: AudioInputListing = CoreAudioInputs(),
          mic: any MicrophoneStreaming = MicStreamer()) {
         self.defaults = store
+        away = AwayNotice(store: store)
         self.memory = memory
         self.loginItem = loginItem
         self.microphones = microphones
@@ -1907,6 +1910,7 @@ final class AppState: ObservableObject {
 
     func userLeft(_ away: Bool) {
         session?.setAway(away)  // first: nothing said or shown after it goes out
+        self.away.lock(away, working: taskPaused || TaskBook.activeIndex(session: brainSession, in: tasks) != nil)
         guard away else { return }
         if listening {
             mic.stop()
@@ -2068,6 +2072,7 @@ final class AppState: ObservableObject {
 
     func taskUpdated(_ t: TaskUpdated) {
         if t.state == "active" { receipts.taskStarted() }
+        let before = tasks.first { $0.run == TaskBook.run(session: brainSession, task: t.task_id) }?.state
         TaskBook.update(t, session: brainSession, mode: (session?.config.mode ?? effectiveMode).rawValue, in: &tasks)
         // Task ids restart with each brain session; this set is cleared on connect.
         if MemoryPolicy.remembers(t, memoryOn: companion.memoryEnabled, firstRun: forcedMode != nil),
@@ -2077,7 +2082,22 @@ final class AppState: ObservableObject {
         saveHistory()
         demoProgress(t)
         if t.state == "done" || t.state == "stopped" { aiTaskEnded() }
+        tellIfAway(t, changed: before != t.state)
     }
+
+    private func tellIfAway(_ t: TaskUpdated, changed: Bool) {
+        guard changed, forcedMode == nil else { return }
+        if t.state == "active" { return away.clear() }
+        guard t.state == "done" || t.state == "stopped" else { return }
+        if t.needsAnswer { return away.tell(.needsAnswer) }
+        // Not for each step of a list: only when nothing comes after it.
+        let run = TaskBook.run(session: brainSession, task: "")
+        guard !tasks.contains(where: { ["active", "queued"].contains($0.state) && $0.run?.hasPrefix(run) == true }) else { return }
+        away.tell(.ended)
+    }
+
+    func questionShown() { if forcedMode == nil { away.tell(.needsAnswer) } }
+    func questionOver() { away.clear() }
 
     func commandDone(_ c: WireCommand, _ out: ExecOutcome) {
         var s = Step(id: c.cmd_id, line: c.line, text: Step.words(for: c.line, dryRun: c.mode == InputMode.dryRun.rawValue || out.via == "dry-run"), status: out.ok ? .done : .failed, ok: out.ok, via: out.via,

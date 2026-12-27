@@ -40,19 +40,4 @@ public enum PipeRead: Equatable {
         if case .data(let d) = next(handle) { return d }
         return Data()
     }
-
-    /// For a reading loop on its own thread: the next chunk, waiting for it
-    /// when there is nothing yet; nil at the end. Stands in for
-    /// `availableData` in `while let`, which looped until an empty read.
-    public static func wait(_ handle: FileHandle, max: Int = chunkSize) -> Data? {
-        while true {
-            switch next(handle, max: max) {
-            case .data(let d): return d
-            case .end: return nil
-            case .notYet:
-                var p = pollfd(fd: handle.fileDescriptor, events: Int16(POLLIN), revents: 0)
-                _ = poll(&p, 1, 1000)  // wakes for data, the end or an error; bounded either way
-            }
-        }
-    }
 }
