@@ -4,7 +4,7 @@ import App from '../src/App.vue'
 import type { Api } from '../src/api'
 import { lang, setLang } from '../src/i18n'
 import type { BrainStatus, TaskInfo } from '../src/types'
-import { mockApi, view } from './fixtures'
+import { aiView, mockApi, route, view } from './fixtures'
 
 function fakeApi(over: Partial<Api> = {}) {
   const { api, handlers } = mockApi(over as Record<string, unknown>)
@@ -167,31 +167,28 @@ describe('App', () => {
     expect(w.text()).not.toContain('Brain not reachable')
   })
 
-  it('never shows a stored key: only whether it is set', async () => {
-    const { api } = fakeApi({
-      keyStatus: vi.fn(async () => ({ OPENAI_API_KEY: true })),
-      settingsGet: vi.fn(async () => view({}, { provider: 'openai' })),
-    } as Partial<Api>)
+  it('no AI ready: the home page asks for the yes, by the exact name', async () => {
+    const waiting = aiView([route('openai', { enabled: true, receiver: 'OpenAI, in the US' })], { saved: ['openai'] })
+    const { api } = fakeApi({ aiView: vi.fn(async () => waiting) } as Partial<Api>)
     const w = mount(App, { props: { api } })
     await flushPromises()
-    await w.get('[data-nav="settings"]').trigger('click')
-    await flushPromises()
-    expect(w.text()).toContain('Saved in the system credential store')
-    expect(w.find('input[type="password"]').exists()).toBe(false)
+    expect(w.get('[data-testid="ai-chip"]').text()).toContain('No AI is ready')
+    expect(w.get('[data-testid="ai-next"]').text()).toContain('go to: OpenAI, in the US.')
+    await w.get('[data-testid="ai-next"] [data-action="allow"]').trigger('click')
+    expect(api.aiAllow).toHaveBeenCalledWith('openai', 'OpenAI, in the US')
   })
 
-  it('clears a typed key after saving it', async () => {
-    const { api } = fakeApi({ settingsGet: vi.fn(async () => view({}, { provider: 'openai' })) } as Partial<Api>)
-    const w = mount(App, { props: { api } })
+  it('the AI chip names the AI in use, opens the list, and follows changes', async () => {
+    const m = mockApi()
+    const w = mount(App, { props: { api: m.api } })
     await flushPromises()
-    await w.get('[data-nav="settings"]').trigger('click')
+    expect(w.get('[data-testid="ai-chip"]').text()).toContain('OpenRouter')
+    expect(w.find('[data-testid="ai-next"]').exists()).toBe(false)
+    m.handlers.ai!(aiView([route('ollama', { enabled: true, ready: true, leaves_computer: false })]) as never)
     await flushPromises()
-    const input = w.get('input[type="password"]')
-    await input.setValue('<TEST_KEY>')
-    await w.findAll('.key button')[0]!.trigger('click')
-    await flushPromises()
-    expect(api.keySet).toHaveBeenCalledWith('OPENAI_API_KEY', '<TEST_KEY>')
-    expect((w.get('input[type="password"]').element as HTMLInputElement).value).toBe('')
+    expect(w.get('[data-testid="ai-chip"]').text()).toContain('Ollama, on this computer')
+    await w.get('[data-testid="ai-chip"]').trigger('click')
+    expect(w.find('[data-testid="ai-models"]').exists()).toBe(true)
   })
 
   it('Private mode: picks one app and sends it with the request', async () => {
@@ -256,15 +253,6 @@ describe('App', () => {
     expect(api.pttRelease).not.toHaveBeenCalled()
     expect(api.hidePopover).toHaveBeenCalled()
     w.unmount()
-  })
-
-  it('reports a failed Codex model listing', async () => {
-    const { api } = fakeApi({ chatgptCheck: vi.fn(async () => 'chatgpt' as const), codexModels: vi.fn(async () => { throw 'missing' }) })
-    const w = mount(App, { props: { api } })
-    await flushPromises()
-    await w.get('[data-testid="model-chip"]').trigger('click')
-    await flushPromises()
-    expect(w.get('[role="alert"]').text()).toContain('Could not load Codex models')
   })
 
   it('restores private scope for a history replay', async () => {
@@ -388,19 +376,6 @@ describe('App', () => {
     vi.useRealTimers()
   })
 
-  it('lists the ChatGPT plan models and saves the one picked', async () => {
-    const { api } = fakeApi({ chatgptCheck: vi.fn(async () => 'chatgpt') } as Partial<Api>)
-    const w = mount(App, { props: { api } })
-    await flushPromises()
-    await w.get('[data-testid="model-chip"]').trigger('click')
-    await flushPromises()
-    expect(api.codexModels).toHaveBeenCalled()
-    expect(w.text()).toContain('Codex default')
-    await w.get('[data-codex-model="gpt-6.2-astra"]').trigger('click')
-    await flushPromises()
-    expect(api.settingsSet).toHaveBeenCalledWith({ provider: 'chatgpt', model: 'gpt-6.2-astra' })
-    expect(w.get('[data-testid="model-chip"]').text()).toContain('ChatGPT plan · gpt-6.2-astra')
-  })
   it('hides the bar after a Drive request so the user\'s app is in front again', async () => {
     const { api } = fakeApi({ settingsGet: vi.fn(async () => view({ drive_available: true }, { drive_consent: true })) } as Partial<Api>)
     const w = mount(App, { props: { api } })

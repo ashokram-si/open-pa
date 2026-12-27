@@ -13,19 +13,21 @@
 // A release build is a windowed program: no console window on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod ai_list;
 mod extra;
 mod system;
 
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::{Arc, Mutex};
 
+use openpa_app_core::ai::Ai;
 use openpa_app_core::brain::{self, BrainManager, BrainStatus};
 use openpa_app_core::bridge::{AppError, Bridge, BridgeConfig, EventSink, MODES, TaskInfo};
 use openpa_app_core::history::History;
 use openpa_app_core::hotkey::HotkeySupport;
 use openpa_app_core::i18n::{self, Lang};
 use openpa_app_core::instance;
-use openpa_app_core::keys::KeyStore;
+use openpa_app_core::keys::{KeyStore, Secret};
 use openpa_app_core::mic;
 use openpa_app_core::onboarding::Flow;
 use openpa_app_core::os::AppEntry;
@@ -37,6 +39,7 @@ use openpa_app_core::speech::{self, Voice};
 use openpa_app_core::voice::Ptt;
 use openpa_client_core::protocol::DEFAULT_BRAIN_URL;
 use openpa_client_core::protocol::undo::By;
+use openpa_client_core::settings_link::SettingsLink;
 use openpa_client_core::ui::CompanionState;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -73,9 +76,14 @@ pub(crate) const DRIVE_VERIFIED: bool = false;
 pub(crate) struct App {
     lang: Lang,
     pub(crate) fake: bool,
-    brain: Mutex<BrainManager>,
-    bridge: Bridge,
-    keys: KeyStore,
+    pub(crate) brain: Mutex<BrainManager>,
+    pub(crate) bridge: Bridge,
+    pub(crate) keys: KeyStore,
+    /// The user's AI list, and the connection it comes over.
+    pub(crate) ai: Ai,
+    pub(crate) link: Mutex<Option<SettingsLink>>,
+    /// Which connection counts; an older one is over.
+    pub(crate) link_serial: AtomicU64,
     pub(crate) settings: SettingsStore,
     pub(crate) history: History,
     pub(crate) ptt: Arc<Ptt>,
@@ -97,6 +105,15 @@ struct Sink {
     voice: Arc<Voice>,
 }
 
+impl Sink {
+    /// A restart of the brain that waited for a task or an undo.
+    fn settle(&self) {
+        if let Some(app) = self.app.try_state::<Arc<App>>() {
+            ai_list::settle(&self.app, app.inner());
+        }
+    }
+}
+
 impl EventSink for Sink {
     fn task_changed(&self, task: &TaskInfo) {
         if task.state != openpa_app_core::bridge::TaskState::Running
@@ -107,6 +124,9 @@ impl EventSink for Sink {
         }
         self.history.record(task);
         let _ = self.app.emit_to(POPOVER, "task-changed", task);
+        if task.state != openpa_app_core::bridge::TaskState::Running {
+            self.settle();
+        }
         // Words nobody is sure of wait in the bar for Enter.
         if task.waits_for_words() && task.state == openpa_app_core::bridge::TaskState::Stopped {
             let app = self.app.clone();
@@ -131,6 +151,9 @@ impl EventSink for Sink {
 
     fn receipts_changed(&self, m: &ReceiptsModel) {
         let _ = self.app.emit_to(RECEIPT, "receipts-model", m);
+        if m.working.is_none() {
+            self.settle();
+        }
         if let Some(menu) = self.app.try_state::<UndoMenu>() {
             menu.update(m);
         }
@@ -284,8 +307,9 @@ fn ask(
     corrects: Option<bool>,
 ) -> Result<u64, AppError> {
     let s = app.settings.get();
-    // Nothing is sent before the disclosure covers everyone who would receive data.
-    if !s.consent_covered() {
+    // Nothing is sent before the user read what is sent. Each company in the
+    // AI list has its own yes, which the brain checks before every request.
+    if !s.consent_given {
         return Err(AppError {
             code: "consent",
             detail: None,
@@ -297,8 +321,7 @@ fn ask(
             detail: None,
         });
     }
-    // The Demo model never acts; this also keeps the talk key and the box alike.
-    let mode = openpa_app_core::models::effective_mode(&s.provider, &mode).to_string();
+    let mode = openpa_app_core::models::effective_mode(app.fake, &mode).to_string();
     app.voice.stop();
     if mode == "drive" {
         hide(&handle, POPOVER);
@@ -453,27 +476,11 @@ fn list_tasks(app: State<'_, Arc<App>>) -> Vec<TaskInfo> {
 
 /// `retry` starts a brain when none answers; otherwise it only looks.
 #[tauri::command]
-async fn brain_status(app: State<'_, Arc<App>>, retry: bool) -> Result<BrainStatus, ()> {
+async fn brain_status(handle: AppHandle, app: State<'_, Arc<App>>, retry: bool) -> Result<BrainStatus, ()> {
     let app = app.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || ensure_brain(&app, retry))
+    tauri::async_runtime::spawn_blocking(move || ensure_brain(&handle, &app, retry))
         .await
         .map_err(|_| ())
-}
-
-/// Names only: whether each key is set. A stored key is never sent back.
-#[tauri::command]
-fn key_status(app: State<'_, Arc<App>>) -> Result<std::collections::BTreeMap<String, bool>, String> {
-    app.keys.status()
-}
-
-#[tauri::command]
-fn key_set(app: State<'_, Arc<App>>, name: String, value: String) -> Result<(), String> {
-    app.keys.set(&name, &value)
-}
-
-#[tauri::command]
-fn key_remove(app: State<'_, Arc<App>>, name: String) -> Result<(), String> {
-    app.keys.remove(&name)
 }
 
 /// The app's resource folder (where a bundle puts `brain/`), set once at startup.
@@ -483,7 +490,7 @@ pub(crate) fn resource_dir() -> Option<std::path::PathBuf> {
     RESOURCE_DIR.get().cloned()
 }
 
-fn ensure_brain(app: &App, start: bool) -> BrainStatus {
+pub(crate) fn ensure_brain(handle: &AppHandle, app: &Arc<App>, start: bool) -> BrainStatus {
     let mut brain = app.brain.lock().unwrap();
     if !start {
         let status = brain.status();
@@ -503,16 +510,40 @@ fn ensure_brain(app: &App, start: bool) -> BrainStatus {
             .map(|d| d.display().to_string())
             .unwrap_or_else(|| "unknown".into())
     );
-    let keys = app.keys.clone();
+    if brain.owner().is_none() {
+        app.ai.starting(); // before the settings are read: a later change still counts
+    }
     let settings = app.settings.get();
     if !settings.auto_start_brain && !app.fake {
-        return brain.status();
+        let status = brain.status();
+        app.bridge.set_owner(brain.owner());
+        app.ai.started(None);
+        return status;
     }
-    let extra = match settings.brain_args() {
-        Ok(a) => a,
-        Err(e) => return BrainStatus::Disconnected { detail: e },
+    let extra = settings.brain_args(app.fake);
+    let mut given = None;
+    let env = || {
+        // Only the keys of the AIs the user turned on and allowed.
+        let wanted = app.ai.wanted();
+        let mut env = app.keys.brain_env(&wanted)?;
+        given = Some(wanted.intersection(&app.keys.saved()?).copied().collect());
+        if app.fake {
+            // A scripted run changes nobody's AI list, journal or notes.
+            let dir = std::env::temp_dir().join(format!("openpa-fake-{}", std::process::id()));
+            env.push(("OPENPA_DATA_DIR".into(), Secret::new(dir.to_string_lossy())));
+        }
+        Ok(env)
     };
-    let status = brain.ensure(python.as_deref(), || keys.brain_env(), &extra, brain::START_WAIT);
+    let status = brain.ensure(python.as_deref(), env, &extra, brain::START_WAIT);
+    if brain.owner().is_none() {
+        app.ai.started(None);
+        *app.link.lock().unwrap() = None;
+    } else if given.is_some() {
+        app.ai.started(given);
+        ai_list::connect(handle, app, &brain);
+    } else if app.link.lock().unwrap().is_none() {
+        ai_list::connect(handle, app, &brain);
+    }
     // Sessions present this brain's owner proof; Drive needs it.
     app.bridge.set_owner(brain.owner());
     app.bridge.set_brain_url(brain.url());
@@ -603,9 +634,15 @@ fn main() {
             stop_task,
             list_tasks,
             brain_status,
-            key_status,
-            key_set,
-            key_remove,
+            ai_list::ai_view,
+            ai_list::ai_set,
+            ai_list::ai_allow,
+            ai_list::ai_withdraw,
+            ai_list::ai_check,
+            ai_list::ai_download,
+            ai_list::ai_download_cancel,
+            ai_list::ai_key_save,
+            ai_list::ai_key_remove,
             list_apps,
             confirm_answer,
             overlay_model,
@@ -627,13 +664,10 @@ fn main() {
             extra::history_clear,
             extra::notes,
             extra::permissions_check,
-            extra::chatgpt_check,
             extra::onboarding,
-            extra::ollama_models,
             extra::fit_popover,
             extra::hide_popover,
             extra::list_mics,
-            extra::codex_models,
             extra::mic_level
         ])
         .setup(move |tauri_app| {
@@ -650,9 +684,9 @@ fn main() {
                 let _ = RESOURCE_DIR.set(dir);
             }
             let config_dir = tauri_app.path().app_config_dir().ok();
-            let (settings, history) = match (&config_dir, fake) {
-                (Some(dir), false) => (SettingsStore::open(dir), History::open(dir)),
-                _ => (SettingsStore::memory(), History::memory()),
+            let (settings, history, ai) = match (&config_dir, fake) {
+                (Some(dir), false) => (SettingsStore::open(dir), History::open(dir), Ai::open(dir)),
+                _ => (SettingsStore::memory(), History::memory(), Ai::memory()),
             };
             let (microphone, speaker): (Box<dyn mic::Microphone>, Box<dyn speech::Speaker>) = if fake {
                 (
@@ -685,6 +719,9 @@ fn main() {
                 ptt: Arc::new(Ptt::new(bridge.clone(), microphone)),
                 bridge,
                 keys: if fake { KeyStore::memory() } else { KeyStore::os() },
+                ai,
+                link: Mutex::new(None),
+                link_serial: AtomicU64::new(0),
                 settings,
                 history,
                 voice,
@@ -811,7 +848,7 @@ fn main() {
             let bg = state.clone();
             let notify = handle.clone();
             std::thread::spawn(move || {
-                let status = ensure_brain(&bg, true);
+                let status = ensure_brain(&notify, &bg, true);
                 let _ = notify.emit_to(POPOVER, "brain-status", status);
             });
             if cfg!(debug_assertions) || fake {

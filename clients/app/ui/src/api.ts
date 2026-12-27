@@ -3,8 +3,8 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import type {
-  AppEntry, AppError, Boot, CodexModel, BrainStatus, ChatgptSignIn, HistoryEntry, NotesAnswer, OnboardingView, OverlayModel,
-  OllamaModel, PermissionRow, ReceiptAction, ReceiptsModel, SettingsView, SpeechProgress, SpeechStatus, TaskInfo,
+  AiView, AppEntry, AppError, Boot, BrainStatus, HistoryEntry, KeyAnswer, NotesAnswer, OnboardingView, OverlayModel,
+  PermissionRow, ReceiptAction, ReceiptsModel, SettingsView, SpeechProgress, SpeechStatus, TaskInfo,
 } from './types'
 
 export const api = {
@@ -24,9 +24,18 @@ export const api = {
   stopTask: (id: number) => invoke<boolean>('stop_task', { id }),
   listTasks: () => invoke<TaskInfo[]>('list_tasks'),
   brainStatus: (retry: boolean) => invoke<BrainStatus>('brain_status', { retry }),
-  keyStatus: () => invoke<Record<string, boolean>>('key_status'),
-  keySet: (name: string, value: string) => invoke<void>('key_set', { name, value }),
-  keyRemove: (name: string) => invoke<void>('key_remove', { name }),
+  /** The user's AI list; asking also fetches today's counts, which come with `onAi`. */
+  aiView: () => invoke<AiView>('ai_view'),
+  aiSet: (settings: Record<string, unknown>) => invoke<void>('ai_set', { settings }),
+  /** `receiver`: exactly the words the user saw. */
+  aiAllow: (id: string, receiver: string) => invoke<void>('ai_allow', { id, receiver }),
+  aiWithdraw: (id: string) => invoke<void>('ai_withdraw', { id }),
+  aiCheck: (id: string) => invoke<void>('ai_check', { id }),
+  aiDownload: (model: string, gb: number) => invoke<void>('ai_download', { model, gb }),
+  aiDownloadCancel: () => invoke<void>('ai_download_cancel'),
+  aiKeySave: (id: string, value: string, unchecked: boolean) => invoke<KeyAnswer>('ai_key_save', { id, value, unchecked }),
+  aiKeyRemove: (id: string) => invoke<void>('ai_key_remove', { id }),
+  onAi: (f: (v: AiView) => void): Promise<UnlistenFn> => listen<AiView>('ai-changed', (e) => f(e.payload)),
   onTask: (f: (t: TaskInfo) => void): Promise<UnlistenFn> => listen<TaskInfo>('task-changed', (e) => f(e.payload)),
   settingsGet: () => invoke<SettingsView>('settings_get'),
   settingsSet: (patch: Record<string, unknown>) => invoke<SettingsView>('settings_set', { patch }),
@@ -43,7 +52,6 @@ export const api = {
   notes: (action: 'list' | 'add' | 'remove', appName?: string, note?: string) =>
     invoke<NotesAnswer>('notes', { action, appName: appName ?? null, note: note ?? null }),
   permissionsCheck: () => invoke<PermissionRow[]>('permissions_check'),
-  chatgptCheck: () => invoke<ChatgptSignIn>('chatgpt_check'),
   onboarding: (action: 'state' | 'next' | 'back' | 'skip' | 'restart') => invoke<OnboardingView>('onboarding', { action }),
   onSpeech: (f: (p: SpeechProgress) => void): Promise<UnlistenFn> =>
     listen<SpeechProgress>('speech-progress', (e) => f(e.payload)),
@@ -51,8 +59,6 @@ export const api = {
     listen<OverlayModel>('overlay-model', (e) => f(e.payload)),
   onBrain: (f: (s: BrainStatus) => void): Promise<UnlistenFn> =>
     listen<BrainStatus>('brain-status', (e) => f(e.payload)),
-  ollamaModels: () => invoke<OllamaModel[]>('ollama_models'),
-  codexModels: () => invoke<CodexModel[]>('codex_models'),
   fitPopover: (height: number) => invoke<void>('fit_popover', { height }),
   hidePopover: () => invoke<void>('hide_popover'),
   listMics: () => invoke<string[]>('list_mics'),

@@ -1,26 +1,27 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { voiceStays } from '../ai'
 import type { Api } from '../api'
 import { asAppError } from '../api'
 import { format, t } from '../i18n'
-import type { ChatgptSignIn, OnboardingStepName, OnboardingView, PermissionRow, SettingsView, TaskInfo } from '../types'
-import KeysPanel from './KeysPanel.vue'
+import type { AiView, BrainStatus, OnboardingStepName, OnboardingView, PermissionRow, SettingsView, TaskInfo } from '../types'
+import type { AiApi } from './AiDetail.vue'
+import AiModels from './AiModels.vue'
 import ShareView from './ShareView.vue'
 
 // First run: Agent, What is sent, Permissions, Voice, Practice, Done. The
 // backend holds the order and the gates (the disclosure and the permissions
 // page cannot be skipped); this view only shows them.
-type OnbApi = Pick<
+type OnbApi = AiApi & Pick<
   Api,
-  | 'onboarding' | 'settingsSet' | 'acceptConsent' | 'keyStatus' | 'keySet' | 'keyRemove' | 'chatgptCheck'
+  | 'onboarding' | 'settingsSet' | 'acceptConsent' | 'aiView'
   | 'permissionsCheck' | 'ask' | 'onTask'
 >
-const props = defineProps<{ api: OnbApi; view: SettingsView }>()
+const props = defineProps<{ api: OnbApi; view: SettingsView; ai: AiView; brain: BrainStatus }>()
 const emit = defineEmits<{ settings: [SettingsView]; finished: [] }>()
 
 const STEPS: OnboardingStepName[] = ['agent', 'share', 'permissions', 'voice', 'practice', 'done']
 const flow = ref<OnboardingView | null>(null)
-const chatgpt = ref<ChatgptSignIn | null>(null)
 const perms = ref<PermissionRow[]>([])
 const practice = ref<TaskInfo | null>(null)
 const practiceError = ref('')
@@ -28,7 +29,6 @@ let stopTasks: (() => void) | undefined
 
 const step = computed(() => flow.value?.flow.step ?? 'agent')
 const number = computed(() => Math.min(STEPS.indexOf(step.value) + 1, STEPS.length))
-const provider = computed(() => props.view.settings.provider)
 
 async function act(a: 'state' | 'next' | 'back' | 'skip') {
   flow.value = await props.api.onboarding(a)
@@ -37,13 +37,6 @@ async function act(a: 'state' | 'next' | 'back' | 'skip') {
 }
 async function loadPerms() {
   perms.value = await props.api.permissionsCheck()
-}
-async function pick(id: string) {
-  if (id === 'chatgpt') {
-    chatgpt.value = await props.api.chatgptCheck()
-    if (chatgpt.value !== 'chatgpt') return
-  }
-  emit('settings', await props.api.settingsSet({ provider: id, model: '' }))
 }
 async function accepted(v: SettingsView) {
   emit('settings', v)
@@ -81,28 +74,10 @@ onBeforeUnmount(() => stopTasks?.())
     <div v-if="step === 'agent'" data-testid="page-agent">
       <h2>{{ t('onb.agent.title') }}</h2>
       <p class="muted">{{ t('onb.agent.sub') }}</p>
-      <div class="providers" role="radiogroup">
-        <button
-          v-for="p in view.providers"
-          :key="p.id"
-          type="button"
-          class="mode"
-          role="radio"
-          :data-provider="p.id"
-          :aria-checked="provider === p.id"
-          @click="pick(p.id)"
-        >
-          {{ p.name }}
-          <small>{{ t('provider.' + p.id + '.hint') }}</small>
-        </button>
-      </div>
-      <p v-if="provider === 'demo'" class="muted">{{ t('models.demo.notice') }}</p>
-      <KeysPanel v-if="view.providers.find((p) => p.id === provider)?.key_account" :api="api" />
-      <p v-if="chatgpt" data-testid="chatgpt-status">{{ t('chatgpt.' + chatgpt) }}</p>
-      <p v-if="provider === 'chatgpt'" class="muted">{{ t('chatgpt.explainer') }}</p>
+      <AiModels :api="api" :ai="ai" :brain="brain" />
     </div>
 
-    <ShareView v-else-if="step === 'share'" :api="api" :view="view" @accepted="accepted" />
+    <ShareView v-else-if="step === 'share'" :api="api" :view="view" :ai="ai" @accepted="accepted" />
 
     <div v-else-if="step === 'permissions'" data-testid="page-permissions">
       <h2>{{ t('onb.permissions.title') }}</h2>
@@ -122,7 +97,7 @@ onBeforeUnmount(() => stopTasks?.())
       <p>
         {{ view.hotkey.state === 'global' ? format('talk.hint.global', { key: view.talk_display }) : format('talk.failed', { detail: view.hotkey.detail }) }}
       </p>
-      <p class="muted">{{ view.voice_local ? t('stt.local.note') : t('stt.cloud.note') }}</p>
+      <p class="muted">{{ voiceStays(view.voice_local, ai) ? t('stt.local.note') : t('stt.cloud.note') }}</p>
     </div>
 
     <div v-else-if="step === 'practice'" data-testid="page-practice">

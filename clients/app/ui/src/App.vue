@@ -5,14 +5,15 @@ import icon from './assets/icon.png'
 import BrainLine from './components/BrainLine.vue'
 import HistoryView from './components/HistoryView.vue'
 import ModeSwitch from './components/ModeSwitch.vue'
-import ModelPicker from './components/ModelPicker.vue'
+import AiNext from './components/AiNext.vue'
 import OnboardingView from './components/OnboardingView.vue'
 import ScopePicker from './components/ScopePicker.vue'
 import SettingsPage from './components/SettingsView.vue'
 import ShareView from './components/ShareView.vue'
 import VoicePicker from './components/VoicePicker.vue'
+import { active, activeLine } from './ai'
 import { format, langFromLocale, setLang, t } from './i18n'
-import type { BrainStatus, HistoryEntry, ModeName, SettingsView, TaskInfo } from './types'
+import { emptyAi, type AiView, type BrainStatus, type HistoryEntry, type ModeName, type SettingsView, type TaskInfo } from './types'
 
 // The API is injectable so the tests run without Tauri.
 const props = withDefaults(defineProps<{ api?: Api }>(), { api: () => realApi })
@@ -28,6 +29,7 @@ const error = ref<{ key: string; detail: string | null } | null>(null)
 const scope = ref<'screen' | 'app'>('screen')
 const appName = ref('')
 const view = ref<SettingsView | null>(null)
+const ai = ref<AiView>(emptyAi)
 const onboarding = ref(false)
 const unlisten: Array<() => void> = []
 const text = ref('')
@@ -215,6 +217,7 @@ function upsert(task: TaskInfo) {
     tasks.value.push(task)
     tasks.value.sort((a, b) => a.id - b.id)
   }
+  if (task.state !== 'running') void props.api.aiView() // today's counts
   // Nothing ran: the words wait in the box, unless something is typed there.
   if (task.state !== 'running' && task.heard && task.heard.status !== 'run' && !text.value.trim()) {
     page.value = 'home'
@@ -275,11 +278,17 @@ async function retry() {
   brain.value = await props.api.brainStatus(true)
 }
 
-function applyView(v: SettingsView) {
-  if (view.value && (view.value.settings.provider !== v.settings.provider || view.value.settings.model !== v.settings.model)) {
+function setAi(v: AiView) {
+  const key = (l: AiView['list']) => `${active(l)?.id} ${active(l)?.model}`
+  // Another AI: what the last one was told is not carried over to it.
+  if (ai.value.list && key(ai.value.list) !== key(v.list)) {
     beforeModelChange.value = latest.value?.id
     previous.value = undefined
   }
+  ai.value = v
+}
+
+function applyView(v: SettingsView) {
   view.value = v
   // Drive is listed always, but only usable while the user allows it.
   const drive = v.drive_available && v.settings.drive_consent
@@ -302,13 +311,14 @@ watch([mode, scope, appName], () => {
 onMounted(async () => {
   watchSize()
   window.addEventListener('focus', focusInput)
-  unlisten.push(await props.api.onTask(upsert), await props.api.onBrain((s) => (brain.value = s)), await props.api.onSummon(focusInput))
+  unlisten.push(await props.api.onTask(upsert), await props.api.onBrain((s) => (brain.value = s)), await props.api.onSummon(focusInput), await props.api.onAi(setAi))
   // The webview's language is the OS display language (also on Windows).
   const boot = await props.api.boot(navigator.language)
   setLang(boot.lang ?? langFromLocale(navigator.language))
   modes.value = boot.modes
   brain.value = boot.brain
   tasks.value = await props.api.listTasks()
+  setAi(await props.api.aiView())
   applyView(await props.api.settingsGet())
   const settings = view.value!.settings
   mode.value = settings.default_mode as ModeName
@@ -376,6 +386,8 @@ onBeforeUnmount(() => {
         class="panel"
         :api="props.api"
         :view="view"
+        :ai="ai"
+        :brain="brain"
         @settings="applyView"
         @finished="onboarding = false"
       />
@@ -383,7 +395,9 @@ onBeforeUnmount(() => {
         <template v-if="page === 'home'">
           <p v-if="live" role="status" data-testid="live-status">{{ t('bar.live_status') }}</p>
           <div v-if="!listening" class="chips">
-            <ModelPicker :api="props.api" :view="view" @changed="applyView" />
+            <button type="button" class="chip" data-testid="ai-chip" @click="page = 'settings'">
+              <span class="chip-k">AI</span> {{ activeLine(ai, !ai.own && brain.state === 'connected') }}
+            </button>
             <VoicePicker :api="props.api" :view="view" @changed="applyView" />
             <ModeSwitch v-model="mode" :modes="modes" :gated="gated" />
             <button v-if="mode !== 'drive' && !text.trim()" type="button" class="chip" data-testid="live-voice"
@@ -391,6 +405,7 @@ onBeforeUnmount(() => {
             <button type="button" class="chip" data-nav="history" @click="page = 'history'">{{ t('nav.history') }}</button>
           </div>
           <ScopePicker v-if="!listening" v-model:scope="scope" v-model:app="appName" :api="props.api" />
+          <AiNext v-if="!listening" :api="props.api" :ai="ai" @open="page = 'settings'" />
           <p v-if="error" class="error" role="alert">
             {{ t(error.key) }}<template v-if="error.detail"> <small>{{ error.detail }}</small></template>
           </p>
@@ -424,11 +439,13 @@ onBeforeUnmount(() => {
             v-else-if="page === 'settings' && view"
             :api="props.api"
             :view="view"
+            :ai="ai"
+            :brain="brain"
             @changed="applyView"
             @share="page = 'share'"
             @restart-onboarding="props.api.onboarding('restart').then(() => (onboarding = true))"
           />
-          <ShareView v-else-if="page === 'share' && view" :api="props.api" :view="view" @accepted="(v) => { applyView(v); page = 'home' }" />
+          <ShareView v-else-if="page === 'share' && view" :api="props.api" :view="view" :ai="ai" @accepted="(v) => { applyView(v); page = 'home' }" />
         </div>
       </template>
     </div>

@@ -89,6 +89,9 @@ pub fn command(
         Some(t) => cmd.env(TOKEN_ENV, t.expose()),
         None => cmd.env_remove(TOKEN_ENV),
     };
+    for k in crate::keys::inherited() {
+        cmd.env_remove(k);
+    }
     for (k, v) in env {
         cmd.env(k, v.expose());
     }

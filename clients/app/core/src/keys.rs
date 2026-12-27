@@ -7,7 +7,7 @@
 //! builds the environment of the brain this app starts. Values are never
 //! logged: [`Secret`] prints as `<redacted>`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 pub const SERVICE: &str = "io.github.ashokram-si.openpa";
@@ -20,7 +20,22 @@ pub const KEY_NAMES: &[&str] = &[
     "GEMINI_API_KEY",
     "DEEPSEEK_API_KEY",
     "AI_GATEWAY_API_KEY",
+    "OPENAI_COMPATIBLE_API_KEY",
+    "OLLAMA_API_KEY",
+    "NVIDIA_API_KEY",
 ];
+
+/// The key variables this program itself was started with. The brain gets only
+/// the keys the user saved and allowed, never one that happens to be in the shell.
+pub fn inherited() -> Vec<std::ffi::OsString> {
+    std::env::vars_os()
+        .map(|(k, _)| k)
+        .filter(|k| {
+            let name = k.to_string_lossy().to_ascii_uppercase();
+            name.ends_with("_API_KEY") || name == APP_KEYS_ENV
+        })
+        .collect()
+}
 
 /// Names the brain is told about (`OPENPA_APP_KEYS`), never values.
 pub const APP_KEYS_ENV: &str = "OPENPA_APP_KEYS";
@@ -153,12 +168,23 @@ impl KeyStore {
             .collect()
     }
 
-    /// The environment for the brain this app starts: each stored key, and
-    /// `OPENPA_APP_KEYS` with the names only. The one place values leave.
-    pub fn brain_env(&self) -> Result<Vec<(String, Secret)>, String> {
+    /// The names of the keys that are set.
+    pub fn saved(&self) -> Result<BTreeSet<&'static str>, String> {
+        let status = self.status()?;
+        Ok(KEY_NAMES
+            .iter()
+            .copied()
+            .filter(|n| status.get(*n) == Some(&true))
+            .collect())
+    }
+
+    /// The environment for the brain this app starts: each stored key of
+    /// `allowed` ([`crate::ai::key_accounts`]), and `OPENPA_APP_KEYS` with the
+    /// names only. The one place values leave.
+    pub fn brain_env(&self, allowed: &BTreeSet<&'static str>) -> Result<Vec<(String, Secret)>, String> {
         let mut env = Vec::new();
         let mut names = Vec::new();
-        for n in KEY_NAMES {
+        for n in KEY_NAMES.iter().filter(|n| allowed.contains(*n)) {
             if let Some(v) = self.backing.get(n)? {
                 env.push((n.to_string(), v));
                 names.push(*n);
@@ -179,12 +205,19 @@ mod tests {
         assert!(s.status().unwrap().values().all(|set| !set));
         s.set("OPENAI_API_KEY", "  <OPENAI_KEY>\n").unwrap();
         assert!(s.status().unwrap()["OPENAI_API_KEY"]);
-        let env = s.brain_env().unwrap();
+        s.set("GEMINI_API_KEY", "<GEMINI_KEY>").unwrap();
+        let allowed = BTreeSet::from(["OPENAI_API_KEY", "ANTHROPIC_API_KEY"]);
+        let env = s.brain_env(&allowed).unwrap();
+        assert!(
+            !env.iter().any(|(_, v)| v.expose() == "<GEMINI_KEY>"),
+            "not allowed: it stays"
+        );
+        assert_eq!(s.saved().unwrap(), BTreeSet::from(["OPENAI_API_KEY", "GEMINI_API_KEY"]));
         let get = |k: &str| env.iter().find(|(n, _)| n == k).map(|(_, v)| v.expose().to_string());
         assert_eq!(get("OPENAI_API_KEY").as_deref(), Some("<OPENAI_KEY>"));
         assert_eq!(get(APP_KEYS_ENV).as_deref(), Some("OPENAI_API_KEY"));
         s.remove("OPENAI_API_KEY").unwrap();
-        assert_eq!(s.brain_env().unwrap().len(), 1, "only the names variable");
+        assert_eq!(s.brain_env(&allowed).unwrap().len(), 1, "only the names variable");
     }
 
     #[test]

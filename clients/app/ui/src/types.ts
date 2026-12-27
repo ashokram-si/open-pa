@@ -31,7 +31,7 @@ export interface Boot {
 
 /** A refusal from the Rust side: a stable code the UI translates. */
 export interface AppError {
-  code: 'drive_gated' | 'busy' | 'empty' | 'backend' | 'brain' | 'generic' | 'pick_app' | 'no_apps' | 'consent' | 'mic' | 'drive_owner' | 'drive_unavailable' | 'undo_unavailable' | 'no_receipt'
+  code: 'drive_gated' | 'busy' | 'empty' | 'backend' | 'brain' | 'generic' | 'pick_app' | 'no_apps' | 'consent' | 'mic' | 'drive_owner' | 'drive_unavailable' | 'undo_unavailable' | 'no_receipt' | 'restarting'
   detail: string | null
 }
 
@@ -126,21 +126,10 @@ export const emptyOverlay: OverlayModel = {
   state: 'idle', say: null, drawings: [], confirm: null, error: null, pointer: null, rev: 0,
 }
 
-export interface Provider {
-  id: string
-  name: string
-  vendor: string
-  key_account: string | null
-  default_model: string
-  key_hint: string
-}
-
 export interface Settings {
   language: '' | 'en' | 'nl'
   onboarded: boolean
   onboarding_step: string
-  provider: string
-  model: string
   default_mode: string
   talk_shortcut: string
   voice_on: boolean
@@ -151,7 +140,6 @@ export interface Settings {
   auto_start_brain: boolean
   launch_at_login: boolean
   consent_given: boolean
-  consent_recipients: string[]
   private_app: string
   drive_consent: boolean
 }
@@ -160,14 +148,11 @@ export type HotkeySupport = { state: 'global' } | { state: 'failed'; detail: str
 
 export interface SettingsView {
   settings: Settings
-  recipients: string[]
-  consent_covered: boolean
   hotkey: HotkeySupport
   talk_display: string
   drive_available: boolean
   default_talk: string
   voice_local: boolean
-  providers: Provider[]
   speech_models: string[]
   stt_languages: string[]
   mic: string
@@ -204,7 +189,6 @@ export interface NotesAnswer {
   enabled: boolean
 }
 
-export type ChatgptSignIn = 'missing' | 'chatgpt' | 'api-key' | 'signed-out' | 'unknown'
 export interface PermissionRow {
   id: string
   state: 'ok' | 'missing' | 'unknown' | 'info'
@@ -223,15 +207,78 @@ export interface OnboardingView {
   permissions_ok: boolean
 }
 
-/** A model the ChatGPT plan offers, from the brain's `models --provider chatgpt`. */
-export interface CodexModel {
+/** One AI of the user's list (openpa-protocol `providers.rs`). */
+export interface AiRoute {
   id: string
-  name: string
+  /** Who gets the screen: shown word for word, and sent back unchanged with the yes. */
+  receiver: string
+  kind: 'local' | 'signed_in' | 'free' | 'paid'
+  enabled: boolean
+  ready: boolean
+  status: string
+  accepted: boolean
+  leaves_computer: boolean
+  model: string
   vision: boolean
-  default: boolean
+  needs_key: boolean
+  has_key: boolean
+  requests_today: number
+  requests_per_day: number | null
+  usd_today: number
+  usd_per_day: number | null
+  usd_in: number | null
+  usd_out: number | null
+  price_from: 'user' | 'list' | null
+  base_url: string | null
+  tier: string | null
+  region_ok: boolean
+  warning: string
 }
 
-export interface OllamaModel {
-  name: string
-  vision: boolean
+export interface AiVoice {
+  id: string
+  job: string
+  receiver: string
+  accepted: boolean
+  in_use: boolean
+  key_env: string | null
+  requests_today: number
+}
+
+export interface AiState {
+  active: boolean
+  routes: AiRoute[]
+  voice: AiVoice[]
+  usual_requests: number
+  spending_unknown: boolean
+}
+
+export interface AiChecked {
+  id: string
+  status: string
+  message: string
+  memory_gb?: number
+  models?: { name: string; size_gb: number; vision: boolean; fits: boolean }[]
+  suggested?: { name: string; size_gb: number; installed: boolean }
+}
+
+/** The AI list as the shell knows it (openpa-app-core `ai.rs`). Never a key. */
+export interface AiView {
+  own: boolean
+  list: AiState | null
+  checked: Record<string, AiChecked>
+  checking: string[]
+  download: { model: string; state: 'downloading' | 'done' | 'failed' | 'cancelled'; doing: string; share: number | null } | null
+  problem: string | null
+  /** The AIs with a key in the credential store. */
+  saved: string[]
+  known: { id: string; key: string | null; key_page: string | null }[]
+}
+
+export const emptyAi: AiView = { own: false, list: null, checked: {}, checking: [], download: null, problem: null, saved: [], known: [] }
+
+export interface KeyAnswer {
+  saved: boolean
+  status: string
+  message: string
 }

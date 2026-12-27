@@ -25,9 +25,6 @@ button:disabled { cursor: not-allowed; opacity: 0.6; }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: GrayText; }
 .dot.ok { background: #1a7f37; }
 .dot.bad { background: #b00020; }
-.keys { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
-.keys .key { display: flex; gap: 6px; align-items: center; }
-.keys input { flex: 1; min-width: 0; }
 .privacy { font-size: 11px; color: GrayText; margin: 0; }
 
 /* Overlay window: transparent, never takes input. */
@@ -83,7 +80,6 @@ nav button.on { outline: 2px solid Highlight; }
 .pills { display: flex; gap: 4px; flex-wrap: wrap; list-style: none; padding: 0; margin: 0; font-size: 11px; }
 .pills li { padding: 2px 8px; border: 1px solid GrayText; border-radius: 999px; color: GrayText; }
 .pills li.on { color: CanvasText; border-color: Highlight; }
-.providers { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .nav { display: flex; gap: 8px; justify-content: flex-end; margin-top: 10px; }
 .history .row { width: 100%; display: flex; justify-content: space-between; text-align: left; gap: 8px; }
 .history .row.on { outline: 2px solid Highlight; }
@@ -220,3 +216,26 @@ body:has(.paper-room), body:has(.pill-room) { background: transparent; }
 /* Reduced motion: the words alone say it, nothing spins or lands. */
 @media (prefers-reduced-motion: reduce) { .paper .spin { display: none; } .paper .stamp span { animation: none; } }
 .sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* The AI list (Settings, Models), the card for what is missing, and the yes. */
+.ai, .ai-detail, .ai-key, .ai-ollama { display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.ai p, .ai h3, .ai ol { margin: 0; overflow-wrap: anywhere; }
+.ai-rows { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.ai-rows > li { border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 12px; padding: 8px; display: flex; flex-direction: column; gap: 10px; }
+.ai-rows > li.on { border-color: #4b9bff; }
+.ai-row { display: flex; align-items: center; gap: 6px; }
+.bar-ui .panel .ai-row .ai-name { flex: 1; min-width: 0; text-align: left; border: 0; background: transparent; padding: 4px; }
+.ai-name em { font-style: normal; font-size: 11px; margin-left: 6px; padding: 1px 6px; border-radius: 999px; background: rgba(255, 255, 255, 0.14); }
+.ai-name small { display: block; color: rgba(232, 236, 246, 0.75); }
+.ai-row input[type='checkbox'] { width: 20px; height: 20px; flex: none; }
+.ai-consent { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 10px; border-radius: 12px; font-size: 13px;
+  background: rgba(10, 14, 30, 0.45); overflow-wrap: anywhere; }
+.bar-ui .panel .ai-consent button.primary:not(.chip), .bar-ui .chip.primary {
+  background: #2f6fe4; border-color: #4b9bff; color: #fff; }
+.ai-key input { flex: 1; min-width: 160px; padding: 6px; }
+.ai-field { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ai-field label { flex: 1; min-width: 120px; }
+.ai-field input { width: 220px; padding: 4px 6px; }
+.ai-field input.money { width: 80px; text-align: right; }
+.selectable { user-select: text; }
+.bar-ui .ai :focus-visible, .bar-ui .ai-consent :focus-visible { outline: 2px solid #9cc8ff; outline-offset: 2px; }

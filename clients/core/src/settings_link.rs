@@ -213,8 +213,7 @@ mod tests {
         );
         assert!(run.join().unwrap().is_err());
         assert!(events.try_recv().is_err(), "and nothing it said counted");
-        while let Ok(Some(Incoming::Text(t))) = brain.recv(Duration::from_millis(50)) {
-            panic!("sent {t}");
-        }
+        let more = brain.recv(Duration::from_millis(50));
+        assert!(!matches!(more, Ok(Some(Incoming::Text(_)))), "{more:?}");
     }
 }

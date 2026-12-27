@@ -247,7 +247,12 @@ fn the_launcher_starts_the_brain_on_loopback_and_stops_it_on_shutdown() {
         let port = free_port();
         m = BrainManager::new(&format!("ws://127.0.0.1:{port}/v1/session")).unwrap();
         // The key store is read only because a brain is started, and only as environment.
-        status = m.ensure(Some(std::path::Path::new(&py)), || keys.brain_env(), &[], START_WAIT);
+        status = m.ensure(
+            Some(std::path::Path::new(&py)),
+            || keys.brain_env(&openpa_app_core::ai::Ai::memory().wanted()),
+            &[],
+            START_WAIT,
+        );
         tries += 1;
         if status != BrainStatus::Connected || tries >= 5 {
             break;
@@ -262,6 +267,137 @@ fn the_launcher_starts_the_brain_on_loopback_and_stops_it_on_shutdown() {
         "brain stopped on quit"
     );
     let _ = std::io::stdout().flush();
+}
+
+/// The AI list against the brain this app starts: nothing is allowed without
+/// the user's yes word for word, and only an allowed AI's key ever arrives.
+#[test]
+fn the_ai_list_gives_a_key_only_after_the_yes_and_takes_it_back() {
+    use openpa_app_core::ai::{Ai, active};
+    use openpa_app_core::settings::Settings;
+    use openpa_client_core::settings_link::{LinkEvent, SettingsLink};
+    use serde_json::json;
+    use std::sync::mpsc::channel;
+
+    let Some(py) = python() else { return };
+    let data = root().join(format!(".scratch/app-ai-{}", std::process::id()));
+    std::fs::create_dir_all(&data).unwrap();
+    let keys = KeyStore::memory();
+    keys.set("OPENAI_API_KEY", "<TEST_KEY_NOT_REAL>").unwrap();
+    keys.set("GEMINI_API_KEY", "<OTHER_KEY_NOT_REAL>").unwrap();
+    let ai = Ai::memory();
+    let start = |ai: &Ai| {
+        for _ in 0..5 {
+            let mut m = BrainManager::new(&format!("ws://127.0.0.1:{}/v1/session", free_port())).unwrap();
+            let env = || {
+                let mut env = keys.brain_env(&ai.wanted())?;
+                env.push(("OPENPA_DATA_DIR".into(), Secret::new(data.to_string_lossy())));
+                Ok(env)
+            };
+            let args = Settings::default().brain_args(false);
+            match m.ensure(Some(std::path::Path::new(&py)), env, &args, START_WAIT) {
+                BrainStatus::Started => {
+                    ai.started(Some(
+                        ai.wanted().intersection(&keys.saved().unwrap()).copied().collect(),
+                    ));
+                    return m;
+                }
+                BrainStatus::Connected => {}
+                other => panic!("{other:?}"),
+            }
+        }
+        panic!("no free port");
+    };
+    let open = |m: &BrainManager| {
+        let (tx, rx) = channel();
+        let link = SettingsLink::open("test", m.url(), m.owner().unwrap().expose(), move |e| {
+            let _ = tx.send(e);
+        });
+        (link, rx)
+    };
+    // Applies events until the list says so.
+    let until =
+        |rx: &std::sync::mpsc::Receiver<LinkEvent>, link: &SettingsLink, what: &str, ok: &dyn Fn(&Ai) -> bool| {
+            let end = Instant::now() + Duration::from_secs(20);
+            while !ok(&ai) {
+                let left = end.saturating_duration_since(Instant::now());
+                let e = rx.recv_timeout(left).unwrap_or_else(|_| panic!("never: {what}"));
+                for (kind, data) in ai.apply(e, ("openai", "")).send {
+                    link.send(kind, data);
+                }
+            }
+        };
+    let saved = keys.saved().unwrap();
+    let row = |ai: &Ai, id: &str| {
+        let list = ai.view(&saved).list?;
+        list.routes.into_iter().find(|r| r.id == id)
+    };
+
+    let mut brain = start(&ai);
+    let (link, rx) = open(&brain);
+    // An earlier version's choice moves in: on and first, but not allowed.
+    until(&rx, &link, "moved", &|ai| {
+        ai.view(&saved)
+            .list
+            .is_some_and(|l| l.active && l.routes[0].id == "openai" && l.routes[0].enabled)
+    });
+    let openai = row(&ai, "openai").unwrap();
+    assert!(!openai.accepted && !openai.has_key && !openai.ready);
+    assert!(!ai.restart_due(&saved), "a saved key alone changes nothing");
+
+    let (kind, yes) = ai.allow("openai", "OpenAI and friends");
+    link.send(kind, yes);
+    until(&rx, &link, "a yes for someone else is refused", &|ai| {
+        ai.view(&saved).problem.is_some()
+    });
+    assert!(!row(&ai, "openai").unwrap().accepted);
+
+    let (kind, yes) = ai.allow("openai", &openai.receiver);
+    link.send(kind, yes);
+    until(&rx, &link, "allowed", &|ai| {
+        row(ai, "openai").is_some_and(|r| r.accepted)
+    });
+    assert!(ai.restart_due(&saved));
+    assert!(!row(&ai, "openai").unwrap().has_key, "the running brain has no key");
+    drop(link);
+    brain.shutdown();
+
+    let mut brain = start(&ai);
+    let (link, rx) = open(&brain);
+    until(&rx, &link, "the key arrived", &|ai| {
+        row(ai, "openai").is_some_and(|r| r.has_key)
+    });
+    assert!(!row(&ai, "gemini").unwrap().has_key, "no key of an AI that is off");
+    assert!(!row(&ai, "openai").unwrap().ready, "paid: it waits for a limit");
+    let (kind, limit) = ai
+        .change(json!({"id": "openai", "usd_per_day": 1.0, "usd_in": 1.0, "usd_out": 2.0}))
+        .unwrap();
+    link.send(kind, limit);
+    until(&rx, &link, "ready", &|ai| {
+        ai.view(&saved)
+            .list
+            .is_some_and(|l| active(&l).is_some_and(|r| r.id == "openai"))
+    });
+
+    let (kind, no) = ai.withdraw("openai");
+    link.send(kind, no);
+    until(&rx, &link, "taken back", &|ai| {
+        row(ai, "openai").is_some_and(|r| !r.accepted)
+    });
+    assert!(ai.restart_due(&saved) && ai.wanted().is_empty());
+
+    // Without the token of this start there is no list to read.
+    let (tx, other) = channel();
+    let _link = SettingsLink::open("test", brain.url(), &"0".repeat(64), move |e| {
+        let _ = tx.send(e);
+    });
+    assert!(matches!(
+        other.recv_timeout(Duration::from_secs(20)).unwrap(),
+        LinkEvent::Closed(_)
+    ));
+    drop(link);
+    brain.shutdown();
+    let _ = std::fs::remove_dir_all(&data);
 }
 
 /// Undo from the buttons, against the real brain with a journal of its own.

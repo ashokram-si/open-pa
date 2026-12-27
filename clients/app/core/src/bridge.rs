@@ -137,6 +137,8 @@ struct Shared {
     drive_consent: bool,
     /// The token of the brain this app started (None: someone else's brain).
     owner: Option<OwnerToken>,
+    /// The brain is being started again: nothing begins until it is back.
+    held: bool,
     /// Where the brain really is when the launcher moved it off a busy port.
     brain_url: Option<String>,
 }
@@ -170,6 +172,7 @@ impl Bridge {
                 voice: false,
                 drive_consent: false,
                 owner: None,
+                held: false,
                 brain_url: None,
             })),
         }
@@ -219,6 +222,21 @@ impl Bridge {
         }
     }
 
+    /// Keep tasks and undos from starting, so the brain can be started again.
+    /// False while one runs: the brain is never taken away under it.
+    pub fn hold(&self) -> bool {
+        let mut s = self.shared.lock().unwrap();
+        if s.stop.is_some() || s.held {
+            return false;
+        }
+        s.held = true;
+        true
+    }
+
+    pub fn release(&self) {
+        self.shared.lock().unwrap().held = false;
+    }
+
     pub fn receipts(&self) -> ReceiptsModel {
         self.shared.lock().unwrap().receipts.clone()
     }
@@ -247,6 +265,9 @@ impl Bridge {
             let ask = ask.ok_or_else(|| AppError::new("generic"))?;
             if s.owner.is_none() {
                 return Err(AppError::new("undo_unavailable"));
+            }
+            if s.held {
+                return Err(AppError::new("restarting"));
             }
             // One session at a time acts: a task and an undo never overlap.
             if s.stop.is_some() {
@@ -460,6 +481,9 @@ impl Bridge {
         }
         let (id, stop, context) = {
             let mut s = self.shared.lock().unwrap();
+            if s.held {
+                return Err(AppError::new("restarting"));
+            }
             if mode == Mode::Drive && !s.drive_consent {
                 return Err(AppError::new("drive_gated"));
             }
@@ -821,6 +845,22 @@ mod tests {
             rec.clone(),
         );
         (b, rec)
+    }
+
+    #[test]
+    fn the_brain_is_not_taken_away_under_a_task_and_no_task_starts_without_it() {
+        let quiet = std::net::TcpListener::bind("127.0.0.1:0").unwrap(); // never answers
+        let (b, _) = bridge(&format!("ws://{}/v1/session", quiet.local_addr().unwrap()));
+        let id = b.ask("hello", "dry-run", None).unwrap();
+        assert!(!b.hold(), "a task runs");
+        b.stop(id);
+        wait_not_running(&b, id);
+        assert!(b.hold());
+        assert_eq!(b.ask("hello", "dry-run", None).unwrap_err().code, "restarting");
+        b.set_owner(Some(OwnerToken::from_string("t")));
+        assert_eq!(b.undo("demo").unwrap_err().code, "restarting");
+        b.release();
+        assert!(b.ask("hello", "dry-run", None).is_ok());
     }
 
     fn wait_not_running(b: &Bridge, id: u64) -> TaskInfo {

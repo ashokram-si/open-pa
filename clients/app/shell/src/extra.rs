@@ -9,7 +9,7 @@ use openpa_app_core::brain;
 use openpa_app_core::brain_cli::{BrainCli, InstallLine, SpeechStatus};
 use openpa_app_core::bridge::AppError;
 use openpa_app_core::hotkey::{DEFAULT_TALK, HotkeySupport, Shortcut};
-use openpa_app_core::models::{self, PROVIDERS, Provider};
+use openpa_app_core::models;
 use openpa_app_core::settings::Settings;
 use serde::Serialize;
 use serde_json::Value;
@@ -21,8 +21,6 @@ use crate::{App, POPOVER};
 #[derive(Serialize)]
 pub struct SettingsView {
     settings: Settings,
-    recipients: Vec<String>,
-    consent_covered: bool,
     hotkey: HotkeySupport,
     /// The accelerator as the OS names it, for display.
     talk_display: String,
@@ -30,7 +28,6 @@ pub struct SettingsView {
     drive_available: bool,
     default_talk: &'static str,
     voice_local: bool,
-    providers: &'static [Provider],
     speech_models: [&'static str; 4],
     stt_languages: [&'static str; 13],
     mic: &'static str,
@@ -40,8 +37,6 @@ pub struct SettingsView {
 pub fn view(app: &App) -> SettingsView {
     let s = app.settings.get();
     SettingsView {
-        recipients: s.recipients(),
-        consent_covered: s.consent_covered(),
         hotkey: app.hotkey.lock().unwrap().clone(),
         talk_display: Shortcut::parse(&s.talk_shortcut)
             .map(|x| x.accelerator())
@@ -49,7 +44,6 @@ pub fn view(app: &App) -> SettingsView {
         drive_available: crate::DRIVE_VERIFIED,
         default_talk: DEFAULT_TALK,
         voice_local: s.voice_local(),
-        providers: PROVIDERS,
         speech_models: models::SPEECH_MODELS,
         stt_languages: models::STT_LANGUAGES,
         mic: app.mic_label,
@@ -79,9 +73,6 @@ pub fn settings_set(handle: AppHandle, app: State<'_, Arc<App>>, patch: Value) -
 
 /// Side effects of a settings change.
 fn apply_change(handle: &AppHandle, app: &Arc<App>, before: &Settings, after: &Settings) {
-    if before.provider != after.provider || before.model != after.model {
-        app.bridge.forget_context();
-    }
     if before.talk_shortcut != after.talk_shortcut {
         register_talk(handle, app);
     }
@@ -95,22 +86,26 @@ fn apply_change(handle: &AppHandle, app: &Arc<App>, before: &Settings, after: &S
         // Revoking stops a Drive task at once.
         app.bridge.set_drive_consent(after.drive_consent);
     }
-    if before.brain_args().ok() != after.brain_args().ok() || before.auto_start_brain != after.auto_start_brain {
-        // The brain this app started restarts with the new model or speech settings.
-        let (handle, app) = (handle.clone(), app.clone());
-        std::thread::spawn(move || {
-            app.brain.lock().unwrap().shutdown();
-            let status = crate::ensure_brain(&app, true);
-            let _ = handle.emit_to(POPOVER, "brain-status", status);
-        });
+    if before.brain_args(app.fake) != after.brain_args(app.fake) || before.auto_start_brain != after.auto_start_brain {
+        app.ai.needs_restart();
+        // Busy: a start is going on, and its end looks at the settings again.
+        let ours = app.brain.try_lock().map_or(true, |b| b.owner().is_some());
+        if ours {
+            crate::ai_list::settle(handle, app); // when no task runs
+        } else {
+            let (handle, app) = (handle.clone(), app.clone());
+            std::thread::spawn(move || {
+                let status = crate::ensure_brain(&handle, &app, true);
+                let _ = handle.emit_to(POPOVER, "brain-status", status);
+            });
+        }
     }
     crate::system::apply(app, before, after);
 }
 
-/// The user accepted the disclosure for everyone who would receive data now.
+/// The user read what is sent. Who gets it is asked per company, in the AI list.
 #[tauri::command]
 pub fn accept_consent(app: State<'_, Arc<App>>) -> Result<SettingsView, String> {
-    let recipients = app.settings.get().recipients();
     // The same answer the client core keeps for the command-line clients
     // (~/.openpa/client-consent.json), so the run's own consent step, which
     // checks the brain's live recipients, finds it. `--fake` keeps nothing.
@@ -120,12 +115,9 @@ pub fn accept_consent(app: State<'_, Arc<App>>) -> Result<SettingsView, String> 
             true,
             Box::new(|_, _| None),
         );
-        gate.check(&recipients, &mut |_| {}, &mut || {})?;
+        gate.check(&[], &mut |_| {}, &mut || {})?;
     }
-    app.settings.update(|s| {
-        s.consent_given = true;
-        s.consent_recipients = recipients;
-    })?;
+    app.settings.update(|s| s.consent_given = true)?;
     Ok(view(&app))
 }
 
@@ -141,14 +133,14 @@ pub fn set_context(app: State<'_, Arc<App>>, mode: String, app_name: Option<Stri
 
 fn check_ready(app: &App) -> Result<(String, Option<String>), AppError> {
     let s = app.settings.get();
-    if !s.consent_covered() {
+    if !s.consent_given {
         return Err(AppError {
             code: "consent",
             detail: None,
         });
     }
     let (mode, private) = app.context.lock().unwrap().clone();
-    Ok((models::effective_mode(&s.provider, &mode).to_string(), private))
+    Ok((models::effective_mode(app.fake, &mode).to_string(), private))
 }
 
 /// Start talking (the popover's Talk button; the hotkey does the same).
@@ -192,7 +184,7 @@ pub fn register_talk(handle: &AppHandle, app: &Arc<App>) {
     };
 }
 
-fn cli(_app: &App) -> Result<BrainCli, String> {
+pub(crate) fn cli(_app: &App) -> Result<BrainCli, String> {
     let exe = std::env::current_exe().unwrap_or_default();
     brain::find_python(&exe, crate::resource_dir().as_deref(), &|k| std::env::var(k).ok())
         .map(|p| BrainCli::new(&p))
@@ -268,7 +260,6 @@ pub async fn speech_remove(app: State<'_, Arc<App>>, model: String) -> Result<()
 // ---- History, app notes, permissions, onboarding ----
 
 use openpa_app_core::brain_cli::{NotesAction, NotesAnswer};
-use openpa_app_core::chatgpt::SignIn;
 use openpa_app_core::history::Entry;
 use openpa_app_core::onboarding::{Facts, Flow, Step};
 use openpa_app_core::permissions::{self, Row};
@@ -310,14 +301,6 @@ pub fn permissions_check() -> Vec<Row> {
     permissions::check_now()
 }
 
-#[tauri::command]
-pub async fn chatgpt_check(app: State<'_, Arc<App>>) -> Result<SignIn, String> {
-    let brain = cli(&app)?;
-    tauri::async_runtime::spawn_blocking(move || brain.chatgpt_check())
-        .await
-        .map_err(|e| e.to_string())?
-}
-
 #[derive(Serialize)]
 pub struct OnboardingView {
     flow: Flow,
@@ -333,7 +316,7 @@ pub struct OnboardingView {
 
 fn facts(app: &App) -> Facts {
     Facts {
-        consent_covered: app.settings.get().consent_covered(),
+        consent_covered: app.settings.get().consent_given,
         permissions_ok: permissions::all_ok(&permissions::check_now()),
     }
 }
@@ -396,82 +379,12 @@ pub fn onboarding(app: State<'_, Arc<App>>, action: String) -> Result<Onboarding
     Ok(onboarding_view(cur, f))
 }
 
-/// One Ollama model for the bar's model picker. `vision`: it can read a
-/// screenshot, which the planner needs.
-#[derive(Serialize)]
-pub struct OllamaModel {
-    name: String,
-    vision: bool,
-}
-
-/// A JSON call to the local Ollama server (loopback only, HTTP/1.0, no proxy).
-fn ollama_json(method: &str, path: &str, body: &str) -> Result<Value, String> {
-    use std::io::{Read, Write};
-    use std::time::Duration;
-    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], 11434));
-    let mut s = std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(800))
-        .map_err(|_| "Ollama is not running on this computer".to_string())?;
-    s.set_read_timeout(Some(Duration::from_secs(5)))
-        .map_err(|e| e.to_string())?;
-    write!(
-        s,
-        "{method} {path} HTTP/1.0\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
-        body.len()
-    )
-    .map_err(|e| e.to_string())?;
-    let mut raw = Vec::new();
-    s.take(8 * 1024 * 1024)
-        .read_to_end(&mut raw)
-        .map_err(|e| e.to_string())?;
-    let text = String::from_utf8_lossy(&raw);
-    let (_, json) = text.split_once("\r\n\r\n").ok_or("no reply from Ollama")?;
-    serde_json::from_str(json).map_err(|e| e.to_string())
-}
-
-/// The models installed in Ollama, vision-capable ones first.
-#[tauri::command]
-pub async fn ollama_models() -> Result<Vec<OllamaModel>, String> {
-    tauri::async_runtime::spawn_blocking(|| {
-        let tags = ollama_json("GET", "/api/tags", "")?;
-        let mut out: Vec<OllamaModel> = tags["models"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|m| m["name"].as_str().map(str::to_string))
-            .map(|name| {
-                let body = serde_json::json!({ "model": name }).to_string();
-                let vision = ollama_json("POST", "/api/show", &body)
-                    .map(|v| {
-                        v["capabilities"]
-                            .as_array()
-                            .is_some_and(|c| c.iter().any(|x| x == "vision"))
-                    })
-                    .unwrap_or(false);
-                OllamaModel { name, vision }
-            })
-            .collect();
-        out.sort_by_key(|m| !m.vision);
-        Ok(out)
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}
-
 /// The bar sizes its window to its content (logical pixels, clamped).
 #[tauri::command]
 pub fn fit_popover(handle: AppHandle, height: f64) {
     if let Some(w) = handle.get_webview_window(POPOVER) {
         let _ = w.set_size(tauri::LogicalSize::new(crate::BAR_WIDTH, height.clamp(64.0, 760.0)));
     }
-}
-
-/// The ChatGPT plan's models, asked of the brain (which runs the user's Codex CLI).
-#[tauri::command]
-pub async fn codex_models(app: State<'_, Arc<App>>) -> Result<Value, String> {
-    let cli = cli(&app)?;
-    tauri::async_runtime::spawn_blocking(move || cli.codex_models())
-        .await
-        .map_err(|e| e.to_string())?
 }
 
 /// The microphones the user can choose from (Windows; empty elsewhere).
