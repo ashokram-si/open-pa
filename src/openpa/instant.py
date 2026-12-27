@@ -406,7 +406,14 @@ def match(
         words = chord.replace("+", " ").split()
         if not words or len(words) > 5:
             return None
-        keys = parse_combo("+".join(words))
+        combo = "+".join(words)
+        if chord.endswith("++"):
+            # The last + is the key itself. Word breaks count before it too:
+            # "ctrl+f 4++" is not F4.
+            if not all(part.strip() for part in chord[:-2].split("+")):
+                return None
+            combo += "++"
+        keys = parse_combo(combo)
         if keys is None:
             return None
         return Intent("press", keys=tuple(keys))
@@ -457,7 +464,7 @@ def plan(intent: Intent, width: int, height: int, pointer: tuple[int, int] | Non
     if k == "repeat":
         return [f"scroll {x} {y} {_scaled(intent.dx, intent.scale)} {_scaled(intent.dy, intent.scale)}"]
     if k == "press":
-        return ["press " + "+".join(intent.keys)]
+        return ["press " + ("plus" if intent.keys == ("+",) else "+".join(intent.keys))]
     if k == "type":
         return ["type " + quote(intent.text)]
     if k == "open":

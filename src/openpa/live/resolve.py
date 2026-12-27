@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from typing import Any, Awaitable, Callable
 
 from ..capture.ring import FrameRing
-from ..commands import POINTER, Command, parse_line
+from ..commands import Command, parse_line
 from ..elements import ElementStore, ElementTable
 from ..providers.base import Message
 from ..types import Frame
@@ -104,9 +104,12 @@ INTERACTIVE = (
 
 
 def words(text: str) -> list[str]:
+    """Lower-case words of any script, without a plural s. A word in STOP is
+    kept whole, so it is still dropped there ("this" is not "thi")."""
     out = []
-    for w in re.findall(r"[a-z0-9]+", text.lower()):
-        out.append(w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w)
+    for w in re.findall(r"[^\W_]+", text.lower()):
+        plural = w not in STOP and len(w) > 3 and w.endswith("s") and not w.endswith("ss")
+        out.append(w[:-1] if plural else w)
     return out
 
 
@@ -237,15 +240,18 @@ class ProviderGrounder:
         t = getattr(self.provider, "timing", None)
         self.input_tokens += getattr(t, "input_tokens", 0) or 0
         self.output_tokens += getattr(t, "output_tokens", 0) or 0
-        for line in text.splitlines():
-            if grid:
-                p = parse_line(line, width=GRID + 1, height=GRID + 1)
-                p = grid_to_frame(p, frame.width, frame.height) if isinstance(p, Command) else p
-            else:
-                p = parse_line(line, width=frame.width, height=frame.height)
-            if isinstance(p, Command) and p.verb in POINTER and "x" in p.args:
-                return int(p.args["x"]), int(p.args["y"])
-        return None
+        # Only one plain click names the target. The point of a scroll can be
+        # the middle of the screen with the target nowhere in sight.
+        lines = text.strip().splitlines()
+        if len(lines) != 1:
+            return None
+        width, height = (GRID + 1, GRID + 1) if grid else (frame.width, frame.height)
+        p = parse_line(lines[0], width=width, height=height)
+        if not isinstance(p, Command) or p.verb != "click" or p.args["button"] != "left" or p.args["count"] != 1:
+            return None
+        if grid:
+            p = grid_to_frame(p, frame.width, frame.height)
+        return int(p.args["x"]), int(p.args["y"])
 
 
 AxQuery = Callable[[], Awaitable[list[dict] | None]]

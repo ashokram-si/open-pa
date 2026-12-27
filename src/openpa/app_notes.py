@@ -17,6 +17,7 @@ import tempfile
 import time
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
 from .private_dir import make_private_dir
 
@@ -118,6 +119,27 @@ def _check_line(line: str) -> str:
     return line
 
 
+def _usable(lines: Any) -> list[str]:
+    """The notes of one app that can be used: valid ones, up to MAX_LINES."""
+    kept: list[str] = []
+    for line in lines if isinstance(lines, list) else ():
+        try:
+            kept.append(_check_line(line))
+        except AppNotesError:
+            continue
+    return kept[:MAX_LINES]
+
+
+def _no_repeats(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """json keeps only the last of two equal names; saving that would lose notes."""
+    out: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in out:
+            raise ValueError(f"{key!r} is listed twice")
+        out[key] = value
+    return out
+
+
 class AppNotes:
     def __init__(self, path: str | Path):
         self.path = Path(path).expanduser()
@@ -127,11 +149,14 @@ class AppNotes:
         return cls(Path(data_dir).expanduser() / FILE_NAME)
 
     # ------------------------------------------------------------------ read
-    def _read(self) -> dict[str, list[str]]:
-        """The stored notes; raises AppNotesError when the file is unreadable."""
+    def _load(self) -> dict[str, Any]:
+        """The apps table exactly as the file holds it, or {} without a file;
+        raises AppNotesError when the file is unreadable. `add` and `remove`
+        write this back, so a file edited past the limits keeps its extra
+        apps and notes."""
         try:
             # Windows PowerShell 5.1 writes a leading BOM with -Encoding UTF8.
-            raw = json.loads(self.path.read_text(encoding="utf-8-sig"))
+            raw = json.loads(self.path.read_text(encoding="utf-8-sig"), object_pairs_hook=_no_repeats)
         except FileNotFoundError:
             return {}
         except (OSError, ValueError) as exc:
@@ -142,23 +167,21 @@ class AppNotes:
         version = raw.get("version", 1)
         if type(version) is not int or version != 1:
             raise AppNotesError(f"cannot read {self.path}: unsupported app-notes version")
+        return apps
+
+    def _read(self) -> dict[str, list[str]]:
+        """The notes to use; raises AppNotesError when the file is unreadable."""
         # The file can be edited by hand: keep only what the caps allow.
         out: dict[str, list[str]] = {}
-        for name, lines in apps.items():
-            if len(out) >= MAX_APPS or not isinstance(lines, list):
+        for name, lines in self._load().items():
+            if len(out) >= MAX_APPS:
                 continue
             try:
                 name = _check_app(name)
             except AppNotesError:
                 continue
-            kept = []
-            for line in lines:
-                try:
-                    kept.append(_check_line(line))
-                except AppNotesError:
-                    continue
-            if kept:
-                out[name] = kept[:MAX_LINES]
+            if kept := _usable(lines):
+                out[name] = kept
         return out
 
     def all(self) -> dict[str, list[str]]:
@@ -237,12 +260,14 @@ class AppNotes:
         added, so "mail.app" adds to "Mail") and its notes."""
         app, line = _check_app(app), _check_line(line)
         with self._locked():
-            notes = self._read()
+            notes = self._load()
             stored = next((a for a in notes if app_key(a) == app_key(app)), None)
             if stored is None:
                 if len(notes) >= MAX_APPS:
                     raise AppNotesError(f"notes are kept for at most {MAX_APPS} apps; remove one first")
                 stored, notes[app] = app, []
+            if not isinstance(notes[stored], list):
+                raise AppNotesError(f"{stored} in {self.path} is not a list of notes; fix or remove it")
             if line in notes[stored]:
                 # Exact text only (case counts). Two equal notes add nothing,
                 # and a list that names one note twice confuses the screen.
@@ -251,7 +276,7 @@ class AppNotes:
                 raise AppNotesError(f"{stored} already has {MAX_LINES} notes; remove some first")
             notes[stored].append(line)
             self._write(notes)
-        return stored, notes[stored]
+        return stored, _usable(notes[stored])
 
     def remove(self, app: str) -> str | None:
         """Forget every note for `app`; returns its stored name, or None when
@@ -259,7 +284,7 @@ class AppNotes:
         if not app_key(app):
             return None
         with self._locked():
-            notes = self._read()
+            notes = self._load()
             stored = next((a for a in notes if app_key(a) == app_key(app)), None)
             if stored is None:
                 return None

@@ -171,7 +171,9 @@ def test_hidden_shell_text(monkeypatch, platform, want, text):
     assert got == want, (text, verdict)
 
 
-@pytest.mark.parametrize("piece", ["dd ", "find ", "wipefs ", "$(", "$(a)", "for %a ", "if 1==1 ", "cmd /c ", '"a\\', "chmod -R "])
+@pytest.mark.parametrize(
+    "piece", ["dd ", "find ", "wipefs ", "$(", "$(a)", "for %a ", "if 1==1 ", "cmd /c ", '"a\\', "chmod -R "]
+)
 def test_the_extra_patterns_stay_fast_at_the_type_limit(monkeypatch, piece):
     as_brain_host(monkeypatch, "windows")
     gate = SafetyGate(None, platform="windows")

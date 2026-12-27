@@ -1044,7 +1044,9 @@ def test_free_text_placeholder_does_not_mask_password_title_or_blind_type():
     assert lands_blind(parse_line('type "hunter2"')) is True
 
 
-@pytest.mark.parametrize("name", ["passwd", "Pass code", "pass-phrase", "Pass-wort", "pass_word", "pass.word", "sshKey", "myPin"])
+@pytest.mark.parametrize(
+    "name", ["passwd", "Pass code", "pass-phrase", "Pass-wort", "pass_word", "pass.word", "sshKey", "myPin"]
+)
 def test_every_spelling_of_a_password_field_asks(name):
     """Freefall issue 3254: only the joined spellings asked."""
     assert always_ask_target({"id": 1, "role": "field", "title": name})

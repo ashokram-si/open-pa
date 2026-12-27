@@ -159,17 +159,20 @@ def test_unknown_authorization_scheme_never_leaves_its_token(scheme):
     assert MARK in out
 
 
-@pytest.mark.parametrize("secret", [
-    "ghp_" + "A" * 36,                          # GitHub classic PAT
-    "github_pat_" + "A" * 22 + "_" + "B" * 59,  # GitHub fine-grained PAT
-    "GOCSPX-" + "A" * 28,                       # Google OAuth client secret
-    "AKIA" + "A" * 16,                          # AWS access key id
-    "xoxb-" + "1" * 12 + "-" + "a" * 24,        # Slack bot token
-    "glpat-" + "A" * 20,                        # GitLab PAT
-    "npm_" + "A" * 36,                          # npm token
-    "pypi-" + "A" * 50,                         # PyPI token
-    "dckr_pat_" + "A" * 27,                     # Docker Hub token
-])
+@pytest.mark.parametrize(
+    "secret",
+    [
+        "ghp_" + "A" * 36,  # GitHub classic PAT
+        "github_pat_" + "A" * 22 + "_" + "B" * 59,  # GitHub fine-grained PAT
+        "GOCSPX-" + "A" * 28,  # Google OAuth client secret
+        "AKIA" + "A" * 16,  # AWS access key id
+        "xoxb-" + "1" * 12 + "-" + "a" * 24,  # Slack bot token
+        "glpat-" + "A" * 20,  # GitLab PAT
+        "npm_" + "A" * 36,  # npm token
+        "pypi-" + "A" * 50,  # PyPI token
+        "dckr_pat_" + "A" * 27,  # Docker Hub token
+    ],
+)
 def test_distinctive_credential_shapes_are_scrubbed(secret):
     # Synthetic shapes, assembled at runtime like the keys above, so no
     # literal token-shaped string sits in the source for secret scanners.
@@ -193,6 +196,7 @@ def test_url_password_rule_edges():
     # A password containing @ leaves nothing behind.
     out = redact("https://user:p@ss@example.com/path")
     assert "p@ss" not in out and "ss@" not in out
+
 
 FAKE_PASS = "-".join(["synthetic", "proxy", "pass"])  # built at runtime, not a literal credential
 
