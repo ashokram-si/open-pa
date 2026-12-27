@@ -12,6 +12,49 @@ import ScreenCaptureKit
         #expect((0...6).map { ClientSession.captureRestartDelay(after: $0) } == [1, 2, 4, 8, 16, 30, 30])
     }
 
+    /// freefall 3007: a display was unplugged or moved after the picture.
+    @Test func aPointOnAnOldDisplayLayoutIsNeverClicked() async throws {
+        var cfg = SessionConfig()
+        cfg.mode = .dryRun
+        cfg.captureEnabled = false
+        cfg.inputTap = false
+        let s = ClientSession(config: cfg)
+        let left = DisplayGeometry(id: 2, x: -800, y: 0, widthPt: 800, heightPt: 600, scale: 1)
+        var main = DisplayGeometry(id: 1, x: 0, y: 0, widthPt: 800, heightPt: 600, scale: 1)
+        var now = [main, left]
+        s.displaysNow = { now }
+        s.noteLayout()
+        s.lastFrameSeq = 7
+        s.frames[7] = Mapping(shotW: 800, shotH: 600, display: left)
+        var got: [CommandResult] = []
+        s.connection.sentTap = { if $0.type == EventType.commandResults, let r = try? $0.payload(CommandResults.self) { got += r.results } }
+        func click(_ seq: Int) async throws -> CommandResult {
+            let want = got.count + 1
+            let cmd = WireCommand(cmdID: UUID().uuidString, line: "click 10 10", frameSeq: UInt32(seq), mode: "dry-run")
+            s.handle(Envelope(type: EventType.commands, ts: 0, data: try JSONValue.from(CommandsEvent(cmds: [cmd]))))
+            for _ in 0..<1000 where got.count < want { try await Task.sleep(nanoseconds: 3_000_000) }
+            return try #require(got.last)
+        }
+        #expect(try await click(7).ok)
+        now = [main]
+        #expect(try await click(7).error == "stale_target")
+        #expect(try await click(6).error == "stale_target")
+        s.frames[8] = Mapping(shotW: 800, shotH: 600, display: main)
+        #expect(try await click(8).ok, "a picture taken since counts")
+        s.lastFrameSeq = 8
+        main.widthPt = 1024  // a new size
+        now = [main]
+        #expect(try await click(8).error == "stale_target")
+
+        // The running capture still maps to the old layout: it starts again.
+        s.capturer = s.newCapturer()
+        s.capturing = true
+        now = [main, left]
+        s.noteLayout()
+        #expect(s.goneThrough == .max && s.captureRestart != nil)
+        s.close()
+    }
+
     @Test func restartsTheCurrentCaptureOnceAfterASystemStop() {
         let session = ClientSession(config: SessionConfig())
         let old = session.newCapturer()

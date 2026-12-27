@@ -645,6 +645,22 @@ fn each_capture_cycle_reads_the_live_display_layout() {
     );
     brain.expect("ax.elements");
 
+    // A click planned before the monitor moved is refused, in any mode (freefall 3007).
+    let click =
+        |id: &str, seq: u32| json!([{"cmd_id": id, "line": "click 10 10", "frame_seq": seq, "mode": "dry-run"}]);
+    assert_eq!(command(&mut brain, &mut c, click("c1", 1))[0]["ok"], true);
+    os.set([-1280.0, 0.0]);
+    let r = command(&mut brain, &mut c, click("c2", 1));
+    assert_eq!(r[0]["error"], "stale_target", "{r:?}");
+    os.set([0.0, 0.0]);
+    let r = command(&mut brain, &mut c, click("c3", 1));
+    assert_eq!(r[0]["error"], "stale_target", "moved back: still an old picture");
+    assert!(c.capture_once().unwrap());
+    brain.expect("media");
+    brain.expect("media.frame.meta");
+    brain.expect("ax.elements");
+    assert_eq!(command(&mut brain, &mut c, click("c4", 2))[0]["ok"], true);
+
     // The user moves the monitor 1280 points right and 200 down. The
     // window keeps its place on it; the region (8 points of padding)
     // follows.

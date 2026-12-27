@@ -209,6 +209,9 @@ pub struct Client<T: Transport> {
     pub session: Option<String>,
     seq: u32,
     frames: VecDeque<(u32, Mapping)>,
+    /// The displays at the last look, and the last picture of an older layout.
+    layout: Option<Vec<DisplayInfo>>,
+    gone_through: u32,
     guard: FrameGuard,
     tables: VecDeque<(String, Vec<AxElement>)>,
     /// The last table sent, its gate-only rows (`privacy::gate_table`), and
@@ -307,6 +310,8 @@ impl<T: Transport> Client<T> {
             session: None,
             seq: 0,
             frames: VecDeque::new(),
+            layout: None,
+            gone_through: 0,
             guard,
             tables: VecDeque::new(),
             last_table: None,
@@ -518,7 +523,7 @@ impl<T: Transport> Client<T> {
         }
         // Live layout first (#748): bounds, windows and input must agree
         // with the OS right now, not with startup coordinates.
-        self.b.capture.refresh();
+        self.note_layout();
         let display = self.cfg.scope.display();
         let bounds = self.b.capture.display_bounds(display).ok_or("unknown display")?;
         let windows = self.b.capture.windows();
@@ -590,6 +595,17 @@ impl<T: Transport> Client<T> {
             self.send_table(target, seq, plan.region, size)?;
         }
         Ok(true)
+    }
+
+    /// The displays as they are now. When one was unplugged, moved or changed
+    /// its size, a point on an earlier picture is somewhere else (freefall 3007).
+    fn note_layout(&mut self) {
+        self.b.capture.refresh();
+        let now = self.b.capture.displays();
+        if self.layout.as_ref().is_some_and(|before| *before != now) {
+            self.gone_through = self.seq;
+        }
+        self.layout = Some(now);
     }
 
     /// Tell the brain, once, that the last picture is not the current screen,
@@ -1314,6 +1330,15 @@ impl<T: Transport> Client<T> {
         }
         let target = self.binding();
         safety::check_mode(self.cfg.mode, c.mode, self.cfg.drive_consent, target.is_some())?;
+        if plan::needs_mapping(&line) {
+            self.note_layout();
+            if c.frame_seq
+                .or(c.seq)
+                .is_some_and(|seq| 0 < seq && seq <= self.gone_through)
+            {
+                return Err("stale_target".into());
+            }
+        }
         for (x, y, action) in self.pointer_targets(c, &line) {
             self.notify(UiEvent::Pointer {
                 x,

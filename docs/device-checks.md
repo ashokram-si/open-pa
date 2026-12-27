@@ -79,3 +79,17 @@ Do each once with the lock (Control-Command-Q, or Windows key-L) and once by swi
 6. **During Live** (Mac): lock while Live is on. The microphone light goes off, and Live is still off after unlocking.
 7. **Command line**: lock during a task of `openpa-client`. It stops.
 8. **Quitting an app by undo** (Mac): let Open PA open TextEdit, then undo. TextEdit quits, and macOS shows no question about controlling other apps.
+
+### Changing displays (Mac and Windows)
+
+1. **Unplug during a task**: with a second display, let Open PA work in a window there and pull the cable. Nothing is clicked on the display that stays, until a new picture was looked at.
+2. **Another resolution or order**: change the resolution, or move a display to the other side, during a task. The next click lands on the right control.
+
+## Mac and Windows: a working day
+
+Eight hours, mostly waiting. The simulated run (`scripts/bench_long_run.py`, 100 tasks and then five minutes of rest) can't show what real screen capture costs.
+
+1. Start Open PA, do ten small tasks, and write down the memory and the open files of the app and its brain (Mac: Activity Monitor; Windows: Task Manager and Resource Monitor) and the size of its data and log folders.
+2. Leave the computer on and unlocked for eight hours, with a page that changes now and then. Write the same numbers down each hour.
+3. Processor use averages under 1% of one core for the app and the brain together. Memory and open files stay level after the first hour. The log doesn't grow while nothing is asked.
+4. Do ten more tasks. They are as quick as the first ten.

@@ -79,6 +79,23 @@ import Testing
         #expect(poster.log.contains { $0.0.kind == .keyUp } && e.held.isEmpty)
     }
 
+    /// OPA-sec-84: held between two steps, so no line is there to let go.
+    @Test func aHeldKeyIsLetGoAtTheLock() throws {
+        let poster = RecordingPoster()
+        var cfg = SessionConfig()
+        cfg.mode = .drive
+        cfg.captureEnabled = false
+        cfg.inputTap = false
+        let s = ClientSession(config: cfg, overlay: nil, poster: poster)
+        try s.executor.postAll([OSEvent(.keyDown, key: "shift"), OSEvent(.mouseDown, x: 5, y: 6), OSEvent(.mouseDrag, x: 90, y: 90)], to: .system)
+        poster.clear()
+        s.setAway(true)
+        s.work.sync {}
+        #expect(poster.log.map(\.0.kind) == [.mouseDrag, .mouseUp, .keyUp] && s.executor.held.isEmpty)
+        #expect(poster.log[1].0.x == 5 && poster.log[1].0.y == 6, "back where it was picked up")
+        s.close()
+    }
+
     @Test func aQuestionGoesAwayWithoutAnAnswer() {
         let m = BuddyModel()
         var answers = 0

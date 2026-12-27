@@ -82,7 +82,7 @@ def test_an_unknown_button_asks_and_says_what_it_would_press(monkeypatch, tmp_pa
         button(a, "Go")
         got = await a.ask("press go", [[CLICK], WROTE])
         (c,) = a.confirms
-        assert c["action_class"] == "not_undoable" and c["target"] == "Go in Notes"
+        assert c["action_class"] == "not_undoable" and c["target"] == 'Go in Notes, window "Note"'
         assert "needs a click" in c["summary"] and got["lines"][0]["approved"]
         assert ui(a)[0].state == j.DONE and not got["can_undo"]
 

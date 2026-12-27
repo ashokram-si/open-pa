@@ -548,6 +548,7 @@ public final class ClientSession {
         cancelCaptureRestart()  // this start replaces it (Private mode's own retry)
         capturer = c
         capturing = true
+        goneThrough = min(goneThrough, lastFrameSeq)  // its pictures show the displays as they are now
         Task {
             do { try await c.start() } catch {
                 await MainActor.run {
@@ -557,6 +558,27 @@ public final class ClientSession {
         }
         watchTargetApp()
         watchScreens()
+    }
+
+    /// Replaceable in tests.
+    var displaysNow: () -> [DisplayGeometry] = { Displays.all() }
+    private var layout: [DisplayGeometry]?
+    /// Pictures up to this one show displays that are gone: one was unplugged,
+    /// moved or changed its size, so a point on them is now somewhere else.
+    private(set) var goneThrough: UInt32 = 0
+
+    /// Looked at with every picture and before every line with a point (freefall 3007).
+    func noteLayout() {
+        let now = displaysNow()
+        guard now != layout else { return }
+        let first = layout == nil
+        layout = now
+        guard !first else { return }
+        // The running capture still maps to the old layout: only a new one counts.
+        goneThrough = lastFrameSeq
+        guard capturing, let c = capturer, restartsCapture(c) else { return }
+        goneThrough = .max
+        if captureRestart == nil { scheduleCaptureRestart(of: c, after: 1, why: "capture: the displays changed") }
     }
 
     /// Restarts since the system stopped capture, until a frame gets through;
@@ -805,6 +827,11 @@ public final class ClientSession {
                 ]))
             }
             busy = inFlight != nil
+            // A key held since an earlier step would type on the lock screen.
+            work.async { [simulation, executor] in
+                simulation.releaseAll()
+                executor.releaseAll()
+            }
             overlay?.model.withdrawConfirm()
         } else if brainVerified, config.captureEnabled {
             startCapture()
@@ -1086,6 +1113,7 @@ public final class ClientSession {
     func sendFrame(_ f: CapturedFrame) {
         guard connection.isOpen, mayTalk, !away else { return }
         captureRecovered()
+        noteLayout()
         lastFrameSeq = max(lastFrameSeq, f.seq)
         // A frame goes out: whatever held frames before (even a capture that
         // was restarted while holding) is over.
@@ -1927,6 +1955,12 @@ public final class ClientSession {
         // (public #938).
         let readsItsFrame: Bool = { if case .inspect = command { return true } else { return false } }()
         if !readsItsFrame, let pt = command.point {
+            noteLayout()
+            if goneThrough > 0, cmd.frame_seq ?? lastFrameSeq <= goneThrough {
+                finish(cmd, ExecOutcome(ok: false, error: "stale_target", via: "none",
+                                        observed: ["detail": "the displays changed since that picture; nothing was clicked"]))
+                return
+            }
             let now = clock.now()
             var stale = history.isStale(seq: cmd.frame_seq, now: now, point: pt)
             // A drag picks up at command.point but releases at a second target.

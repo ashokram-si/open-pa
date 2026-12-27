@@ -201,6 +201,7 @@ def test_nothing_new_starts_behind_the_lock(monkeypatch, tmp_path):
             for kind, data in [
                 ("input.text.append", {"text": "Fill in the title"}),
                 ("undo.request", {"scope": "last"}),
+                ("undo.preview", {}),
                 ("demo.start", {}),
                 ("answer.insert", {"text": "hi"}),
                 ("live.start", {}),
@@ -384,6 +385,27 @@ def test_the_time_away_counts_for_no_limit(monkeypatch, tmp_path):
             await lock(a, False)
             await go_on(a)
             assert (await receipt)["receipt"]["outcome"] == "finished"
+
+    asyncio.run(run())
+
+
+def test_a_key_held_at_the_lock_is_forgotten(monkeypatch, tmp_path):
+    """OPA-sec-84: the app let go of it, so the task must not count on it."""
+
+    async def run():
+        async with app(monkeypatch, tmp_path) as a:
+            got = held_at(a, 'type "one"')
+            turns = [["hold shift", 'type "one"', 'done "ok"'], ['type "two"', 'done "ok"'], ['done "ok"']]
+            receipt, sending = begin(a, turns)
+            await sending
+            c = await asyncio.wait_for(got, 5)
+            assert a.s.held == {"shift"}
+            await lock(a)
+            await a.do(c)
+            await lock(a, False)
+            await go_on(a)
+            assert a.s.held == set()
+            await receipt
 
     asyncio.run(run())
 

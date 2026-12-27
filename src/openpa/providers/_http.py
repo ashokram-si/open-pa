@@ -5,7 +5,9 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-from typing import Any, AsyncIterator, Callable
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import Any, AsyncIterator, Callable, Iterator
 from urllib.request import getproxies
 
 import httpx
@@ -70,6 +72,36 @@ def _origin(url: str) -> str:
     return f"{target.scheme}://{target.netloc.decode('ascii')}"
 
 
+# How far the requests of one risk check got: {"connecting": True, "left": True}.
+_progress: ContextVar[dict[str, bool] | None] = ContextVar("progress", default=None)
+
+
+@contextmanager
+def unless_sent(take_back: Callable[[], None]) -> Iterator[None]:
+    """Call `take_back` when the requests made inside were proven not to
+    leave: a connection was being opened and nothing was written to one."""
+    seen: dict[str, bool] = {}
+    token = _progress.set(seen)
+    try:
+        yield
+    finally:
+        _progress.reset(token)
+        if seen.get("connecting") and not seen.get("left"):
+            take_back()
+
+
+async def _watch_progress(request: httpx.Request) -> None:
+    seen = _progress.get()
+    if seen is None:
+        return
+
+    async def trace(event: str, _info: Any) -> None:
+        opening = event.startswith(("connection.connect_", "connection.start_tls.", "connection.retry."))
+        seen["connecting" if opening else "left"] = True
+
+    request.extensions = {**request.extensions, "trace": trace}
+
+
 def client(base_url: str = "") -> httpx.AsyncClient:
     """One pooled client per base URL and event loop so TLS sessions are reused."""
     loop = asyncio.get_running_loop()
@@ -92,6 +124,7 @@ def client(base_url: str = "") -> httpx.AsyncClient:
                 headers={"user-agent": USER_AGENT},
                 trust_env=not local,
                 limits=LIMITS,
+                event_hooks={"request": [_watch_progress]},
             )
         except (ValueError, ImportError):
             # httpx refuses to start with a SOCKS4 or unknown proxy. Its text
