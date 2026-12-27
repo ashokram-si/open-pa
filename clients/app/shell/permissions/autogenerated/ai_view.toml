@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ai-view"
+description = "Enables the ai_view command without any pre-configured scope."
+commands.allow = ["ai_view"]
+
+[[permission]]
+identifier = "deny-ai-view"
+description = "Denies the ai_view command without any pre-configured scope."
+commands.deny = ["ai_view"]

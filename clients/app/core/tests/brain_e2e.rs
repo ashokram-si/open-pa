@@ -13,9 +13,10 @@ use std::time::{Duration, Instant};
 
 use openpa_app_core::brain::{BrainManager, BrainStatus, START_WAIT};
 use openpa_app_core::bridge::{Bridge, BridgeConfig, EventSink, NullSink, TaskInfo, TaskState};
-use openpa_app_core::keys::KeyStore;
+use openpa_app_core::keys::{KeyStore, Secret};
 use openpa_app_core::os::FakeFactory;
 use openpa_app_core::overlay::OverlayModel;
+use openpa_client_core::protocol::undo::By;
 use openpa_client_core::ui::{CompanionState, DrawOp};
 
 fn root() -> PathBuf {
@@ -73,13 +74,18 @@ fn fake_brain(python: &str) -> Server {
 }
 
 fn test_server(python: &str, extra: &[&str]) -> Server {
-    let data = root().join(".scratch/app-fake-brain");
-    std::fs::create_dir_all(&data).unwrap();
+    test_server_in(python, extra, &root().join(".scratch/app-fake-brain"), None)
+}
+
+fn test_server_in(python: &str, extra: &[&str], data: &std::path::Path, token: Option<&str>) -> Server {
+    std::fs::create_dir_all(data).unwrap();
     let mut child = Command::new(python)
         .arg(root().join("clients/scripts/fake_brain.py"))
         .args(extra)
         .arg("--data-dir")
-        .arg(&data)
+        .arg(data)
+        .env_remove("OPENPA_OWNER_TOKEN")
+        .envs(token.map(|t| ("OPENPA_OWNER_TOKEN", t)))
         .current_dir(root())
         .env_remove("OPENAI_API_KEY")
         .env_remove("ANTHROPIC_API_KEY")
@@ -108,6 +114,15 @@ fn test_server(python: &str, extra: &[&str]) -> Server {
 /// A brain stand-in that answers session.create and then never finishes
 /// anything, so a task stays running until it is stopped.
 fn silent_brain(python: &str) -> Server {
+    stub_brain(python, "")
+}
+
+/// The same, but it says what it heard.
+fn hearing_brain(python: &str) -> Server {
+    stub_brain(python, "open male")
+}
+
+fn stub_brain(python: &str, hears: &str) -> Server {
     let script = r#"
 import asyncio, json, sys
 from websockets.asyncio.server import serve
@@ -117,6 +132,9 @@ async def h(ws):
             if isinstance(m, str) and '"session.create"' in m:
                 await ws.send(json.dumps({"type": "session.created", "id": "e1", "session": "s1", "ts": 0,
                                           "data": {"session": "s1", "brain": "stub"}}))
+            if isinstance(m, str) and '"input.audio.end"' in m and sys.argv[1]:
+                await ws.send(json.dumps({"type": "speech.heard", "id": "e2", "session": "s1", "ts": 0,
+                                          "data": {"text": sys.argv[1], "status": "run"}}))
     except Exception:
         pass
 async def main():
@@ -126,7 +144,7 @@ async def main():
 asyncio.run(main())
 "#;
     let mut child = Command::new(python)
-        .args(["-I", "-c", script])
+        .args(["-I", "-c", script, hears])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
@@ -144,7 +162,7 @@ asyncio.run(main())
 }
 
 fn bridge(url: &str, seconds: u64) -> Bridge {
-    Bridge::new(
+    let b = Bridge::new(
         BridgeConfig {
             brain_url: url.into(),
             seconds,
@@ -152,7 +170,9 @@ fn bridge(url: &str, seconds: u64) -> Bridge {
         },
         Arc::new(FakeFactory),
         Arc::new(NullSink),
-    )
+    );
+    b.set_own_only(false); // a brain the user started
+    b
 }
 
 fn finished(b: &Bridge, id: u64) -> TaskInfo {
@@ -228,8 +248,14 @@ fn the_launcher_starts_the_brain_on_loopback_and_stops_it_on_shutdown() {
     loop {
         let port = free_port();
         m = BrainManager::new(&format!("ws://127.0.0.1:{port}/v1/session")).unwrap();
+        m.set_own_only(false); // a busy port is tried again below
         // The key store is read only because a brain is started, and only as environment.
-        status = m.ensure(Some(std::path::Path::new(&py)), || keys.brain_env(), &[], START_WAIT);
+        status = m.ensure(
+            Some(std::path::Path::new(&py)),
+            || keys.brain_env(&openpa_app_core::ai::Ai::memory().wanted()),
+            &[],
+            START_WAIT,
+        );
         tries += 1;
         if status != BrainStatus::Connected || tries >= 5 {
             break;
@@ -244,6 +270,204 @@ fn the_launcher_starts_the_brain_on_loopback_and_stops_it_on_shutdown() {
         "brain stopped on quit"
     );
     let _ = std::io::stdout().flush();
+}
+
+/// The AI list against the brain this app starts: nothing is allowed without
+/// the user's yes word for word, and only an allowed AI's key ever arrives.
+#[test]
+fn the_ai_list_gives_a_key_only_after_the_yes_and_takes_it_back() {
+    use openpa_app_core::ai::{Ai, active};
+    use openpa_app_core::settings::Settings;
+    use openpa_client_core::settings_link::{LinkEvent, SettingsLink};
+    use serde_json::json;
+    use std::sync::mpsc::channel;
+
+    let Some(py) = python() else { return };
+    let data = root().join(format!(".scratch/app-ai-{}", std::process::id()));
+    std::fs::create_dir_all(&data).unwrap();
+    let keys = KeyStore::memory();
+    keys.set("OPENAI_API_KEY", "<TEST_KEY_NOT_REAL>").unwrap();
+    keys.set("GEMINI_API_KEY", "<OTHER_KEY_NOT_REAL>").unwrap();
+    let ai = Ai::memory();
+    let start = |ai: &Ai| {
+        for _ in 0..5 {
+            let mut m = BrainManager::new(&format!("ws://127.0.0.1:{}/v1/session", free_port())).unwrap();
+            m.set_own_only(false); // a busy port is tried again below
+            let env = || {
+                let mut env = keys.brain_env(&ai.wanted())?;
+                env.push(("OPENPA_DATA_DIR".into(), Secret::new(data.to_string_lossy())));
+                Ok(env)
+            };
+            let args = Settings::default().brain_args(false);
+            match m.ensure(Some(std::path::Path::new(&py)), env, &args, START_WAIT) {
+                BrainStatus::Started => {
+                    ai.started(Some(
+                        ai.wanted().intersection(&keys.saved().unwrap()).copied().collect(),
+                    ));
+                    return m;
+                }
+                BrainStatus::Connected => {}
+                other => panic!("{other:?}"),
+            }
+        }
+        panic!("no free port");
+    };
+    let open = |m: &BrainManager| {
+        let (tx, rx) = channel();
+        let link = SettingsLink::open("test", m.url(), m.owner().unwrap().expose(), move |e| {
+            let _ = tx.send(e);
+        });
+        (link, rx)
+    };
+    // Applies events until the list says so.
+    let until =
+        |rx: &std::sync::mpsc::Receiver<LinkEvent>, link: &SettingsLink, what: &str, ok: &dyn Fn(&Ai) -> bool| {
+            let end = Instant::now() + Duration::from_secs(20);
+            while !ok(&ai) {
+                let left = end.saturating_duration_since(Instant::now());
+                let e = rx.recv_timeout(left).unwrap_or_else(|_| panic!("never: {what}"));
+                for (kind, data) in ai.apply(e, ("openai", "")).send {
+                    link.send(kind, data);
+                }
+            }
+        };
+    let saved = keys.saved().unwrap();
+    let row = |ai: &Ai, id: &str| {
+        let list = ai.view(&saved).list?;
+        list.routes.into_iter().find(|r| r.id == id)
+    };
+
+    let mut brain = start(&ai);
+    let (link, rx) = open(&brain);
+    // An earlier version's choice moves in: on and first, but not allowed.
+    until(&rx, &link, "moved", &|ai| {
+        ai.view(&saved)
+            .list
+            .is_some_and(|l| l.active && l.routes[0].id == "openai" && l.routes[0].enabled)
+    });
+    let openai = row(&ai, "openai").unwrap();
+    assert!(!openai.accepted && !openai.has_key && !openai.ready);
+    assert!(!ai.restart_due(&saved), "a saved key alone changes nothing");
+
+    let (kind, yes) = ai.allow("openai", "OpenAI and friends");
+    link.send(kind, yes);
+    until(&rx, &link, "a yes for someone else is refused", &|ai| {
+        ai.view(&saved).problem.is_some()
+    });
+    assert!(!row(&ai, "openai").unwrap().accepted);
+
+    let (kind, yes) = ai.allow("openai", &openai.receiver);
+    link.send(kind, yes);
+    until(&rx, &link, "allowed", &|ai| {
+        row(ai, "openai").is_some_and(|r| r.accepted)
+    });
+    assert!(ai.restart_due(&saved));
+    assert!(!row(&ai, "openai").unwrap().has_key, "the running brain has no key");
+    drop(link);
+    brain.shutdown();
+
+    let mut brain = start(&ai);
+    let (link, rx) = open(&brain);
+    until(&rx, &link, "the key arrived", &|ai| {
+        row(ai, "openai").is_some_and(|r| r.has_key)
+    });
+    assert!(!row(&ai, "gemini").unwrap().has_key, "no key of an AI that is off");
+    assert!(!row(&ai, "openai").unwrap().ready, "paid: it waits for a limit");
+    let (kind, limit) = ai
+        .change(json!({"id": "openai", "usd_per_day": 1.0, "usd_in": 1.0, "usd_out": 2.0}))
+        .unwrap();
+    link.send(kind, limit);
+    until(&rx, &link, "ready", &|ai| {
+        ai.view(&saved)
+            .list
+            .is_some_and(|l| active(&l).is_some_and(|r| r.id == "openai"))
+    });
+
+    let (kind, no) = ai.withdraw("openai");
+    link.send(kind, no);
+    until(&rx, &link, "taken back", &|ai| {
+        row(ai, "openai").is_some_and(|r| !r.accepted)
+    });
+    assert!(ai.restart_due(&saved) && ai.wanted().is_empty());
+
+    // Without the token of this start there is no list to read.
+    let (tx, other) = channel();
+    let _link = SettingsLink::open("test", brain.url(), &"0".repeat(64), move |e| {
+        let _ = tx.send(e);
+    });
+    assert!(matches!(
+        other.recv_timeout(Duration::from_secs(20)).unwrap(),
+        LinkEvent::Closed(_)
+    ));
+    drop(link);
+    brain.shutdown();
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+/// Undo from the buttons, against the real brain with a journal of its own.
+#[test]
+fn the_undo_buttons_run_the_demo_and_never_overlap_a_task() {
+    use openpa_app_core::owner::OwnerToken;
+    use openpa_app_core::receipts::{ReceiptsModel, Working};
+    use openpa_client_core::protocol::undo::LineState;
+
+    #[derive(Default)]
+    struct Cards(Mutex<Vec<ReceiptsModel>>);
+    impl EventSink for Cards {
+        fn task_changed(&self, _: &TaskInfo) {}
+        fn receipts_changed(&self, m: &ReceiptsModel) {
+            self.0.lock().unwrap().push(m.clone());
+        }
+    }
+
+    let Some(py) = python() else { return };
+    let token = OwnerToken::new().unwrap();
+    let data = root().join(format!(".scratch/app-undo-{}", std::process::id()));
+    let brain = test_server_in(&py, &[], &data, Some(token.expose()));
+    let cards = Arc::new(Cards::default());
+    let config = BridgeConfig {
+        brain_url: brain.url.clone(),
+        seconds: 20,
+        drive_available: false,
+    };
+    let b = Bridge::new(config, Arc::new(FakeFactory), cards.clone());
+    // Not our brain: there is no undo to offer.
+    assert_eq!(b.undo("demo").unwrap_err().code, "undo_unavailable");
+    b.set_owner(Some(token));
+    assert!(b.receipts().available);
+    // Nothing is shown, so there is nothing these could be about.
+    for action in ["last", "all", "interrupted", "keep", "rm -rf"] {
+        assert!(b.undo(action).is_err(), "{action}");
+    }
+    b.look_for_interrupted();
+    assert!(!b.receipts().has_card());
+
+    b.undo("demo").unwrap();
+    assert_eq!(b.receipts().working, Some(Working::Demo));
+    assert_eq!(b.ask("something else", "dry-run", None).unwrap_err().code, "busy");
+    assert_eq!(b.undo("demo").unwrap_err().code, "busy");
+    wait_for("the end of the demo", || b.receipts().working.is_none());
+    wait_for("the demo's receipt", || b.receipts().receipt.is_some());
+    let m = b.receipts();
+    assert!(m.problem.is_none() && m.visible, "{m:?}");
+    // The first page shows these sentences; the same on the Mac.
+    let said = m.said.join("\n");
+    assert!(
+        said.contains("Made 7 folders and moved 12 files, 19 changes in all."),
+        "{said}"
+    );
+    assert_eq!(m.report.unwrap().undone, 19);
+    assert!(m.receipt.unwrap().lines.iter().all(|l| l.state == LineState::Undone));
+    assert!(cards.0.lock().unwrap().iter().any(|m| m.working == Some(Working::Demo)));
+    b.show_receipt(false);
+    assert!(!b.receipts().visible);
+
+    // A brain that went away: said, not guessed.
+    drop(brain);
+    wait_for("the undo session to end", || b.undo("demo").is_ok());
+    wait_for("the end of the second demo", || b.receipts().working.is_none());
+    assert_eq!(b.receipts().problem.unwrap().code, "unavailable");
+    let _ = std::fs::remove_dir_all(&data);
 }
 
 /// A brain stand-in that plays one task: label, drawings, a confirmation, and
@@ -289,6 +513,7 @@ fn overlay_bridge(url: &str) -> (Bridge, Arc<Rec>) {
         Arc::new(FakeFactory),
         rec.clone(),
     );
+    b.set_own_only(false); // a brain the user started
     (b, rec)
 }
 
@@ -314,7 +539,7 @@ fn the_overlay_shows_states_drawings_and_a_confirmation_the_user_approves() {
         matches!(&m.drawings[0].op, DrawOp::Circle { x, y, r, label } if (*x, *y, *r) == (100.5, 200.5, 30.0) && label.as_deref() == Some("here"))
     );
     assert!(matches!(m.drawings[1].op, DrawOp::Arrow { .. }));
-    b.answer_confirm("k1", true); // "Now"
+    b.answer_confirm("k1", true, By::Click); // "Now"
     let t = finished(&b, id);
     assert_eq!(t.state, TaskState::Done, "{t:?}");
     let end = b.overlay();
@@ -333,7 +558,7 @@ fn cancel_denies_and_the_brain_hears_it() {
     let (b, _) = overlay_bridge(&brain.url);
     let id = b.ask("send it", "guide", None).unwrap();
     wait_for("the confirm pill", || b.overlay().confirm.is_some());
-    b.answer_confirm("k1", false);
+    b.answer_confirm("k1", false, By::Key);
     assert_eq!(finished(&b, id).state, TaskState::Done);
     assert_eq!(b.overlay().say.as_deref(), Some("denied"));
 }
@@ -388,7 +613,7 @@ fn push_to_talk_reaches_the_real_brain_and_starts_the_spoken_task() {
     ptt.press("dry-run", None).unwrap();
     assert!(mic.running_now(), "the microphone opens on the key");
     // The session has to be up before the brain takes audio; the bridge queues until then.
-    for piece in loud(1.0).chunks(960) {
+    for piece in said(1.0).chunks(960) {
         mic.feed(piece);
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -402,6 +627,110 @@ fn push_to_talk_reaches_the_real_brain_and_starts_the_spoken_task() {
         "the spoken request is named after it is heard: {t:?}"
     );
     assert!(t.lines.iter().any(|l| l.starts_with("say:")), "{:?}", t.lines);
+}
+
+/// What was said, then the short quiet before the key comes up.
+fn said(secs: f64) -> Vec<i16> {
+    let mut pcm = loud(secs);
+    pcm.extend(vec![0i16; 7200]);
+    pcm
+}
+
+/// One push to talk of `pcm` in a dry run against a brain that hears `words`.
+fn spoken(py: &str, words: &str, pcm: &[i16], unplug: bool) -> (Server, Bridge, u64) {
+    use openpa_app_core::mic::FakeMic;
+    use openpa_app_core::voice::Ptt;
+    let brain = test_server(py, &["--heard", words]);
+    let b = bridge(&brain.url, 30);
+    let mic = FakeMic::default();
+    let ptt = Ptt::new(b.clone(), Box::new(mic.clone()));
+    ptt.press("dry-run", None).unwrap();
+    for piece in pcm.chunks(960) {
+        mic.feed(piece);
+    }
+    if unplug {
+        mic.unplug();
+    }
+    ptt.release();
+    let id = b.tasks()[0].id;
+    (brain, b, id)
+}
+
+#[test]
+fn words_that_are_cut_short_or_unsure_wait_for_the_user() {
+    use openpa_client_core::protocol::HeardStatus::{Cut, Run, Unsure};
+    let Some(py) = python() else { return };
+    let whole = said(1.5);
+    for (words, pcm, unplug, want) in [
+        ("open the settings", &whole, false, Run),
+        ("send an email to", &whole, false, Cut),
+        ("I'll do that", &whole, false, Unsure),
+        ("open the settings", &loud(1.5), false, Cut), // the key came up in the middle of a sound
+        ("open the settings", &whole, true, Cut),      // the microphone went away
+    ] {
+        let (_brain, b, id) = spoken(&py, words, pcm, unplug);
+        let t = finished(&b, id);
+        let heard = t.heard.clone().unwrap_or_else(|| panic!("{words}: {t:?}"));
+        assert_eq!(heard.status, want, "{words}: {t:?}");
+        assert_eq!(t.text, heard.text);
+        assert_eq!(t.waits_for_words(), want != Run);
+        if want == Run {
+            assert_eq!(t.state, TaskState::Done, "{t:?}");
+            continue;
+        }
+        // Nothing ran: no line, no answer, and it is not called a failure.
+        assert_eq!((t.state, t.error.as_deref()), (TaskState::Stopped, None), "{t:?}");
+        assert!(
+            !t.lines.iter().any(|l| l.contains("ok=") || l.starts_with("say:")),
+            "{t:?}"
+        );
+        // Return runs the words the user fixed or left as they are.
+        let next = b.correct_heard("open the settings", "dry-run", None, id).unwrap();
+        let t = finished(&b, next);
+        assert_eq!(
+            (t.state, t.text.as_str()),
+            (TaskState::Done, "open the settings"),
+            "{t:?}"
+        );
+        assert_eq!(
+            b.correct_heard("again", "dry-run", None, id).unwrap_err().code,
+            "follow_up"
+        );
+    }
+}
+
+#[test]
+fn a_correction_stops_what_the_wrong_words_started() {
+    let Some(py) = python() else { return };
+    let brain = silent_brain(&py);
+    let b = bridge(&brain.url, 30);
+    // A typed request has no heard words to correct.
+    let id = b.ask("first", "guide", None).unwrap();
+    assert_eq!(
+        b.correct_heard("second", "guide", None, id).unwrap_err().code,
+        "follow_up"
+    );
+    assert_eq!(b.tasks()[0].state, TaskState::Running);
+    b.stop(id);
+    finished(&b, id);
+
+    let brain = hearing_brain(&py);
+    b.set_brain_url(&brain.url);
+    let id = b.voice_begin("guide", None).unwrap();
+    b.voice_chunk(vec![1, 0]);
+    b.voice_end(false);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while b.tasks().last().unwrap().heard.is_none() {
+        assert!(Instant::now() < deadline, "{:?}", b.tasks());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(b.tasks().last().unwrap().state, TaskState::Running);
+    assert_eq!(b.correct_heard("  ", "guide", None, id).unwrap_err().code, "empty");
+    let next = b.correct_heard("open mail", "guide", None, id).unwrap();
+    let tasks = b.tasks();
+    assert_eq!(tasks[tasks.len() - 2].state, TaskState::Stopped);
+    assert!(b.stop(next));
+    finished(&b, next);
 }
 
 #[test]
@@ -622,8 +951,12 @@ mod drive {
             let port = super::free_port();
             let url = format!("ws://127.0.0.1:{port}/v1/session");
             let mut m = BrainManager::new(&url).unwrap();
+            m.set_own_only(false); // a busy port is tried again below
             let extra = ["--provider".to_string(), "fake:demo".to_string()];
-            let status = m.ensure(Some(std::path::Path::new(py)), || Ok(vec![]), &extra, START_WAIT);
+            // Its own data folder: a test must not write in the user's undo journal.
+            let data = super::root().join(".scratch/app-owned-brain").display().to_string();
+            let env = || Ok(vec![("OPENPA_DATA_DIR".to_string(), Secret::new(data))]);
+            let status = m.ensure(Some(std::path::Path::new(py)), env, &extra, START_WAIT);
             tries += 1;
             if status == BrainStatus::Started {
                 return (m, url);
@@ -646,6 +979,7 @@ mod drive {
             Arc::new(NullSink),
         );
         b.set_drive_consent(consent);
+        b.set_own_only(with_owner);
         if with_owner {
             b.set_owner(m.owner());
         }

@@ -142,7 +142,7 @@ impl Ptt {
         let this = self.clone();
         std::thread::spawn(move || {
             std::thread::sleep(MAX_HOLD);
-            this.finish(Some(id), !live);
+            this.finish_as(Some(id), !live, true); // the user was still talking
         });
         Ok(())
     }
@@ -165,12 +165,21 @@ impl Ptt {
     }
 
     fn finish(&self, expected: Option<u64>, send: bool) {
+        self.finish_as(expected, send, false);
+    }
+
+    fn finish_as(&self, expected: Option<u64>, send: bool, clipped: bool) {
         let mut held = self.held.lock().unwrap();
         let Some(r) = held.filter(|r| expected.is_none_or(|id| id == r.first)) else {
             return;
         };
         *held = None;
-        self.mic.lock().unwrap().stop();
+        let clipped = {
+            let mut mic = self.mic.lock().unwrap();
+            let lost = mic.lost();
+            mic.stop();
+            clipped || lost
+        };
         self.level.store(0, Ordering::Relaxed);
         let tail = self.chunker.lock().unwrap().flush();
         if !send || r.live {
@@ -182,7 +191,7 @@ impl Ptt {
         if let Some(tail) = tail {
             self.bridge.voice_chunk(tail);
         }
-        self.bridge.voice_end();
+        self.bridge.voice_end(clipped);
     }
 
     /// Stop recording without sending the end (the task is being stopped).
@@ -252,7 +261,7 @@ impl Ptt {
                 Speech::Chunk(c, ended) => {
                     self.bridge.voice_chunk(c);
                     if ended {
-                        self.bridge.voice_end();
+                        self.bridge.voice_end(false);
                         r.sending = false;
                     }
                 }
@@ -323,6 +332,7 @@ mod tests {
             Arc::new(FakeFactory),
             Arc::new(NullSink),
         );
+        bridge.set_own_only(false); // a brain the user started
         Ptt::new(bridge, Box::new(mic))
     }
 

@@ -1,23 +1,24 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import type { Api } from '../api'
+import { voiceStays } from '../ai'
 import { comboFromEvent } from '../shortcut'
 import { format, setLang, t } from '../i18n'
-import type { ChatgptSignIn, NotesAnswer, SettingsView, SpeechProgress, SpeechStatus } from '../types'
-import KeysPanel from './KeysPanel.vue'
+import type { AiView, BrainStatus, NotesAnswer, SettingsView, SpeechProgress, SpeechStatus } from '../types'
+import type { AiApi } from './AiDetail.vue'
+import AiModels from './AiModels.vue'
 
-type SettingsApi = Pick<
+type SettingsApi = AiApi & Pick<
   Api,
-  | 'settingsSet' | 'keyStatus' | 'keySet' | 'keyRemove' | 'chatgptCheck' | 'speechStatus' | 'speechInstall'
+  | 'aiView' | 'settingsSet' | 'speechStatus' | 'speechInstall'
   | 'speechCancel' | 'speechRemove' | 'onSpeech' | 'notes' | 'historyClear'
 >
-const props = defineProps<{ api: SettingsApi; view: SettingsView }>()
+const props = defineProps<{ api: SettingsApi; view: SettingsView; ai: AiView; brain: BrainStatus }>()
 const emit = defineEmits<{ changed: [SettingsView]; share: []; restartOnboarding: [] }>()
 
 const s = computed(() => props.view.settings)
 const message = ref('')
 const recording = ref(false)
-const chatgpt = ref<ChatgptSignIn | null>(null)
 const speech = ref<SpeechStatus | null>(null)
 const progress = reactive<Record<string, number>>({})
 const speechError = ref('')
@@ -41,17 +42,6 @@ async function set(patch: Record<string, unknown>) {
 async function setDrive(on: boolean) {
   askDrive.value = false
   await set({ drive_consent: on })
-}
-
-async function pickProvider(id: string) {
-  if (id === 'chatgpt') {
-    chatgpt.value = await props.api.chatgptCheck()
-    if (chatgpt.value !== 'chatgpt') return // only with a ChatGPT sign-in
-  }
-  await set({ provider: id, model: '' })
-}
-async function checkCodex() {
-  chatgpt.value = await props.api.chatgptCheck()
 }
 
 // Shortcut recorder: the next key combination becomes the talk shortcut.
@@ -92,6 +82,17 @@ function onSpeech(p: SpeechProgress) {
     if (p.state === 'error') speechError.value = p.detail
     void refreshSpeech()
   }
+}
+// Why on-device speech can't run here. Then no model is offered: a download
+// would not help. Typing works, and no hosted service takes over.
+const PROBLEMS = { 'needs-runtime': 'stt.needs_runtime', 'needs-vc-runtime': 'stt.needs_vc', blocked: 'stt.blocked', broken: 'stt.broken', unavailable: 'stt.unavailable' } as const
+const speechProblem = computed(() => {
+  const state = speech.value?.runtime.state
+  return state && state !== 'ready' ? t(PROBLEMS[state]) : ''
+})
+function size(id: string): string {
+  const mb = props.view?.speech_models_mb[props.view.speech_models.indexOf(id)]
+  return mb ? `${mb} MB` : ''
 }
 const ready = (m: string) => speech.value?.models.some(([id, ok]) => id === m && ok) ?? false
 const sttMode = computed({
@@ -146,22 +147,7 @@ onBeforeUnmount(() => {
     <p v-if="message" class="muted" role="status" data-testid="settings-message">{{ message }}</p>
 
     <h2>{{ t('settings.models') }}</h2>
-    <label for="provider">{{ t('models.provider') }}</label>
-    <select id="provider" :value="s.provider" @change="pickProvider(($event.target as HTMLSelectElement).value)">
-      <option v-for="p in view.providers" :key="p.id" :value="p.id">{{ p.name }}</option>
-    </select>
-    <p class="muted">{{ t('provider.' + s.provider + '.hint') }}</p>
-    <label for="model">{{ t('models.model') }}</label>
-    <input id="model" type="text" :value="s.model" maxlength="100" @change="set({ model: ($event.target as HTMLInputElement).value })" />
-    <p v-if="s.provider === 'demo'" class="muted">{{ t('models.demo.notice') }}</p>
-    <div v-if="view.providers.find((p) => p.id === s.provider)?.key_account">
-      <KeysPanel :api="api" />
-    </div>
-    <div v-if="s.provider === 'chatgpt' || chatgpt">
-      <p class="muted">{{ t('chatgpt.explainer') }}</p>
-      <button type="button" @click="checkCodex">{{ t('models.chatgpt.check') }}</button>
-      <p v-if="chatgpt" data-testid="chatgpt-status">{{ t('chatgpt.' + chatgpt) }}</p>
-    </div>
+    <AiModels :api="api" :ai="ai" :brain="brain" />
 
     <h2>{{ t('settings.voice') }}</h2>
     <label>{{ t('voice.talk_key') }}</label>
@@ -184,17 +170,16 @@ onBeforeUnmount(() => {
       <label><input type="radio" name="stt" value="model" :checked="sttMode === 'model'" @change="sttMode = 'model'" /> {{ t('stt.local_model') }}</label>
       <label><input type="radio" name="stt" value="whisper" :checked="sttMode === 'whisper'" @change="sttMode = 'whisper'" /> {{ t('stt.whisper') }}</label>
     </div>
-    <p class="muted" data-testid="stt-note">{{ view.voice_local ? t('stt.local.note') : t('stt.cloud.note') }}</p>
+    <p class="muted" data-testid="stt-note">{{ voiceStays(view.voice_local, ai) ? t('stt.local.note') : t('stt.cloud.note') }}</p>
     <label for="lang">{{ t('stt.language') }}</label>
     <select id="lang" :value="s.stt_language" @change="set({ stt_language: ($event.target as HTMLSelectElement).value })">
       <option v-for="c in view.stt_languages" :key="c" :value="c">{{ c === '' ? t('stt.language.auto') : c }}</option>
     </select>
     <h4>{{ t('stt.models') }}</h4>
-    <p v-if="speech?.runtime.state === 'needs-runtime'" class="muted">{{ t('stt.needs_runtime') }}</p>
-    <p v-if="speech?.runtime.state === 'unavailable'" class="muted">{{ t('stt.unavailable') }}</p>
-    <ul v-if="speech && speech.runtime.state !== 'unavailable'" class="models" data-testid="speech-models">
+    <p v-if="speechProblem" class="muted" role="status" data-testid="speech-problem">{{ speechProblem }}</p>
+    <ul v-if="speech && !speechProblem" class="models" data-testid="speech-models">
       <li v-for="[id] in speech.models" :key="id" :data-model="id">
-        <span>{{ id }}</span>
+        <span>{{ id }} <small class="muted">{{ size(id) }}</small></span>
         <span v-if="id in progress">{{ format('stt.progress', { p: Math.round(progress[id]! * 100) }) }}</span>
         <span v-else>{{ ready(id) ? t('stt.ready') : t('stt.missing') }}</span>
         <button v-if="id in progress" type="button" data-action="cancel" @click="api.speechCancel()">{{ t('stt.cancel') }}</button>

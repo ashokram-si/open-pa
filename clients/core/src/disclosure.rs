@@ -28,6 +28,20 @@ const OFFLINE: &[&str] = &[
     "whisper",
 ];
 
+/// The planner of a brain that asks its user's AI list, when that list is not
+/// ours to know: it may be any company its owner allowed.
+const OTHER_LIST: &str = "the AI services allowed in that brain's own list";
+
+const OWN_LIST: &str = "the AIs you allowed in your list";
+
+/// Whether the brain this launch started asks the user's own AI list. Each
+/// company in it got the user's yes by name, and the brain checks that yes
+/// before every request, so the planner is not one more receiver to ask about.
+/// The safety check and speech-to-text it reports still are.
+fn own_list(created: &SessionCreated, verified: bool) -> bool {
+    verified && created.provider.as_deref().map(str::trim) == Some("routes:")
+}
+
 fn company(vendor: &str) -> Option<&'static str> {
     Some(match vendor {
         "openrouter" => "OpenRouter",
@@ -105,6 +119,9 @@ pub fn recipient(spec: &str, base_url: &dyn Fn(&str) -> Option<String>) -> Optio
     if OFFLINE.contains(&vendor.as_str()) {
         return None;
     }
+    if vendor == "routes" {
+        return Some(OTHER_LIST.into());
+    }
     if vendor == "structured" {
         return recipient(rest, base_url); // structured:<provider spec>
     }
@@ -162,6 +179,7 @@ pub fn env_base_url(vendor: &str) -> Option<String> {
 /// to it, in the order planner, safety check, speech-to-text.
 fn recipients_with_jobs(
     created: &SessionCreated,
+    verified: bool,
     base_url: &dyn Fn(&str) -> Option<String>,
 ) -> Vec<(String, Vec<&'static str>)> {
     // A job the brain did not report (an older brain) may leave the computer:
@@ -178,6 +196,9 @@ fn recipients_with_jobs(
     ];
     let mut to: Vec<(String, Vec<&'static str>)> = Vec::new();
     for (job, spec) in jobs {
+        if job == "planner" && own_list(created, verified) {
+            continue;
+        }
         let name = match spec {
             None => "an unknown service".to_string(),
             Some(spec) => match spec.and_then(|s| recipient(s, base_url)) {
@@ -202,22 +223,30 @@ fn recipients_with_jobs(
 }
 
 /// The hosted services the brain sends to, as the consent step names them.
-/// Empty when everything stays on this computer.
-pub fn recipients(created: &SessionCreated, base_url: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
-    recipients_with_jobs(created, base_url)
+/// Empty when everything stays on this computer, or goes only to the AIs of the
+/// user's own list. `verified`: the brain proved it is the one this launch started.
+pub fn recipients(created: &SessionCreated, verified: bool, base_url: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
+    recipients_with_jobs(created, verified, base_url)
         .into_iter()
         .map(|(name, _)| name)
         .collect()
 }
 
 /// One line for the start of a run: who receives what.
-pub fn line(created: &SessionCreated, base_url: &dyn Fn(&str) -> Option<String>) -> String {
-    let to = recipients_with_jobs(created, base_url);
+pub fn line(created: &SessionCreated, verified: bool, base_url: &dyn Fn(&str) -> Option<String>) -> String {
+    let own = own_list(created, verified);
+    let to = recipients_with_jobs(created, verified, base_url);
+    if to.is_empty() && own {
+        return format!("hosted services: {OWN_LIST}, and no other");
+    }
     if to.is_empty() {
         return "hosted services: none, the brain's planner, safety check and speech-to-text stay on this computer"
             .into();
     }
-    let parts: Vec<String> = to.iter().map(|(n, js)| format!("{n} ({})", js.join(", "))).collect();
+    let mut parts: Vec<String> = to.iter().map(|(n, js)| format!("{n} ({})", js.join(", "))).collect();
+    if own {
+        parts.insert(0, format!("{OWN_LIST} (planner)"));
+    }
     format!(
         "hosted services the brain sends screen, text or audio to: {}",
         parts.join("; ")
@@ -256,7 +285,7 @@ mod tests {
             false,
         );
         assert_eq!(
-            line(&c, &none),
+            line(&c, false, &none),
             "hosted services the brain sends screen, text or audio to: Anthropic (planner); \
              OpenAI (safety check, speech-to-text)"
         );
@@ -275,12 +304,15 @@ mod tests {
     #[test]
     fn a_server_the_brain_places_elsewhere_is_named() {
         let mut c = created("ollama:qwen2.5vl:7b", "local", "off", false);
-        assert!(recipients(&c, &none).is_empty());
+        assert!(recipients(&c, false, &none).is_empty());
         c.screen_local = Some(false);
-        assert_eq!(recipients(&c, &none), ["the Ollama server set in the brain's config"]);
+        assert_eq!(
+            recipients(&c, false, &none),
+            ["the Ollama server set in the brain's config"]
+        );
         c.decider = Some("openai:gpt-6-luna".into());
         c.provider = Some("lmstudio:m".into());
-        assert_eq!(recipients(&c, &none).len(), 2);
+        assert_eq!(recipients(&c, false, &none).len(), 2);
     }
 
     #[test]
@@ -291,9 +323,34 @@ mod tests {
             "openai:gpt-4o-mini-transcribe",
             false,
         );
-        assert_eq!(recipients(&c, &none), ["Anthropic", "OpenAI"]);
+        assert_eq!(recipients(&c, false, &none), ["Anthropic", "OpenAI"]);
         let local = created("ollama:qwen2.5vl:7b", "local", "off", false);
-        assert!(recipients(&local, &none).is_empty());
+        assert!(recipients(&local, false, &none).is_empty());
+    }
+
+    #[test]
+    fn the_users_own_list_is_not_one_more_company_to_ask_about() {
+        let mut c = created("routes:", "local", "parakeet:v3", true);
+        assert!(recipients(&c, true, &none).is_empty());
+        // Also when the brain says that something on the list is hosted.
+        c.screen_local = Some(false);
+        assert!(recipients(&c, true, &none).is_empty());
+        assert_eq!(
+            line(&c, true, &none),
+            "hosted services: the AIs you allowed in your list, and no other"
+        );
+        // A hosted check or speech service is still asked about.
+        let c = created("routes:", "openai:gpt-6-luna", "parakeet:v3", true);
+        assert_eq!(recipients(&c, true, &none), ["OpenAI"]);
+        assert!(line(&c, true, &none).contains("the AIs you allowed in your list (planner); OpenAI (safety check)"));
+        // Someone else's brain: its list is not this user's yes.
+        assert_eq!(
+            recipients(&c, false, &none),
+            ["the AI services allowed in that brain's own list", "OpenAI"]
+        );
+        // A brain of ours that was told to use one company names it.
+        let c = created("openai:gpt-6-luna", "local", "off", true);
+        assert_eq!(recipients(&c, true, &none), ["OpenAI"]);
     }
 
     #[test]
@@ -302,23 +359,23 @@ mod tests {
         old.stt = None;
         old.voice_local = None;
         assert_eq!(
-            line(&old, &none),
+            line(&old, false, &none),
             "hosted services the brain sends screen, text or audio to: an unknown service (speech-to-text)"
         );
         old.voice_local = Some(true);
-        assert!(line(&old, &none).starts_with("hosted services: none"));
+        assert!(line(&old, false, &none).starts_with("hosted services: none"));
     }
 
     #[test]
     fn offline_jobs_and_local_voice_are_not_named() {
         let c = created("ollama:qwen2.5vl:7b", "local", "openai:gpt-4o-mini-transcribe", true);
         assert_eq!(
-            line(&c, &none),
+            line(&c, false, &none),
             "hosted services: none, the brain's planner, safety check and speech-to-text stay on this computer"
         );
         let off = created("openrouter:google/gemini-3.1-flash-lite", "local", "off", false);
         assert_eq!(
-            line(&off, &none),
+            line(&off, false, &none),
             "hosted services the brain sends screen, text or audio to: OpenRouter (Google model) (planner)"
         );
     }

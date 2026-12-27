@@ -85,7 +85,7 @@ clean:
 # .venv for tests only.
 CLIENTS := clients/Cargo.toml
 
-.PHONY: venv test-all test-brain test-protocol test-gate-parity test-lines-parity test-clients test-windows check-windows test-macos build-clients
+.PHONY: venv test-all test-app-ui test-brain test-protocol test-gate-parity test-lines-parity test-clients test-windows check-windows test-macos build-clients
 
 # The Windows backends type-check from any OS: `rustup target add
 # x86_64-pc-windows-msvc` for the pinned toolchain first (no linker needed).
@@ -96,7 +96,7 @@ venv:
 	@if [ ! -x $(PY) ]; then if command -v uv >/dev/null 2>&1; then uv venv --quiet --python ">=3.11" .venv; else python3 -m venv .venv; fi; fi
 	@if command -v uv >/dev/null 2>&1; then uv pip install --quiet --python $(PY) -e '.[dev]'; else $(PY) -m pip install --quiet --disable-pip-version-check -e '.[dev]'; fi
 
-test-all: test-brain test-macos test-clients
+test-all: test-brain test-macos test-clients test-app-ui
 
 test-brain: venv
 	$(PY) -m pytest -p no:cacheprovider
@@ -126,6 +126,16 @@ test-lines-parity: venv
 
 test-clients: venv
 	OPENPA_PYTHON=$(abspath $(PY)) cargo test --locked --manifest-path $(CLIENTS)
+
+# The Windows app's pages: installed from the lock file without running any
+# package's install script, type-checked and tested. The app's shell is its own
+# Cargo workspace: its lock file must still fit its Cargo.toml.
+APP_UI := clients/app/ui
+test-app-ui:
+	npm ci --prefix $(APP_UI) --ignore-scripts --no-audit --no-fund
+	npm run --prefix $(APP_UI) typecheck
+	npm test --prefix $(APP_UI)
+	$(CARGO) metadata --locked --format-version 1 --manifest-path clients/app/shell/Cargo.toml > /dev/null
 
 test-windows:
 	cargo test --locked --manifest-path $(CLIENTS) -p openpa-windows
@@ -172,9 +182,9 @@ PYTEST_ARGS := -p no:cacheprovider --basetemp .scratch/pytest-tmp
 GATE_PY = $(firstword $(wildcard $(PY)) $(wildcard $(TPY)/python) python3)
 LEAK_SCAN = $(GATE_PY) scripts/ci/gate.py leaks
 
-.PHONY: ci tools fmt ci-lint ci-style ci-types ci-schema ci-python ci-coverage ci-recall ci-rust ci-rust-host ci-rust-windows ci-backtracking ci-licences ci-tools-check ci-swift ci-swift-lint ci-security ci-secrets ci-deps ci-leaks ci-conflicts
+.PHONY: ci tools fmt ci-lint ci-style ci-types ci-schema ci-python ci-coverage ci-recall ci-rust ci-rust-host ci-rust-windows ci-app-ui ci-backtracking ci-licences ci-tools-check ci-swift ci-swift-lint ci-security ci-secrets ci-deps ci-leaks ci-conflicts
 
-ci: ci-lint ci-python ci-recall ci-rust ci-swift ci-security
+ci: ci-lint ci-python ci-recall ci-rust ci-app-ui ci-swift ci-security
 	@echo "make ci: PASS"
 
 CI_TOOLS := tools-python tools-gitleaks tools-cargo-deny
@@ -253,6 +263,9 @@ ci-rust-host: venv
 # The timing guard alone, release build (debug builds skip it).
 ci-backtracking:
 	OPENPA_BACKTRACKING=$(BACKTRACKING) $(CARGO) test --locked --release --manifest-path $(CLIENTS) -p openpa-gate --test backtracking
+
+# The Windows app's pages (needs Node.js 22.22 or newer).
+ci-app-ui: test-app-ui
 
 # A bare @State attribute fails to build with the macOS 27 SDK under Command
 # Line Tools (it is a macro there whose plugin ships only with Xcode, #386).

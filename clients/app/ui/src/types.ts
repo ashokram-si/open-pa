@@ -10,6 +10,8 @@ export interface TaskInfo {
   state: TaskState
   lines: string[]
   error: string | null
+  /** What push to talk heard. Unless it is "run", nothing ran. */
+  heard?: { text: string; status: 'run' | 'cut' | 'unsure' } | null
 }
 
 export type BrainStatus =
@@ -29,7 +31,7 @@ export interface Boot {
 
 /** A refusal from the Rust side: a stable code the UI translates. */
 export interface AppError {
-  code: 'drive_gated' | 'busy' | 'empty' | 'backend' | 'brain' | 'generic' | 'pick_app' | 'no_apps' | 'consent' | 'mic' | 'drive_owner' | 'drive_unavailable'
+  code: 'drive_gated' | 'busy' | 'empty' | 'backend' | 'brain' | 'generic' | 'pick_app' | 'no_apps' | 'consent' | 'mic' | 'drive_owner' | 'own_brain' | 'drive_unavailable' | 'undo_unavailable' | 'no_receipt' | 'restarting'
   detail: string | null
 }
 
@@ -52,6 +54,55 @@ export interface ConfirmView {
   confirm_id: string
   summary: string
   countdown_s: number
+  /** The exact action, from a brain that keeps the undo journal. */
+  exact?: { class: 'no_effect' | 'undoable' | 'not_undoable' | 'unknown'; action: string; target: string; content: string } | null
+}
+
+export interface ReceiptLine {
+  text: string
+  state: 'done' | 'undone' | 'not done' | 'unclear'
+  can_undo: boolean
+  approved: boolean
+}
+
+export interface Receipt {
+  task: string
+  request: string
+  outcome: string
+  provider: string
+  local: boolean
+  sent: Record<string, number> | null
+  started: number
+  lines: ReceiptLine[]
+  can_undo: number
+}
+
+export interface UndoReport {
+  task: string
+  undone: number
+  stopped: boolean
+  rows: { action: string; kind: string; outcome: 'undone' | 'conflict' | 'not_possible' | 'unknown'; reason?: string | null; ours?: unknown; now?: unknown }[]
+}
+
+/** The receipt window's state (openpa-app-core `receipts.rs`). */
+export interface ReceiptsModel {
+  receipt: Receipt | null
+  blocked: 'final' | 'unclear' | null
+  interrupted: Receipt[]
+  working: 'last' | 'everything' | 'demo' | null
+  report: UndoReport | null
+  problem: { code: 'dropped' | 'no_answer' | 'stopped' | 'unavailable' | 'refused'; detail: string | null } | null
+  /** What the demo said while it ran. */
+  said: string[]
+  available: boolean
+  visible: boolean
+  rev: number
+}
+
+export type ReceiptAction = 'last' | 'all' | 'interrupted' | 'keep' | 'demo' | 'stop' | 'close'
+
+export const emptyReceipts: ReceiptsModel = {
+  receipt: null, blocked: null, interrupted: [], working: null, report: null, problem: null, said: [], available: false, visible: false, rev: 0,
 }
 
 /** Where the agent last acted (display points); `seq` grows with every action. */
@@ -77,21 +128,10 @@ export const emptyOverlay: OverlayModel = {
   state: 'idle', say: null, drawings: [], confirm: null, error: null, pointer: null, rev: 0,
 }
 
-export interface Provider {
-  id: string
-  name: string
-  vendor: string
-  key_account: string | null
-  default_model: string
-  key_hint: string
-}
-
 export interface Settings {
   language: '' | 'en' | 'nl'
   onboarded: boolean
   onboarding_step: string
-  provider: string
-  model: string
   default_mode: string
   talk_shortcut: string
   voice_on: boolean
@@ -102,7 +142,6 @@ export interface Settings {
   auto_start_brain: boolean
   launch_at_login: boolean
   consent_given: boolean
-  consent_recipients: string[]
   private_app: string
   drive_consent: boolean
 }
@@ -111,21 +150,20 @@ export type HotkeySupport = { state: 'global' } | { state: 'failed'; detail: str
 
 export interface SettingsView {
   settings: Settings
-  recipients: string[]
-  consent_covered: boolean
   hotkey: HotkeySupport
   talk_display: string
   drive_available: boolean
   default_talk: string
   voice_local: boolean
-  providers: Provider[]
   speech_models: string[]
+  /** Download sizes, in the order of speech_models. */
+  speech_models_mb: number[]
   stt_languages: string[]
   mic: string
   recording: boolean
 }
 
-export type SpeechRuntime = { state: 'ready' } | { state: 'needs-runtime' } | { state: 'unavailable' }
+export type SpeechRuntime = { state: 'ready' | 'needs-runtime' | 'needs-vc-runtime' | 'blocked' | 'broken' | 'unavailable' }
 export interface SpeechStatus {
   runtime: SpeechRuntime
   models: [string, boolean][]
@@ -155,13 +193,12 @@ export interface NotesAnswer {
   enabled: boolean
 }
 
-export type ChatgptSignIn = 'missing' | 'chatgpt' | 'api-key' | 'signed-out' | 'unknown'
 export interface PermissionRow {
   id: string
   state: 'ok' | 'missing' | 'unknown' | 'info'
 }
 
-export type OnboardingStepName = 'agent' | 'share' | 'permissions' | 'voice' | 'practice' | 'done'
+export type OnboardingStepName = 'demo' | 'agent' | 'share' | 'permissions' | 'voice' | 'practice' | 'done'
 export interface OnboardingView {
   flow: { step: OnboardingStepName; seen: OnboardingStepName[]; finished: boolean }
   can_continue: boolean
@@ -174,15 +211,78 @@ export interface OnboardingView {
   permissions_ok: boolean
 }
 
-/** A model the ChatGPT plan offers, from the brain's `models --provider chatgpt`. */
-export interface CodexModel {
+/** One AI of the user's list (openpa-protocol `providers.rs`). */
+export interface AiRoute {
   id: string
-  name: string
+  /** Who gets the screen: shown word for word, and sent back unchanged with the yes. */
+  receiver: string
+  kind: 'local' | 'signed_in' | 'free' | 'paid'
+  enabled: boolean
+  ready: boolean
+  status: string
+  accepted: boolean
+  leaves_computer: boolean
+  model: string
   vision: boolean
-  default: boolean
+  needs_key: boolean
+  has_key: boolean
+  requests_today: number
+  requests_per_day: number | null
+  usd_today: number
+  usd_per_day: number | null
+  usd_in: number | null
+  usd_out: number | null
+  price_from: 'user' | 'list' | null
+  base_url: string | null
+  tier: string | null
+  region_ok: boolean
+  warning: string
 }
 
-export interface OllamaModel {
-  name: string
-  vision: boolean
+export interface AiVoice {
+  id: string
+  job: string
+  receiver: string
+  accepted: boolean
+  in_use: boolean
+  key_env: string | null
+  requests_today: number
+}
+
+export interface AiState {
+  active: boolean
+  routes: AiRoute[]
+  voice: AiVoice[]
+  usual_requests: number
+  spending_unknown: boolean
+}
+
+export interface AiChecked {
+  id: string
+  status: string
+  message: string
+  memory_gb?: number
+  models?: { name: string; size_gb: number; vision: boolean; fits: boolean }[]
+  suggested?: { name: string; size_gb: number; installed: boolean }
+}
+
+/** The AI list as the shell knows it (openpa-app-core `ai.rs`). Never a key. */
+export interface AiView {
+  own: boolean
+  list: AiState | null
+  checked: Record<string, AiChecked>
+  checking: string[]
+  download: { model: string; state: 'downloading' | 'done' | 'failed' | 'cancelled'; doing: string; share: number | null } | null
+  problem: string | null
+  /** The AIs with a key in the credential store. */
+  saved: string[]
+  known: { id: string; key: string | null; key_page: string | null }[]
+}
+
+export const emptyAi: AiView = { own: false, list: null, checked: {}, checking: [], download: null, problem: null, saved: [], known: [] }
+
+export interface KeyAnswer {
+  saved: boolean
+  status: string
+  message: string
 }

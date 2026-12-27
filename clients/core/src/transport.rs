@@ -282,7 +282,11 @@ impl Drop for Pipe {
 pub struct WsTransport {
     ws: WebSocket<Pipe>,
     close_reason: Option<String>,
+    sockets: Option<Sockets>,
 }
+
+/// The two ends of one connection: this client's address, then the brain's.
+pub type Sockets = (SocketAddr, SocketAddr);
 
 /// A write that cannot finish for this long means the brain has stopped
 /// reading (a wedged planner, a full socket buffer). Long enough to ride out
@@ -306,11 +310,20 @@ impl WsTransport {
         stream
             .set_write_timeout(Some(write_timeout))
             .map_err(|e| e.to_string())?;
+        let sockets = stream.local_addr().and_then(|me| Ok((me, stream.peer_addr()?))).ok();
         let mut pipe = Pipe::new(stream).map_err(|e| e.to_string())?;
         pipe.block_until = Some(deadline_after(timeout));
         let (mut ws, _resp) = tungstenite::client::client(url, pipe).map_err(|e| handshake_error(addr, e))?;
         ws.get_mut().block_until = None;
-        Ok(WsTransport { ws, close_reason: None })
+        Ok(WsTransport {
+            ws,
+            close_reason: None,
+            sockets,
+        })
+    }
+
+    pub fn sockets(&self) -> Option<Sockets> {
+        self.sockets
     }
 }
 

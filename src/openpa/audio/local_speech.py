@@ -54,6 +54,25 @@ NO_RUNTIME = (
 )
 
 
+TYPING = "You can type your request."
+# Windows (public pages of Microsoft; read before changing): the engine's DLLs
+# need Microsoft's Visual C++ runtime, which Open PA does not ship because only
+# licensed Visual Studio users may pass it on. Most PCs have it already.
+VC_RUNTIME_URL = "https://aka.ms/vc14/vc_redist.x64.exe"
+# state (what `openpa speech-model status` says) -> the user's words.
+LOAD_PROBLEMS = {
+    "needs-vc-runtime": "On-device speech needs the Microsoft Visual C++ runtime, and this PC doesn't have it. Get it "
+    f"from Microsoft at {VC_RUNTIME_URL}, install it, then restart Open PA. {TYPING}",
+    "blocked": "Windows blocked the on-device speech engine (Smart App Control or a rule of your organisation), so "
+    f"voice is off and nothing was sent. Open PA does not get around that. {TYPING}",
+    "broken": f"The on-device speech engine could not start on this PC, so voice is off and nothing was sent. {TYPING}",
+}
+VC_RUNTIME = ("msvcp140.dll", "msvcp140_1.dll")
+# ERROR_ACCESS_DISABLED_BY_POLICY, ERROR_VIRUS_INFECTED, ERROR_INVALID_IMAGE_HASH,
+# ERROR_SYSTEM_INTEGRITY_POLICY_VIOLATION.
+BLOCKED_CODES = {1260, 225, 577, 4551}
+
+
 class LocalSpeechError(RuntimeError):
     """The local model cannot run. The message is for the user.
 
@@ -266,15 +285,70 @@ def runtime_available() -> bool:
         return False
 
 
+def _dll_error(path: str) -> int:
+    """The Windows error of loading a DLL, 0 when it loads."""
+    import ctypes
+
+    try:
+        ctypes.WinDLL(path)
+    except OSError as exc:
+        return getattr(exc, "winerror", None) or -1
+    return 0
+
+
+def _import_engine() -> None:
+    import numpy  # noqa: F401
+    import onnxruntime  # noqa: F401
+    import onnx_asr  # noqa: F401  isort: skip
+
+
+_load: tuple[str, str] | None = None
+
+
+def load_problem() -> tuple[str, str]:
+    """Why the installed engine cannot be loaded on Windows: a state of
+    LOAD_PROBLEMS and its words, or two empty strings. Tried once per process
+    (it imports the engine). Elsewhere the wheels need nothing else."""
+    global _load
+    if sys.platform != "win32":
+        return "", ""
+    if _load is None:
+        try:
+            _import_engine()
+            _load = "", ""
+        except (ImportError, OSError) as exc:
+            state = _load_state(exc)
+            _load = state, LOAD_PROBLEMS[state]
+    return _load
+
+
+def _load_state(exc: BaseException | None) -> str:
+    if any(_dll_error(dll) == 126 for dll in VC_RUNTIME):  # ERROR_MOD_NOT_FOUND
+        return "needs-vc-runtime"
+    # The import's text is in the user's language: ask Windows for the number,
+    # with the file that failed (numpy wraps the first error in its own).
+    seen = set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        codes = {getattr(exc, "winerror", None)}
+        if path := getattr(exc, "path", None):
+            codes.add(_dll_error(path))
+        if codes & BLOCKED_CODES:
+            return "blocked"
+        exc = exc.__cause__ or exc.__context__
+    return "broken"
+
+
 def problem(spec: str) -> str | None:
     """Why this model cannot run now and what to do about it, or None."""
     run = f"un: openpa speech-model install {spec}"
-    # The Windows app has no Settings window.
-    fix = f"Download it in Settings > Voice, or r{run}" if sys.platform == "darwin" else f"R{run}"
+    fix = f"Download it in Settings > Voice, or r{run}" if sys.platform in ("darwin", "win32") else f"R{run}"
     if not python_supported():
         return UNSUPPORTED
     if not runtime_available():
         return NO_RUNTIME
+    if why := load_problem()[1]:
+        return why
     if not installed(spec):
         return f"The speech model {spec} is not downloaded. {fix}"
     return None

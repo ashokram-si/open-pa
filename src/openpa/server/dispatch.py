@@ -258,16 +258,17 @@ class WireGate(SafetyGate):
         # asks even with confirmations off.
         if verdict.force and verdict.reason != target:
             what += f" ({verdict.reason})"
-        approved = await s.request(
-            key,
-            "confirm.request",
-            60,
-            confirm_id=key,
-            cmd_id=s.cmd_id,
-            summary=visible_controls(what + (" (held: " + ", ".join(sorted(self.held)) + ")" if self.held else "")),
-            countdown_s=60,
-            **(self.undo.fields(cmd, s.cmd_id) if self.undo else {}),
-        )
+        with s.user_wait(s.planning):
+            approved = await s.request(
+                key,
+                "confirm.request",
+                60,
+                confirm_id=key,
+                cmd_id=s.cmd_id,
+                summary=visible_controls(what + (" (held: " + ", ".join(sorted(self.held)) + ")" if self.held else "")),
+                countdown_s=60,
+                **(self.undo.fields(cmd, s.cmd_id) if self.undo else {}),
+            )
         await s.label("Working")
         if self.undo:
             by = self.undo.confirm_by.pop(key, None)
@@ -1015,33 +1016,21 @@ class SessionBrain(Brain):
         rid = f"d_{s.drive_serial:04d}"
         task_id = str(s.current)  # a string on the wire, as the app's task.updated id is read
         self._log("drive_asked", task_id=task_id, request_id=rid, reason=reason, verb=cmd.verb)
-        loop = asyncio.get_running_loop()
-        # The wait is the user's: the task's time limit (the session's and
-        # this brain's own turn clock) stops while the ask is open and goes on
-        # with what was left after it.
-        deadline = s.task_deadline
-        left = None
-        if deadline is not None and not deadline.expired() and deadline.when() is not None:
-            left = max(0.0, deadline.when() - loop.time())
-            deadline.reschedule(None)
-        asked_at = loop.time()
         s.drive_open = rid
         try:
-            answer = await s.request(
-                rid,
-                "drive.request",
-                DRIVE_ASK_TIMEOUT_S,
-                request_id=rid,
-                task_id=task_id,
-                reason=reason,
-                summary=DRIVE_ASKS[reason],
-                countdown_s=DRIVE_ASK_TIMEOUT_S,
-            )
+            with s.user_wait(self):
+                answer = await s.request(
+                    rid,
+                    "drive.request",
+                    DRIVE_ASK_TIMEOUT_S,
+                    request_id=rid,
+                    task_id=task_id,
+                    reason=reason,
+                    summary=DRIVE_ASKS[reason],
+                    countdown_s=DRIVE_ASK_TIMEOUT_S,
+                )
         finally:
             s.drive_open = None
-            if left is not None and not deadline.expired():
-                deadline.reschedule(loop.time() + left)
-            self.cfg.max_seconds += loop.time() - asked_at  # this task's brain only
         by = s.drive_by.pop(rid, None) or ("button" if answer is not None else "timeout")
         consent = bool(s.consent) and "drive" in s.modes
         approved = answer is True and consent

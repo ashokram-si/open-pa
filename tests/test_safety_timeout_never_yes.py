@@ -10,6 +10,7 @@ the late decider's answer), and a confirmation nobody answered is a denial.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 
 import pytest
 
@@ -79,6 +80,11 @@ class _Session:
     async def request(self, key, kind, timeout, **data):
         assert kind == "confirm.request"
         return self.reply  # Session.request returns None when it times out
+
+    def user_wait(self, brain):
+        return contextlib.nullcontext()  # no task clock to pause here
+
+    planning = None
 
 
 @pytest.mark.parametrize("reply", [None, False, "yes", 1, {"ok": True}])

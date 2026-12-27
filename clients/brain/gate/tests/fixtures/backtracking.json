@@ -222,7 +222,16 @@
   "c­all ",
   "­",
   "then ",
-  "$((echo x); "
+  "$((echo x); ",
+  "wmic ",
+  "robocopy ",
+  "icacls ",
+  "pwsh -c ",
+  "$a=",
+  "if a== ",
+  "for %i in (x) do ",
+  "call ",
+  " --e"
  ],
  "sizes": [
   10,

@@ -471,3 +471,80 @@ def test_every_model_says_its_licence_and_size():
     for model in local_speech.MODELS.values():
         assert model.licence and model.size > 100e6
         assert isinstance(model.languages, tuple)
+
+
+def _windows(monkeypatch, codes):
+    """The extra is there, but Windows refuses to load part of it: `codes` is
+    the Windows error of each file (0 or absent: it loads)."""
+    monkeypatch.setattr(local_speech.sys, "platform", "win32")
+    monkeypatch.setattr(local_speech, "python_supported", lambda: True)
+    monkeypatch.setattr(local_speech, "runtime_available", lambda: True)
+    monkeypatch.setattr(local_speech, "_dll_error", lambda path: codes.get(Path(path).name.lower(), 0))
+
+    def load():
+        try:
+            raise ImportError("DLL load failed", path="C:/x/engine.pyd")
+        except ImportError as exc:  # as numpy does: its own words around the real error
+            raise ImportError("see the numpy docs") from exc
+
+    monkeypatch.setattr(local_speech, "_import_engine", load)
+    monkeypatch.setattr(local_speech, "_load", None)
+
+
+@pytest.mark.parametrize(
+    "codes, state, words",
+    [
+        ({"msvcp140_1.dll": 126, "engine.pyd": 126}, "needs-vc-runtime", "https://aka.ms/vc14/vc_redist.x64.exe"),
+        ({"msvcp140.dll": 126}, "needs-vc-runtime", "Microsoft Visual C++"),
+        ({"engine.pyd": 4551}, "blocked", "Smart App Control"),
+        ({"engine.pyd": 1260}, "blocked", "Windows blocked"),
+        ({"engine.pyd": 193}, "broken", "could not start"),
+    ],
+)
+def test_a_speech_engine_windows_cannot_load_is_named_and_typing_goes_on(
+    files, monkeypatch, capsys, codes, state, words
+):
+    _windows(monkeypatch, codes)
+    monkeypatch.setattr(local_speech, "installed", lambda spec: True)
+    why = local_speech.problem(SPEC)
+    assert words in why and "typ" in why.lower()
+    assert local_speech.downloaded() is None  # not offered as the fallback either
+    with pytest.raises(local_speech.LocalSpeechError, match=re.escape(why)):
+        local_speech._run(SPEC, b"\0\0")
+    assert main(["speech-model", "status"]) == 0
+    assert capsys.readouterr().out.startswith(state + "\n")
+    # No download of hundreds of MB for an engine that cannot use them.
+    monkeypatch.setattr(local_speech, "install", Mock(side_effect=AssertionError("downloaded")))
+    monkeypatch.setattr("signal.signal", lambda *_: None)
+    assert main(["speech-model", "install", SPEC]) == 1
+    assert words in capsys.readouterr().out
+
+
+def test_the_load_check_runs_once_and_only_on_windows(monkeypatch):
+    seen = []
+    monkeypatch.setattr(local_speech, "_load", None)
+    monkeypatch.setattr(local_speech, "_import_engine", lambda: seen.append(1))
+    monkeypatch.setattr(local_speech.sys, "platform", "darwin")
+    assert local_speech.load_problem() == ("", "") and seen == []
+    monkeypatch.setattr(local_speech.sys, "platform", "win32")
+    assert local_speech.load_problem() == ("", "") == local_speech.load_problem()
+    assert seen == [1]
+
+
+def test_a_speech_engine_that_cannot_load_never_sends_the_voice_away(monkeypatch):
+    """The local choice fails with its own reason; no hosted speech is made."""
+    _windows(monkeypatch, {"msvcp140.dll": 126})
+    monkeypatch.setattr(httpx.AsyncClient, "send", Mock(side_effect=AssertionError("sent")))
+    engine = make_stt(SPEC, Config(stt=SPEC))
+    assert isinstance(engine, local_speech.LocalTranscription)
+    with pytest.raises(local_speech.LocalSpeechError, match="Visual C"):
+        asyncio.run(engine.transcribe(b"\1\0" * 24000, 24000))
+
+
+def test_the_windows_app_shows_the_right_download_sizes():
+    source = (Path(__file__).parent.parent / "clients/app/core/src/models.rs").read_text()
+    names = re.findall(r'"([^"]+)"', re.search(r"SPEECH_MODELS: .*?= \[(.*?)\]", source, re.S).group(1))
+    sizes = re.search(r"SPEECH_MODELS_MB: .*?= \[(.*?)\]", source, re.S).group(1).split(",")
+    assert {n: int(s) for n, s in zip(names, sizes, strict=True)} == {
+        name: round(m.size / 1e6) for name, m in local_speech.MODELS.items()
+    }
