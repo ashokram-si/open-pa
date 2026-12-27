@@ -12,6 +12,7 @@ import httpx
 import pytest
 
 from openpa.providers import _http
+from openpa.providers.base import ProviderError
 from openpa.providers.gemini import GeminiProvider
 from openpa.providers.openai_compatible import OpenAICompatibleProvider
 from openpa.types import Message
@@ -96,3 +97,17 @@ def test_line_ends_split_between_pieces():
         return [line async for line in _http.stream_lines(httpx.Response(200, content=body()))]
 
     assert asyncio.run(go()) == ["data: a", "", "data: b", "", "data: \u2028c"]
+
+
+def test_an_error_sent_as_a_good_answer_is_shown(monkeypatch):
+    """OpenJarvis 970: status 200 with an error and no reply."""
+    text = '{"error":\n{"message": "model not loaded", "sent": "Bearer abcdef0123456789"}}'
+    reply = httpx.MockTransport(lambda _: httpx.Response(200, text=text, headers={"content-type": "application/json"}))
+    monkeypatch.setattr(_http, "client", lambda *_: httpx.AsyncClient(transport=reply))
+
+    async def go():
+        return [t async for t in ollama().stream([Message("user", "x")])]
+
+    with pytest.raises(ProviderError) as e:
+        asyncio.run(go())
+    assert "model not loaded" in str(e.value) and "abcdef0123" not in str(e.value)

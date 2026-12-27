@@ -187,6 +187,7 @@ async def _sse_data(resp: httpx.Response, lines: AsyncIterator[str]) -> AsyncIte
     """Mark event boundaries with None, including a missing final blank line;
     DONE after `data: [DONE]`."""
     saw_data = False
+    other = ""  # a plain answer instead of a stream: some servers send errors so
     async for line in lines:
         if not line:
             yield None
@@ -200,9 +201,12 @@ async def _sse_data(resp: httpx.Response, lines: AsyncIterator[str]) -> AsyncIte
                 yield DONE
                 return
             yield data
+        elif not saw_data and len(other) < 2000 and not line.startswith((":", "event:", "id:", "retry:")):
+            other += line + "\n"
     if not saw_data:
         kind = resp.headers.get("content-type", "").split(";")[0] or "no content type"
-        raise ProviderError(f"{resp.url.host} sent no stream events (reply type {kind})")
+        why = f": {_safe_error_text(other[:2000].encode())}" if '"error"' in other else ""
+        raise ProviderError(f"{resp.url.host} sent no stream events (reply type {kind})" + why)
     yield None
 
 
