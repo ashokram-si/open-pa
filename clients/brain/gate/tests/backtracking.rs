@@ -11,7 +11,7 @@
 //! linear search, and a real blowup still grows far past the limits.
 //!
 //! Two sets, picked by `OPENPA_BACKTRACKING` (`make ci-rust` passes
-//! `BACKTRACKING`; CI sets `pr` on pull requests). Both run every check on
+//! `BACKTRACKING`). Both run every check on
 //! every prefix with every unit: no pattern is left out.
 //! - The full set (unset or `full`; pushes to main, the nightly run, local
 //!   `make ci-rust`): each case is timed as below.

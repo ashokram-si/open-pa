@@ -1,7 +1,7 @@
 """scripts/ci/check_msi.py: the built MSI must ship its launchers, Start menu
 entry, PATH entry and setup pages, and the client must not need the Visual
 C++ runtime (public #1440, #1462). The tables here have the shape msiinfo and
-msi.dll return; the CI msi job runs the check on the real MSI."""
+msi.dll return; build-msi.ps1 runs the check on the real MSI."""
 
 from __future__ import annotations
 
@@ -316,12 +316,11 @@ def test_the_readers_cover_every_table_the_check_uses():
     assert used == set(check_msi.TABLES)
 
 
-def test_ci_checks_the_tables_before_installing():
-    text = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-    job = re.search(r"(?ms)^  msi:\n(.*?)(?=^  [\w-]+:\n|\Z)", text).group(1)
-    at = job.index("scripts/ci/check_msi.py tables")
-    assert job.index("build-msi.ps1 -HostPython") < at < job.index("check-msi.ps1 -Msi")
-    assert job.index('throw "the MSI is incomplete', at) < job.index("check-msi.ps1 -Msi")
+def test_the_build_checks_the_tables_of_the_msi_it_made():
+    script = (ROOT / "clients/windows/packaging/build-msi.ps1").read_text(encoding="utf-8")
+    at = script.index('check_msi.py") tables $Msi')
+    assert script.index("wix build failed") < at < script.index('throw "the MSI is incomplete', at)
+    assert script.index('throw "the MSI is incomplete', at) < script.index('Write-Host "built $Msi"')
 
 
 def test_the_build_links_the_c_runtime_in_and_checks_the_client():
