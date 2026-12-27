@@ -62,9 +62,9 @@ import Testing
         let result = try #require(sent.all.last).payload(CommandResults.self).results[0]
         #expect(result.ok && result.undo == UndoOutcome(id: "j1", after: true, outcome: "done"))
         mac.onQuit = { mac.who[$0] = nil; mac.paths = [:] }
-        s.handle(try event(EventType.undoRestore, UndoRestore(id: "j1", target: try #require(p.target), kind: "app", expect: true, value: false)))
+        s.handle(try event(EventType.undoRestore, UndoRestore(id: "r-7", target: try #require(p.target), kind: "app", expect: true, value: false)))
         await waitUntil { sent.all.count == 3 }
-        #expect(try #require(sent.all.last).payload(UndoRestored.self) == UndoRestored(id: "j1", outcome: "undone", now: false))
+        #expect(try #require(sent.all.last).payload(UndoRestored.self) == UndoRestored(id: "r-7", outcome: "undone", now: false))
         #expect(mac.quits == [50])
     }
 

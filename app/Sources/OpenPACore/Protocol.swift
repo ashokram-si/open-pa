@@ -561,6 +561,8 @@ public struct SessionCreated: Codable, Equatable, Sendable {
     public var drive_ask: Bool? = nil
     /// The brain follows observed.retargeted (capability target.switch).
     public var target_switch: Bool? = nil
+    /// The brain keeps a journal and sends the undo and receipt messages.
+    public var undo: Bool? = nil
 }
 
 public enum AgentLabel: String, Codable, CaseIterable, Sendable {
@@ -682,7 +684,7 @@ public struct ConfirmRequest: Codable, Equatable, Sendable {
     public var content: String?
     /// A spoken yes counts only when the brain said the class, and only for
     /// an action that is not "can't be undone": a voice can come from a video.
-    public var acceptsVoice: Bool { action_class == "undoable" || action_class == "unknown" }
+    public var acceptsVoice: Bool { action_class.map { ["undoable", "unknown", "no_effect"].contains($0) } ?? false }
     /// The brain says it can't be undone. A class this version doesn't know counts too.
     public var cantBeUndone: Bool { action_class.map { !["undoable", "unknown", "no_effect"].contains($0) } ?? false }
     public init(confirmID: String, cmdID: String?, summary: String, countdown: Double) {
@@ -876,7 +878,7 @@ public struct UndoPrepare: Codable, Equatable, Sendable {
 public struct UndoTarget: Codable, Equatable, Sendable {
     public var app: String
     public var bundle: String
-    public var pid: Int32?
+    public var pid: Int?
     /// Process start time, seconds since 1970.
     public var started: Double?
     public var window: String
@@ -886,7 +888,7 @@ public struct UndoTarget: Codable, Equatable, Sendable {
     /// Position in the control tree: child numbers from the window down, "0.2.1".
     public var path: String
 
-    public init(app: String, bundle: String, pid: Int32?, started: Double?, window: String = "", role: String, label: String = "",
+    public init(app: String, bundle: String, pid: Int?, started: Double?, window: String = "", role: String, label: String = "",
                 identifier: String = "", path: String = "") {
         self.app = app
         self.bundle = bundle
@@ -1036,6 +1038,9 @@ public struct ReceiptLine: Codable, Equatable, Sendable {
     }
 }
 
+/// How many of each kind of thing left the computer.
+public typealias SentCounts = [String: Int]
+
 public struct Receipt: Codable, Equatable, Sendable {
     public var task: String
     public var request: String
@@ -1044,7 +1049,7 @@ public struct Receipt: Codable, Equatable, Sendable {
     /// The AI ran on this computer, or none was used.
     public var local: Bool
     /// What left the computer, by kind. Null: not counted (the task was cut off).
-    public var sent: [String: Int]?
+    public var sent: SentCounts?
     public var started: Double
     public var lines: [ReceiptLine]
     public var can_undo: Int

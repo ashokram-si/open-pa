@@ -155,7 +155,7 @@ struct UndoReader<Node: UndoNode> {
         if info.isSecure {
             // No value, no length, no label: not even where it sits.
             let who = apps.identity(n.undoPID)
-            let target = UndoTarget(app: apps.name(n.undoPID), bundle: apps.bundle(n.undoPID), pid: n.undoPID, started: who.map(Self.started),
+            let target = UndoTarget(app: apps.name(n.undoPID), bundle: apps.bundle(n.undoPID), pid: Int(n.undoPID), started: who.map(Self.started),
                                     role: info.role)
             return refuse(id, "password", facts: UndoFacts(role: info.role, password: true), target: target, node: n)
         }
@@ -197,7 +197,7 @@ struct UndoReader<Node: UndoNode> {
         }
         let who = apps.identity(holder.undoPID)
         let bundle = apps.bundle(holder.undoPID)
-        let target = UndoTarget(app: apps.name(holder.undoPID), bundle: bundle, pid: holder.undoPID, started: who.map(Self.started),
+        let target = UndoTarget(app: apps.name(holder.undoPID), bundle: bundle, pid: Int(holder.undoPID), started: who.map(Self.started),
                                 window: place.window, role: holderInfo.role, label: name(holder, holderInfo),
                                 identifier: holderInfo.identifier, path: place.path)
         guard who != nil else { return refuse(id, "not_read", facts: facts, target: target, node: n) }
@@ -235,7 +235,7 @@ struct UndoReader<Node: UndoNode> {
         let facts = UndoFacts(role: "AXApplication", label: apps.nameAt(path), wasRunning: pid != nil)
         // The process does not exist yet, so it has no number or start time.
         // The place on disk says which copy was opened.
-        let t = UndoTarget(app: apps.nameAt(path), bundle: apps.bundleAt(path), pid: pid, started: pid.flatMap(apps.identity).map(Self.started),
+        let t = UndoTarget(app: apps.nameAt(path), bundle: apps.bundleAt(path), pid: pid.map(Int.init), started: pid.flatMap(apps.identity).map(Self.started),
                            role: "AXApplication", identifier: path)
         if pid != nil { return refuse(id, "already_running", facts: facts, target: t) }
         return Capture(id: id, kind: .app, node: nil, acted: nil, before: .bool(false), picks: nil, appPath: path,
@@ -397,7 +397,7 @@ struct UndoReader<Node: UndoNode> {
         guard r.expect?.bool == true, let value = r.value?.bool, !r.target.identifier.isEmpty else { return say("failed") }
         guard let pid = apps.running(r.target.identifier) else { return say("gone", false) }
         guard apps.bundle(pid) == r.target.bundle, let who = apps.identity(pid) else { return say("gone") }
-        if let p = r.target.pid, p != pid { return say("gone") }
+        if let p = r.target.pid, p != Int(pid) { return say("gone") }
         if let s = r.target.started, abs(s - Self.started(who)) > 0.001 { return say("gone") }
         // Quit and opened again since (by the user): that copy is theirs.
         // After a restart of Open PA nobody knows which copy this is.
@@ -414,7 +414,7 @@ struct UndoReader<Node: UndoNode> {
 
     /// The one control that matches every part of the target, or nil.
     func find(_ t: UndoTarget, known: Node?) -> Node? {
-        guard let pid = t.pid, let started = t.started, let who = apps.identity(pid), abs(Self.started(who) - started) <= 0.001,
+        guard let pid = t.pid.flatMap({ pid_t(exactly: $0) }), let started = t.started, let who = apps.identity(pid), abs(Self.started(who) - started) <= 0.001,
               apps.bundle(pid) == t.bundle, let root = apps.root(pid) else { return nil }
         var path = t.path[...]
         let tops: [Node]

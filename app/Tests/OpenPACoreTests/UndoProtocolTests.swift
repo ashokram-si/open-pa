@@ -85,6 +85,21 @@ import Testing
         #expect(throws: DecodingError.self) { try read(UndoRecover.self, #"{"tasks":[{"name":"t"}]}"#) }
     }
 
+    /// The examples of protocol/openpa-protocol.v1.json, as the brain sends and expects them.
+    @Test func theSpecsExamplesDecode() throws {
+        _ = try read(UndoOutcome.self, #"{"id": "9f2c", "after": "Hi Ana", "outcome": "done"}"#)
+        _ = try read(UndoPrepare.self, #"{"id": "9f2c", "cmd": {"cmd_id": "c_1", "line": "type #2 \"Hi Ana\"", "element": {"table": "t1", "n": 2}}}"#)
+        _ = try read(UndoPrepared.self, #"{"id": "9f2c", "restorable": false, "reason": "password", "before": null, "target": null, "facts": {"role": "AXTextField", "label": "", "password": true, "rich": false, "search": false, "editor": false, "was_running": null}}"#)
+        _ = try read(UndoRestore.self, #"{"id": "r_1", "target": {"app": "Notes", "bundle": "com.apple.Notes", "pid": 12, "started": 1.5, "window": "Note", "role": "AXTextField", "label": "Title", "identifier": "", "path": "0.1"}, "kind": "text", "expect": "Hi Ana", "value": ""}"#)
+        _ = try read(UndoRestored.self, #"{"id": "r_1", "outcome": "conflict", "now": "Hi Bob"}"#)
+        _ = try read(UndoRequest.self, #"{"scope": "last"}"#)
+        _ = try read(UndoRequest.self, #"{"scope": "task", "task": "3"}"#)
+        _ = try read(UndoTaskRef.self, #"{"task": "3"}"#)
+        _ = try read(UndoReport.self, #"{"task": "3", "undone": 0, "stopped": true, "rows": [{"action": "9f2c", "kind": "ui.type", "outcome": "conflict", "reason": "Title changed since.", "ours": "Hi Ana", "now": "Hi Bob"}]}"#)
+        _ = try read(ReceiptShow.self, #"{"receipt": {"task": "3", "request": "Fill in the title", "outcome": "finished", "provider": "Ollama", "local": true, "sent": {"requests": 2, "screenshots": 2}, "started": 1.5, "lines": [{"text": "Typed 6 characters into Title in Notes", "state": "done", "can_undo": true, "approved": false}], "can_undo": 1}}"#)
+        _ = try read(UndoRecover.self, #"{"tasks": []}"#)
+    }
+
     @Test func aSpokenYesNeedsAnActionTheBrainCalledUndoable() throws {
         func ask(_ c: String?) throws -> ConfirmRequest {
             try read(ConfirmRequest.self, #"{"confirm_id":"k","summary":"s","countdown_s":10\#(c.map { ",\"action_class\":\"\($0)\"" } ?? "")}"#)

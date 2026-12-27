@@ -113,7 +113,13 @@ final class UndoDesk<Node: UndoNode>: UndoDesking {
     }
 
     func restore(_ r: UndoRestore, reply: @escaping (UndoRestored) -> Void) {
-        let (gate, who, node) = lock.withLock { (self.gate, launched[r.id], captures[r.id]?.node) }
+        // Found by the target: the restore has an id of its own.
+        let (gate, who, node) = lock.withLock { () -> (UndoGate, ProcessIdentity?, Node?) in
+            let mine = order.reversed().first { captures[$0]?.prepared.target == r.target }
+            return (self.gate, order.reversed().lazy.compactMap { [self] id in
+                captures[id]?.prepared.target == r.target ? launched[id] : nil
+            }.first, mine.flatMap { captures[$0]?.node })
+        }
         queue.async { [self] in
             let out = gate.stopped ? UndoRestored(id: r.id, outcome: "failed")
                 : reader.restore(r, launched: who, known: node, gate: gate)
