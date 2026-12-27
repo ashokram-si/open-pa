@@ -134,7 +134,10 @@ fn leaves_field_then_types(line: &Line) -> bool {
     }
 }
 
-const KEEP_FRAMES: usize = 16;
+/// How many frames a command may name. A frame goes out every second while the
+/// model thinks, and a local model can think for minutes. An entry is a few
+/// numbers; whether the screen has changed since is the brain's `stale_target`.
+const KEEP_FRAMES: usize = 1024;
 const KEEP_TABLES: usize = 8;
 /// How long after a command a focus read is sent again: the brain counts a
 /// `client.state` focus only once it arrives 1.2 s after a line that may

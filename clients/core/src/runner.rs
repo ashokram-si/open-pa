@@ -14,6 +14,7 @@
 //! captured or touched. Without `--fake` the OS backends are used once they
 //! exist. A headless client denies every confirmation.
 
+use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 use crate::backend::Backends;
@@ -444,6 +445,10 @@ fn wait_for_task<T: Transport>(
     // Allow one repaint at the 4 fps cadence of the Swift and Python clients.
     const REPAINT: Duration = Duration::from_millis(250);
     const PERIOD: Duration = Duration::from_secs(1);
+    // The brain names every task of the user's request, active and queued,
+    // before the first one ends. Tasks the model added are not waited for.
+    let mut open = HashSet::new();
+    let mut stopped = false;
     let mut response: Option<Duration> = None;
     let mut regular = PERIOD;
     let mut last_frame = Duration::ZERO;
@@ -471,11 +476,23 @@ fn wait_for_task<T: Transport>(
             return Ok(()); // Esc twice while a batch ran
         }
         match event {
-            Some(BrainEvent::TaskUpdated(t)) => match t.state.as_str() {
-                "done" => return Ok(()),
-                "stopped" => return Err("task stopped".into()),
-                _ => {}
-            },
+            // Only a brain older than task lists sends no origin.
+            Some(BrainEvent::TaskUpdated(t)) if t.origin.as_deref().is_none_or(|o| o == "user") => {
+                let id = t.task_id.to_string();
+                match t.state.as_str() {
+                    "active" | "queued" => {
+                        open.insert(id);
+                    }
+                    // Any other end is a later note of a task that ended before.
+                    "done" | "stopped" if open.is_empty() || open.remove(&id) => {
+                        stopped |= t.state == "stopped";
+                        if open.is_empty() {
+                            return if stopped { Err("task stopped".into()) } else { Ok(()) };
+                        }
+                    }
+                    _ => {}
+                }
+            }
             // The brain refused the request before any task existed: no task
             // will ever end, so stop now with its words instead of waiting
             // out --seconds and saying "timed out".
@@ -1391,6 +1408,45 @@ mod tests {
             (a.text.as_deref(), a.private.as_deref()),
             (Some("Open Notepad"), Some("notepad"))
         );
+    }
+
+    /// freefall 3217: the client left after the first task of a list.
+    #[test]
+    fn a_task_list_is_waited_for_to_its_end() {
+        use crate::protocol::{encode, ev};
+        use crate::transport::mem_pair;
+        use serde_json::json;
+
+        let run = |updates: &[(&str, &str, &str)]| {
+            let (transport, mut brain) = mem_pair();
+            let mut c = Client::new(ClientConfig::new("test"), transport, fakes::backends(None).0);
+            for (i, (id, state, origin)) in updates.iter().enumerate() {
+                let task = json!({"task_id": id, "state": state, "title": "t", "origin": origin});
+                brain
+                    .send_text(encode(ev::TASK_UPDATED, Some("s_1"), 1.0, i as u64 + 1, &task))
+                    .unwrap();
+            }
+            drop(brain);
+            let mut clock = (0..).map(Duration::from_millis);
+            wait_for_task(&mut c, Duration::from_millis(100), || clock.next().unwrap())
+        };
+        let list = |first, second| {
+            [
+                ("a", "active", "user"),
+                ("b", "queued", "user"),
+                ("a", first, "user"),
+                ("model", "queued", "model"), // never waited for
+                ("other", "stopped", "model"),
+                ("a", first, "user"), // a later note of a
+                ("b", "active", "user"),
+                ("b", second, "user"),
+            ]
+        };
+        assert_eq!(run(&list("done", "done")), Ok(()));
+        assert_eq!(run(&list("done", "done")[..3]), Err("brain closed the session".into()));
+        assert_eq!(run(&list("stopped", "done")), Err("task stopped".into()));
+        assert_eq!(run(&list("done", "stopped")), Err("task stopped".into()));
+        assert_eq!(run(&[("a", "done", "user")]), Ok(()));
     }
 
     #[test]

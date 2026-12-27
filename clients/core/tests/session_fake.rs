@@ -1395,10 +1395,27 @@ fn dry_run_types_nothing_so_it_is_never_refused() {
     assert!(h.posted.borrow().is_empty());
 }
 
+/// freefall 2921: a slow local model answers many frames later, and every
+/// click it asked for was refused.
+#[test]
+fn a_click_on_a_frame_from_minutes_ago_still_has_its_mapping() {
+    let (mut c, mut brain, _h) = session(Mode::DryRun, true);
+    for _ in 0..300 {
+        assert!(c.capture_once().unwrap());
+        while !brain.idle() {}
+    }
+    let r = command(
+        &mut brain,
+        &mut c,
+        json!([{"cmd_id": "c1", "line": "click 1 1", "frame_seq": 1, "mode": "dry-run"}]),
+    );
+    assert_eq!(r[0]["ok"], json!(true), "{r:?}");
+}
+
 /// Capture until frame 1 has left the client's frame history, draining what
 /// each capture sends, so a line that names frame 1 names an expired frame.
 fn expire_frame_one(c: &mut Client<MemTransport>, brain: &mut Brain) {
-    for _ in 0..16 {
+    for _ in 0..1024 {
         assert!(c.capture_once().unwrap());
         while !brain.idle() {}
     }
