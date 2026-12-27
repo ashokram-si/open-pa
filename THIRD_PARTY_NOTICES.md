@@ -38,6 +38,13 @@ Comments such as "public #831" refer to issues and pull requests in the Freefall
 
 Freefall ported this part to Python and changed it. Open PA uses it only when a user connects their own Dexter server.
 
+## NOCA
+
+- Source: https://github.com/NVIDIA/NOCA, `agent/src/noca_agent/mcp_authorization_store.py` and `executor.py`, commit `0807956d52a0da2664259973ceb5d1e9122dd00f`
+- Copyright: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+- Licence: Apache-2.0, full text in [LICENSES/NOCA-Apache-2.0.txt](LICENSES/NOCA-Apache-2.0.txt)
+- Used in: `src/openpa/undo/approval.py` (an approval tied to one exact action) and `src/openpa/undo/classify.py` (unknown actions count as changing something), both rewritten for Open PA
+
 ## Packages fetched at build time
 
 Python packages are pinned in `scripts/brain-lock.txt` and `scripts/brain-lock-windows.txt`, and Rust crates in `clients/Cargo.lock`. They are not copied into this repository. Each keeps its own licence.
