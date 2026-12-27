@@ -702,11 +702,11 @@ fn words_that_are_cut_short_or_unsure_wait_for_the_user() {
     let Some(py) = python() else { return };
     let whole = said(1.5);
     for (words, pcm, unplug, want) in [
-        ("open the settings", &whole, false, Run),
+        ("read the settings aloud", &whole, false, Run),
         ("send an email to", &whole, false, Cut),
         ("I'll do that", &whole, false, Unsure),
-        ("open the settings", &loud(1.5), false, Cut), // the key came up in the middle of a sound
-        ("open the settings", &whole, true, Cut),      // the microphone went away
+        ("read the settings aloud", &loud(1.5), false, Cut), // the key came up in the middle of a sound
+        ("read the settings aloud", &whole, true, Cut),      // the microphone went away
     ] {
         let (_brain, b, id) = spoken(&py, words, pcm, unplug);
         let t = finished(&b, id);
@@ -725,11 +725,11 @@ fn words_that_are_cut_short_or_unsure_wait_for_the_user() {
             "{t:?}"
         );
         // Return runs the words the user fixed or left as they are.
-        let next = b.correct_heard("open the settings", "dry-run", None, id).unwrap();
+        let next = b.correct_heard("read the settings aloud", "dry-run", None, id).unwrap();
         let t = finished(&b, next);
         assert_eq!(
             (t.state, t.text.as_str()),
-            (TaskState::Done, "open the settings"),
+            (TaskState::Done, "read the settings aloud"),
             "{t:?}"
         );
         assert_eq!(
