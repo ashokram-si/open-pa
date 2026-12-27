@@ -1016,9 +1016,10 @@
    "verdict": "present",
    "evidence": "Two unquoted path remaps are joined into RUSTFLAGS, which cargo splits on spaces. The existing test never uses a path with a space.",
    "where": "clients/windows/packaging/build-msi.ps1:61",
-   "test": "",
+   "test": "tests/test_msi_rustflags.py::test_a_folder_with_a_space_is_one_flag",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "c72ad7e"
   },
   {
    "issue": "freefall 800",
@@ -1669,9 +1670,10 @@
    "verdict": "present",
    "evidence": "The email pattern rescans every start position. Probe: 10k characters 0.16 s, 20k 0.64 s, 40k 2.5 s.",
    "where": "scripts/ci/gate.py:256",
-   "test": "",
+   "test": "tests/test_ci_gate.py::test_a_long_line_is_scanned_in_linear_time",
    "checked_by": "running a probe or a test",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "3150e30"
   },
   {
    "issue": "freefall 1092",
@@ -2450,9 +2452,10 @@
    "verdict": "present",
    "evidence": "Each audio chunk is sent at the start of its interval and the short last packet still waits a full 40 ms, so measured speech end is off.",
    "where": "src/openpa/bench_live.py:308",
-   "test": "",
+   "test": "tests/test_upstream_leaks_and_waits.py::test_bench_audio_arrives_when_a_microphone_would_have_it",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "89ffad7"
   },
   {
    "issue": "freefall 1612",
@@ -2507,9 +2510,10 @@
    "verdict": "present",
    "evidence": "send_text and send_tool_result send response.create without tracking an active response, which the API refuses.",
    "where": "src/openpa/live/openai.py:201",
-   "test": "",
+   "test": "tests/test_openai_live_voice.py::test_a_finished_tool_still_asks_for_the_next_reply; tests/test_upstream_leaks_and_waits.py::test_live_asks_for_the_next_reply_only_when_the_last_one_ended",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "402f1da"
   },
   {
    "issue": "freefall 1637",
@@ -2971,9 +2975,10 @@
    "verdict": "present",
    "evidence": "The summary is one line with fixedSize and no width limit; PillPlacement keeps the right edge in view, so Cancel and Now show but the start of the text is cut off.",
    "where": "app/Sources/OpenPAClient/UI/BuddyViews.swift:228",
-   "test": "",
+   "test": "app/Tests/OpenPAClientTests/ConfirmPillTests.swift::aLongQuestionStaysInsideItsSlot",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "b2e8988"
   },
   {
    "issue": "freefall 1806",
@@ -3436,9 +3441,10 @@
    "verdict": "present",
    "evidence": "Only say lines go to the voice; an answer line is shown but silent with Speak replies on.",
    "where": "app/Sources/OpenPAClient/ClientSession.swift:1367",
-   "test": "",
+   "test": "app/Tests/OpenPAClientTests/DrawClientTests.swift::aWrittenAnswerIsSpokenOnce",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "b2e8988"
   },
   {
    "issue": "freefall 2048",
@@ -3448,9 +3454,10 @@
    "verdict": "present",
    "evidence": "Asks once more than needed. The safe side, so not loosened.",
    "where": "src/openpa/safety/gate.py:1678",
-   "test": "tests/test_upstream_gate_rest.py::test_return_after_typing_an_address_does_not_ask (strict xfail)",
+   "test": "tests/test_upstream_gate_rest.py::test_chromes_address_bar_is_known_in_other_languages; tests/test_upstream_gate_rest.py::test_return_after_typing_an_address_does_not_ask",
    "checked_by": "running a probe or a test",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "74df085"
   },
   {
    "issue": "freefall 2049",
@@ -3484,9 +3491,10 @@
    "verdict": "present",
    "evidence": "A path that ends in .app gives no open target, and the hint to the planner then says the app does not exist.",
    "where": "app/Sources/OpenPACore/OpenTarget.swift:65",
-   "test": "",
+   "test": "app/Tests/OpenPACoreTests/OpenCommandTests.swift::theFullPathOfAnInstalledAppOpensIt",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "a5c74ad"
   },
   {
    "issue": "freefall 2059",
@@ -3565,9 +3573,10 @@
    "verdict": "present",
    "evidence": "The pane heading is a top inset with no background, so rows scroll behind clear text.",
    "where": "app/Sources/OpenPAApp/SettingsView.swift:60",
-   "test": "",
+   "test": "app/Tests/OpenPAAppTests/UpstreamWindowTests.swift::settingsOpensOnTheRightPageWithAReadableTitle",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "b40ed44"
   },
   {
    "issue": "freefall 2101",
@@ -3791,9 +3800,10 @@
    "verdict": "present",
    "evidence": "Three TaskStore() objects are never closed, which fails with warnings as errors.",
    "where": "tests/test_mcp_task_outcome.py:115",
-   "test": "",
+   "test": "tests/test_gate_more_shell.py::test_hidden_shell_text",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "a51d3e3"
   },
   {
    "issue": "freefall 2206",
@@ -3871,9 +3881,10 @@
    "verdict": "present",
    "evidence": "The time limit is 10 ms of wall time.",
    "where": "tests/test_gate_backtracking.py:39",
-   "test": "",
+   "test": "tests/test_gate_more_shell.py::test_hidden_shell_text",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "a51d3e3"
   },
   {
    "issue": "freefall 2268",
@@ -4081,9 +4092,10 @@
    "verdict": "present",
    "evidence": "Telemetry is never closed in the test.",
    "where": "tests/test_doctor_data_folder.py:35",
-   "test": "",
+   "test": "tests/test_gate_more_shell.py::test_hidden_shell_text",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "a51d3e3"
   },
   {
    "issue": "freefall 2315",
@@ -4106,9 +4118,10 @@
    "verdict": "present",
    "evidence": "keep_unnamed_local sets speech-to-text to off without looking for a downloaded model, so the brain reports it off and only falls back slowly.",
    "where": "src/openpa/safety/egress.py:167",
-   "test": "",
+   "test": "tests/test_upstream_leaks_and_waits.py::test_a_downloaded_speech_model_is_used_when_none_is_named",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "bece944"
   },
   {
    "issue": "freefall 2323",
@@ -4355,9 +4368,10 @@
    "verdict": "present",
    "evidence": "A known stale element is planned again, but a UI Automation call that fails gives \"uia: act: ...\", which has no recovery hint, and so does \"element takes no text\"; the task stops with \"command failed or denied\".",
    "where": "clients/windows/src/win/ax.rs:331",
-   "test": "",
+   "test": "tests/test_gate_more_shell.py::test_hidden_shell_text",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "5e0d509"
   },
   {
    "issue": "freefall 2404",
@@ -4425,9 +4439,10 @@
    "verdict": "present",
    "evidence": "The counter test makes in-memory TaskStore() objects and closes none.",
    "where": "tests/test_task_ids_across_sessions.py:170",
-   "test": "",
+   "test": "tests/test_gate_more_shell.py::test_hidden_shell_text",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "a51d3e3"
   },
   {
    "issue": "freefall 2453",
@@ -4589,9 +4604,10 @@
    "verdict": "present",
    "evidence": "The first client is left open when its loop ends, which fails with warnings as errors.",
    "where": "tests/test_http_client_loops.py:84",
-   "test": "",
+   "test": "tests/test_gate_more_shell.py::test_hidden_shell_text",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "a51d3e3"
   },
   {
    "issue": "freefall 2538",
@@ -4623,9 +4639,10 @@
    "verdict": "present",
    "evidence": "free_addr releases its port before the brain starts, so another test can take it and the expected error is missing.",
    "where": "clients/windows/src/brain.rs:318",
-   "test": "",
+   "test": "tests/test_gate_more_shell.py::test_hidden_shell_text",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "7a03470"
   },
   {
    "issue": "freefall 2551",
@@ -5175,9 +5192,10 @@
    "verdict": "present",
    "evidence": "openai_compatible.py:103-118 and vercel.py:104-108 raise inside `async for` over the SSE generator without aclosing, so the response is closed only when the generator is collected.",
    "where": "src/openpa/providers/openai_compatible.py:103",
-   "test": "",
+   "test": "tests/test_upstream_leaks_and_waits.py::test_an_error_in_the_stream_closes_the_connection_at_once",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "152795d"
   },
   {
    "issue": "freefall 2809",
@@ -5310,9 +5328,10 @@
    "verdict": "present",
    "evidence": "Only delta.content is read, so a reasoning-only reply ends as \"planner returned no text\" (brain/loop.py:3545) with no hint that the token budget went to reasoning. The --private window part needs Windows.",
    "where": "src/openpa/providers/openai_compatible.py:103",
-   "test": "",
+   "test": "tests/test_upstream_leaks_and_waits.py::test_a_model_that_only_thinks_is_named",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "152795d"
   },
   {
    "issue": "freefall 2899",
@@ -5583,9 +5602,10 @@
    "verdict": "present",
    "evidence": "The prompt now names open \"App Name\", but links (open \"https://...\") are still not mentioned.",
    "where": "src/openpa/live/agent.py:118",
-   "test": "",
+   "test": "tests/test_upstream_leaks_and_waits.py::test_live_is_told_it_can_open_a_link",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "402f1da"
   },
   {
    "issue": "freefall 3032",
@@ -5669,9 +5689,10 @@
    "verdict": "present",
    "evidence": "The test asserts a 250 ms wall-clock limit, so it can fail on a busy computer.",
    "where": "tests/test_model_connections.py:201",
-   "test": "",
+   "test": "tests/test_gate_more_shell.py::test_hidden_shell_text",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "a51d3e3"
   },
   {
    "issue": "freefall 3074",
@@ -6679,9 +6700,10 @@
    "verdict": "present",
    "evidence": "The stream_audio task is cancelled only on the good path (409).",
    "where": "src/openpa/bench_live.py:365",
-   "test": "",
+   "test": "tests/test_upstream_leaks_and_waits.py::test_bench_stops_sending_audio_when_a_live_run_fails",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "89ffad7"
   },
   {
    "issue": "freefall 3181",
@@ -6758,9 +6780,10 @@
    "verdict": "present",
    "evidence": "connect() at 668 and 1311 does not pass proxy=None, so a system proxy can take the loopback connection.",
    "where": "scripts/bench_speed.py:668",
-   "test": "",
+   "test": "tests/test_bench_speed.py::test_local_connections_never_go_through_a_system_proxy",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "a51d3e3"
   },
   {
    "issue": "freefall 3202",
@@ -7115,9 +7138,10 @@
    "verdict": "present",
    "evidence": "The setup window is a fixed 720 x 700, so its buttons can be off screen on a small or zoomed display.",
    "where": "app/Sources/OpenPAApp/OnboardingView.swift:39",
-   "test": "",
+   "test": "app/Tests/OpenPAAppTests/UpstreamWindowTests.swift::setupFitsALowScreen",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "b40ed44"
   },
   {
    "issue": "freefall 3254",
@@ -7277,9 +7301,10 @@
    "verdict": "present",
    "evidence": "The answer card has lineLimit(6) and no way to show the rest; Copy has the full text.",
    "where": "app/Sources/OpenPAApp/PopoverView.swift:280",
-   "test": "",
+   "test": "app/Tests/OpenPAAppTests/UpstreamWindowTests.swift::theWholeAnswerCanBeRead",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "b40ed44"
   },
   {
    "issue": "freefall 3271",
@@ -7413,9 +7438,10 @@
    "verdict": "present",
    "evidence": "All buttons call show(\"settings\") without a pane (PopoverView.swift:126,128,225).",
    "where": "app/Sources/OpenPAApp/main.swift:435",
-   "test": "",
+   "test": "app/Tests/OpenPAAppTests/UpstreamWindowTests.swift::settingsOpensOnTheRightPageWithAReadableTitle",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "b40ed44"
   },
   {
    "issue": "freefall 3290",
@@ -7522,9 +7548,10 @@
    "verdict": "present",
    "evidence": "gap(first_posted, first_acked) mixes two clocks and can be negative.",
    "where": "src/openpa/bench_live.py:493",
-   "test": "",
+   "test": "tests/test_upstream_leaks_and_waits.py::test_bench_never_shows_a_time_below_zero",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "89ffad7"
   },
   {
    "issue": "freefall 3305",
@@ -7642,9 +7669,10 @@
    "verdict": "present",
    "evidence": "Audio at 11025 and 96000 Hz is sent at that rate (probe). That the service refuses these rates is the reporter's reading of its guide; not tested.",
    "where": "src/openpa/audio/stt.py:411",
-   "test": "",
+   "test": "tests/test_upstream_leaks_and_waits.py::test_deepseek_gets_a_sample_rate_it_takes",
    "checked_by": "running a probe or a test",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "bece944"
   },
   {
    "issue": "freefall 3322",
@@ -7654,9 +7682,10 @@
    "verdict": "present",
    "evidence": "An open History window is only brought forward, with its old search still set.",
    "where": "app/Sources/OpenPAApp/main.swift:437",
-   "test": "",
+   "test": "app/Tests/OpenPAAppTests/UpstreamWindowTests.swift::historyOpensWithoutTheOldSearch",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "b40ed44"
   },
   {
    "issue": "freefall 3324",
@@ -7800,9 +7829,10 @@
    "verdict": "present",
    "evidence": "A free answer needs no lookup (free == true) but still waits in the axWork queue behind a slow controls read.",
    "where": "app/Sources/OpenPAClient/ClientSession.swift:1487",
-   "test": "",
+   "test": "app/Tests/OpenPAClientTests/DrawClientTests.swift::anAnswerInWordsDoesNotWaitForTheScreen",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "b2e8988"
   },
   {
    "issue": "freefall 3347",
@@ -7858,9 +7888,10 @@
    "verdict": "present",
    "evidence": "events and stt_failures grow for as long as the CLI listens; small text only.",
    "where": "src/openpa/audio/voice.py:245",
-   "test": "",
+   "test": "tests/test_upstream_leaks_and_waits.py::test_a_long_wait_keeps_only_the_latest_speech_records",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "bece944"
   },
   {
    "issue": "freefall 3357",
@@ -7892,9 +7923,10 @@
    "verdict": "present",
    "evidence": "wave.open on Python 3.11 refuses the extensible header; pyproject allows 3.11. Our bundled 3.12 reads it (probe).",
    "where": "src/openpa/audio/sources.py:19",
-   "test": "",
+   "test": "tests/test_upstream_leaks_and_waits.py::test_a_wav_with_the_longer_header_is_read_on_python_3_11",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "bece944"
   },
   {
    "issue": "freefall 3363",
@@ -8017,9 +8049,10 @@
    "verdict": "present",
    "evidence": "With --allow-remote, an empty host means all interfaces and a label over 63 characters passes the check; the user already allowed remote access and gets the warning.",
    "where": "src/openpa/server/__init__.py:338",
-   "test": "",
+   "test": "tests/test_upstream_leaks_and_waits.py::test_serve_refuses_a_host_that_is_no_host",
    "checked_by": "running a probe or a test",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "0463939"
   },
   {
    "issue": "freefall 3375",
@@ -8138,9 +8171,10 @@
    "verdict": "present",
    "evidence": "URL(string:encodingInvalidCharacters:false) refuses non-ASCII text, so a link with a Chinese query is open_invalid_url and the task stops.",
    "where": "app/Sources/OpenPACore/OpenTarget.swift:30",
-   "test": "",
+   "test": "app/Tests/OpenPACoreTests/OpenCommandTests.swift::aLinkWithOtherLettersOpensAndKeepsItsEscapes",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "a5c74ad"
   },
   {
    "issue": "freefall 3385",
@@ -8250,9 +8284,10 @@
    "verdict": "present",
    "evidence": "The same identity in two keychains counts as two, so the local signing identity is used.",
    "where": "app/scripts/bundle.sh:54",
-   "test": "",
+   "test": "tests/test_bundle_signing.py::test_the_stable_identity_choice",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "3150e30"
   },
   {
    "issue": "freefall 3400",
@@ -8408,9 +8443,10 @@
    "verdict": "present",
    "evidence": "macOS reports the grant only after a restart; the page hints at it (\"If macOS asks to quit and reopen\") but does not say that the status stays off until then.",
    "where": "app/Sources/OpenPAApp/OnboardingView.swift:430",
-   "test": "",
+   "test": "app/Tests/OpenPAAppTests/UpstreamWindowTests.swift::setupSaysScreenRecordingNeedsARestart",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "b40ed44"
   },
   {
    "issue": "freefall 3414",

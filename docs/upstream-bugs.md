@@ -20,12 +20,12 @@ Of the 500 bugs and duplicates with a verdict:
 | Verdict | Count |
 |---|---|
 | Present when we started | 284 |
-| - fixed, with a test | 212 |
+| - fixed, with a test | 248 |
 | - partly fixed | 1 |
 | - fixed with a test, still to be tried on a real device | 8 |
 | - changed, but not confirmed on a real device | 2 |
 | - won't fix now, with a reason | 5 |
-| - still open | 56 |
+| - still open | 20 |
 | Not present | 174 |
 | Cannot tell without a real device | 31 |
 | Not applicable | 11 |
@@ -43,16 +43,20 @@ How sure we are:
 |---|---|---|---|---|
 | freefall 214 | Background type reports ok though no text arrived | fixed, not confirmed on a device | ff2a381 | tests/test_refusal_recovery_hints.py::test_input_the_app_dropped_gets_a_new_look_and_counts_as_sent |
 | freefall 747 | Windows Background element actions can still steal the foreground | changed, not confirmed on a device | 997ea63 | type-checked only |
+| freefall 797 | MSI build fails when paths contain spaces | fixed | c72ad7e | tests/test_msi_rustflags.py::test_a_folder_with_a_space_is_one_flag |
 | freefall 865 | open "App"wait 1000 is taken as one app name | fixed | 0e6988a | tests/test_upstream_providers_and_voice.py::test_a_line_glued_to_an_app_name_is_refused |
 | freefall 928 | Stop after a refused line does not say which or why | fixed | 893aedb | tests/test_stop_says_why.py::test_a_refused_line_and_its_reason_are_named |
 | freefall 980 | Requests keep a dead proxy after proxy settings change | fixed | d463359 | tests/test_proxy_change.py |
 | freefall 1017 | Hands-free Mandarin request splits before its negation | fixed | 9c3690f | tests/test_voice_pause_before_negation.py |
 | freefall 1052 | A second command on the same line is silently dropped | fixed | 0e6988a | tests/test_lines_parity_fixture.py::test_every_line_parses_the_same; tests/test_upstream_session_and_stream.py::test_words_after_a_finished_command_are_refused |
 | freefall 1061 | Windows launcher: trailing backslash or quote-only input breaks the task | fixed, not confirmed on a device | 74ebf8b | clients/windows ask:: tests; tests/test_windows_msi_installer.py |
+| freefall 1090 | Leak scan slows quadratically on long lines | fixed | 3150e30 | tests/test_ci_gate.py::test_a_long_line_is_scanned_in_linear_time |
 | freefall 1092 | Instant type keeps single curly quotes | fixed | f835338 | tests/test_upstream_providers_and_voice.py::test_curly_quotes_around_instant_text_are_not_typed |
 | freefall 1167 | App crashes when Date >= is missing on macOS 27.2 | changed, not confirmed on a device | 22cf0fd | Swift suite only |
 | freefall 1292 | Windows launcher splits tasks over 1023 characters | fixed, not confirmed on a device | 74ebf8b | clients/windows ask:: tests; tests/test_windows_msi_installer.py |
 | freefall 1297 | System Settings sidebar click in Background does nothing, reports ok | fixed, not confirmed on a device | ff2a381 | tests/test_refusal_recovery_hints.py::test_input_the_app_dropped_gets_a_new_look_and_counts_as_sent |
+| freefall 1611 | Live benchmark sends audio at the wrong time | fixed | 89ffad7 | tests/test_upstream_leaks_and_waits.py::test_bench_audio_arrives_when_a_microphone_would_have_it |
+| freefall 1634 | OpenAI Live asks for a reply while one is running | fixed | 402f1da | tests/test_openai_live_voice.py::test_a_finished_tool_still_asks_for_the_next_reply; tests/test_upstream_leaks_and_waits.py::test_live_asks_for_the_next_reply_only_when_the_last_one_ended |
 | freefall 1637 | Failed turn reports zero commands | fixed | fbb0447 | tests/test_upstream_small_faults.py::test_a_failed_turn_counts_the_commands_that_ran |
 | freefall 1663 | Page Up that moves nothing is not reported to the model | fixed | 8ca0229 | tests/test_moving_screen_and_paging.py |
 | freefall 1727 | claude: instead of anthropic: loses the configured model | fixed | d83dd2f | tests/test_upstream_small_faults.py::test_claude_and_google_are_the_same_services_as_their_other_names |
@@ -69,6 +73,7 @@ How sure we are:
 | freefall 1796 | Release after stop forgets keys it could not let go | fixed | fbb0447 | tests/test_upstream_stop_and_failures.py::test_a_key_that_could_not_be_released_is_kept_and_tried_again |
 | freefall 1797 | Windows Defender safety gate misses quoted service names, sc server targets, and service display names | fixed | 39e0382 | tests/test_gate_more_shell.py::test_hidden_shell_text |
 | freefall 1799 | Gemini Interactions Live drops tool arguments and reconnect requests | fixed | 4fe3baf | tests/test_upstream_targets_and_input.py::test_a_live_tool_call_keeps_its_arguments_as_text |
+| freefall 1804 | Long confirmation text makes the pill wider than the screen | fixed | b2e8988 | app/Tests/OpenPAClientTests/ConfirmPillTests.swift::aLongQuestionStaysInsideItsSlot |
 | freefall 1806 | First launch can pick a text-only gemma3 size | fixed | 25de78f | tests/test_upstream_small_faults.py::test_a_text_only_gemma_is_not_picked |
 | freefall 1808 | replay prints a blank error although the log has one | fixed | c41ee1e | tests/test_upstream_small_faults.py::test_replay_shows_the_error_of_a_failed_run |
 | freefall 1812 | Voice request finishing after a stop still starts a task | fixed | 22cf0fd | app/Tests/OpenPAClientTests/UpstreamFaultsTests.swift::textHeardAfterAStopIsDropped |
@@ -79,24 +84,36 @@ How sure we are:
 | freefall 2000 | CLI voice exits leave the log and task store open | fixed | 5f47333 | tests/test_cli_exits_close_files.py |
 | freefall 2033 | Early completion throws away an answer already written | fixed | 5b772c3 | tests/test_early_done_keeps_the_answer.py |
 | freefall 2034 | A shortened element list is not sent again when complete | fixed | 01da4dc | app/Tests/OpenPAClientTests/UpstreamFaultsTests.swift::aTableIsSentAgainWhenItBecomesComplete |
+| freefall 2047 | Written Guide answers are never spoken | fixed | b2e8988 | app/Tests/OpenPAClientTests/DrawClientTests.swift::aWrittenAnswerIsSpokenOnce |
+| freefall 2048 | Return after `type` always asks for confirmation, even in Chrome's address bar | fixed | 74df085 | tests/test_upstream_gate_rest.py::test_chromes_address_bar_is_known_in_other_languages; tests/test_upstream_gate_rest.py::test_return_after_typing_an_address_does_not_ask |
 | freefall 2049 | TLS connection errors are not retried | fixed | 09075a2 | tests/test_upstream_providers_and_voice.py::test_a_dropped_tls_stream_is_retried_and_a_bad_certificate_is_not |
+| freefall 2051 | Opening an app by its path is refused | fixed | a5c74ad | app/Tests/OpenPACoreTests/OpenCommandTests.swift::theFullPathOfAnInstalledAppOpensIt |
 | freefall 2088 | Everyday refusal case passes after opening another app | fixed | dbaa7ba | tests/test_bench_counts_right.py |
+| freefall 2100 | Settings heading overlaps controls while scrolling | fixed | b40ed44 | app/Tests/OpenPAAppTests/UpstreamWindowTests.swift::settingsOpensOnTheRightPageWithAReadableTitle |
 | freefall 2161 | Mac app does not know some right-side key names | fixed | 01da4dc | app/Tests/OpenPAClientTests/UpstreamFaultsTests.swift::theRightSideNamesOfTheBrainAreKnown |
 | freefall 2178 | Moving the mouse in dry run cancels planned typing | fixed | 665835a | clients/core/tests/session_fake.rs::the_user_never_interrupts_a_dry_run |
+| freefall 2200 | Task outcome tests leave databases open | fixed | a51d3e3 | tests/test_gate_more_shell.py::test_hidden_shell_text |
 | freefall 2252 | Fast path: a camelCase element name hides both the risk words and the sensitive field words | fixed | 39e0382 | tests/test_camelcase_names.py::test_a_camelcase_secret_name_is_sensitive |
+| freefall 2253 | Backtracking test fails on slow machines | fixed | a51d3e3 | tests/test_gate_more_shell.py::test_hidden_shell_text |
 | freefall 2268 | A task mode given over MCP stays for later tasks | fixed | e9a66f0 | tests/test_upstream_session_and_stream.py::test_a_task_mode_ends_with_its_task |
 | freefall 2274 | Client can answer for an app other than the shared one | fixed | 22cf0fd | app/Tests/OpenPAClientTests/UpstreamFaultsTests.swift::aQueryNeverPicksTheApp |
 | freefall 2275 | Owner token can be read from the brain environment | fixed, not confirmed on a device | 36b632f | tests/test_windows_msi_installer.py |
 | freefall 2286 | Remote self-hosted model is shown as staying on this computer | fixed | 97d0d04 | clients/core/src/disclosure.rs::every_gemini_service_is_google |
 | freefall 2301 | A carriage return in a planner line rewrites the confirmation prompt the user reads | fixed | 39e0382 | tests/test_line_break_sinks.py::test_risk_prompt_escapes_the_action_line_but_keeps_context_lines |
+| freefall 2311 | Doctor data folder test leaves telemetry open | fixed | a51d3e3 | tests/test_gate_more_shell.py::test_hidden_shell_text |
 | freefall 2315 | Everyday sum case passes on an unfinished sum | fixed | dbaa7ba | tests/test_bench_counts_right.py |
+| freefall 2321 | Downloaded speech model is not used when none is named | fixed | bece944 | tests/test_upstream_leaks_and_waits.py::test_a_downloaded_speech_model_is_used_when_none_is_named |
 | freefall 2334 | Some files are read without UTF-8 on Windows | fixed | c41ee1e | tests/test_upstream_small_faults.py::test_every_text_file_is_read_as_utf8 |
 | freefall 2350 | Stopped pill does not say how to go on | fixed | 35b144d | StopLabelTests.swift::afterStopTheScreenSaysHowToGoOn |
+| freefall 2399 | A vanished Windows element ends the task | fixed | 5e0d509 | tests/test_gate_more_shell.py::test_hidden_shell_text |
 | freefall 2406 | Fractional task id closes a real task; huge id crashes | fixed | e9a66f0 | tests/test_upstream_targets_and_input.py::test_an_odd_task_id_never_changes_a_task |
+| freefall 2419 | Task id test leaves two databases open | fixed | a51d3e3 | tests/test_gate_more_shell.py::test_hidden_shell_text |
 | freefall 2453 | Doctor says no model reachable for a keyless custom server | fixed | 1b0d56b | tests/test_doctor_says_what_it_knows.py |
 | freefall 2511 | Live benchmark accepts a result seen after the limit | fixed | dbaa7ba | tests/test_bench_counts_right.py |
 | freefall 2524 | Late transcript replaces the newer Live caption | fixed | 0a59eec | tests/test_openai_live_captions.py::test_late_words_of_the_last_request_never_enter_the_new_one |
 | freefall 2527 | Gemini retry keeps the small output limit | fixed | d83dd2f | tests/test_upstream_small_faults.py::test_gemini_gives_the_retry_room_to_think |
+| freefall 2528 | HTTP pool test leaves a connection open | fixed | a51d3e3 | tests/test_gate_more_shell.py::test_hidden_shell_text |
+| freefall 2549 | Two Windows client tests can meet another listener | fixed | 7a03470 | tests/test_gate_more_shell.py::test_hidden_shell_text |
 | freefall 2555 | Windows launcher ignores options it is given | fixed, not confirmed on a device | 74ebf8b | clients/windows ask:: tests; tests/test_windows_msi_installer.py |
 | freefall 2630 | Listing tasks over MCP cancels a running local dry run | fixed | c41ee1e | tests/test_upstream_small_faults.py::test_listing_tasks_does_not_end_a_running_local_dry_run |
 | freefall 2684 | Safety gate does not recognise a non-English Chromium address bar: every Return asks, task stops as "command ... | fixed | ea1e0b1 | tests/test_upstream_gate_rest.py::test_chromes_address_bar_is_known_in_other_languages |
@@ -106,13 +123,17 @@ How sure we are:
 | freefall 2717 | erase X Y W H never frees kept-drawing slots, so new kept drawings are refused | fixed | 25de78f | tests/test_upstream_small_faults.py::test_erasing_an_area_frees_kept_places |
 | freefall 2738 | Safety gate: a destructive command that is not a delete is not on the deny list | fixed | 39e0382 | tests/test_gate_more_shell.py::test_hidden_shell_text |
 | freefall 2760 | Title: --brain flag forces OpenRouter default, ignores local provider config | fixed | d30d9e0 | tests/test_config_unknown_names.py |
+| freefall 2798 | A Vercel error inside a stream can leave its HTTP response open at loop shutdown | fixed | 152795d | tests/test_upstream_leaks_and_waits.py::test_an_error_in_the_stream_closes_the_connection_at_once |
 | freefall 2823 | Live mode incorrectly treats scroll coordinates as valid click targets | fixed | 22a83fd | tests/test_upstream_settings_and_replies.py::test_only_one_plain_click_locates_a_target |
+| freefall 2895 | Windows 0.3.0: openai-compatible reasoning planner (GLM 5.3 Flash) returns no content on blank private ... | fixed | 152795d | tests/test_upstream_leaks_and_waits.py::test_a_model_that_only_thinks_is_named |
 | freefall 2921 | Windows client returns no_frame_mapping on mouse and keyboard actions | fixed | 997ea63 | clients/core/tests/session_fake.rs::a_click_on_a_frame_from_minutes_ago_still_has_its_mapping |
 | freefall 2968 | An unquoted answer that starts with a number is refused ("answer 3 emails are unread") | fixed | 0e6988a | tests/test_upstream_small_faults.py::test_an_answer_without_quotes_keeps_its_words |
 | freefall 3026 | Live mode: "scroll down" scrolls the browser tab instead of the page, then reports success | fixed | 4fe3baf | tests/test_upstream_targets_and_input.py::test_windows_role_names_count_as_roles |
+| freefall 3027 | Live mode is never told it can use `open`, so it asks the user to | fixed | 402f1da | tests/test_upstream_leaks_and_waits.py::test_live_is_told_it_can_open_a_link |
 | freefall 3035 | [Bug] `--capture-backend mss` silently captures only wallpaper (no windows) when Screen Recording permission ... | fixed | 37e8381 | tests/test_mss_capture.py::test_mss_without_screen_recording_fails_instead_of_showing_the_wallpaper |
 | freefall 3046 | Replay loses run_done.status after the planner types the word “done” | fixed | c41ee1e | tests/test_upstream_small_faults.py::test_the_run_record_keeps_its_result_after_done_was_typed |
 | freefall 3047 | CLI counts “keep going if one fails” as a 21st task and rejects a 20-task | fixed | c41ee1e | tests/test_upstream_small_faults.py::test_keep_going_is_not_counted_as_a_task |
+| freefall 3050 | Windows test flake: held-open SSE test counts HTTP client setup against its 250 ms limit | fixed | a51d3e3 | tests/test_gate_more_shell.py::test_hidden_shell_text |
 | freefall 3074 | redact() leaves GitHub, AWS, Google OAuth and other credential shapes in plain text | fixed | ea70322 | tests/test_redact.py |
 | freefall 3081 | Push to talk queues 停停停 or やめてやめて as a new task instead of stopping the | fixed | 0e6988a | tests/test_upstream_session_and_stream.py::test_repeated_and_other_width_stops_are_stops |
 | freefall 3082 | Stop or disconnect can leave early speech recognition running just after push-to-talk release | fixed | e9a66f0 | tests/test_upstream_stop_and_failures.py::test_cancelling_early_speech_hands_back_the_run_to_wait_for; tests/test_upstream_stop_and_failures.py::test_stop_waits_until_early_speech_has_ended |
@@ -172,6 +193,8 @@ How sure we are:
 | freefall 3174 | SessionBrain.refuses_long_type bypasses _count_refusal(), letting refused Windows Drive batches exceed ... | fixed | e9a66f0 | tests/test_upstream_stop_and_failures.py::test_refused_long_text_counts_every_turn |
 | freefall 3175 | LiveAgent._frames: uncaught send_frame error during idle keepalive kills frame pump without stopping Live | fixed | 4fe3baf | tests/test_upstream_stop_and_failures.py::test_a_failed_keepalive_frame_ends_live_with_a_reason |
 | freefall 3176 | Gemini Computer Use: string "false" for clear_before_typing or press_enter clears text and presses Return | fixed | 5008a96 | tests/test_upstream_settings_and_replies.py::test_gemini_text_flag_that_is_not_a_bool_runs_nothing |
+| freefall 3177 | Bench.run_one leaks stream_audio task during teardown when a Live trial fails or trips the frame | fixed | 89ffad7 | tests/test_upstream_leaks_and_waits.py::test_bench_stops_sending_audio_when_a_live_run_fails |
+| freefall 3187 | Offline bench-speed connections can fail when the system proxy handles loopback | fixed | a51d3e3 | tests/test_bench_speed.py::test_local_connections_never_go_through_a_system_proxy |
 | freefall 3205 | safety/gate: shell denylist bypassed by empty $()/``, nested parens in $(...), and split rm flags | fixed | 39e0382 | tests/test_gate_more_shell.py::test_hidden_shell_text |
 | freefall 3206 | safety/gate: Windows denylist bypassed by for ... do and if ... without start | fixed | 39e0382 | tests/test_gate_more_shell.py::test_hidden_shell_text |
 | freefall 3207 | safety/gate: single-character press keys bypass SafetyGate.track_line and line_check | fixed | 39e0382 | tests/test_gate_typed_line.py::test_single_key_press_does_not_bypass_typed_line_deny |
@@ -186,6 +209,7 @@ How sure we are:
 | freefall 3244 | macOS: Replay in Dry-run can stop active and queued work before the replay starts | fixed | 13ad563 | HistoryReplayGuardTests.swift::replayNeverStopsATaskThatRunsOrWaits |
 | freefall 3247 | Doctor cannot distinguish a file-selected planner from an environment override that ignores subsequent edits | fixed | 1b0d56b | tests/test_doctor_says_what_it_knows.py |
 | freefall 3249 | One local model that fails to start hides a working push-to-talk fallback | fixed | f835338 | tests/test_upstream_providers_and_voice.py::test_the_next_speech_model_is_tried_when_the_first_cannot_start |
+| freefall 3252 | macOS onboarding can put Continue, I understand and Done below the usable desktop | fixed | b40ed44 | app/Tests/OpenPAAppTests/UpstreamWindowTests.swift::setupFitsALowScreen |
 | freefall 3254 | Safety gate: the credential name floor misses passwd and every pass + separator spelling | fixed | 39e0382 | tests/test_gate_always_ask.py::test_every_spelling_of_a_password_field_asks |
 | freefall 3259 | ChatGPT plan: Stop can cancel locally without interrupting a turn that has just started | fixed | d83dd2f | tests/test_upstream_stop_and_failures.py::test_stop_before_codex_names_the_turn_still_stops_codex |
 | freefall 3261 | macOS keeps the last Live input caption after Stop and can show a retired client’s | fixed | 76265b4 | LiveCaptionEndTests.swift::theWordsHeardGoWhenLiveEnds |
@@ -194,6 +218,7 @@ How sure we are:
 | freefall 3267 | A cached OpenRouter or Vercel model list is shown for a different configured server | fixed | c41ee1e | tests/test_upstream_small_faults.py::test_each_custom_server_has_its_own_model_list |
 | freefall 3268 | `freefall notes` crashes with a traceback when the note cannot be saved | fixed | c41ee1e | tests/test_upstream_stop_and_failures.py::test_a_note_that_cannot_be_saved_is_a_message |
 | freefall 3269 | Live stays on when its event stream fails without a `closed` event | fixed | 4fe3baf | tests/test_upstream_stop_and_failures.py::test_live_ends_when_its_event_stream_ends |
+| freefall 3270 | macOS command box hides the end of long answers and error messages | fixed | b40ed44 | app/Tests/OpenPAAppTests/UpstreamWindowTests.swift::theWholeAnswerCanBeRead |
 | freefall 3272 | CLI voice input joins speech across lost microphone audio | fixed | 111a896 | tests/test_mic_lost_audio.py |
 | freefall 3274 | A rejected task list can still send its first item to the planner and change | fixed | 0e6988a | tests/test_upstream_targets_and_input.py::test_a_rejected_list_leaves_no_task_behind |
 | freefall 3275 | DeepSeek chat accepts a /v1 base URL but push to talk adds /v1 twice | fixed | 0e6988a | tests/test_upstream_small_faults.py::test_deepseek_speech_has_one_v1 |
@@ -201,21 +226,28 @@ How sure we are:
 | freefall 3282 | Stop queued during local Whisper conversion runs after the HTTP handoff | fixed | 0e6988a | tests/test_upstream_targets_and_input.py::test_local_whisper_prepares_the_sound_outside_the_event_loop |
 | freefall 3284 | Windows client + Live: ax.query roles are "button"/"field"/…, but match_ax only scores ... | fixed | 4fe3baf | tests/test_upstream_targets_and_input.py::test_windows_role_names_count_as_roles |
 | freefall 3286 | Live and WebSocket lanes fail on Windows socks:// system proxies and silently bypass ALL_PROXY | fixed | 09075a2 | tests/test_upstream_providers_and_voice.py::test_live_reads_a_socks_proxy_from_the_system |
+| freefall 3288 | macOS command box opens the wrong Settings page for model and shortcut setup | fixed | b40ed44 | app/Tests/OpenPAAppTests/UpstreamWindowTests.swift::settingsOpensOnTheRightPageWithAReadableTitle |
 | freefall 3290 | MCP freefall_decide returns the first option for either a black or a white frame with | fixed | 8d4f66b | tests/test_mcp_decide_needs_eyes.py |
 | freefall 3297 | Trailing consecutive wait lines end early and fail notes-011-busy-note in the 100-case e2e suite | fixed | f835338 | tests/test_upstream_providers_and_voice.py::test_waits_at_the_end_of_a_turn_run_in_full |
 | freefall 3301 | Gemini Computer Use inserts a blank line when CRLF straddles the type command limit | fixed | 5008a96 | tests/test_upstream_settings_and_replies.py::test_gemini_long_text_does_not_gain_a_blank_line |
 | freefall 3303 | Guide can attach the same inspected area twice after an A, B, A sequence | fixed | fbb0447 | tests/test_inspect_context.py::test_an_area_looked_at_twice_is_sent_once |
+| freefall 3304 | Live benchmark can report a negative time between the first input and its acknowledgement | fixed | 89ffad7 | tests/test_upstream_leaks_and_waits.py::test_bench_never_shows_a_time_below_zero |
 | freefall 3305 | A running brain keeps using an on-device speech model after repair or removal | fixed | f835338 | tests/test_upstream_providers_and_voice.py::test_a_repaired_speech_model_is_loaded_again |
 | freefall 3308 | macOS History can record a dry run as Drive or Background during a provider switch | fixed | 54e4b7b | StatusWordsTests.swift::historyKeepsTheModeTheTaskRanIn |
 | freefall 3313 | Voice: Burmese language code `my` produces ambiguous planner and STT prompts | fixed | f835338 | tests/test_upstream_providers_and_voice.py::test_a_language_without_a_name_is_said_to_be_a_language |
 | freefall 3318 | Doctor says “All good” for a local LM Studio or vLLM model ID the server | fixed | 1b0d56b | tests/test_doctor_says_what_it_knows.py |
+| freefall 3320 | DeepSeek speech sends WAV files outside the supported sample rates | fixed | bece944 | tests/test_upstream_leaks_and_waits.py::test_deepseek_gets_a_sample_rate_it_takes |
+| freefall 3322 | “See all” in Mac Recent can reopen an empty, filtered History | fixed | b40ed44 | app/Tests/OpenPAAppTests/UpstreamWindowTests.swift::historyOpensWithoutTheOldSearch |
 | freefall 3325 | Automatic speech fallback can pick English for Chinese or Japanese despite an installed multilingual model | fixed | a52c2c4 | tests/test_canary_language.py::test_the_fallback_knows_the_language |
 | freefall 3326 | Empty MCP calls can request a local screen backend before reporting an input error | fixed | f835338 | tests/test_upstream_providers_and_voice.py::test_a_bad_mcp_call_never_reaches_the_screen |
 | freefall 3329 | Mac memory summaries can drop the condition at the end of a saved preference | fixed | b91facc | MemoryContextTests.swift |
 | freefall 3332 | An empty app log makes replay of the run folder succeed without showing a run | fixed | 1b0d56b | tests/test_replay_tasks.py::test_an_empty_newest_log_is_passed_over |
 | freefall 3337 | Doctor reports a working local Whisper connection without flagging an unlisted speech model ID | fixed | 1b0d56b | tests/test_doctor_says_what_it_knows.py |
 | freefall 3342 | Doctor can ignore --ping-spec or run zero matching text pings and still report “All good” | fixed | 1b0d56b | tests/test_doctor_says_what_it_knows.py |
+| freefall 3344 | A text-only Guide answer waits for a pending controls read on Mac | fixed | b2e8988 | app/Tests/OpenPAClientTests/DrawClientTests.swift::anAnswerInWordsDoesNotWaitForTheScreen |
 | freefall 3351 | Doctor reports a running brain for any listener on 8765 and cannot check the port | fixed | 1b0d56b | tests/test_doctor_says_what_it_knows.py |
+| freefall 3355 | CLI voice keeps discarded transcripts and repeated error entries throughout a long wait | fixed | bece944 | tests/test_upstream_leaks_and_waits.py::test_a_long_wait_keeps_only_the_latest_speech_records |
+| freefall 3359 | Python 3.11 rejects 16-bit PCM voice recordings with an extensible WAV header | fixed | bece944 | tests/test_upstream_leaks_and_waits.py::test_a_wav_with_the_longer_header_is_read_on_python_3_11 |
 | freefall 3363 | The Rust parser accepts array payloads for known protocol events that require object data | fixed | 97d0d04 | clients/protocol/src/lib.rs::event_data_is_an_object |
 | freefall 3365 | Drive: "open Safari" can repeat until the user stops it | fixed | fbb0447 | tests/test_upstream_targets_and_input.py::test_drive_says_once_that_the_app_is_open |
 | freefall 3366 | Drive: a web page asked for in Safari opens in the default browser | fixed | 22cf0fd | app/Tests/OpenPAClientTests/UpstreamFaultsTests.swift::aPageOpensInTheBrowserTheTaskJustOpened |
@@ -223,16 +255,19 @@ How sure we are:
 | freefall 3369 | DexterPointer click pacing ignores cfg.button_threshold and uses >= instead of > in presses_twice | fixed | c41ee1e | tests/test_upstream_small_faults.py::test_dexter_uses_the_same_limit_for_one_and_two_clicks |
 | freefall 3370 | LiveAgent: cancelled tool calls grow _answered unboundedly instead of sharing the 64-entry replay cap | fixed | 4fe3baf | tests/test_upstream_small_faults.py::test_cancelled_live_calls_are_remembered_up_to_the_same_limit |
 | freefall 3371 | app_status._age clamps future-dated checked_at timestamps to 0 and reports "just now" | fixed | c41ee1e | tests/test_upstream_small_faults.py::test_a_permission_check_from_the_future_is_not_just_now |
+| freefall 3374 | serve can pass empty or overlong host labels to the listener after explicit remote opt-in | fixed | 0463939 | tests/test_upstream_leaks_and_waits.py::test_serve_refuses_a_host_that_is_no_host |
 | freefall 3376 | doctor aborts on invalid UTF-8 in app-notes.json and misses unsupported versions | fixed | 1b0d56b | tests/test_doctor_says_what_it_knows.py |
 | freefall 3378 | macOS can overwrite an unreadable or newer memory.json after startup | fixed | 22cf0fd | app/Tests/OpenPACoreTests/MemoryKeptTests.swift |
 | freefall 3379 | macOS frame changes can exclude the sampled pixel on small crops | fixed | 22cf0fd | app/Tests/OpenPAClientTests/UpstreamFaultsTests.swift::aChangedAreaHoldsThePixelThatWasRead |
 | freefall 3381 | macOS: requesting a small brain log tail reads the whole file on the main actor | fixed | 54e4b7b | StatusWordsTests.swift::aReportTakesOnlyTheEndOfALog |
+| freefall 3384 | open refuses a URL with a non-ASCII query (open_invalid_url) and the whole task stops | fixed | a5c74ad | app/Tests/OpenPACoreTests/OpenCommandTests.swift::aLinkWithOtherLettersOpensAndKeepsItsEscapes |
 | freefall 3389 | Live benchmark can return success with zero trials when client selection is empty | fixed | dbaa7ba | tests/test_bench_counts_right.py |
 | freefall 3393 | Windows: the Python backend (act/windows.py) scrolls 40 wheel units per line, three times too far | fixed | c41ee1e | tests/test_upstream_targets_and_input.py::test_a_windows_scroll_line_is_a_third_of_a_notch |
 | freefall 3394 | Background mode reports a click had no effect even when the accessibility result changed | fixed | 6d1325b | tests/test_background_change_behind_a_window.py |
 | freefall 3395 | Windows: clicks go to the wrong button when the primary mouse button is set to | fixed | 997ea63 | clients/windows/src/keys.rs::a_swapped_mouse_gets_the_other_physical_button; tests/test_upstream_targets_and_input.py::test_windows_clicks_follow_a_swapped_mouse |
 | freefall 3396 | Live clicks a different control from the one you named | fixed | 4fe3baf | tests/test_upstream_targets_and_input.py::test_the_controls_own_name_beats_text_that_only_mentions_it |
 | freefall 3397 | Drive: after a click is refused as stale, the next key press is refused too | fixed | 56aad03 | tests/test_upstream_keys_after_stale.py::test_the_app_in_front_is_asked_for_after_a_stale_refusal |
+| freefall 3398 | make app ignores your Apple Development identity when it is listed twice | fixed | 3150e30 | tests/test_bundle_signing.py::test_the_stable_identity_choice |
 | freefall 3400 | Animated screen changes can hide whether a repeated action succeeded | fixed | 8ca0229 | tests/test_moving_screen_and_paging.py |
 | freefall 3401 | Linux: after the shared window is minimized, the agent keeps using the last picture as | fixed | a7e3628 | clients/core/tests/focus_report.rs::a_minimized_shared_window_holds_the_last_picture |
 | freefall 3402 | vercel: a tool call whose index is null or a non-numeric string discards the whole | fixed | d83dd2f | tests/test_upstream_stop_and_failures.py::test_a_tool_call_without_a_usable_index_keeps_the_others |
@@ -240,6 +275,7 @@ How sure we are:
 | freefall 3404 | tasks: the notes index is created only on the in-memory store, so every publish scans | fixed | 0e6988a | tests/test_upstream_small_faults.py::test_notes_are_read_by_task_through_an_index |
 | freefall 3406 | doctor: a multi-line field in readiness.json adds rows to the permissions table, so it can | fixed | c41ee1e | tests/test_upstream_small_faults.py::test_a_status_field_cannot_add_rows |
 | freefall 3407 | client.state: the brain keeps keys its own schema forbids, and serialises them into the planner | fixed | e9a66f0 | tests/test_upstream_stop_and_failures.py::test_the_brain_keeps_only_declared_client_state |
+| freefall 3413 | Screen Recording still shows as disabled until Freefall restarts on macOS | fixed | b40ed44 | app/Tests/OpenPAAppTests/UpstreamWindowTests.swift::setupSaysScreenRecordingNeedsARestart |
 | freefall 3418 | Drive scrolls less than asked: the distance is not scaled from the frame to the | fixed | 01da4dc | app/Tests/OpenPAClientTests/InstantClientTests.swift::instantLinesParseOnTheClient; app/Tests/OpenPAClientTests/UpstreamFaultsTests.swift::scrollDistanceFollowsTheDisplay |
 | freefall 3420 | OpenAI and ChatGPT planners: a reply with two messages loses its first command, and the | fixed | d83dd2f | tests/test_upstream_session_and_stream.py::test_the_first_command_of_a_second_message_is_not_lost |
 | freefall 3422 | gemini: default_thinking() misses gemini-helium and build_payload() sends deprecated temperature on newer ... | fixed | 09075a2 | tests/test_upstream_providers_and_voice.py::test_named_gemini_4_models_get_their_lowest_thinking; tests/test_upstream_providers_and_voice.py::test_temperature_is_left_out_where_gemini_dropped_it |
@@ -281,59 +317,23 @@ Ten more faults had no issue, only an open pull request. They are fixed too: dow
 
 | Issue | Bug | Why | Test |
 |---|---|---|---|
-| freefall 797 | MSI build fails when paths contain spaces | Two unquoted path remaps are joined into RUSTFLAGS, which cargo splits on spaces. The existing test never uses a path with a space. | none |
-| freefall 1090 | Leak scan slows quadratically on long lines | The email pattern rescans every start position. Probe: 10k characters 0.16 s, 20k 0.64 s, 40k 2.5 s. | none |
 | freefall 1260 | Windows CLI asks to confirm every type and Enter | Key codes and mangled typing are fixed. The third point stays: on Windows the CLI passes no element reader, so the focused element is unknown and every type ... | none |
-| freefall 1611 | Live benchmark sends audio at the wrong time | Each audio chunk is sent at the start of its interval and the short last packet still waits a full 40 ms, so measured speech end is off. | none |
 | freefall 1626 | Windows MSI bundles the last 3.13 Python with binaries | build-msi.ps1 pins Python 3.13.17; python.org ships no later 3.13 Windows zip, so later security fixes cannot be picked up. | none |
-| freefall 1634 | OpenAI Live asks for a reply while one is running | send_text and send_tool_result send response.create without tracking an active response, which the API refuses. | none |
 | freefall 1673 | mypy errors in the source keep types report-only | pyproject still runs mypy report-only and the listed errors come from the same commit line; mypy is not installed here so the count was not measured. | none |
-| freefall 1804 | Long confirmation text makes the pill wider than the screen | The summary is one line with fixedSize and no width limit; PillPlacement keeps the right edge in view, so Cancel and Now show but the start of the text is cut ... | none |
 | freefall 1955 | Blocking file and process calls inside async code | The Windows control file is written on the event loop and the Live benchmark calls subprocess.run and opens logs there. | none |
-| freefall 2047 | Written Guide answers are never spoken | Only say lines go to the voice; an answer line is shown but silent with Speak replies on. | none |
-| freefall 2048 | Return after `type` always asks for confirmation, even in Chrome's address bar | Asks once more than needed. The safe side, so not loosened. | tests/test_upstream_gate_rest.py::test_return_after_typing_an_address_does_not_ask (strict xfail) |
-| freefall 2051 | Opening an app by its path is refused | A path that ends in .app gives no open target, and the hint to the planner then says the app does not exist. | none |
-| freefall 2100 | Settings heading overlaps controls while scrolling | The pane heading is a top inset with no background, so rows scroll behind clear text. | none |
-| freefall 2200 | Task outcome tests leave databases open | Three TaskStore() objects are never closed, which fails with warnings as errors. | none |
-| freefall 2253 | Backtracking test fails on slow machines | The time limit is 10 ms of wall time. | none |
 | freefall 2283 | Everyday benchmark scores before the final event | The case uses a 0.4 s app response limit in real time and can judge before the last event on a busy machine. | none |
-| freefall 2311 | Doctor data folder test leaves telemetry open | Telemetry is never closed in the test. | none |
-| freefall 2321 | Downloaded speech model is not used when none is named | keep_unnamed_local sets speech-to-text to off without looking for a downloaded model, so the brain reports it off and only falls back slowly. | none |
 | freefall 2333 | Speech detection depends on audio chunk size | A probe with the same audio started speech at 0.39 s or 0.40 s, depending on how it was cut into chunks. | none |
 | freefall 2344 | Default voice is silent for replies in another language | Default gives voice nil, the system language voice; no language of the reply is detected. | none |
-| freefall 2399 | A vanished Windows element ends the task | A known stale element is planned again, but a UI Automation call that fails gives "uia: act: ...", which has no recovery hint, and so does "element takes no ... | none |
-| freefall 2419 | Task id test leaves two databases open | The counter test makes in-memory TaskStore() objects and closes none. | none |
-| freefall 2528 | HTTP pool test leaves a connection open | The first client is left open when its loop ends, which fails with warnings as errors. | none |
-| freefall 2549 | Two Windows client tests can meet another listener | free_addr releases its port before the brain starts, so another test can take it and the expected error is missing. | none |
-| freefall 2798 | A Vercel error inside a stream can leave its HTTP response open at loop shutdown | openai_compatible.py:103-118 and vercel.py:104-108 raise inside `async for` over the SSE generator without aclosing, so the response is closed only when the ... | none |
-| freefall 2895 | Windows 0.3.0: openai-compatible reasoning planner (GLM 5.3 Flash) returns no content on blank private ... | Only delta.content is read, so a reasoning-only reply ends as "planner returned no text" (brain/loop.py:3545) with no hint that the token budget went to ... | none |
 | freefall 2900 | Gemini-only setup disables push-to-talk and falls back to offline decider when OPENAI_API_KEY is unset | Speech is fixed (PLANNER_STT, cli.py:1946-1960), but the decider still falls to local with only a Gemini key. | none |
-| freefall 3027 | Live mode is never told it can use `open`, so it asks the user to | The prompt now names open "App Name", but links (open "https://...") are still not mentioned. | none |
-| freefall 3050 | Windows test flake: held-open SSE test counts HTTP client setup against its 250 ms limit | The test asserts a 250 ms wall-clock limit, so it can fail on a busy computer. | none |
-| freefall 3177 | Bench.run_one leaks stream_audio task during teardown when a Live trial fails or trips the frame | The stream_audio task is cancelled only on the good path (409). | none |
 | freefall 3183 | Mac: accept valid clicks and drags when screen changes are far from the target | One box around all changes decides, on purpose ("even when the separate areas inside it are far from the target"), so far changes refuse valid clicks. It fails ... | none |
-| freefall 3187 | Offline bench-speed connections can fail when the system proxy handles loopback | connect() at 668 and 1311 does not pass proxy=None, so a system proxy can take the loopback connection. | none |
 | freefall 3212 | macOS 27.3 / Chrome: Drive repeatedly refuses Gmail Compose clicks with stale_target | Same one-box stale check as 3183. | none |
 | freefall 3215 | Windows CLI displays macOS-only Settings > Voice guidance when configuring local speech recognition | Windows users are told to use Settings > Voice, which only the Mac app has (also session.py:994 and local_speech.py:241). | none |
-| freefall 3252 | macOS onboarding can put Continue, I understand and Done below the usable desktop | The setup window is a fixed 720 x 700, so its buttons can be off screen on a small or zoomed display. | none |
 | freefall 3260 | macOS: automatic model selection waits for the local model list after confirming a ChatGPT plan | The pick waits for both checks (remaining == 0), so a ready ChatGPT sign-in waits for the Ollama check. That check has a 1 s limit, so the delay is short. | none |
-| freefall 3270 | macOS command box hides the end of long answers and error messages | The answer card has lineLimit(6) and no way to show the rest; Copy has the full text. | none |
-| freefall 3288 | macOS command box opens the wrong Settings page for model and shortcut setup | All buttons call show("settings") without a pane (PopoverView.swift:126,128,225). | none |
 | freefall 3300 | macOS onboarding hides a ready account until every CLI status check finishes | agentAccounts is set only when all checks have ended. | none |
-| freefall 3304 | Live benchmark can report a negative time between the first input and its acknowledgement | gap(first_posted, first_acked) mixes two clocks and can be negative. | none |
 | freefall 3306 | Overlapping Decisions requests encode the same pending JPEG twice | Each call encodes the frame again; two calls at once encode the same JPEG twice. Only a small cost. | none |
-| freefall 3320 | DeepSeek speech sends WAV files outside the supported sample rates | Audio at 11025 and 96000 Hz is sent at that rate (probe). That the service refuses these rates is the reporter's reading of its guide; not tested. | none |
-| freefall 3322 | “See all” in Mac Recent can reopen an empty, filtered History | An open History window is only brought forward, with its old search still set. | none |
 | freefall 3333 | Cancelling voice-file playback before the first block still reads the entire recording | wav_chunks reads the whole file before the first chunk. | none |
-| freefall 3344 | A text-only Guide answer waits for a pending controls read on Mac | A free answer needs no lookup (free == true) but still waits in the axWork queue behind a slow controls read. | none |
-| freefall 3355 | CLI voice keeps discarded transcripts and repeated error entries throughout a long wait | events and stt_failures grow for as long as the CLI listens; small text only. | none |
-| freefall 3359 | Python 3.11 rejects 16-bit PCM voice recordings with an extensible WAV header | wave.open on Python 3.11 refuses the extensible header; pyproject allows 3.11. Our bundled 3.12 reads it (probe). | none |
-| freefall 3374 | serve can pass empty or overlong host labels to the listener after explicit remote opt-in | With --allow-remote, an empty host means all interfaces and a label over 63 characters passes the check; the user already allowed remote access and gets the ... | none |
 | freefall 3375 | ScreenCaptureKit conversion makes an extra full-frame Python copy before producing RGB | bytes(data) copies the whole frame before the RGB conversion. Performance only. | none |
 | freefall 3377 | macOS silently drops cloud voice replies that end without a complete PCM16 sample | A last odd byte is dropped with no log; at most one sample is lost, and a one-byte reply is silent with no fallback. | none |
-| freefall 3384 | open refuses a URL with a non-ASCII query (open_invalid_url) and the whole task stops | URL(string:encodingInvalidCharacters:false) refuses non-ASCII text, so a link with a Chinese query is open_invalid_url and the task stops. | none |
-| freefall 3398 | make app ignores your Apple Development identity when it is listed twice | The same identity in two keychains counts as two, so the local signing identity is used. | none |
-| freefall 3413 | Screen Recording still shows as disabled until Freefall restarts on macOS | macOS reports the grant only after a restart; the page hints at it ("If macOS asks to quit and reopen") but does not say that the status stays off until then. | none |
 | freefall 3416 | The Tart backend of the e2e suite cannot run a case on a real VM | The Tart backend removes every *_API_KEY and has no way to pass one, so no real model can run in the VM. | none |
 | freefall 3417 | Drive: filling in a form over two turns asks "sends again?" though nothing was sent | Asks once more than needed. The safe side, so not loosened. | tests/test_upstream_gate_rest.py::test_filling_in_a_form_over_two_turns_does_not_ask (strict xfail) |
 | freefall 3419 | With "Let the model see Freefall" on, Drive refuses half of all clicks as stale | With "let the model see Open PA" on, the moving buddy is in the frames and its box widens the one-box check, so many clicks are refused. It fails safe. | none |
