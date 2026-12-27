@@ -202,3 +202,15 @@ def test_a_key_problem_or_the_day_limit_does_not_try_the_next_free_model(ai, tmp
         p = get_provider("openrouter:free", ai.config(tmp_path))
         ai.script = [answer]
         assert p.recover(fail(p)) is False
+
+
+def test_geminis_thinking_tokens_are_paid_output(ai, tmp_path, monkeypatch):
+    def with_thoughts(path, text, tokens=(100, 10)):
+        usage = {"promptTokenCount": 100, "candidatesTokenCount": 10, "thoughtsTokenCount": 40}
+        part = {"content": {"parts": [{"text": text}]}, "finishReason": "STOP"}
+        return [{"candidates": [part], "usageMetadata": usage}]
+
+    monkeypatch.setattr("fake_ai.reply", with_thoughts)
+    p = make("gemini", ai, tmp_path)
+    ask(p)
+    assert (p.timing.input_tokens, p.timing.output_tokens) == (100, 50)
