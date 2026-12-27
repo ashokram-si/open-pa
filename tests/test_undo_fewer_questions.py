@@ -55,3 +55,12 @@ def test_the_check_is_steady_while_another_action_is_saved(tmp_path):
     finally:
         end.set()
         thread.join()
+
+
+def test_volume_music_and_a_screenshot_change_nothing_to_undo():
+    """OPA-ai-47: said out loud, they ran only after a question."""
+    for key in ("volumeup", "volumedown", "mute", "playpause", "nexttrack", "previoustrack"):
+        assert classify("press", {"keys": [key]}) == j.NO_EFFECT
+    for keys in (["cmd", "shift", "3"], ["cmd", "printscreen"]):
+        assert classify("press", {"keys": keys}) == j.NO_EFFECT
+    assert classify("press", {"keys": ["cmd", "volumeup"]}) == j.UNSURE

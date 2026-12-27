@@ -117,6 +117,9 @@ FINAL_CHORDS = {
     frozenset(x.split("+")) for x in ("cmd+shift+d", "option+s", "cmd+shift+delete", "cmd+option+delete",
                                       "cmd+option+shift+delete")
 }  # fmt: skip
+# Volume, music, and a picture of the screen: nothing that was there changes.
+SYSTEM_KEYS = {"volumeup", "volumedown", "mute", "playpause", "nexttrack", "previoustrack"}
+SCREENSHOTS = {frozenset({"cmd", "shift", "3"}), frozenset({"cmd", "printscreen"}), frozenset({"printscreen"})}
 RETURNS = {frozenset({"control", "m"}), frozenset({"control", "j"})}  # the same key as Return
 QUIET_CHORDS = {
     frozenset(x.split("+"))
@@ -204,6 +207,8 @@ def _keys(args: Mapping[str, Any], facts: Facts) -> str:
     keys = frozenset(str(k).lower() for k in (keys.split("+") if isinstance(keys, str) else keys))
     if not keys:
         return UNSURE
+    if keys in SCREENSHOTS or (len(keys) == 1 and keys <= SYSTEM_KEYS):
+        return NO_EFFECT
     if keys in RETURNS:
         keys = frozenset({"return"})
     if keys in FINAL_CHORDS:
