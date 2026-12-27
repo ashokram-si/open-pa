@@ -274,6 +274,7 @@ public final class Executor {
     }
 
     struct TargetLeftFront: Error {}
+    struct StoppedMidLine: Error {}
     /// Keys refused before they are posted; `message` is the outcome's error.
     struct RefusedKeys: Error { let message: String }
     static let sessionChordRefused = "bad_command: system chord (lock, log out or Force Quit) is never sent"
@@ -558,6 +559,7 @@ public final class Executor {
     func postAll(_ evs: [OSEvent], to target: PostTarget, keysTo: PostTarget? = nil, beforeKey: (() -> Bool)? = nil) throws {
         do {
             for e in evs {
+                if stopAsked { throw StoppedMidLine() }
                 if let beforeKey, e.kind == .keyDown || e.kind == .unicode, !beforeKey() { throw TargetLeftFront() }
                 // Lock, log out and Force Quit chords reach loginwindow even when
                 // posted to one process: never, in any acting mode, however the
@@ -588,7 +590,8 @@ public final class Executor {
                 if let at { lastPoint = at }
             }
         } catch {
-            releaseAll()
+            let names = releaseAll()
+            if stopAsked { releasedMidLine += names }
             throw error
         }
     }
@@ -1863,6 +1866,26 @@ public final class Executor {
     }
 
     // MARK: - Stop
+
+    /// The user stopped: the line being posted ends before its next event,
+    /// instead of running to its end (a drag would still drop its file on the
+    /// target, OPA-mac-7). Set from any thread by `askStop`; cleared by
+    /// `finishStop` on the queue that posts, once the line has given up.
+    private var stopAsked: Bool { stopLock.withLock { _stopAsked } }
+    private var _stopAsked = false
+    private let stopLock = NSLock()
+    /// What that line let go itself, for the brain's `released`.
+    private var releasedMidLine: [String] = []
+
+    func askStop() { stopLock.withLock { _stopAsked = true } }
+
+    /// Call on the queue that runs `execute`, after `askStop`.
+    func finishStop() -> [String] {
+        let names = releasedMidLine + releaseAll()
+        releasedMidLine = []
+        stopLock.withLock { _stopAsked = false }
+        return names
+    }
 
     /// Release every held key and button. Returns the names released
     /// (for `computer.input.nack.released`).
