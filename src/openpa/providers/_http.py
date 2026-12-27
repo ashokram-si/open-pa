@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from typing import Any, AsyncIterator, Callable
 
 import httpx
@@ -31,6 +32,7 @@ def timeout_for(url: str) -> httpx.Timeout:
 
 
 USER_AGENT = "openpa/0.1"
+_LINE_END = re.compile(r"\r\n|\n|\r(?!\Z)")
 
 # How long an idle pooled connection is kept for the next call. httpx's own
 # default is 5 s, shorter than the pause between two requests of a user, so
@@ -164,6 +166,20 @@ def finish_later(resp: httpx.Response, rest: AsyncIterator[Any]) -> None:
     task.add_done_callback(_finishing.discard)
 
 
+async def stream_lines(resp: httpx.Response) -> AsyncIterator[str]:
+    """The lines of an event stream. Not aiter_lines: that one also splits at
+    signs JSON text may hold as they are (U+2028, U+2029, U+0085)."""
+    rest = ""
+    async for text in resp.aiter_text():
+        rest += text
+        # A last "\r" may be half of "\r\n": it waits for the next piece.
+        *lines, rest = _LINE_END.split(rest)
+        for line in lines:
+            yield line
+    if rest:
+        yield rest.removesuffix("\r")
+
+
 DONE = object()  # the `data: [DONE]` line: the server sends no more events
 
 
@@ -232,7 +248,7 @@ async def sse_json(
                 status=resp.status_code,
                 retry_after=parse_retry_after(resp.headers.get("retry-after")),
             )
-        lines = resp.aiter_lines()
+        lines = stream_lines(resp)
         pending: list[str] = []
         async for data in _sse_data(resp, lines):
             if data is DONE:

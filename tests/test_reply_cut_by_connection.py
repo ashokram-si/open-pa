@@ -5,6 +5,7 @@ answer), OpenJarvis pull request 1381 (last chunk with empty `choices`).
 """
 
 import asyncio
+import functools
 import json
 
 import httpx
@@ -74,3 +75,24 @@ def test_a_piece_that_cannot_be_read_fails_the_reply(monkeypatch):
 
     with pytest.raises(_http.ProviderError):
         asyncio.run(go())
+
+
+@pytest.mark.parametrize("sign", ["\u2028", "\u2029", "\x85", "\x1e"])
+def test_an_unusual_line_sign_inside_the_text_does_not_break_the_reply(monkeypatch, sign):
+    """OpenJarvis pull request 1495: splitting at every Unicode line sign cuts
+    a piece of the reply in two, and both halves are lost."""
+    p = ollama()
+    events = [chat('type "a'), chat(f"b{sign}c"), chat('d"', "stop")]
+    monkeypatch.setattr(json, "dumps", functools.partial(json.dumps, ensure_ascii=False))
+    assert read(monkeypatch, p, events, done=True) == f'type "ab{sign}cd"'
+
+
+def test_line_ends_split_between_pieces():
+    async def go():
+        async def body():
+            for piece in (b"data: a\r", b"\n\r\ndata: b\n", b"\nda", b"ta: \xe2\x80", b"\xa8c\r"):
+                yield piece
+
+        return [line async for line in _http.stream_lines(httpx.Response(200, content=body()))]
+
+    assert asyncio.run(go()) == ["data: a", "", "data: b", "", "data: \u2028c"]
