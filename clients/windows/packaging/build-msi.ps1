@@ -263,6 +263,10 @@ foreach ($Launcher in @("openpa.cmd", "openpa-brain.cmd", "bin\openpa-brain.cmd"
   [IO.File]::WriteAllText((Join-Path $Stage $Launcher), ($Text -replace "`r?`n", "`r`n"), [Text.Encoding]::ASCII)
 }
 Copy-Item -LiteralPath (Join-Path $Root "LICENSE") -Destination (Join-Path $Stage "LICENSE.txt")
+# The notices of the projects Open PA is built from.
+Copy-Item -LiteralPath (Join-Path $Root "NOTICE") -Destination (Join-Path $Stage "NOTICE.txt")
+Copy-Item -LiteralPath (Join-Path $Root "THIRD_PARTY_NOTICES.md") -Destination $Stage
+Copy-Item -LiteralPath (Join-Path $Root "LICENSES") -Destination $Stage -Recurse
 # The installer's license page needs RTF: the LICENSE text, escaped, one
 # paragraph per line.
 $LicenseText = [IO.File]::ReadAllText((Join-Path $Root "LICENSE"))

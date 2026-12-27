@@ -43,6 +43,6 @@
 	<key>NSAccessibilityUsageDescription</key>
 	<string>Open PA uses Accessibility to press buttons and type in apps for you, and to stop the moment you touch the mouse or keyboard.</string>
 	<key>NSHumanReadableCopyright</key>
-	<string>MIT License</string>
+	<string>Copyright 2026 The Open PA contributors. Apache License 2.0. Based on Freefall (MIT), see THIRD_PARTY_NOTICES.md.</string>
 </dict>
 </plist>

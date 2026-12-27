@@ -118,6 +118,9 @@ make_app() {
     # The benchmark's model picks (best overall, best value, best local per
     # provider), read by the app for its defaults and the Models page.
     cp ../src/openpa/model_picks.json "$app/Contents/Resources/model_picks.json"
+    # The licence and the notices of the projects Open PA is built from.
+    mkdir -p "$app/Contents/Resources/Licences"
+    cp -R ../LICENSE ../NOTICE ../THIRD_PARTY_NOTICES.md ../LICENSES "$app/Contents/Resources/Licences/"
   fi
   printf 'APPL????' > "$app/Contents/PkgInfo"
   if [ -n "$SIGN_ID" ]; then

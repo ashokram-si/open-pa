@@ -65,7 +65,7 @@ if ($Entry.Publisher -ne "Open PA") { throw "Apps and features: publisher '$($En
 if (-not ($Entry.UninstallString -match "MsiExec\.exe")) { throw "Apps and features: no uninstall command ($($Entry.UninstallString))" }
 Write-Host "Apps and features: $($Entry.DisplayName) $($Entry.DisplayVersion)"
 
-foreach ($f in @("openpa.cmd", "openpa-brain.cmd", "bin\openpa.exe", "bin\openpa-brain.cmd", "bin\openpa-windows.exe", "brain\python\python.exe", "LICENSE.txt")) {
+foreach ($f in @("openpa.cmd", "openpa-brain.cmd", "bin\openpa.exe", "bin\openpa-brain.cmd", "bin\openpa-windows.exe", "brain\python\python.exe", "LICENSE.txt", "NOTICE.txt", "THIRD_PARTY_NOTICES.md", "LICENSES\Freefall-MIT.txt")) {
   if (-not (Test-Path -LiteralPath (Join-Path $InstallDir $f))) { throw "missing after install: $f" }
 }
 

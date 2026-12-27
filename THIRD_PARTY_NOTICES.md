@@ -1,0 +1,34 @@
+# Third-party notices
+
+Open PA is licensed under [Apache-2.0](LICENSE). It contains the work of other projects, listed here. Their licences still apply to their parts.
+
+Every file taken from another project is listed in [`LICENSES/lifted.txt`](LICENSES/lifted.txt). `scripts/ci/check_notices.py` fails when one of them has no entry on this page.
+
+## Freefall
+
+- Source: https://github.com/walidboulanouar/freefall, commit `39a6b9e3597bed476619f4ab58eea4e576398c03` (2026-12-27)
+- Copyright: Copyright (c) 2026 Freefall contributors
+- Licence: MIT, full text in [LICENSES/Freefall-MIT.txt](LICENSES/Freefall-MIT.txt)
+- Used in: `src/`, `app/`, `clients/`, `protocol/`, `scripts/`, `tests/`, `benchmarks/`, `BENCHMARKS.md` and `Makefile`
+
+Open PA started from these files, then renamed and changed them. The git history starts with the import, so it shows what changed since.
+
+Comments such as "public #831" refer to issues and pull requests in the Freefall repository, not in Open PA's.
+
+## Voice-control-agent (a fork of Freefall)
+
+- Source: https://github.com/aievolutionpl/Voice-control-agent, file `src/freefall/act/windows.py`
+- Copyright: Copyright (c) 2026 Freefall contributors
+- Licence: MIT, the same text as [LICENSES/Freefall-MIT.txt](LICENSES/Freefall-MIT.txt)
+- Used in: `clients/windows/src/keys.rs` (virtual-key table, extended keys, pointer mapping, Unicode typing, wheel range check)
+
+## Unicode Character Database
+
+- Source: https://www.unicode.org/Public/15.1.0/ucd/, read through Python 3.13's `unicodedata`
+- Copyright: Copyright © 1991-2026 Unicode, Inc.
+- Licence: Unicode-3.0, full text in [LICENSES/Unicode-3.0.txt](LICENSES/Unicode-3.0.txt)
+- Used in: `clients/brain/pycompat/src/pyclass.rs` (character tables)
+
+## Packages fetched at build time
+
+Python packages are pinned in `scripts/brain-lock.txt` and `scripts/brain-lock-windows.txt`, and Rust crates in `clients/Cargo.lock`. They are not copied into this repository. Each keeps its own licence.

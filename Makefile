@@ -297,6 +297,7 @@ ci-deps: tools-python tools-cargo-deny
 # crates' licences are cargo-deny's part of ci-deps).
 ci-licences:
 	$(GATE_PY) scripts/ci/gate.py licences
+	$(GATE_PY) scripts/ci/check_notices.py
 
 # Workflows: actionlint, zizmor, and our policy (no pull_request_target,
 # actions pinned by commit, read-only token by default, a timeout on every

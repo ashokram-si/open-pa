@@ -42,11 +42,13 @@ def good() -> dict:
             d(BIN, "INSTALLFOLDER", "bin"),
             d(BRAIN, "INSTALLFOLDER", "brain"),
             d(PY, BRAIN, "pyth~1|python"),
+            d("dLic", "INSTALLFOLDER", "LICENSES"),
         ],
         "Component": [
             c(k, v) for k, v in (("cLaunch", "INSTALLFOLDER"), ("cBrain", "INSTALLFOLDER"), ("cLic", "INSTALLFOLDER"))
         ]
-        + [c("cBinBrain", BIN), c("cExe", BIN), c("cPy", PY), c("cCli", BIN)],
+        + [c("cBinBrain", BIN), c("cExe", BIN), c("cPy", PY), c("cCli", BIN)]
+        + [c("cNotice", "INSTALLFOLDER"), c("cThird", "INSTALLFOLDER"), c("cMit", "dLic")],
         "File": [
             f("fLaunch", "cLaunch", "abcd.cmd|openpa.cmd"),
             f("fBrain", "cBrain", "efgh.cmd|openpa-brain.cmd"),
@@ -55,6 +57,9 @@ def good() -> dict:
             f("fExe", "cExe", "mnop.exe|openpa-windows.exe"),
             f("fPy", "cPy", "python.exe"),
             f("fCli", "cCli", "qrst.exe|openpa.exe"),
+            f("fNotice", "cNotice", "NOTICE.txt"),
+            f("fThird", "cThird", "THIRD_~1.MD|THIRD_PARTY_NOTICES.md"),
+            f("fMit", "cMit", "FREEFA~1.TXT|Freefall-MIT.txt"),
         ],
         "Shortcut": [
             {

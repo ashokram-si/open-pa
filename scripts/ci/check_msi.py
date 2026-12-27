@@ -11,7 +11,7 @@ clean Windows does not have.
 
 `tables` reads the MSI's own database, so it sees what the package ships, not
 what the sources say. It fails unless the package has:
-  - the launchers, the client, the brain's python.exe and LICENSE.txt, at
+  - the launchers, the client, the brain's python.exe and the licence files, at
     their paths under the install folder;
   - the Start menu entry "Open PA" running openpa.cmd;
   - bin\\ added to PATH;
@@ -44,6 +44,9 @@ REQUIRED_FILES = (
     "bin\\openpa-windows.exe",
     "brain\\python\\python.exe",
     "LICENSE.txt",
+    "NOTICE.txt",
+    "THIRD_PARTY_NOTICES.md",
+    "LICENSES\\Freefall-MIT.txt",
 )
 # WixUI_Minimal: the license page first, then progress, then the last page.
 REQUIRED_DIALOGS = ("WelcomeEulaDlg", "ProgressDlg", "ExitDialog")

@@ -7,14 +7,16 @@ name = "openpa"
 version = "0.3.1"
 description = "Open-source, model-agnostic voice-and-screen computer-use agent for macOS, with an experimental Windows CLI"
 readme = "README.md"
-license = { text = "MIT" }
+# Open PA is Apache-2.0. Most of the code comes from Freefall, which is MIT:
+# its notice is in LICENSES/ and THIRD_PARTY_NOTICES.md and ships with the package.
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "LICENSES/*"]
 requires-python = ">=3.11"
 authors = [{ name = "Open PA contributors" }]
 classifiers = [
   "Operating System :: MacOS :: MacOS X",
   "Operating System :: Microsoft :: Windows",
   "Programming Language :: Python :: 3",
-  "License :: OSI Approved :: MIT License",
 ]
 # Exact pins on purpose: this tool injects input into your computer, so the
 # dependency set is fixed and reviewed. Bump deliberately.
