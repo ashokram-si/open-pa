@@ -22,9 +22,9 @@ Of the 500 bugs and duplicates with a verdict:
 | Present when we started | 279 |
 | - fixed, with a test | 235 |
 | - partly fixed | 1 |
-| - fixed with a test, still to be tried on a real device | 22 |
+| - fixed with a test, still to be tried on a real device | 23 |
 | - changed, but not confirmed on a real device | 2 |
-| - won't fix now, with a reason | 19 |
+| - won't fix now, with a reason | 18 |
 | Not present | 178 |
 | Cannot tell without a real device | 31 |
 | Not applicable | 12 |
@@ -33,7 +33,6 @@ How sure we are:
 
 - Fixed bugs: a test failed before the fix and passes after it.
 - A few fixes could not fail first on this Mac: 797 (needs Windows), 2253, 2549, 3050 and 3187 (faults of tests on busy machines).
-- One known bug is kept on purpose, with a strict xfail test: freefall 3417. Open PA asks once more than needed, which is the safe side.
 - Freefall 3405 points to a security advisory that is not public, so it cannot be checked.
 - File lines and full reasons for all 754 issues are in [upstream-bugs-freefall.json](upstream-bugs-freefall.json).
 
@@ -277,6 +276,7 @@ How sure we are:
 | freefall 3406 | doctor: a multi-line field in readiness.json adds rows to the permissions table, so it can | fixed | c41ee1e | tests/test_upstream_small_faults.py::test_a_status_field_cannot_add_rows |
 | freefall 3407 | client.state: the brain keeps keys its own schema forbids, and serialises them into the planner | fixed | e9a66f0 | tests/test_upstream_stop_and_failures.py::test_the_brain_keeps_only_declared_client_state |
 | freefall 3413 | Screen Recording still shows as disabled until Freefall restarts on macOS | fixed, not confirmed on a device | b40ed44 | app/Tests/OpenPAAppTests/UpstreamWindowTests.swift::setupSaysScreenRecordingNeedsARestart |
+| freefall 3417 | Drive: filling in a form over two turns asks "sends again?" though nothing was sent | fixed, not confirmed on a device | b8ca978 | tests/test_upstream_gate_rest.py::test_filling_in_a_form_over_two_turns_asks_only_when_nobody_knows_the_field |
 | freefall 3418 | Drive scrolls less than asked: the distance is not scaled from the frame to the | fixed | 01da4dc | app/Tests/OpenPAClientTests/InstantClientTests.swift::instantLinesParseOnTheClient; app/Tests/OpenPAClientTests/UpstreamFaultsTests.swift::scrollDistanceFollowsTheDisplay |
 | freefall 3420 | OpenAI and ChatGPT planners: a reply with two messages loses its first command, and the | fixed | d83dd2f | tests/test_upstream_session_and_stream.py::test_the_first_command_of_a_second_message_is_not_lost |
 | freefall 3422 | gemini: default_thinking() misses gemini-helium and build_payload() sends deprecated temperature on newer ... | fixed | 09075a2 | tests/test_upstream_providers_and_voice.py::test_named_gemini_4_models_get_their_lowest_thinking; tests/test_upstream_providers_and_voice.py::test_temperature_is_left_out_where_gemini_dropped_it |
@@ -325,7 +325,6 @@ Ten more faults had no issue, only an open pull request. They are fixed too: dow
 | freefall 3333 | Cancelling voice-file playback before the first block still reads the entire recording | Won't fix now: reading the whole file first is what finds a cut-off recording and picks the right channel. |
 | freefall 3375 | ScreenCaptureKit conversion makes an extra full-frame Python copy before producing RGB | Won't fix now: a small speed cost, no wrong result. |
 | freefall 3416 | The Tart backend of the e2e suite cannot run a case on a real VM | Won't fix now: we do not use the VM test suite. |
-| freefall 3417 | Drive: filling in a form over two turns asks "sends again?" though nothing was sent | Won't fix now: after an unnamed Send button a chat puts the cursor back in the message box, so it cannot be told from a click on the next field. A fix could ... |
 | freefall 3419 | With "Let the model see Freefall" on, Drive refuses half of all clicks as stale | Won't fix now: same as 3183, and only when the user lets the model see Open PA. It looks again and clicks nothing wrong. |
 
 ## Needs a real device
