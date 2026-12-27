@@ -150,6 +150,10 @@ def _role(role: str) -> str:
     return role[2:] if role.startswith("ax") else role
 
 
+def is_text_field(role: str) -> bool:
+    return _role(role) in TEXT_ROLES - VALUE_ROLES
+
+
 def stricter(a: str, b: str) -> str:
     return max(a, b, key=ORDER.index)
 

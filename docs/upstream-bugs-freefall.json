@@ -8473,11 +8473,12 @@
    "area": "gate",
    "summary": "Drive: filling in a form over two turns asks \"sends again?\" though nothing was sent",
    "verdict": "present",
-   "evidence": "Won't fix now: after an unnamed Send button a chat puts the cursor back in the message box, so it cannot be told from a click on the next field. A fix could let a second message go out without a question.",
+   "evidence": "The app says what a click lands on before it goes out: a click in a text box is no send. Where the app can't say, the question stays. Still to be tried on a real app.",
    "where": "src/openpa/brain/loop.py",
-   "test": "tests/test_upstream_gate_rest.py::test_filling_in_a_form_over_two_turns_does_not_ask (strict xfail)",
+   "test": "tests/test_upstream_gate_rest.py::test_filling_in_a_form_over_two_turns_asks_only_when_nobody_knows_the_field",
    "checked_by": "running a probe or a test",
-   "fix": "won't fix now"
+   "fix": "fixed, not confirmed on a device",
+   "commit": "b8ca978"
   },
   {
    "issue": "freefall 3418",

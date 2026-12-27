@@ -43,6 +43,7 @@ from ..undo.classify import (
     _role,
     classify,
     is_screenshot,
+    is_text_field,
     needs_hand,
     stricter,
     unread,
@@ -235,6 +236,7 @@ class SessionUndo:
         self.key: str | None = None  # the running task's name in the journal
         self.boundary = Boundary()
         self.request, self.told_which = "", set()
+        self.guessed = ""  # one of several that fit was selected; asked before anything changes
         self.direct = False  # the user's own words are the command itself
         self.now: Line | None = None
         self._at: tuple[int, int] | None = None  # where the pointer is, when that is known
@@ -540,6 +542,7 @@ class SessionUndo:
         front = self._in_front()
         self._start_apps = {front.casefold()} if front else set()
         self.request, self.told_which = "" if outside else request, set()
+        self.guessed = ""
         self.boundary = Boundary.from_request(request if user else "", front_app=front)
         record = None
         restart = (
@@ -762,7 +765,7 @@ class SessionUndo:
             elif not window and cmd.verb != "open":
                 where_ += ". Open PA can't see which window or who gets it"
         line.where = receipt.one_line(where_, 400)
-        if line.klass != j.NO_EFFECT and not self.direct and cmd.verb in ("click", "double", "el_press"):
+        if not self.direct:
             self._which(line)
 
     def _table(self):
@@ -772,14 +775,36 @@ class SessionUndo:
         return elements.for_frame(frame.width, frame.height) if elements is not None and frame is not None else None
 
     def _which(self, line: Line) -> None:
+        """Does another control fit the request as well? Selecting one changes
+        nothing, so that is asked before the first line that does: Delete
+        after a click on one of three reports."""
+        if line.cmd.verb in ("click", "double", "el_press"):
+            why, item = self._other_fits(line)
+            if line.klass == j.NO_EFFECT:
+                if item:  # another row is selected now; a click on a menu or a tab selects none
+                    self.guessed = why
+                return
+            line.which = "" if why in self.told_which else why
+        if line.klass != j.NO_EFFECT and not line.which and self.guessed not in self.told_which:
+            line.which = self.guessed
+
+    def _other_fits(self, line: Line) -> tuple[str, bool]:
+        """Why to ask which one, and whether a row, file or choice was picked."""
         table, a = self._table(), line.cmd.args
         el = a.get("element")
         if table is not None and not isinstance(el, dict):
             el = which.at(table, a["x"], a["y"]) if "x" in a else None
         elif table is not None:
             el = table.get(a.get("el")) or el
-        why = which.unsure_which(table, el, self.request) if isinstance(el, dict) else ""
-        line.which = "" if why in self.told_which else why
+        if not isinstance(el, dict):
+            return "", False
+        return which.unsure_which(table, el, self.request), which.is_item(el)
+
+    def lands_in_field(self, cmd_id: str) -> bool:
+        """The app says what this click lands on: a box to type in."""
+        line = self.line(cmd_id)
+        facts = ((line.seen or {}).get("facts") or {}) if line is not None else {}
+        return is_text_field(str(facts.get("role") or ""))
 
     @staticmethod
     def service_secret(text: str) -> bool:

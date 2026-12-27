@@ -12,7 +12,12 @@ import unicodedata
 from ..commands import element_name, element_names, element_role
 
 # Things picked by what they are called: "Ana Lopez" and "Ana Ruiz" both fit "Ana".
-ITEMS = {"row", "cell", "listitem", "list item", "option", "treeitem", "tree item", "outlinerow", "outline row"}
+ITEMS = {"row", "cell", "listitem", "list item", "option", "treeitem", "tree item", "outlinerow", "outline row",
+         "menuitem", "menu item"}  # fmt: skip
+# Words that say nothing about which one.
+SMALL = set(
+    "the a an to of and or in on at for from with my this that is it as by der die das le la les el los las".split()
+)
 # The user said which one, or that it is not one.
 SAID = set(
     "all both every each any first second third last next previous top bottom upper lower left right "
@@ -56,6 +61,11 @@ def at(table, x: int, y: int) -> dict | None:
     return min(under, key=lambda e: e["w"] * e["h"], default=None)
 
 
+def is_item(el: dict) -> bool:
+    """Something picked by its name: a row, a file, a suggestion in a menu."""
+    return element_role(el) in ITEMS
+
+
 def _far(a: dict, b: dict) -> int:
     """How far apart; what stands in the same row is near."""
     return abs(2 * a["x"] + a["w"] - 2 * b["x"] - b["w"]) + 4 * abs(2 * a["y"] + a["h"] - 2 * b["y"] - b["h"])
@@ -74,14 +84,15 @@ def unsure_which(table, el: dict | None, request: str) -> str:
         return ""
     asked, mine = _words(request), _words(name)
     named = bool(mine) and mine <= asked or _plain(name) in _plain(request)
-    item = element_role(el) in ITEMS
+    item = is_item(el)
+    shared = (mine & asked) - SMALL
 
     def fits(o: dict) -> bool:
         other = _words(element_name(o))
         if named:
             return _plain(element_name(o)) == _plain(name)
         # Neither is named in full, and the request says as much about the one as about the other.
-        return item and bool(mine & asked) and mine & asked == other & asked and bool(other - asked)
+        return item and bool(shared) and shared == (other & asked) - SMALL and bool(other - asked)
 
     def like(o: dict) -> bool:
         return (
@@ -96,8 +107,10 @@ def unsure_which(table, el: dict | None, request: str) -> str:
     if not others or (asked - mine) & SAID:
         return ""
     rest = [o for o in table.elements.values() if o is not el and o not in others and element_name(o)]
-    more = {w for w in asked - mine if len(w) > 2}
-    for o in rest:  # "delete the March row": March stands next to this one
+    more = {w for w in asked - mine - SMALL if len(w) > 2}
+    # "delete the March row": March stands next to this one. A button says what is done, not to which one:
+    # "send this to Sam" is no reason to take the Sam nearest to Send.
+    for o in (o for o in rest if not element_role(o).endswith("button")):
         if _words(element_name(o)) & more and all(_far(el, o) < _far(other, o) for other in others):
             return ""
     near = min(rest, key=lambda o: _far(el, o), default=None)

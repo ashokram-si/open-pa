@@ -419,16 +419,8 @@ mod tests {
         assert!(s.patched(json!({"voice_on": true}), false).unwrap().voice_on);
     }
 
-    #[test]
-    fn a_corrupt_or_hostile_file_falls_back_to_the_defaults() {
-        let d = dir("corrupt");
-        std::fs::create_dir_all(&d).unwrap();
-        std::fs::write(d.join("settings.json"), "{not json").unwrap();
-        assert_eq!(SettingsStore::open(&d).get(), Settings::default());
-        std::fs::write(d.join("settings.json"), r#"{"stt":"--evil flag"}"#).unwrap();
-        assert_eq!(SettingsStore::open(&d).get(), Settings::default());
-        std::fs::remove_dir_all(&d).unwrap();
-    }
+    // A file that can't be read is tested in tests/never_touch.rs: opening one
+    // blocks every app in the whole program, also in the tests beside it.
 
     #[test]
     fn the_brain_always_gets_the_ai_list_never_one_ai() {

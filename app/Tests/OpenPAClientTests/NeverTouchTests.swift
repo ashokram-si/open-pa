@@ -22,8 +22,56 @@ import Testing
         e.neverTouched = { $0 == Self.vault }
         e.windowOwnerAt = { $0.x > 500 ? Self.vault : 501 }
         e.displayTop = { _ in 0 }
+        e.windowRows = { [Self.row(front)] }
         e.openMenuItemAt = { _ in nil }
         return (e, poster)
+    }
+
+    static func row(_ pid: pid_t, layer: Int = 0, _ r: CGRect = CGRect(x: 100, y: 100, width: 400, height: 80), alpha: Double = 1) -> [String: Any] {
+        [kCGWindowOwnerPID as String: NSNumber(value: pid), kCGWindowLayer as String: NSNumber(value: layer), kCGWindowAlpha as String: NSNumber(value: alpha),
+         kCGWindowBounds as String: ["X": r.minX, "Y": r.minY, "Width": r.width, "Height": r.height]]
+    }
+
+    /// OPA-sec-92: the panel takes the keyboard, the app in front stays the same.
+    @Test func keysAreNotTypedWhileAPanelOfAListedAppIsOpen() {
+        let panel = Self.row(Self.vault, layer: 3), front = Self.row(501)
+        for rows in [[panel, front], [front, panel], [Self.row(Self.vault), front]] {
+            let (e, poster) = executor(.drive)
+            e.windowRows = { rows }
+            for c in [Command.type(text: "hello"), .press(keys: ["return"]), .hold(key: "a")] {
+                #expect(e.execute(c, mapping: m, confirmed: true).error == "never_touch", "\(c)")
+            }
+            #expect(poster.log.isEmpty)
+            #expect(e.execute(.click(x: 100, y: 300, button: .left, count: 1), mapping: m).ok)
+        }
+    }
+
+    @Test func aWindowOfAListedAppThatHoldsNoKeysIsNoReason() {
+        let front = Self.row(501), bar = CGRect(x: 0, y: 0, width: 1000, height: 30)
+        let icon = Self.row(Self.vault, layer: Int(CGWindowLevelForKey(.statusWindow)), CGRect(x: 900, y: 0, width: 30, height: 30))
+        for rows in [[front, Self.row(Self.vault)], [icon, front], [Self.row(Self.vault, layer: 3, alpha: 0), front],
+                     [Self.row(Self.vault, layer: 3, .zero), front]] {
+            #expect(!Executor.panelOwners(rows, front: 501, own: 9, menuBars: [bar]).contains(Self.vault))
+            #expect(!Executor.panelOwners(rows, front: 501, own: 9, menuBars: []).contains(Self.vault))
+        }
+        #expect(!Executor.panelOwners([Self.row(Self.vault)], front: 501, own: 9, menuBars: []).contains(Self.vault), "the front app has no window")
+    }
+
+    @Test func theWindowsAreReadOnceForALongLine() {
+        let (e, _) = executor(.drive)
+        var reads = 0
+        e.windowRows = { reads += 1; return [Self.row(501)] }
+        #expect(e.execute(.type(text: String(repeating: "a long text ", count: 100)), mapping: m).ok)
+        #expect(reads <= 2, "\(reads)")
+    }
+
+    @Test func typingStopsWhenSuchAPanelOpens() {
+        let (e, poster) = executor(.drive)
+        var reads = 0
+        e.windowRows = { reads += 1; return reads > 1 ? [Self.row(Self.vault, layer: 3), Self.row(501)] : [Self.row(501)] }
+        let text = String(repeating: "a long text ", count: 200)
+        let out = e.execute(.type(text: text), mapping: m)
+        #expect(!out.ok || poster.log.count < text.count, "reads \(reads)")
     }
 
     @Test func pointerInputOnAListedAppsWindowPostsNothing() {

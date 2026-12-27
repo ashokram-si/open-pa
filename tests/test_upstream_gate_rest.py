@@ -1,4 +1,4 @@
-"""Freefall gate issues 2684 and 2048 (fixed) and 3417 (kept: it asks once too often."""
+"""Freefall gate issues 2684 and 2048 (fixed) and 3417 (fixed where the app says what a click lands on)."""
 
 import asyncio
 import json
@@ -31,18 +31,27 @@ def test_chromes_address_bar_is_known_in_other_languages(name):
     assert not search_or_address_field({"role": "AXTextField", "title": f"{name} de livraison"})
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="freefall 3417: a click to the next form field counts as a send in Drive; the check is what stops a second send",
-)
-def test_filling_in_a_form_over_two_turns_does_not_ask(monkeypatch):
+FORM = ['click 20 20\ntype "Sam Lee"\nclick 20 30\ntype "sam@example.com"\n', 'click 20 40\ntype "Friday"\n']
+FILL = "Fill in the form: name Sam Lee, email sam@example.com, message Friday. Then save the draft."
+
+
+@pytest.mark.parametrize("field", [True, False])
+def test_filling_in_a_form_over_two_turns_asks_only_when_nobody_knows_the_field(monkeypatch, field):
+    """freefall 3417: the app says the click lands on a box to type in, so it is no second send."""
     as_brain_host(monkeypatch, "macos")
-    turns = ['click 20 20\ntype "Sam Lee"\nclick 20 30\ntype "sam@example.com"\n', 'click 20 40\ntype "Friday"\n']
-    brain, _, asked, _ = _brain(turns, max_turns=2)
-    asyncio.run(
-        brain.run("Fill in the form: name Sam Lee, email sam@example.com, message Friday. Then save the draft.")
-    )
-    assert asked == []
+    brain, _, asked, _ = _brain(FORM, max_turns=2)
+    monkeypatch.setattr(brain, "lands_in_field", lambda _cmd: field)
+    asyncio.run(brain.run(FILL))
+    assert [line for line, _ in asked] == ([] if field else ["click 20 40"])
+
+
+def test_a_second_send_still_asks_when_the_first_click_was_a_field(monkeypatch):
+    as_brain_host(monkeypatch, "macos")
+    turns = ['click 20 20\ntype "Friday"\nclick 20 30\n', "click 20 30\n", 'type "Friday"\nclick 20 30\n']
+    brain, _, asked, _ = _brain(turns, max_turns=3)
+    monkeypatch.setattr(brain, "lands_in_field", lambda cmd: cmd.args["y"] == 20)
+    asyncio.run(brain.run("Send Sam the message Friday"))
+    assert asked and all("sends again" in why for _, why in asked)
 
 
 BAR = {"role": "AXTextField", "title": "Address and search bar"}

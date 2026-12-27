@@ -1,7 +1,7 @@
 //! OPA-oth-8: the user's list of apps never touched. The list belongs to the
 //! whole program, so this test has a program of its own.
 
-use openpa_app_core::settings::SettingsStore;
+use openpa_app_core::settings::{Settings, SettingsStore};
 use openpa_client_core::privacy::{is_never_touch, never_touch_error};
 
 #[test]
@@ -41,6 +41,7 @@ fn the_list_counts_at_once_and_outlives_a_damaged_setting() {
         std::fs::write(&file, broken).unwrap();
         let store = SettingsStore::open(&dir);
         assert!(store.list_unread() && mail(), "{broken}");
+        assert_eq!(store.get(), Settings::default());
         assert_eq!(never_touch_error(), "never_touch_unread");
         store.update(|s| s.onboarded = true).unwrap();
         assert!(store.get().onboarded, "a change still counts");
@@ -54,5 +55,7 @@ fn the_list_counts_at_once_and_outlives_a_damaged_setting() {
     // Another setting that is damaged takes no app off the list.
     std::fs::write(&file, "{\"voice_rate\": \"x\", \"never_touch\": [\"FixtureBank\"]}").unwrap();
     assert!(!SettingsStore::open(&dir).list_unread() && bank() && !mail());
+    std::fs::write(&file, r#"{"stt":"--evil flag"}"#).unwrap();
+    assert_eq!(SettingsStore::open(&dir).get(), Settings::default());
     std::fs::remove_dir_all(&dir).unwrap();
 }
