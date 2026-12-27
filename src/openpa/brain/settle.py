@@ -375,6 +375,15 @@ def settle_rule(react_s: float) -> dict:
     return dict(react_s=react_s, cap_s=react_s + SETTLE_EXTRA_S, need_reaction=True, trust_first=True)
 
 
+def needs_change(cmd) -> bool:
+    """A line after which "the screen did not change" is a finding (Brain._settle
+    tells the planner, and a done is not believed): a click or a Return. Its
+    wait never ends on less than new pixels."""
+    return cmd is not None and (
+        cmd.verb in ("click", "double", "el_press") or cmd.verb == "press" and "return" in cmd.args.get("keys", [])
+    )
+
+
 def early_wait_rule() -> dict:
     """ActOrWait.wait arguments when the check made alongside the next turn
     says the screen is not ready (Brain._run): wait for it, from now."""
@@ -424,7 +433,7 @@ class StepWait:
     """How one step's wait ended."""
 
     waited_s: float
-    reason: str  # settled | no_change | cap | stopped
+    reason: str  # settled | no_change | redrawn | cap | stopped
     changed: Frame | None = None  # the first frame that showed a reaction
     looks: int = 0
     asks: int = 0
@@ -485,9 +494,26 @@ class ActOrWait:
             if await self.ring.wait_for(lambda f: f.seq > seq or self.stopped(), min(left, STOP_POLL_S)):
                 return
 
-    async def _reaction(self, since: float, react: float, client_t: float | None) -> Frame | None:
+    def _redrawn_at(self, since: float, client_t: float | None, churn: list[list]) -> float | None:
+        """When the client last said the app drew something after `since` that
+        came out with the same pixels (session time): not a caret, not a
+        video. None: it did not, or new pixels came, which count for more."""
+        at = None
+        for f in self.ring.latest(1 << 16):
+            if not shows_after(f, since, client_t):
+                continue
+            if f.changed:
+                return None
+            if (r := _rect(f)) and not _caret(r) and not any(_inside(r, a) for a in churn):
+                at = f.t
+        return at
+
+    async def _reaction(
+        self, since: float, react: float, client_t: float | None, churn: list[list] | None = None
+    ) -> tuple[Frame | None, bool]:
         """The first changed frame after `since` (ring.wait_change_after),
-        ended early by a stop."""
+        ended early by a stop. With `churn`, also ended once the app has
+        redrawn the same pixels and the screen then stayed still: (None, True)."""
         task = asyncio.ensure_future(self.ring.wait_change_after(since, react, client_t=client_t))
         try:
             while not task.done():
@@ -495,9 +521,12 @@ class ActOrWait:
                     task.cancel()
                     with suppress(asyncio.CancelledError):
                         await task
-                    return None
+                    return None, False
+                at = self._redrawn_at(since, client_t, churn) if churn is not None else None
+                if at is not None and self.clock.now() - at >= self.quiet_s:
+                    return None, True
                 await asyncio.wait({task}, timeout=STOP_POLL_S)
-            return task.result()
+            return task.result(), False
         finally:
             if not task.done():
                 task.cancel()
@@ -513,6 +542,7 @@ class ActOrWait:
         min_changes: int = 1,
         quiet_s: float | None = None,
         client_t: float | None = None,
+        redraw_ends: bool = False,
     ) -> StepWait:
         """One step's wait. `since`: when the step's last action was posted
         (session time). Waits at most `react_s` for a first reaction, then
@@ -527,7 +557,11 @@ class ActOrWait:
         before a still screen may end the step early. A planner's `wait MS`
         line asks for 2 (the model expects more to come: a page that went
         blank and has not drawn yet is still, and must not end it) and a
-        longer `quiet_s`; with fewer changes it lasts its full MS, as before."""
+        longer `quiet_s`; with fewer changes it lasts its full MS, as before.
+
+        redraw_ends: a redraw that changed no pixel also ends the wait for a
+        reaction, once the screen stayed still `quiet_s` after it (Cmd+F with
+        the find bar already open). Never after a line that `needs_change`."""
         t0 = self.clock.now()
         deadline = t0 + cap_s
         quiet = self.quiet_s if quiet_s is None else quiet_s
@@ -535,13 +569,13 @@ class ActOrWait:
         before = [f for f in frames if not shows_after(f, since, client_t)]
         baseline = (churn_areas(frames, since, client_t), before[-1] if before else None)
         out = StepWait(0.0, "settled")
-        react = min(react_s, cap_s)
+        react, redrawn = min(react_s, cap_s), False
         if react > 0:
-            out.changed = await self._reaction(since, react, client_t)
+            out.changed, redrawn = await self._reaction(since, react, client_t, baseline[0] if redraw_ends else None)
         if self.stopped():
             out.reason = "stopped"
         elif out.changed is None and need_reaction:
-            out.reason = "no_change"
+            out.reason = "redrawn" if redrawn else "no_change"
         else:
             plan = StepPlan(quiet, self.threshold)
             first = trust_first and out.changed is not None

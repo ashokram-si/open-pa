@@ -227,6 +227,9 @@ REFUSED_STUCK = "every line was refused"
 # as does any changed frame or a change in the client's element table.
 STILL_TURNS_LIMIT = 3
 STILL_VERBS = frozenset({"click", "double", "drag", "scroll", "el_press"})
+# Turns of the event loop the check beside the next turn gets to end by itself
+# (Brain._run): enough for a proof that waits for nothing, no time otherwise.
+PROOF_TICKS = 8
 STILL_SAY_WAIT_MS = 1000
 STILL_STUCK = "turns in a row changed nothing on screen"
 # An address opened again this soon is skipped (public review: "Safari, open
@@ -287,6 +290,13 @@ TEXT_ROLES = {
 # A client refused a line with `secure_field`: the focus is a password field,
 # or the client could not read it (it fails closed).
 SECURE_FOCUS_REASON = "always asks: credentials: the focused field is a password field, or could not be read"
+
+
+def without_copies(frames: list[Frame]) -> list[Frame]:
+    """`frames`, oldest first, without a picture that is the same bytes as the
+    one after it: sent twice it says nothing new and costs its full size. The
+    newest always stays."""
+    return [f for i, f in enumerate(frames) if i == len(frames) - 1 or f.jpeg != frames[i + 1].jpeg]
 
 
 def typed_kind(reason: str | None) -> str:
@@ -1091,6 +1101,7 @@ class Brain:
         # What the act-or-wait questions asked with the overlapped step_done
         # said (_early_done): why the screen is not ready, or None.
         self._early_wait: str | None = None
+        self._early_asked = False  # its decision was sent: no table proved the task first
         self._early_wait_frame: Frame | None = None
         self._early_answers: list = []
         self._decide_blip: float | None = None  # the last _decide failed with a blip: seconds before asking again
@@ -3283,7 +3294,7 @@ class Brain:
 
     async def _turn(self, turn: int) -> tuple[int, bool]:
         """Run one planner turn. Returns (#commands, stopped_early)."""
-        frames = self.ring.latest(self.cfg.frames_per_turn)
+        frames = without_copies(self.ring.latest(self.cfg.frames_per_turn))
         frame = frames[-1]
         # Regenerate zoom labels only if the retry still sees the same frame.
         retry, self._retry_zoom = self._retry_zoom, None
@@ -4624,6 +4635,7 @@ class Brain:
                 self._last_dispatch_t,
                 client_t=self._last_dispatch_client_t,
                 **settle.settle_rule(self.cfg.app_response_timeout_s),
+                redraw_ends=not settle.needs_change(self._last_mutating_cmd),
             )
             self._note_wait("settle", step)
             changed = step.changed
@@ -4781,8 +4793,13 @@ class Brain:
         )
         text = f"Task: {task}\nExpected effect: everything the task asks for is complete."
         text += await self._app_state(frame)
+
+        def ask():
+            self._early_asked = True  # nothing proved it: the next turn starts beside the question
+            return self._decide([dq.step_done()] + settle.wait_questions(), text=text, images=[frame])
+
         proved, answers = await table_proof.race(
-            lambda: self._decide([dq.step_done()] + settle.wait_questions(), text=text, images=[frame]),
+            ask,
             (lambda: els.wait_for(frame.seq, frame.width, frame.height)) if els is not None else None,
             lambda after: table_proof.prove(task, lines, turn, after, frame, **ok),
             lambda **kw: self._log("table_proof", turn=turn, **kw),
@@ -4797,6 +4814,12 @@ class Brain:
         self._early_wait_frame, self._early_answers = frame, answers[1:]
         self.print(f"early step_done p={answers[0].probability:.2f} ({answers[0].latency_ms:.0f} ms)")
         return answers[0].probability
+
+    def _proved_at_once(self, early: asyncio.Task | None) -> bool:
+        if early is None or not early.done() or early.cancelled() or early.exception() is not None:
+            return False
+        p = early.result()
+        return p is not None and p >= self.cfg.early_done_threshold
 
     async def _verify_done(self, summary: str, retry_until: float | None = None) -> float | None:
         """step_done about the model's claim, or None without a verdict.
@@ -4985,7 +5008,7 @@ class Brain:
                 # Overlap: the planner starts on the same frame while step_done
                 # judges it; the planner's commands wait for the answer.
                 self._hold = asyncio.Event()
-                self._early_wait = None
+                self._early_wait, self._early_asked = None, False
                 early = asyncio.create_task(self._early_done())
             self._turn_mutated = False
             self._inspected = self._showed = self._refused_turn = False
@@ -5027,7 +5050,16 @@ class Brain:
             source, self._inspect_source = self._inspect_source, None
             zooms = self.extra_images
             self._step_start_t = self.clock.now()
-            turn_task = asyncio.create_task(self._turn(turn))
+            if early is not None:
+                # An element table already here may prove the task done
+                # (table_proof) without waiting for anything: then the planner
+                # is not asked, and no picture is sent, for a turn that would
+                # be dropped unrun below.
+                for _ in range(PROOF_TICKS if self._table0 is not None else 0):
+                    if early.done() or self._early_asked:
+                        break
+                    await asyncio.sleep(0)
+            turn_task = asyncio.create_task(asyncio.sleep(0) if self._proved_at_once(early) else self._turn(turn))
             if early is not None:
                 try:
                     p = await early

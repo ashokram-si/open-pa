@@ -50,6 +50,13 @@ from ..tasks.routines import Recording
 from . import file_commands
 
 
+def needs_table(line: str) -> bool:
+    """A direct line whose check reads the button list of the picture it was
+    written for. Only a plain scroll does not: it names no element, presses
+    nothing, and has nothing for the gate to look up."""
+    return line.split(None, 1)[:1] != ["scroll"]
+
+
 def target(cmd, frame):
     if cmd.verb in ELEMENT_REF_VERBS:
         el = cmd.args["element"]
@@ -1915,7 +1922,14 @@ class SessionBrain(Brain):
             )
         # The table read for this frame, as a planner turn waits for it
         # (BrainLoop._turn): the client sends it just after the frame.
-        table = await self.elements.wait_for(frame.seq, frame.width, frame.height) if self.elements else None
+        # Lines that name no element and aim at none (a scroll) need no table
+        # read for it: they take the newest there is, and wait for nothing.
+        table = None
+        if self.elements:
+            if any(needs_table(line) for line in lines) or self.gate.held:
+                table = await self.elements.wait_for(frame.seq, frame.width, frame.height)
+            else:
+                table = self.elements.for_frame(frame.width, frame.height)
         commands = [parse_line(line, width=frame.width, height=frame.height, elements=table) for line in lines]
         if any(not isinstance(c, Command) or "\n" in line or "\r" in line for c, line in zip(commands, lines)):
             raise ValueError("invalid command batch")
@@ -1944,7 +1958,10 @@ class SessionBrain(Brain):
                         # the table for the newest frame: an earlier line of
                         # the batch may have opened a dialog.
                         newest = self.ring.newest() or frame
-                        self.table = await self.elements.wait_for(newest.seq, frame.width, frame.height)
+                        if needs_table(lines[i - 1]) or self.gate.held:
+                            self.table = await self.elements.wait_for(newest.seq, frame.width, frame.height)
+                        else:
+                            self.table = self.elements.for_frame(frame.width, frame.height)
                         self._table_for = newest.seq
                     t = self.clock.now()
                     # The whole batch is known. `i` counts from 1, so
