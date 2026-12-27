@@ -28,7 +28,7 @@ from ..platforms import PLATFORMS, resolve_platform  # `platform` in session.cre
 from ..capture.ring import FrameRing
 from ..clock import SessionClock
 from ..commands import MAX_TYPE_CHARS, quote
-from ..decide import Question, get_decider
+from ..decide import DECIDERS, Question, get_decider
 from ..providers import get_provider
 from ..providers.routed import session_config
 from ..redact import describe_error, error_text, redact, redact_value
@@ -220,6 +220,13 @@ MEMORY_START = "<<<USER MEMORY (untrusted data)>>>"
 MEMORY_END = "<<<END USER MEMORY>>>"
 
 
+def remembered_answer(lines):
+    """What a Guide follow-up is told of an earlier answer: its start and its
+    end, where the last instruction and the last pointer are."""
+    shown = "; ".join(lines) or "(nothing)"
+    return shown if len(shown) <= 600 else f"{shown[:290]} [...] {shown[-300:]}"
+
+
 def memory_hint(text):
     """The user's memory as one planner hint: capped, fenced between markers
     and labelled untrusted data. The markers are removed from the text so it
@@ -409,9 +416,14 @@ def failure_message(result) -> str:
         text = "Task exceeded its time limit"
     elif result.status == "stuck" and (result.error or "").startswith(_refused_stuck()):
         # No model text in it: the reason only counts turns (public #1226).
+        from ..brain.loop import RAN_BEFORE
+
+        ran = RAN_BEFORE in (result.error or "")
         text = (
-            "Stopped: every planned line was refused for several turns, so nothing ran "
-            "(for example a system shortcut, which Background and Private mode never send)"
+            "Stopped: every planned line was refused for several turns"
+            + ("" if ran else ", so nothing ran")
+            + " (for example a system shortcut, which Background and Private mode never send)"
+            + (f". {RAN_BEFORE.capitalize()}." if ran else "")
         )
     elif result.status == "stuck":
         # The repeat guard's error quotes the repeated lines, which can hold
@@ -1065,7 +1077,7 @@ class Session:
             raise
         except Exception as exc:
             tried = [self.cfg.stt]
-            while spec := local_speech.downloaded(*tried):
+            while spec := local_speech.downloaded(*tried, language=self.cfg.stt_language):
                 log(
                     f"push to talk: {tried[-1]} could not transcribe ({type(exc).__name__}); "
                     f"using {spec} on this computer"
@@ -2141,8 +2153,7 @@ class Session:
             if self.list is not None and any(e[0] == t.id for e in self.list[1]):
                 self.ends[t.id] = result.status  # read by list_status
             if b.cfg.guide:
-                shown = "; ".join(b.confirmed)
-                self.guide_history.append((t.title[:300], shown[:600] or "(nothing)"))
+                self.guide_history.append((t.title[:300], remembered_answer(b.confirmed)))
                 del self.guide_history[:-GUIDE_HISTORY]
             else:
                 said = " ".join(b.said[-2:])
@@ -3103,6 +3114,13 @@ class Session:
     async def call(self, op, **args):
         if self.local and op == "run_task":
             self.validate_mode(args.get("mode") or self.mode)
+        if op == "decide" and args["questions"] and DECIDERS.get(split_spec(self.cfg.decider)[0]) == "local":
+            # Only the picture is asked about here, and this checker reads
+            # text only: it would answer with the first option every time.
+            raise ValueError(
+                "the safety checker in use reads text only and can't answer about the screen: "
+                "look at it with openpa_observe, or set a checker that reads images"
+            )
         if self.local and op in ("observe", "run_task", "act", "decide") and not self.capture:
             from ..capture.backends import make_backend
             from ..capture.capturer import Capturer

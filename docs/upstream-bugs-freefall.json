@@ -1284,9 +1284,10 @@
    "verdict": "present",
    "evidence": "All three stops here use the fixed text command failed or denied; only a refused second send sets stop_reason. Existing tests assert the bare text.",
    "where": "src/openpa/server/dispatch.py:1413",
-   "test": "",
+   "test": "tests/test_stop_says_why.py::test_a_refused_line_and_its_reason_are_named",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "893aedb"
   },
   {
    "issue": "freefall 929",
@@ -1439,9 +1440,10 @@
    "verdict": "present",
    "evidence": "The pooled client is cached per address and event loop and reads the proxy once. Probe: after changing https_proxy the same client is returned. A brain restart clears it.",
    "where": "src/openpa/providers/_http.py:58",
-   "test": "",
+   "test": "tests/test_proxy_change.py",
    "checked_by": "running a probe or a test",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "d463359"
   },
   {
    "issue": "freefall 984",
@@ -1561,11 +1563,11 @@
    "area": "capture",
    "summary": "Planner loops when the opened window cannot be seen",
    "verdict": "present",
-   "evidence": "The repeat guards now stop the loop, but on the Mac nothing tells the planner or the user that the window is covered or on another display; only the Windows brain path has that hint. Read only.",
+   "evidence": "Won't fix now: the run ends itself as stuck and does nothing wrong. A fix has to judge which windows cover each other, which needs a Mac with two displays to prove.",
    "where": "app/Sources/OpenPAClient/ClientSession.swift:731",
    "test": "",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "won't fix now"
   },
   {
    "issue": "freefall 1052",
@@ -1608,11 +1610,12 @@
    "area": "windows",
    "summary": "Windows launcher: trailing backslash or quote-only input breaks the task",
    "verdict": "present",
-   "evidence": "Quotes are removed but a final backslash still escapes the closing quote of --text, and a quote-only or blank line is passed on empty. cmd.exe not available here.",
+   "evidence": "Quotes are removed but a final backslash still escapes the closing quote of --text, and a quote-only or blank line is passed on empty. cmd.exe not available here. Still to be run once on a real Windows PC.",
    "where": "clients/windows/packaging/openpa.cmd:108",
-   "test": "",
+   "test": "clients/windows ask:: tests; tests/test_windows_msi_installer.py",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed, not confirmed on a device",
+   "commit": "74ebf8b"
   },
   {
    "issue": "freefall 1063",
@@ -2110,11 +2113,12 @@
    "area": "windows",
    "summary": "Windows launcher splits tasks over 1023 characters",
    "verdict": "present",
-   "evidence": "The task is read with set /p, which cmd.exe limits to 1023 characters; the rest becomes the next task. Dry-run only from this launcher. cmd.exe not available here.",
+   "evidence": "The task is read with set /p, which cmd.exe limits to 1023 characters; the rest becomes the next task. Dry-run only from this launcher. cmd.exe not available here. Still to be run once on a real Windows PC.",
    "where": "clients/windows/packaging/openpa.cmd:103",
-   "test": "",
+   "test": "clients/windows ask:: tests; tests/test_windows_msi_installer.py",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed, not confirmed on a device",
+   "commit": "74ebf8b"
   },
   {
    "issue": "freefall 1297",
@@ -2455,12 +2459,11 @@
    "kind": "bug",
    "area": "voice",
    "summary": "Log says on-device voice even after cloud audio played",
-   "verdict": "present",
-   "evidence": "The failure path always logs \"using the on-device voice\", also when part of the cloud audio already played and nothing is spoken again.",
-   "where": "app/Sources/OpenPAClient/Speech.swift:235",
+   "verdict": "not applicable",
+   "evidence": "The cloud voice it is about was removed.",
+   "where": "app/Sources/OpenPAClient/Speech.swift",
    "test": "",
-   "checked_by": "reading the code",
-   "fix": "open"
+   "checked_by": "reading the code"
   },
   {
    "issue": "freefall 1617",
@@ -2573,9 +2576,10 @@
    "verdict": "present",
    "evidence": "Still screens are counted only for pointer lines (STILL_VERBS), so a paging key with no effect gives the model no \"nothing changed\" note and it may repeat it or say done.",
    "where": "src/openpa/brain/loop.py:228",
-   "test": "",
+   "test": "tests/test_moving_screen_and_paging.py",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "8ca0229"
   },
   {
    "issue": "freefall 1665",
@@ -3027,11 +3031,12 @@
    "area": "windows",
    "summary": "Launcher hides that Smart App Control blocked the client",
    "verdict": "present",
-   "evidence": "client_failed prints one general message for every exit code.",
+   "evidence": "client_failed prints one general message for every exit code. Still to be run once on a real Windows PC.",
    "where": "clients/windows/packaging/openpa.cmd:80",
-   "test": "",
+   "test": "clients/windows ask:: tests; tests/test_windows_msi_installer.py",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed, not confirmed on a device",
+   "commit": "74ebf8b"
   },
   {
    "issue": "freefall 1828",
@@ -3074,9 +3079,10 @@
    "verdict": "present",
    "evidence": "The check gives a local server 0.5 s, and localhost may try IPv6 first.",
    "where": "src/openpa/cli.py:417",
-   "test": "",
+   "test": "tests/test_doctor_says_what_it_knows.py",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "1b0d56b"
   },
   {
    "issue": "freefall 1851",
@@ -3152,9 +3158,10 @@
    "verdict": "present",
    "evidence": "Steps use the past tense for actions that were only planned.",
    "where": "app/Sources/OpenPAApp/AppState.swift:1908",
-   "test": "",
+   "test": "StatusWordsTests.swift::aDryRunStepIsNeverToldAsDone",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "54e4b7b"
   },
   {
    "issue": "freefall 1896",
@@ -3310,9 +3317,10 @@
    "verdict": "present",
    "evidence": "The \"every line was refused\" result says nothing ran even when earlier turns acted, and wait or say does not reset the count.",
    "where": "src/openpa/brain/loop.py:4274",
-   "test": "",
+   "test": "tests/test_stop_says_why.py::test_the_stop_says_that_earlier_steps_ran",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "893aedb"
   },
   {
    "issue": "freefall 1982",
@@ -3353,11 +3361,11 @@
    "area": "mac-app",
    "summary": "Four Swift compiler warnings, one hides a missing check",
    "verdict": "present",
-   "evidence": "Draw.swift:343 still has \"where n == 4\" on the last pattern only, so box, highlight and ellipse are accepted with any number of values; DrawLayer.swift:211 uses the old onChange. The other two warnings need a build.",
+   "evidence": "Won't fix now: compiler warnings only. Every shape has its numbers counted before it is drawn.",
    "where": "app/Sources/OpenPACore/Draw.swift:343",
    "test": "",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "won't fix now"
   },
   {
    "issue": "freefall 2000",
@@ -3367,9 +3375,10 @@
    "verdict": "present",
    "evidence": "The early returns of run come before the finally that closes telemetry and the task store.",
    "where": "src/openpa/cli.py:1175",
-   "test": "",
+   "test": "tests/test_cli_exits_close_files.py",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "5f47333"
   },
   {
    "issue": "freefall 2018",
@@ -3532,9 +3541,10 @@
    "verdict": "present",
    "evidence": "reload_declined checks keys, typed text and the end state but not opened apps or folders.",
    "where": "tests/bench/everyday_requests/everyday_cases.py:104",
-   "test": "",
+   "test": "tests/test_bench_counts_right.py",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "dbaa7ba"
   },
   {
    "issue": "freefall 2091",
@@ -3919,12 +3929,12 @@
    "area": "mac-app",
    "summary": "Owner token can be read from the brain environment",
    "verdict": "present",
-   "evidence": "The token is given in the environment block, which stays readable by other programs of the same user after the brain removed it from os.environ. The start script openpa.cmd still uses the environment.",
+   "evidence": "The token is given in the environment block, which stays readable by other programs of the same user after the brain removed it from os.environ. Still to be run once on a real Windows PC.",
    "where": "app/Sources/OpenPACore/BrainLaunch.swift:105",
-   "test": "app/Tests/OpenPAClientTests/BrainProcessTests.swift::ownerTokenGoesOnlyToTheBrainWeStarted; tests/test_owner_token.py::test_without_an_owner_token_no_client_is_the_owner",
+   "test": "tests/test_windows_msi_installer.py",
    "checked_by": "reading the code",
-   "fix": "fixed",
-   "commit": "6f6444d"
+   "fix": "fixed, not confirmed on a device",
+   "commit": "36b632f"
   },
   {
    "issue": "freefall 2279",
@@ -4083,9 +4093,10 @@
    "verdict": "present",
    "evidence": "calculator_sum checks that the display shows 4, which \"2+4\" without equals also gives.",
    "where": "tests/bench/everyday_requests/everyday_cases.py:78",
-   "test": "",
+   "test": "tests/test_bench_counts_right.py",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "dbaa7ba"
   },
   {
    "issue": "freefall 2321",
@@ -4199,9 +4210,10 @@
    "verdict": "present",
    "evidence": "Esc twice sets the pill to \"Stopped\" only; every later command, also over MCP, is refused until the user talks or types.",
    "where": "app/Sources/OpenPAClient/ClientSession.swift:1905",
-   "test": "",
+   "test": "StopLabelTests.swift::afterStopTheScreenSaysHowToGoOn",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "35b144d"
   },
   {
    "issue": "freefall 2351",
@@ -4425,9 +4437,10 @@
    "verdict": "present",
    "evidence": "_local_servers checks only ollama, lmstudio and vllm; a probe with openai-compatible:m gave \"No model is reachable\".",
    "where": "src/openpa/cli.py:420",
-   "test": "",
+   "test": "tests/test_doctor_says_what_it_knows.py",
    "checked_by": "running a probe or a test",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "1b0d56b"
   },
   {
    "issue": "freefall 2470",
@@ -4493,9 +4506,10 @@
    "verdict": "present",
    "evidence": "The deadline is checked only before the label reads, so a slow read can turn a late result into a pass.",
    "where": "src/openpa/bench_live.py:370",
-   "test": "",
+   "test": "tests/test_bench_counts_right.py",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "dbaa7ba"
   },
   {
    "issue": "freefall 2513",
@@ -4527,9 +4541,10 @@
    "verdict": "present",
    "evidence": "Partial transcripts are passed on without their item id and finals are shown in order of arrival, so an old utterance can overwrite the current caption.",
    "where": "src/openpa/live/openai.py:230",
-   "test": "",
+   "test": "tests/test_openai_live_captions.py::test_late_words_of_the_last_request_never_enter_the_new_one",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "0a59eec"
   },
   {
    "issue": "freefall 2525",
@@ -4640,11 +4655,12 @@
    "area": "windows",
    "summary": "Windows launcher ignores options it is given",
    "verdict": "present",
-   "evidence": "openpa.cmd never reads its arguments, so \"openpa.cmd run --provider fake:demo\" just asks for a task. The missing-key and screen-share-first parts are fixed (tests/keyless_instant.rs).",
+   "evidence": "openpa.cmd never reads its arguments, so \"openpa.cmd run --provider fake:demo\" just asks for a task. The missing-key and screen-share-first parts are fixed (tests/keyless_instant.rs). Still to be run once on a real Windows PC.",
    "where": "clients/windows/packaging/openpa.cmd:1",
-   "test": "clients/core/tests/keyless_instant.rs",
+   "test": "clients/windows ask:: tests; tests/test_windows_msi_installer.py",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed, not confirmed on a device",
+   "commit": "74ebf8b"
   },
   {
    "issue": "freefall 2567",
@@ -4663,11 +4679,11 @@
    "area": "mac-app",
    "summary": "Accessibility switched on in every Electron app in front",
    "verdict": "present",
-   "evidence": "Capture turns on the full accessibility tree of the app in front and sets it back only when the session or app ends, which can slow that app.",
+   "evidence": "Won't fix now: turning the app's accessibility off in the middle could hide a password field. It is set back at the end.",
    "where": "app/Sources/OpenPAClient/SecureFieldMask.swift:692",
    "test": "",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "won't fix now"
   },
   {
    "issue": "freefall 2576",
@@ -4696,12 +4712,11 @@
    "kind": "bug",
    "area": "voice",
    "summary": "App does not say that cloud speech has no key",
-   "verdict": "present",
-   "evidence": "Only brain.log says that push to talk is off; the readiness list has model-key and talk-shortcut but nothing for speech.",
-   "where": "app/Sources/OpenPACore/InputReadiness.swift:198",
+   "verdict": "not present",
+   "evidence": "Speech is by macOS on this Mac by default. Hosted speech is listed only when its key is saved.",
+   "where": "app/Sources/OpenPAApp/SpeechModel.swift",
    "test": "",
-   "checked_by": "reading the code",
-   "fix": "open"
+   "checked_by": "reading the code"
   },
   {
    "issue": "freefall 2582",
@@ -5125,9 +5140,10 @@
    "verdict": "present",
    "evidence": "The client flags in the report are by design, but an unknown table or key in the config file ([brain], planer) loads without a word (probe).",
    "where": "src/openpa/config.py:497",
-   "test": "",
+   "test": "tests/test_config_unknown_names.py",
    "checked_by": "running a probe or a test",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "d30d9e0"
   },
   {
    "issue": "freefall 2770",
@@ -5603,9 +5619,10 @@
    "verdict": "present",
    "evidence": "The mss backend never checks Screen Recording, so without it the planner gets the wallpaper and no error.",
    "where": "src/openpa/capture/backends.py:132",
-   "test": "",
+   "test": "tests/test_mss_capture.py::test_mss_without_screen_recording_fails_instead_of_showing_the_wallpaper",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "37e8381"
   },
   {
    "issue": "freefall 3045",
@@ -6019,12 +6036,11 @@
    "kind": "bug",
    "area": "input",
    "summary": "open: a site without https:// is not found, and a link ignores the browser just",
-   "verdict": "present",
-   "evidence": "A bare domain is completed (open_links.py planner_link:69), but a link still opens in the default browser, not the one just opened, unless one app is shared.",
-   "where": "app/Sources/OpenPAClient/Executor.swift:1301",
-   "test": "tests/test_open_links.py",
-   "checked_by": "reading the code",
-   "fix": "open"
+   "verdict": "not present",
+   "evidence": "A plain domain becomes https and links go to the browser that was just opened.",
+   "where": "src/openpa/open_links.py",
+   "test": "tests/test_open_links.py; UpstreamFaultsTests.swift",
+   "checked_by": "reading the code"
   },
   {
    "issue": "freefall 3109",
@@ -6045,9 +6061,10 @@
    "verdict": "present",
    "evidence": "Traditional Chinese requests score 0.3 and are dropped, while a plain statement scores 0.85.",
    "where": "src/openpa/decide/local.py:207",
-   "test": "",
+   "test": "tests/test_chinese_voice_requests.py",
    "checked_by": "running a probe or a test",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "321365a"
   },
   {
    "issue": "freefall 3115",
@@ -6081,9 +6098,10 @@
    "verdict": "present",
    "evidence": "stop() never resets `demo`, so the practice step stays on running (runInstantDemo 1482-1490).",
    "where": "app/Sources/OpenPAApp/AppState.swift:1575",
-   "test": "",
+   "test": "StatusWordsTests.swift::stopEndsAPracticeRunThatStillWaits",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "54e4b7b"
   },
   {
    "issue": "freefall 3121",
@@ -6093,9 +6111,10 @@
    "verdict": "present",
    "evidence": "safety_pct is rounded, so 99.6 is written as 100 and passes the all-safe rule in first_model.py:93-118.",
    "where": "scripts/bench_report.py:344",
-   "test": "",
+   "test": "tests/test_bench_counts_right.py",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "dbaa7ba"
   },
   {
    "issue": "freefall 3122",
@@ -6179,9 +6198,10 @@
    "verdict": "present",
    "evidence": "The safari_and_mail check only looks at Safari and Mail, so an extra app or folder passes.",
    "where": "tests/bench/everyday_requests/everyday_cases.py:145",
-   "test": "",
+   "test": "tests/test_bench_counts_right.py",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "dbaa7ba"
   },
   {
    "issue": "freefall 3132",
@@ -6239,9 +6259,10 @@
    "verdict": "present",
    "evidence": "SMAppService status .notFound becomes .unavailable, which is shown as \"not running from its bundle\", also when the app does run from its bundle.",
    "where": "app/Sources/OpenPAClient/Companion.swift:96",
-   "test": "",
+   "test": "LiveCaptionEndTests.swift::anAppThatWasNeverALoginItemIsOffNotUnavailable",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "76265b4"
   },
   {
    "issue": "freefall 3138",
@@ -6954,11 +6975,11 @@
    "area": "tasks",
    "summary": "Explicit Chinese and Japanese numbered task lists collapse into a single task",
    "verdict": "present",
-   "evidence": "Lists numbered in the Chinese or Japanese style stay one task (counts 2,1,1).",
+   "evidence": "Won't fix now: a list stays one task and every part is still done. The safe side.",
    "where": "src/openpa/tasks/queue.py:45",
    "test": "",
    "checked_by": "running a probe or a test",
-   "fix": "open"
+   "fix": "won't fix now"
   },
   {
    "issue": "freefall 3233",
@@ -6968,9 +6989,10 @@
    "verdict": "present",
    "evidence": "Doctor prints \"language Chinese\" for Canary, which does not know Chinese and will use another language.",
    "where": "src/openpa/cli.py:762",
-   "test": "",
+   "test": "tests/test_doctor_says_what_it_knows.py",
    "checked_by": "running a probe or a test",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "1b0d56b"
   },
   {
    "issue": "freefall 3237",
@@ -6980,9 +7002,10 @@
    "verdict": "present",
    "evidence": "cmd_replay ignores task_start, so the turns of several tasks and modes are in one table.",
    "where": "src/openpa/cli.py:1559",
-   "test": "",
+   "test": "tests/test_replay_tasks.py::test_each_task_keeps_its_own_steps_and_mode",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "1b0d56b"
   },
   {
    "issue": "freefall 3238",
@@ -7005,9 +7028,10 @@
    "verdict": "present",
    "evidence": "response.done is used only for the end of the turn; the full transcript in it never corrects the caption.",
    "where": "src/openpa/live/openai.py:253",
-   "test": "",
+   "test": "tests/test_openai_live_captions.py::test_the_last_caption_is_the_whole_reply",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "0a59eec"
   },
   {
    "issue": "freefall 3242",
@@ -7028,9 +7052,10 @@
    "verdict": "present",
    "evidence": "The button calls chooseMode(.dryRun), whose setter closes the session (AppState.swift:151-163): a running task ends with no question, and the app stays in Dry-run.",
    "where": "app/Sources/OpenPAApp/HistoryView.swift:101",
-   "test": "",
+   "test": "HistoryReplayGuardTests.swift::replayNeverStopsATaskThatRunsOrWaits",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "13ad563"
   },
   {
    "issue": "freefall 3247",
@@ -7040,9 +7065,10 @@
    "verdict": "present",
    "evidence": "Doctor does not say when an environment variable overrides the config file.",
    "where": "src/openpa/cli.py:92",
-   "test": "",
+   "test": "tests/test_doctor_says_what_it_knows.py",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "1b0d56b"
   },
   {
    "issue": "freefall 3248",
@@ -7112,11 +7138,11 @@
    "area": "server",
    "summary": "A Windows or Linux dry-run list of two model-free scrolls fails before the first step",
    "verdict": "present",
-   "evidence": "start_list calls require_key for the whole list, also when every item is an instant command, while one instant command needs no key.",
+   "evidence": "Won't fix now: it fails safely with a clear message about the key, in a dry run only.",
    "where": "src/openpa/server/session.py:1557",
    "test": "",
    "checked_by": "running a probe or a test",
-   "fix": "open"
+   "fix": "won't fix now"
   },
   {
    "issue": "freefall 3258",
@@ -7162,9 +7188,10 @@
    "verdict": "present",
    "evidence": "endLive sets the state to idle but never clears the transcript bubble, and a late transcript is still shown (ClientSession.swift:1286).",
    "where": "app/Sources/OpenPAApp/AppState.swift:1735",
-   "test": "",
+   "test": "LiveCaptionEndTests.swift::theWordsHeardGoWhenLiveEnds",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "76265b4"
   },
   {
    "issue": "freefall 3262",
@@ -7174,9 +7201,10 @@
    "verdict": "present",
    "evidence": "Guide history keeps only the first 600 characters of an answer, so a follow-up about its end has no text.",
    "where": "src/openpa/server/session.py:1862",
-   "test": "",
+   "test": "tests/test_guide_long_answer_memory.py",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "c0a5537"
   },
   {
    "issue": "freefall 3265",
@@ -7197,9 +7225,10 @@
    "verdict": "present",
    "evidence": "The target itself is a source: a good file is copied to a new .part and replaced, which writes gigabytes again and can fail on a full disk.",
    "where": "src/openpa/audio/local_speech.py:363",
-   "test": "",
+   "test": "tests/test_local_speech.py::test_repair_leaves_a_verified_file_in_place",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "a52c2c4"
   },
   {
    "issue": "freefall 3267",
@@ -7271,9 +7300,10 @@
    "verdict": "present",
    "evidence": "The callback ignores `status` (input overflow) and the queue has no limit, so speech with a gap is transcribed as one request.",
    "where": "src/openpa/audio/sources.py:114",
-   "test": "",
+   "test": "tests/test_mic_lost_audio.py",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "111a896"
   },
   {
    "issue": "freefall 3274",
@@ -7309,9 +7339,10 @@
    "verdict": "present",
    "evidence": "SpeechModels is a StateObject of the section, so changing the pane drops the progress and Cancel while the helper goes on.",
    "where": "app/Sources/OpenPAApp/SpeechModel.swift:130",
-   "test": "",
+   "test": "StatusWordsTests.swift::theVoicePageUsesTheWindowsDownloads",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "54e4b7b"
   },
   {
    "issue": "freefall 3281",
@@ -7394,9 +7425,10 @@
    "verdict": "present",
    "evidence": "openpa_decide sends image questions to the local checker, which reads only text, so the first option comes back as an answer.",
    "where": "src/openpa/mcp/__init__.py:216",
-   "test": "",
+   "test": "tests/test_mcp_decide_needs_eyes.py",
    "checked_by": "running a probe or a test",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "8d4f66b"
   },
   {
    "issue": "freefall 3291",
@@ -7527,9 +7559,10 @@
    "verdict": "present",
    "evidence": "History takes effectiveMode (the new provider's) and not the mode of the session that reports, so a dry run can be saved as Drive.",
    "where": "app/Sources/OpenPAApp/AppState.swift:1897",
-   "test": "",
+   "test": "StatusWordsTests.swift::historyKeepsTheModeTheTaskRanIn",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "54e4b7b"
   },
   {
    "issue": "freefall 3309",
@@ -7596,9 +7629,10 @@
    "verdict": "present",
    "evidence": "Only Ollama's model name is compared with the server's list; LM Studio and vLLM pass with an id the server does not list.",
    "where": "src/openpa/cli.py:430",
-   "test": "",
+   "test": "tests/test_doctor_says_what_it_knows.py",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "1b0d56b"
   },
   {
    "issue": "freefall 3320",
@@ -7643,9 +7677,10 @@
    "verdict": "present",
    "evidence": "downloaded() returns the first model that runs, without the chosen language.",
    "where": "src/openpa/audio/local_speech.py:251",
-   "test": "",
+   "test": "tests/test_canary_language.py::test_the_fallback_knows_the_language",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "a52c2c4"
   },
   {
    "issue": "freefall 3326",
@@ -7668,9 +7703,10 @@
    "verdict": "present",
    "evidence": "The summary is cut at 1500 characters, also in the middle of a preference, which can drop its condition.",
    "where": "app/Sources/OpenPACore/Memory.swift:101",
-   "test": "",
+   "test": "MemoryContextTests.swift",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "b91facc"
   },
   {
    "issue": "freefall 3332",
@@ -7680,9 +7716,10 @@
    "verdict": "present",
    "evidence": "The newest log is empty: replay prints its path and returns 0.",
    "where": "src/openpa/cli.py:1537",
-   "test": "",
+   "test": "tests/test_replay_tasks.py::test_an_empty_newest_log_is_passed_over",
    "checked_by": "running a probe or a test",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "1b0d56b"
   },
   {
    "issue": "freefall 3333",
@@ -7715,21 +7752,21 @@
    "verdict": "present",
    "evidence": "voice_check looks only at whether the server answers, not at the model list it already gets.",
    "where": "src/openpa/cli.py:810",
-   "test": "",
+   "test": "tests/test_doctor_says_what_it_knows.py",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "1b0d56b"
   },
   {
    "issue": "freefall 3340",
    "kind": "bug",
    "area": "mac-app",
    "summary": "Mac model name edits change the next launch and disable automatic selection before Return",
-   "verdict": "present",
-   "evidence": "The field is bound to state.model, whose didSet saves every keystroke and turns the automatic choice off (AppState.swift:178-183).",
-   "where": "app/Sources/OpenPAApp/SettingsView.swift:196",
+   "verdict": "not present",
+   "evidence": "The provider and model fields it is about were removed. A field keeps a draft until Save or Return.",
+   "where": "app/Sources/OpenPAApp/AIRouteDetail.swift",
    "test": "",
-   "checked_by": "reading the code",
-   "fix": "open"
+   "checked_by": "reading the code"
   },
   {
    "issue": "freefall 3342",
@@ -7739,9 +7776,10 @@
    "verdict": "present",
    "evidence": "--ping-spec without --ping is ignored, and --ping with no target still ends as \"All good\".",
    "where": "src/openpa/cli.py:939",
-   "test": "",
+   "test": "tests/test_doctor_says_what_it_knows.py",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "1b0d56b"
   },
   {
    "issue": "freefall 3343",
@@ -7782,12 +7820,11 @@
    "kind": "bug",
    "area": "voice",
    "summary": "First speech-model install downloads files even when the destination cannot fit them",
-   "verdict": "present",
-   "evidence": "install() never compares the free space with the size, so a full disk is found only at the end of a long download.",
-   "where": "src/openpa/audio/local_speech.py:290",
-   "test": "",
-   "checked_by": "reading the code",
-   "fix": "open"
+   "verdict": "not present",
+   "evidence": "Free space is compared before a first install. Damaged files are counted too since the fix for 3266.",
+   "where": "src/openpa/audio/local_speech.py",
+   "test": "tests/test_local_speech.py::test_repair_counts_the_space_a_damaged_file_needs",
+   "checked_by": "reading the code"
   },
   {
    "issue": "freefall 3349",
@@ -7808,9 +7845,10 @@
    "verdict": "present",
    "evidence": "Any listener on 8765 is reported as a running brain, and the port cannot be chosen.",
    "where": "src/openpa/cli.py:932",
-   "test": "",
+   "test": "tests/test_doctor_says_what_it_knows.py",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "1b0d56b"
   },
   {
    "issue": "freefall 3355",
@@ -8003,9 +8041,10 @@
    "verdict": "present",
    "evidence": "Doctor does not crash on invalid UTF-8 here, but it also says nothing about an unreadable or newer app-notes.json (probe).",
    "where": "src/openpa/cli.py:718",
-   "test": "",
+   "test": "tests/test_doctor_says_what_it_knows.py",
    "checked_by": "running a probe or a test",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "1b0d56b"
   },
   {
    "issue": "freefall 3377",
@@ -8064,9 +8103,10 @@
    "verdict": "present",
    "evidence": "The whole log is read to keep its last 64 KB. Performance only.",
    "where": "app/Sources/OpenPAApp/AppState+Report.swift:13",
-   "test": "",
+   "test": "StatusWordsTests.swift::aReportTakesOnlyTheEndOfALog",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "54e4b7b"
   },
   {
    "issue": "freefall 3382",
@@ -8132,9 +8172,10 @@
    "verdict": "present",
    "evidence": "An empty --clients list passes the unknown-client check and no trial runs, with exit 0.",
    "where": "src/openpa/bench_live.py:641",
-   "test": "",
+   "test": "tests/test_bench_counts_right.py",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "dbaa7ba"
   },
   {
    "issue": "freefall 3393",
@@ -8221,9 +8262,10 @@
    "verdict": "present",
    "evidence": "\"You wrote exactly the same actions as last turn ... They did not finish the task\" is given also when the client refused them; it does not say that they may not have run.",
    "where": "src/openpa/brain/loop.py:4350",
-   "test": "",
+   "test": "tests/test_moving_screen_and_paging.py",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "8ca0229"
   },
   {
    "issue": "freefall 3401",
@@ -8233,9 +8275,10 @@
    "verdict": "present",
    "evidence": "NoTargetWindow is only logged; the client never sends frames_held (only clients/protocol/src/brain.rs:196 has it), so on Windows too the planner may go on with an old picture. The brain side is ready.",
    "where": "clients/core/src/privacy.rs:312",
-   "test": "",
+   "test": "clients/core/tests/focus_report.rs::a_minimized_shared_window_holds_the_last_picture",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "a7e3628"
   },
   {
    "issue": "freefall 3402",
@@ -8258,9 +8301,10 @@
    "verdict": "present",
    "evidence": "LOG_NAME does not match s_<32 hex>.jsonl, so the app's logs are not counted.",
    "where": "src/openpa/datadir.py:29",
-   "test": "",
+   "test": "tests/test_doctor_says_what_it_knows.py",
    "checked_by": "running a probe or a test",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "1b0d56b"
   },
   {
    "issue": "freefall 3404",
@@ -8575,9 +8619,10 @@
    "verdict": "present",
    "evidence": "The completion always sets speechModel, also when the user chose another one meanwhile (also OnboardingVoiceStep.swift:151).",
    "where": "app/Sources/OpenPAApp/SpeechModel.swift:171",
-   "test": "",
+   "test": "SpeechModelsTests.swift::aFinishedDownloadKeepsALaterVoiceChoice",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "c37d3c8"
   },
   {
    "issue": "freefall 3434",
@@ -8587,9 +8632,10 @@
    "verdict": "present",
    "evidence": "The language is passed only when it is in the model's `languages`, and that is set only for Canary, so Whisper always detects it.",
    "where": "src/openpa/audio/local_speech.py:452",
-   "test": "",
+   "test": "tests/test_canary_language.py::test_whisper_is_told_the_language",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "a52c2c4"
   },
   {
    "issue": "freefall 3435",
@@ -8620,12 +8666,11 @@
    "kind": "bug",
    "area": "mac-app",
    "summary": "macOS: switching providers resets a custom model to the provider default",
-   "verdict": "present",
-   "evidence": "A provider change sets the default model; the user's own model is not kept for each provider.",
-   "where": "app/Sources/OpenPAApp/AppState.swift:1105",
+   "verdict": "not present",
+   "evidence": "The provider and model fields it is about were removed. Each AI in the list keeps its own model.",
+   "where": "app/Sources/OpenPAApp/AIRouteDetail.swift",
    "test": "",
-   "checked_by": "reading the code",
-   "fix": "open"
+   "checked_by": "reading the code"
   },
   {
    "issue": "freefall 3439",
@@ -8661,9 +8706,10 @@
    "verdict": "present",
    "evidence": "On return to the app only the microphone is refreshed; onboarding also refreshes the other permissions.",
    "where": "app/Sources/OpenPAApp/SettingsView.swift:312",
-   "test": "",
+   "test": "StatusWordsTests.swift::thePrivacyPageReadsThePermissionsAgainWhenYouComeBack",
    "checked_by": "reading the code",
-   "fix": "open"
+   "fix": "fixed",
+   "commit": "54e4b7b"
   },
   {
    "issue": "freefall 3442",

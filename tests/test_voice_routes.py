@@ -40,7 +40,7 @@ class Speech:
 def session(c, monkeypatch, stt=None):
     if stt is not None:
         monkeypatch.setattr(session_mod, "make_stt", lambda spec, _cfg: stt)
-    monkeypatch.setattr(session_mod.local_speech, "downloaded", lambda exclude=None: None)
+    monkeypatch.setattr(session_mod.local_speech, "downloaded", lambda *_, **__: None)
     s = Session(c, None)
     s.owner = True
     s.sent = []
@@ -99,7 +99,7 @@ def test_a_refused_recording_goes_to_speech_on_this_computer(tmp_path, monkeypat
     c, hosted, here = cfg(tmp_path), Speech(), Speech()
     s = session(c, monkeypatch)
     monkeypatch.setattr(session_mod, "make_stt", lambda spec, _cfg: hosted if spec == c.stt else here)
-    monkeypatch.setattr(session_mod.local_speech, "downloaded", lambda exclude=None: "parakeet:v3")
+    monkeypatch.setattr(session_mod.local_speech, "downloaded", lambda *_, **__: "parakeet:v3")
     assert asyncio.run(s.transcribe(b"voice")) == "open notes"
     assert hosted.heard == [] and here.heard == [b"voice"]
 

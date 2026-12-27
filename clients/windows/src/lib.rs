@@ -21,6 +21,7 @@
 //! The `win` module only calls the Windows APIs and is compiled on Windows
 //! (checked from a Mac with `make check-windows`).
 
+pub mod ask;
 pub mod background;
 pub mod brain;
 pub mod frame;
@@ -32,6 +33,8 @@ pub mod winlist;
 
 #[cfg(windows)]
 pub mod win;
+
+use std::io::Write;
 
 use openpa_client_core::consent::Gate;
 use openpa_client_core::fakes;
@@ -62,20 +65,63 @@ pub fn disclosure(a: &Args) -> String {
 /// The binary: `--fake` runs the fake backends on any OS; otherwise the real
 /// Windows backends (Windows only).
 pub fn main() -> i32 {
+    let given: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(rest) = ask::args(&given) {
+        return match rest.and_then(|r| runner::parse_args(&r)) {
+            Ok(a) => runner::exit_code(ask_for_tasks(&a)),
+            Err(e) => {
+                eprintln!("{e}");
+                2
+            }
+        };
+    }
     let a = match runner::cli_args() {
         Ok(a) => a,
         Err(code) => return code,
     };
     let print = |line: String| println!("{line}");
     let result = if a.fake {
-        // --fake never starts a brain: it is the Start menu entry's check
-        // for one that already answers.
+        // --fake never starts a brain.
         let backends = fakes::backends(a.private.as_ref().map(|_| FAKE_TARGET)).0;
         runner::run_with_output(CLIENT_NAME, &a, backends, RunHooks::fake(), print).map_err(explain)
     } else {
         run_real(&a, print)
     };
     runner::exit_code(result)
+}
+
+/// `--ask`: one brain, then a task per line typed here. The check before the
+/// first question uses the fake backends: nothing is captured, and on
+/// Windows it prints only how to add a missing model key.
+fn ask_for_tasks(a: &Args) -> Result<(), String> {
+    let exe = std::env::current_exe().unwrap_or_default();
+    ask::run(
+        a,
+        || brain::ensure(&a.brain, &exe, brain::START_WAIT),
+        |prompt| {
+            print!("{prompt}");
+            let _ = std::io::stdout().flush();
+            let mut line = String::new();
+            // End of input or a closed terminal: nothing more to ask.
+            matches!(std::io::stdin().read_line(&mut line), Ok(n) if n > 0).then_some(line)
+        },
+        |a, owner_token| {
+            let print = |line: String| println!("{line}");
+            if a.text.is_some() {
+                return real(a, owner_token, print);
+            }
+            let hooks = RunHooks {
+                owner_token,
+                ..RunHooks::fake()
+            };
+            let check = Args {
+                fake: true,
+                ..a.clone()
+            };
+            runner::run_with_output(CLIENT_NAME, &check, fakes::backends(None).0, hooks, print)
+        },
+        |line| println!("{line}"),
+    )
 }
 
 /// A real run, with the bundled brain started first when none listens

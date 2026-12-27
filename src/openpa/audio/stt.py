@@ -358,7 +358,19 @@ class LocalWhisper(OpenAITranscription):
             ) from None
 
 
-async def probe_local(base_url: str, timeout_s: float = 1.0) -> str:
+def _lists_others(r: httpx.Response, model: str) -> bool:
+    """The answer is a model list with entries, none of them `model`."""
+    try:
+        ids = [row["id"] for row in r.json()["data"]]
+    except (ValueError, KeyError, TypeError):
+        return False
+    return bool(ids) and model not in ids
+
+
+NOT_IN_LIST = ", but does not list the chosen model"
+
+
+async def probe_local(base_url: str, timeout_s: float = 1.0, model: str = "") -> str:
     """Does a local Whisper server answer? Plain words, never raises.
 
     Asks for a tiny GET (the model list when the server has one, else its
@@ -378,7 +390,7 @@ async def probe_local(base_url: str, timeout_s: float = 1.0) -> str:
             if r.is_redirect:
                 return f"REFUSED: {safe_url(url)} redirects elsewhere"
             if r.status_code < 400:
-                return f"answers at {shown}"
+                return f"answers at {shown}" + (NOT_IN_LIST if model and _lists_others(r, model) else "")
     return f"answers at {shown} (HTTP {r.status_code} on GET; transcription not checked)"
 
 

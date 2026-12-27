@@ -338,7 +338,7 @@ def test_the_results_may_be_asked_for_where_they_already_are(monkeypatch, tmp_pa
     (tmp_path / "x").mkdir()
     args = SimpleNamespace(
         openpa=str(tmp_path), fixture=str(tmp_path), out_dir=str(tmp_path), wav=str(wav), clients="headless",
-        live_provider="fake", planner="fake", decider=None, modes="chat", runs=1, timeout=1, pause=0, json=str(wanted),
+        live_provider="fake", planner="fake", decider=None, modes="planner", runs=1, timeout=1, pause=0, json=str(wanted),
     )  # fmt: skip
     assert asyncio.run(bench_live.bench_live(args, Config())) == 0
     assert '"runs"' in wanted.read_text(encoding="utf-8")

@@ -34,6 +34,8 @@ pub struct FakeCapture {
     pub hidden: Rc<RefCell<Vec<Vec<[f64; 4]>>>>,
     /// `Frame::drawn` of the frames grabbed while it is set.
     pub drawn: Rc<RefCell<Option<std::time::Instant>>>,
+    /// Every window is off screen while set.
+    pub minimized: Rc<std::cell::Cell<bool>>,
 }
 
 impl FakeCapture {
@@ -55,6 +57,7 @@ impl FakeCapture {
             opens_during_grab: Rc::default(),
             hidden: Rc::default(),
             drawn: Rc::default(),
+            minimized: Rc::default(),
         }
     }
 }
@@ -78,7 +81,11 @@ impl Capture for FakeCapture {
         ])
     }
     fn windows(&self) -> Vec<WindowInfo> {
-        self.windows.clone()
+        let mut windows = self.windows.clone();
+        if self.minimized.get() {
+            windows.iter_mut().for_each(|w| w.on_screen = false);
+        }
+        windows
     }
     fn password_manager_windows(&self) -> Vec<[f64; 4]> {
         self.password_managers.borrow().clone()
@@ -406,6 +413,7 @@ pub struct FakeHandles {
     pub opens_during_grab: Rc<RefCell<Vec<[f64; 4]>>>,
     pub drawn: Rc<RefCell<Option<std::time::Instant>>>,
     pub hidden: Rc<RefCell<Vec<Vec<[f64; 4]>>>>,
+    pub minimized: Rc<std::cell::Cell<bool>>,
 }
 
 /// Fake backends. `target` makes the fake capture report frames from that
@@ -445,6 +453,7 @@ pub fn backends(target: Option<TargetBinding>) -> (Backends, FakeHandles) {
         opens_during_grab: capture.opens_during_grab.clone(),
         drawn: capture.drawn.clone(),
         hidden: capture.hidden.clone(),
+        minimized: capture.minimized.clone(),
     };
     (
         Backends {
