@@ -49,6 +49,37 @@ ROLE_WORDS: dict[str, set[str]] = {
     "tab": {"AXTab", "AXRadioButton"},
     "menu": {"AXMenuItem", "AXMenuButton", "AXPopUpButton", "AXMenuBarItem"},
 }
+# The Windows client answers ax.query with plain role names; macOS sends AX
+# names. Both are scored alike.
+PLAIN_ROLES = {
+    "button": "AXButton",
+    "field": "AXTextField",
+    "password": "AXSecureTextField",
+    "link": "AXLink",
+    "tab": "AXTab",
+    "menuitem": "AXMenuItem",
+    "cell": "AXCell",
+    "row": "AXRow",
+    "checkbox": "AXCheckBox",
+    "radio": "AXRadioButton",
+    "combobox": "AXComboBox",
+    "text": "AXStaticText",
+    "image": "AXImage",
+}
+# Words that say where a control is. They choose between controls the other
+# words cannot tell apart; alone, or in a control's own name, they are its name.
+PLACES = {
+    "left": (-1, 0),
+    "right": (1, 0),
+    "sidebar": (-1, 0),
+    "top": (0, -1),
+    "upper": (0, -1),
+    "header": (0, -1),
+    "toolbar": (0, -1),
+    "bottom": (0, 1),
+    "lower": (0, 1),
+    "footer": (0, 1),
+}
 ORDINALS = {
     "first": 1,
     "1st": 1,
@@ -127,8 +158,40 @@ class Found:
         return {"x": self.x, "y": self.y, "label": self.label, "via": self.via, "ms": round(self.ms, 1)}
 
 
-def candidate_text(c: dict) -> str:
-    return " ".join(str(c.get(k) or "") for k in ("title", "label", "placeholder", "id", "value"))
+@dataclass(frozen=True)
+class Ambiguous:
+    """Several controls fit the words equally well: only the user can say which."""
+
+    target: str
+    labels: tuple[str, ...]
+
+    @property
+    def message(self) -> str:
+        return (
+            f"more than one control fits {self.target!r}: {', '.join(self.labels)}. "
+            "Ask the user which one, or say where it is (top, bottom, left, right, first, second). Never guess"
+        )
+
+
+def ax_role(c: dict) -> str:
+    role = c.get("role", "")
+    return PLAIN_ROLES.get(role, role)
+
+
+def name_words(c: dict) -> set[str]:
+    return set(words(" ".join(str(c.get(k) or "") for k in ("title", "label", "placeholder", "id"))))
+
+
+def _hit(word: str, name: set[str], value: set[str]) -> float:
+    """How well one word of the target fits. The control's own name counts
+    more than its value (an address bar holds the title of the page), a whole
+    word more than its beginning, and "mouse" is never "Mou"."""
+    for found, whole, begins in ((name, 1.0, 0.85), (value, 0.75, 0.6)):
+        if word in found:
+            return whole
+        if len(word) > 2 and any(x.startswith(word) for x in found):
+            return begins
+    return 0.0
 
 
 def describe(c: dict) -> str:
@@ -137,15 +200,12 @@ def describe(c: dict) -> str:
 
 
 def score_candidate(target_words: list[str], roles: set[str] | None, c: dict) -> float:
-    cw = set(words(candidate_text(c)))
     if not target_words:
         s = 0.6 if roles else 0.0
     else:
-        hit = sum(
-            1 for w in target_words if w in cw or any(x.startswith(w) or w.startswith(x) for x in cw if len(x) > 2)
-        )
-        s = hit / len(target_words)
-    role = c.get("role", "")
+        name, value = name_words(c), set(words(str(c.get("value") or "")))
+        s = sum(_hit(w, name, value) for w in target_words) / len(target_words)
+    role = ax_role(c)
     if roles:
         s = s + 0.3 if role in roles else s * 0.5
     if role == "AXStaticText":
@@ -157,17 +217,51 @@ def score_candidate(target_words: list[str], roles: set[str] | None, c: dict) ->
     return min(s, 1.0)
 
 
-def match_ax(target: str, candidates: list[dict], threshold: float = 0.5) -> tuple[dict, float] | None:
-    """Best AX candidate for a description, with ordinals ("second result")."""
+def _same_place(a: dict, b: dict) -> bool:
+    """One control listed twice (a button and the text inside it)."""
+
+    def inside(o: dict, i: dict) -> bool:
+        x, y = i["x"] + i["w"] / 2, i["y"] + i["h"] / 2
+        return o["x"] <= x <= o["x"] + o["w"] and o["y"] <= y <= o["y"] + o["h"]
+
+    return inside(a, b) and inside(b, a)
+
+
+def match_or_ask(target: str, candidates: list[dict]) -> tuple[dict, float] | Ambiguous | None:
+    """`match_ax`, but Ambiguous where it could only guess."""
+    equal: list[dict] = []
+    m = match_ax(target, candidates, equal=equal)
+    if m is None:
+        return None
+    others = [c for c in equal if c is not m[0] and not _same_place(c, m[0])]
+    if not others:
+        return m
+    shown = sorted([m[0], *others], key=lambda c: (c["y"], c["x"]))[:5]
+    return Ambiguous(target, tuple(f"{describe(c)} at {int(c['x'])},{int(c['y'])}" for c in shown))
+
+
+def match_ax(
+    target: str, candidates: list[dict], threshold: float = 0.5, *, equal: list[dict] | None = None
+) -> tuple[dict, float] | None:
+    """Best AX candidate for a description, with ordinals ("second result").
+    `equal` collects every candidate the target's words cannot tell from it."""
     toks = words(target)
     ordinal = next((ORDINALS[t] for t in toks if t in ORDINALS), None)
     roles: set[str] | None = None
     for t in toks:
         if t in ROLE_WORDS:
             roles = (roles or set()) | ROLE_WORDS[t]
-    content = [t for t in toks if t not in STOP and t not in ORDINALS and t not in ROLE_WORDS]
-    scored = [(score_candidate(content, roles, c), c) for c in candidates]
-    scored = [(s, c) for s, c in scored if s > 0]
+    said = [t for t in toks if t not in STOP and t not in ORDINALS and t not in ROLE_WORDS]
+    content = [t for t in said if t not in PLACES] or said
+    places = [t for t in said if t in PLACES and t not in content]
+
+    def score(ws: list[str]) -> list[tuple[float, dict]]:
+        return [(s, c) for c in candidates if (s := score_candidate(ws, roles, c)) > 0]
+
+    scored = score(content)
+    if places and max((s for s, _ in scored), default=0) < threshold:
+        content, places = said, []  # the place was part of a name
+        scored = score(content)
     if not scored:
         return None
     best = max(s for s, _ in scored)
@@ -175,8 +269,20 @@ def match_ax(target: str, candidates: list[dict], threshold: float = 0.5) -> tup
         return None
     if ordinal is None:
         # Equal matches: what sits in an open menu, popover, sheet or dialog
-        # wins (it is on top; the one behind may be covered), then the higher.
-        s, c = max(scored, key=lambda sc: (sc[0], bool(sc[1].get("layer")), -sc[1].get("y", 0)))
+        # wins (it is on top; the one behind may be covered), then the name
+        # with the fewest other words, then the place the user named.
+        def rank(sc: tuple[float, dict]) -> tuple:
+            s, c = sc
+            name = name_words(c)
+            own = [p for p in places if p in name]  # "Move Left" next to "Move Right"
+            exact = sum(w in name for w in [*content, *own]) / max(len(name), len(content), 1)
+            x = sum(PLACES[p][0] for p in places if p not in own) * c.get("x", 0)
+            y = sum(PLACES[p][1] for p in places if p not in own) * c.get("y", 0)
+            return round(s, 4), bool(c.get("layer")), len(own), round(exact, 4), x + y
+
+        s, c = max(scored, key=lambda sc: (*rank(sc), -sc[1].get("y", 0)))
+        if equal is not None:
+            equal += [o for t, o in scored if rank((t, o)) == rank((s, c))]
         return c, s
     # Ordinals: among good matches, keep the most common role (rows of
     # results rather than the heading that also says "results"), then count
@@ -184,11 +290,9 @@ def match_ax(target: str, candidates: list[dict], threshold: float = 0.5) -> tup
     group = [(s, c) for s, c in scored if s >= best - 0.15]
     counts: dict[str, int] = {}
     for _, c in group:
-        counts[c.get("role", "")] = counts.get(c.get("role", ""), 0) + 1
+        counts[ax_role(c)] = counts.get(ax_role(c), 0) + 1
     role = max(counts, key=lambda r: (counts[r], r in INTERACTIVE and r != "AXStaticText"))
-    group = sorted(
-        (c for _, c in group if c.get("role", "") == role), key=lambda c: (round(c.get("y", 0) / 8), c.get("x", 0))
-    )
+    group = sorted((c for _, c in group if ax_role(c) == role), key=lambda c: (round(c.get("y", 0) / 8), c.get("x", 0)))
     if not group:
         return None
     i = len(group) - 1 if ordinal == -1 else ordinal - 1
@@ -280,7 +384,7 @@ class Resolver:
         self.frame = frame
         self.chooser = chooser  # a Decider; None disables the choice tier
         self.max_choices = max_choices
-        self.stats = {"ax": 0, "ax_choice": 0, "grounder": 0, "miss": 0}
+        self.stats = {"ax": 0, "ax_choice": 0, "grounder": 0, "miss": 0, "ambiguous": 0}
 
     def _found(self, c: dict, via: str, t0: float, score: float) -> Found:
         return Found(
@@ -353,9 +457,9 @@ class Resolver:
                 t.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
 
-    async def find(self, target: str, *, wait_s: float = 1.5) -> Found | None:
+    async def find(self, target: str, *, wait_s: float = 1.5) -> Found | Ambiguous | None:
         """AX first (retrying briefly: the element may be about to appear),
-        then the grounder."""
+        then the grounder. Ambiguous when only the user can say which one."""
         t0 = time.perf_counter()
         deadline = t0 + wait_s
         cands: list[dict] | None = None
@@ -366,7 +470,10 @@ class Resolver:
             cands = await self.ax_query()
             if cands is None:  # client cannot answer AX queries
                 break
-            m = match_ax(target, cands)
+            m = match_or_ask(target, cands)
+            if isinstance(m, Ambiguous):
+                self.stats["ambiguous"] += 1
+                return m
             if m:
                 c, s = m
                 self.stats["ax"] += 1
