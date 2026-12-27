@@ -710,7 +710,8 @@
       "description": "When a task ends, after an undo, and as the answer to receipt.get and undo.preview.",
       "type": "object", "required": ["receipt"], "additionalProperties": false,
       "properties": {"receipt": {"$ref": "#/$defs/Receipt"}},
-      "examples": [{"receipt": {"task": "3", "request": "Fill in the title", "outcome": "finished", "provider": "Ollama", "local": true, "sent": {"requests": 2, "screenshots": 2}, "started": 1.5, "lines": [{"text": "Typed 6 characters into Title in Notes", "state": "done", "can_undo": true, "approved": false}], "can_undo": 1}}]
+      "examples": [{"receipt": {"task": "3", "request": "Fill in the title", "outcome": "finished", "provider": "Ollama", "local": true, "sent": {"requests": 2, "screenshots": 2}, "started": 1.5, "lines": [{"text": "Typed 6 characters into Title in Notes", "state": "done", "can_undo": true, "approved": false}], "can_undo": 1}},
+                   {"receipt": {"task": "3", "request": "Fill in the title", "outcome": "finished", "provider": "Ollama", "local": true, "sent": {"requests": 2, "screenshots": 2}, "started": 1.5, "lines": [{"text": "Typed 6 characters into Title in Notes", "state": "done", "can_undo": true, "approved": false}], "can_undo": 1, "file": {"name": "Open PA receipt 2026-07-01 09.30.txt", "text": "Open PA receipt\n", "holds": ["text"]}}}]
     },
     "UndoRecover": {
       "x-events": ["undo.recover"], "x-direction": "brain-to-client", "x-swift": "UndoRecover",
