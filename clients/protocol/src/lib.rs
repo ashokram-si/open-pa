@@ -173,6 +173,8 @@ pub const CAPABILITIES: [&str; 2] = ["ax.query", "ax.elements"];
 /// Sent on top by a client that can read old values and put them back, and
 /// that can show the receipt. No client here sends it yet.
 pub const UNDO_CAPABILITY: &str = "undo";
+/// Sent on top by a client that shows a task ended on a question as such.
+pub const OUTCOME_CAPABILITY: &str = "task.outcome";
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[serde(rename_all = "kebab-case")]
@@ -433,6 +435,10 @@ pub struct SessionCreated {
     /// Speech-to-text runs on this computer. Absent from older brains.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub voice_local: Option<bool>,
+    /// The planner and the safety check run on the brain's computer. Absent
+    /// from older brains.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub screen_local: Option<bool>,
     /// The brain's answer to the owner proof: HMAC-SHA256(token,
     /// "openpa owner brain\n" + nonce). Absent when no proof was asked or
     /// the brain holds no token.
@@ -543,6 +549,15 @@ pub struct TaskUpdated {
     pub task_id: Value,
     pub state: String,
     pub title: String,
+    #[serde(default)]
+    pub notes: Vec<String>,
+    /// "user", or "model" for a task the planner added.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
+    /// How a finished task ended ("needs_input": on a question to the user),
+    /// for a client that sends `OUTCOME_CAPABILITY`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<String>,
 }
 
 /// A decoded brain event. Events this skeleton does not act on stay `Other`.
@@ -567,6 +582,10 @@ pub enum BrainEvent {
 impl BrainEvent {
     pub fn parse(text: &str) -> Result<BrainEvent, String> {
         let env: Envelope = serde_json::from_str(text).map_err(|e| format!("bad envelope: {e}"))?;
+        // serde also reads a struct from an array: `["Working"]` as a label.
+        if !env.data.is_object() && BRAIN_TO_CLIENT.contains(&env.kind.as_str()) {
+            return Err(format!("bad {} data: expected an object", env.kind));
+        }
         fn data<T: serde::de::DeserializeOwned>(env: &Envelope) -> Result<T, String> {
             serde_json::from_value(env.data.clone()).map_err(|e| format!("bad {} data: {e}", env.kind))
         }
@@ -615,6 +634,16 @@ pub fn encode(kind: &str, session: Option<&str>, ts: f64, id: u64, data: &impl S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// freefall 3363.
+    #[test]
+    fn event_data_is_an_object() {
+        let label = |data: &str| BrainEvent::parse(&format!(r#"{{"type":"computer.label.updated","data":{data}}}"#));
+        assert!(label(r#"{"label":"Working"}"#).is_ok());
+        assert!(label(r#"["Working"]"#).is_err());
+        assert!(BrainEvent::parse(r#"{"type":"live.state","data":[]}"#).is_err());
+        assert!(BrainEvent::parse(r#"{"type":"live.state","data":{"on":true}}"#).is_ok());
+    }
 
     #[test]
     fn modes_use_wire_names() {

@@ -46,7 +46,7 @@ pub fn wheel_units(lines: i64) -> Option<i16> {
 pub const MODIFIER_VKS: [u16; 8] = [0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0x5B, 0x5C];
 
 const NAMED: &[(&str, u16)] = &[
-    ("delete", 0x08),
+    ("delete", 0x2E), // the brain says so too on Windows (act/keys.py); Backspace is "backspace"
     ("backspace", 0x08),
     ("tab", 0x09),
     ("return", 0x0D),
@@ -94,6 +94,7 @@ const EXTENDED: &[&str] = &[
     "right",
     "down",
     "forwarddelete",
+    "delete",
     "cmd",
     "win",
     "rightcmd",
@@ -373,6 +374,32 @@ fn buttons(b: Button) -> (u32, u32) {
         Button::Right => (0x0008, 0x0010),
         Button::Middle => (0x0020, 0x0040),
     }
+}
+
+/// SendInput takes physical buttons: with left and right swapped in the mouse
+/// settings, the user's left click is the physical right button.
+pub fn swap_buttons(flags: u32) -> u32 {
+    (flags & !0x001E) | ((flags & 0x0006) << 2) | ((flags & 0x0018) >> 2)
+}
+
+/// Whether this batch is sent with left and right swapped. `read` asks Windows;
+/// while a left or right button is down the answer it went down with stays.
+pub fn swapped_for(held: &Held, events: &[PlannedEvent], before: bool, read: impl FnOnce() -> bool) -> bool {
+    let left_or_right = |e: &PlannedEvent| {
+        matches!(
+            e,
+            PlannedEvent::MouseDown {
+                button: Button::Left | Button::Right
+            } | PlannedEvent::MouseUp {
+                button: Button::Left | Button::Right
+            }
+        )
+    };
+    let down = !held.is_empty() && held.release_events().iter().any(left_or_right);
+    if down || !events.iter().any(left_or_right) {
+        return before;
+    }
+    read()
 }
 
 /// `dwExtraInfo` of every INPUT record the agent sends: the low-level hooks
@@ -1741,6 +1768,50 @@ mod tests {
                 unit(b'c', KEYEVENTF_KEYUP),
             ]
         );
+    }
+
+    /// freefall 3100: Backspace went out for a line that says Delete.
+    #[test]
+    fn delete_is_the_delete_key_and_backspace_is_not() {
+        for (key, code, flag) in [("delete", 0x2E, KEYEVENTF_EXTENDEDKEY), ("backspace", 0x08, 0)] {
+            let down = records(&[PlannedEvent::KeyDown { key: key.into() }], [0, 0, 1920, 1080]).unwrap();
+            let Record::Key { vk, flags, .. } = down[0] else {
+                panic!("{key}")
+            };
+            assert_eq!((vk, flags & KEYEVENTF_EXTENDEDKEY), (code, flag), "{key}");
+        }
+    }
+
+    /// freefall 3395: SendInput takes physical buttons.
+    #[test]
+    fn a_swapped_mouse_gets_the_other_physical_button() {
+        for (from, to) in [(0x0002, 0x0008), (0x0004, 0x0010), (0x0008, 0x0002), (0x0010, 0x0004)] {
+            assert_eq!(swap_buttons(from), to);
+            assert_eq!(swap_buttons(from | MOUSEEVENTF_MOVE), to | MOUSEEVENTF_MOVE);
+        }
+        for other in [
+            0x0020,
+            0x0040,
+            MOUSEEVENTF_WHEEL,
+            MOUSEEVENTF_HWHEEL,
+            MOUSEEVENTF_ABSOLUTE,
+        ] {
+            assert_eq!(swap_buttons(other), other);
+        }
+    }
+
+    /// A setting changed during a drag must not leave the first button down.
+    #[test]
+    fn a_held_button_is_let_go_as_it_was_pressed() {
+        let down = PlannedEvent::MouseDown { button: Button::Left };
+        let up = PlannedEvent::MouseUp { button: Button::Left };
+        let mut held = Held::default();
+        held.apply(&PlannedEvent::KeyDown { key: "shift".into() });
+        assert!(swapped_for(&held, std::slice::from_ref(&down), false, || true));
+        held.apply(&down);
+        assert!(swapped_for(&held, std::slice::from_ref(&up), true, || false));
+        held.apply(&up);
+        assert!(!swapped_for(&held, &[down], true, || false));
     }
 
     /// A `press` line the brain accepted and sent on as the model wrote it is

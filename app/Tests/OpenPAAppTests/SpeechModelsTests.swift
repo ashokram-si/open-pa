@@ -60,6 +60,18 @@ import Testing
         #expect(m.state("whisper:small") == .failed("The downloaded file vocab.txt is not the expected one. Try again."))
     }
 
+    /// freefall 3430.
+    @Test func cancelBeforeTheToolRunsDoesNotCrash() async throws {
+        let m = try models("exec sleep 30")
+        for _ in 0..<50 {
+            m.install("whisper:turbo") {}
+            m.cancel()
+        }
+        #expect(m.working == nil && m.state("whisper:turbo") == .missing)
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        #expect(m.working == nil)
+    }
+
     @Test func cancelStopsTheToolAndTheModelIsMissing() async throws {
         let m = try models(#"echo "progress 0.1"; exec sleep 30"#)
         var picked = false

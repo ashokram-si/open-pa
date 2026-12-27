@@ -117,12 +117,14 @@ public enum EventPlanner {
             return evs
         case .scroll(let x, let y, let dx, let dy):
             let (gx, gy) = try g(x, y)
-            func lines(_ d: Int) -> Int {
+            // As far as the picture showed, also when the display is larger.
+            let far = mapping.map { $0.scaleDelta(Double(dx), Double(dy)) } ?? (Double(dx), Double(dy))
+            func lines(_ d: Int, _ points: Double) -> Int {
                 guard d != 0 else { return 0 }
-                let l = -Int((Double(d) / Double(scrollPxPerLine)).rounded())
+                let l = -Int((points / Double(scrollPxPerLine)).rounded())
                 return l != 0 ? l : (d > 0 ? -1 : 1)
             }
-            return [OSEvent(.mouseMove, x: gx, y: gy, flags: f), OSEvent(.scroll, x: gx, y: gy, flags: f, dx: lines(dx), dy: lines(dy))]
+            return [OSEvent(.mouseMove, x: gx, y: gy, flags: f), OSEvent(.scroll, x: gx, y: gy, flags: f, dx: lines(dx, far.0), dy: lines(dy, far.1))]
         case .type(let text):
             var evs: [OSEvent] = []
             var chunk = ""

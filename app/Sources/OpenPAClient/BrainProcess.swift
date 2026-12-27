@@ -240,9 +240,9 @@ public final class BrainProcess {
         lastCommand = cmd
         let p = Process()
         p.executableURL = URL(fileURLWithPath: cmd.executable)
-        p.arguments = cmd.arguments
+        p.arguments = cmd.arguments + [BrainLaunch.ownerTokenArgument]
         let token = BrainLaunch.newOwnerToken()
-        p.environment = BrainLaunch.childEnvironment(base: baseEnvironment, keys: keys, ownerToken: token)
+        p.environment = BrainLaunch.childEnvironment(base: baseEnvironment, keys: keys)
         let log = logURL
         // Owner-only log (0600): it never holds keys, but it holds what the brain said.
         // The last run's log moves to brain.1.log first, so a restart after the
@@ -254,6 +254,9 @@ public final class BrainProcess {
         }
         let pipe = Pipe()  // we keep the write end; it closes when this app exits
         p.standardInput = pipe
+        // Before the start: the pipe holds the line until the brain reads it,
+        // and a brain that dies at once cannot break the write.
+        pipe.fileHandleForWriting.write(Data((token + "\n").utf8))
         do {
             try p.run()
         } catch {

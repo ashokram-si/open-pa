@@ -109,3 +109,14 @@ def test_once_per_turn_a_later_turn_may_be_planned_again_too():
     assert _clicks(backend) == 2
     assert result.status != "error", result.error
     assert result.turns == 2
+
+
+def test_a_turn_gets_one_retry_in_all_whatever_failed_first(monkeypatch):
+    """freefall 1789: a busy answer and an unreadable one each had a retry of
+    their own, so one turn could ask the model three times."""
+    monkeypatch.setattr("openpa.providers.base.BLIP_WAIT_S", 0.0)
+    busy = ProviderError("HTTP 503 from 127.0.0.1: overloaded", status=503)
+    for first, second in ((busy, ProviderError(PARSE)), (ProviderError(PARSE), busy)):
+        result, provider, backend = run(first, second, 'click 1 1\ndone "never"\n')
+        assert len(provider.calls) == 2, "never a third call for one turn"
+        assert _clicks(backend) == 0 and result.status == "error"

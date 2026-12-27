@@ -135,7 +135,10 @@ fn leaves_field_then_types(line: &Line) -> bool {
     }
 }
 
-const KEEP_FRAMES: usize = 16;
+/// How many frames a command may name. A frame goes out every second while the
+/// model thinks, and a local model can think for minutes. An entry is a few
+/// numbers; whether the screen has changed since is the brain's `stale_target`.
+const KEEP_FRAMES: usize = 1024;
 const KEEP_TABLES: usize = 8;
 /// How long after a command a focus read is sent again: the brain counts a
 /// `client.state` focus only once it arrives 1.2 s after a line that may
@@ -352,7 +355,7 @@ impl<T: Transport> Client<T> {
             CaptureScope::Private { name, .. } => Some(name.clone()),
             CaptureScope::FullScreen { .. } => None,
         };
-        let mut capabilities = vec![CAPABILITIES[0].to_string()];
+        let mut capabilities = vec![CAPABILITIES[0].to_string(), OUTCOME_CAPABILITY.to_string()];
         if target_app.is_some() {
             capabilities.push(CAPABILITIES[1].to_string()); // element tables need a bound target
         }
@@ -497,7 +500,11 @@ impl<T: Transport> Client<T> {
             changed_rect: None,
             region: private.then_some(plan.region),
             windows: plan.windows,
-            captured: Some(captured),
+            // A frame drawn before an input shows nothing of it, however late it is read (freefall 1733).
+            captured: Some(match frame.drawn {
+                Some(t) => captured.min(t.saturating_duration_since(self.started).as_secs_f64()),
+                None => captured,
+            }),
         };
         self.send(ev::FRAME_META, &meta)?;
         self.frames.push_back((
@@ -678,7 +685,11 @@ impl<T: Transport> Client<T> {
                 )?;
             }
             BrainEvent::TaskUpdated(t) => self.notify(UiEvent::Task {
-                state: t.state.clone(),
+                // Not done: it waits for the user's answer (freefall 3442).
+                state: match t.outcome.as_deref() {
+                    Some("needs_input") if t.state == "done" => "needs_input".into(),
+                    _ => t.state.clone(),
+                },
                 title: t.title.clone(),
             }),
             // Sent only to a client with the `undo` capability, which this one
@@ -1323,14 +1334,15 @@ impl<T: Transport> Client<T> {
     ///
     /// Takeover follows the macOS client: it applies while commands are in
     /// flight or the agent holds a key or button, and not in background or
-    /// guide mode (the user keeps working elsewhere there). In Drive it also
+    /// guide mode (the user keeps working elsewhere there) or dry-run,
+    /// which posts nothing (freefall 2178). In Drive it also
     /// applies while the planner thinks, and ends the run: a batch that was
     /// already on its way must not act after the user took the mouse. Only an
     /// open confirmation is exempt, since the user answers it with their own
     /// mouse or keyboard. Esc twice applies in every mode. All let go of
     /// whatever the agent holds.
     pub fn on_user_event(&mut self, e: UserEvent) -> Result<Decision, String> {
-        let interrupts = !matches!(self.cfg.mode, Mode::Background | Mode::Guide);
+        let interrupts = matches!(self.cfg.mode, Mode::Drive);
         let busy = (self.driving && self.pending.is_empty())
             || (interrupts && (!self.queue.is_empty() || !self.b.input.held().is_empty()));
         let d = self.arbiter.observe(e, busy);

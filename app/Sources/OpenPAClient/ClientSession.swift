@@ -796,8 +796,11 @@ public final class ClientSession {
                 if keeping, pcm.count + chunk.count <= SpeechFallback.maxBytes { pcm.append(chunk) }
             }
         }
-        /// The recording, emptied: used once.
-        func take() -> Data { lock.withLock { defer { pcm = Data() }; return pcm } }
+        /// The recording, emptied: used once. Nothing while one is being
+        /// spoken: an answer that comes now is about an earlier one.
+        func take() -> Data { lock.withLock { if keeping { return Data() }; defer { pcm = Data() }; return pcm } }
+        /// The brain refused the last recording, so a later failure is not about it.
+        func refused() { lock.withLock { if !keeping { pcm = Data() } } }
         var copy: Data { lock.withLock { pcm } }
     }
 
@@ -805,12 +808,17 @@ public final class ClientSession {
     /// The kept recording (tests).
     var talkPCM: Data { talk.copy }
     var saidOnDeviceNotice = false
+    /// The task whose opened browser its links go to (Executor.openedApp).
+    private var openedForTask: String?
+    /// Counts stops: text from a recording made before the last one is dropped.
+    private(set) var speechRun = 0
 
     /// The brain could not transcribe this recording (`speech_fallback`):
     /// Apple's on-device speech tries the copy kept on this Mac. The text goes
     /// to the brain like a typed request; when nothing on this Mac can
     /// transcribe it, the brain's message (which says what to set up) shows.
     func transcribeOnDevice(_ pcm: Data, after e: ErrorEvent) async {
+        let run = speechRun
         let recognizer = config.onDeviceSpeech
         let locale = config.speechLocale
         let choice = await SpeechFallback.choose(brainAsked: e.speech_fallback == true, recognizer: recognizer,
@@ -820,7 +828,11 @@ public final class ClientSession {
             text = try? await recognizer.transcribe(pcm, locale: locale)
         }
         let heard = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        await MainActor.run { self.finishOnDevice(heard, after: e) }
+        await MainActor.run {
+            // Stopped while Apple's speech was still listening (freefall 1812).
+            guard self.speechRun == run else { return }
+            self.finishOnDevice(heard, after: e)
+        }
     }
 
     func finishOnDevice(_ text: String, after e: ErrorEvent) {
@@ -916,11 +928,13 @@ public final class ClientSession {
         voice?.flush()
     }
 
+    static func axTarget(session: String?, query: String?) -> String? { session }
+
     func answerAX(_ q: AXQuery) {
         // A session with a target app answers about that target only (in
         // Private mode, the process the capture is bound to); the query's own
         // `app` is ignored.
-        let target = config.targetApp ?? q.app
+        let target = Self.axTarget(session: config.targetApp, query: q.app)
         let bound = config.isPrivate ? capturer?.bound : nil
         let mapping = latest
         if privateUnbound {
@@ -1001,7 +1015,7 @@ public final class ClientSession {
     // MARK: element tables (ax.elements)
 
     var tables = ElementTableStore<AXNode>()
-    var lastTable: (id: String, entries: [ElementEntry<AXNode>], size: [Int])?
+    var lastTable: (id: String, entries: [ElementEntry<AXNode>], size: [Int], truncated: Bool)?
     var readingElements = false
     var pendingElements: (seq: UInt32, mapping: Mapping)?
     public private(set) var elementReads: [Double] = []  // ms per table read, for logs and benches
@@ -1041,18 +1055,24 @@ public final class ClientSession {
         }
     }
 
+    /// The brain already has this list, complete or shortened the same way.
+    func sameTable(_ entries: [ElementEntry<AXNode>], truncated: Bool, size: [Int]) -> Bool {
+        guard let last = lastTable else { return false }
+        return last.size == size && last.truncated == truncated && ElementOrdering.sameTable(last.entries, entries)
+    }
+
     func publishTable(seq: UInt32, mapping: Mapping, entries: [ElementEntry<AXNode>], truncated: Bool) {
         guard connection.isOpen else { return }
         // This read's own menu items, for the open-menu stale check, also
         // when the table goes out as unchanged.
         recordFrameMenuItems(seq: seq, entries: entries)
         let size = [mapping.shotW, mapping.shotH]
-        if let last = lastTable, last.size == size, ElementOrdering.sameTable(last.entries, entries) {
+        if let last = lastTable, sameTable(entries, truncated: truncated, size: size) {
             send(EventType.axElements, AXElements(table: last.id, frameSeq: seq, frame: size, elements: nil, unchanged: true))
             return
         }
         let id = tables.add(entries)
-        lastTable = (id, entries, size)
+        lastTable = (id, entries, size, truncated)
         send(EventType.axElements, AXElements(table: id, frameSeq: seq, frame: size, elements: entries.map(\.info),
                                               truncated: truncated ? true : nil))
     }
@@ -1214,7 +1234,7 @@ public final class ClientSession {
         // Its bundle id under the same rule, and only while keys go to it:
         // the safety gate lets Return in a text area run only in a short list
         // of editor apps it names.
-        let keysPID = executor.targetPID(at: nil)
+        let keysPID = executor.targetPID(at: nil, waitForLaunch: false)
         s.frontmost_bundle = Self.reportedBundle(
             Self.reportedFrontmost(name: front?.bundleIdentifier, pid: front?.processIdentifier,
                                    hasTarget: config.isPrivate, targetPID: targetPID),
@@ -1254,6 +1274,7 @@ public final class ClientSession {
                 // The first response can take seconds. A confirmation
                 // is waiting for the user to click or type.
                 planning = l.label == "Thinking" || l.label == "Working"
+                if l.label == "Paused" { speechRun += 1 }
                 if l.label == "Paused" || l.label == "Listening" {
                     takeoverPending = false
                     halt(nack: nil)
@@ -1311,7 +1332,11 @@ public final class ClientSession {
             }
         case EventType.taskUpdated:
             if let t = try? env.payload(TaskUpdated.self) {
-                if t.state == "done", overlay?.model.state != .error { overlay?.model.set(state: .done) }
+                if t.state == "active", t.task_id != openedForTask {
+                    openedForTask = t.task_id
+                    work.async { [executor] in executor.openedApp = nil }
+                }
+                if t.state == "done", !t.needsAnswer, overlay?.model.state != .error { overlay?.model.set(state: .done) }
                 events.task(t)
             }
         case EventType.axQuery:
@@ -1349,6 +1374,7 @@ public final class ClientSession {
             if let n = try? env.payload(ProvidersNotice.self) { events.notice(n) }
         case EventType.error:
             if let e = try? env.payload(ErrorEvent.self) {
+                if e.code == "audio_busy" { talk.refused() }
                 if e.code == "audio", e.speech_fallback == true, config.onDeviceSpeech != nil {
                     let pcm = talk.take()
                     if !pcm.isEmpty {
@@ -2049,6 +2075,7 @@ public final class ClientSession {
     /// a touch already paused the task, so the client says it.
     public func userStop() {
         halt(nack: .escape)
+        speechRun += 1
         stopped = true
         overlay?.model.set(state: .paused, text: Self.stoppedLabel)
     }

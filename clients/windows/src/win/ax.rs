@@ -133,6 +133,9 @@ impl WinAx {
     pub fn new(background: bool) -> Result<WinAx, String> {
         // SAFETY: COM is initialized (MTA) by win::init.
         unsafe {
+            // UI Automation focuses an element before it presses it or sets its
+            // value, which brings its window forward. Only CUIAutomation8 can
+            // turn that off, and Background never works without it off.
             let uia: IUIAutomation =
                 CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER).map_err(err("CUIAutomation"))?;
             // A frozen app, or a press that opened a dialog, must not hold
@@ -140,6 +143,13 @@ impl WinAx {
             if let Ok(uia2) = uia.cast::<IUIAutomation2>() {
                 let _ = uia2.SetConnectionTimeout(uia::READ_TIMEOUT_MS);
                 let _ = uia2.SetTransactionTimeout(uia::READ_TIMEOUT_MS);
+            }
+            if background {
+                let options = uia.cast::<IUIAutomation2>().map_err(err("IUIAutomation2"))?;
+                options.SetAutoSetFocus(false).map_err(err("UIA auto-focus"))?;
+                if options.AutoSetFocus().map_err(err("UIA auto-focus"))?.as_bool() {
+                    return Err("uia: automatic focus is still on in background mode".into());
+                }
             }
             let cache = uia.CreateCacheRequest().map_err(err("cache request"))?;
             for id in property::CACHED {

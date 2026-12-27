@@ -194,6 +194,14 @@ the list can be edited but is not used, and its consent and limits do not apply.
   same task, or the same request again, to go on.
 - `providers.notice` needs the `providers` capability in `session.create`.
 
+## How a task ended
+
+A client that sends the capability `task.outcome` gets `outcome` on
+`task.updated` once a task has finished: `completed`, `stopped`, or
+`needs_input` when it ended on a question to the user. The question is the last
+note. The run is over; the user answers with a new request. Closing the task
+settles the question. Active and queued tasks have no `outcome`.
+
 ### The settings connection
 
 `session.create` with `purpose: "settings"` (and the owner proof) opens a

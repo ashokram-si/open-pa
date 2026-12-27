@@ -180,6 +180,11 @@ def _same(spec: str, allowed: str) -> bool:
     a_vendor, a_rest = split_spec(allowed)
     if not a_vendor or vendor != a_vendor:
         return False
+    if vendor == "structured" and not a_rest:
+        return False  # names no company: every provider can sit behind it
+    if vendor in ("jev", "typesafe") and rest.startswith("openrouter:"):
+        # The same decider name, sent to another company (decide/jev.py).
+        return rest == a_rest or a_rest == "openrouter"
     return not a_rest or rest == a_rest
 
 

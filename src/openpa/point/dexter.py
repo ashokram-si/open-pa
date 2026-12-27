@@ -147,6 +147,7 @@ class _Steps:
     (https://github.com/Steelman-Labs/dexter, Apache-2.0) and changed."""
 
     stride: int
+    threshold: float = 0.5
     last_request: int | None = None
     awaiting: bool = False
     request_after: int = 0
@@ -168,7 +169,9 @@ class _Steps:
         self.steps_end = end
         self.awaiting = False
         offset = actions.first_frame_id - actions.read_frame_id
-        self.request_after = end if presses_twice(actions.rows) else start + max(1, len(actions.rows) - offset)
+        self.request_after = (
+            end if presses_twice(actions.rows, self.threshold) else start + max(1, len(actions.rows) - offset)
+        )
         self.rows.extend((start + i, row) for i, row in enumerate(actions.rows))
 
 
@@ -335,7 +338,7 @@ class DexterPointer:
 
     async def _play(self, ws, sid, cfg, instruction, frames, frame, img, lane, dispatch, should_stop, result):
         hz = cfg.control_hz
-        steps = _Steps(cfg.request_stride)
+        steps = _Steps(cfg.request_stride, cfg.button_threshold)
         queue: asyncio.Queue = asyncio.Queue()
         failed: list[str] = []
         requested_at: dict[int, float] = {}

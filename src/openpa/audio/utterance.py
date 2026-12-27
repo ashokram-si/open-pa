@@ -119,12 +119,13 @@ def clean_transcript(text: str) -> str:
 
 def _norm(text: str) -> str:
     """Lower case, no punctuation except ' and -, no combining marks (Arabic
-    short vowels, decomposed accents), single spaces."""
-    s = unicodedata.normalize("NFD", text.replace("’", "'").lower())
+    short vowels, decomposed accents), no invisible direction or byte-order
+    marks, one width for full-width Latin and half-width katakana, single spaces."""
+    s = unicodedata.normalize("NFKD", text.replace("’", "'").lower())
     s = "".join(
         " " if unicodedata.category(ch)[0] == "P" and ch not in "'-" else ch
         for ch in s
-        if unicodedata.category(ch) != "Mn"
+        if unicodedata.category(ch) not in ("Mn", "Cf")
     )
     return " ".join(s.split()).strip(" '-")
 
@@ -228,8 +229,19 @@ def _ascii_clean(text: str) -> str:
     return " ".join(words.split())
 
 
+# Chinese and Japanese transcripts can leave out the pauses of a repeated stop.
+_JOINED_STOPS = {
+    form
+    for word in _STOP_WORDS
+    if re.fullmatch(r"[\u3040-\u30ff\u4e00-\u9fff]+", word)
+    for form in (word * 2, word * 3, f"{word} {word * 2}", f"{word * 2} {word}")
+}
+
+
 def _is_stop_words(cleaned: str) -> bool:
     s = _norm(cleaned)
+    if s in _JOINED_STOPS:
+        return True
     s = _TRAIL.sub("", _LEAD.sub("", s)).strip()
     if s in _STOP_WORDS:
         return True

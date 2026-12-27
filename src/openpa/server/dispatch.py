@@ -38,6 +38,7 @@ from ..commands import (
     describe_command,
     parse_line,
     quote,
+    visible_controls,
 )
 from ..config import split_spec
 from ..open_links import SCHEME, planner_link
@@ -113,7 +114,7 @@ READS_ITS_FRAME = frozenset({"inspect"})
 def stale(cmd, frame, latest, now):
     if cmd.verb in ELEMENT_REF_VERBS:
         return False  # the client re-reads the element itself before acting
-    if cmd.verb in READS_ITS_FRAME:
+    if cmd.verb in READS_ITS_FRAME or cmd.verb == "copy":
         return False  # posts no input; its zoom comes from the turn's own frame (public #938)
     point = target(cmd, frame)
     if not point or latest is frame:
@@ -249,7 +250,7 @@ class WireGate(SafetyGate):
             60,
             confirm_id=key,
             cmd_id=s.cmd_id,
-            summary=what + (" (held: " + ", ".join(sorted(self.held)) + ")" if self.held else ""),
+            summary=visible_controls(what + (" (held: " + ", ".join(sorted(self.held)) + ")" if self.held else "")),
             countdown_s=60,
             **(self.undo.fields(cmd, s.cmd_id) if self.undo else {}),
         )
@@ -500,6 +501,8 @@ class WireSink(Executor):
             nothing = isinstance(code, str) and self.did_nothing(code, cmd)
             state = undo.settle(s.cmd_id, reply, nothing)
             if state == UNKNOWN and not (isinstance(reply, dict) and reply.get("ok") is True) and not nothing:
+                if error_code(code or "") in NOT_TAKEN:
+                    return ExecResult(cmd, error=code)  # saved as unclear; the planner looks again
                 return ExecResult(cmd, error=NO_ACKNOWLEDGEMENT)  # never tried again on a guess
         if reply is None:
             # Sent, and the app never answered: it may have run. The planner is
@@ -535,8 +538,10 @@ class WireSink(Executor):
         observed = reply.get("observed")
         if isinstance(observed, dict) and isinstance(observed.get("via"), str):
             result.via = observed["via"][:32]
-        if cmd.verb == "open" and isinstance(observed, dict) and observed.get("open") in OPEN_KINDS:
-            result.opened_kind = observed["open"]
+        if cmd.verb == "open" and isinstance(observed, dict):
+            kind = observed.get("open")
+            if isinstance(kind, str) and kind in OPEN_KINDS:  # a list or dict is not hashable
+                result.opened_kind = kind
         if cmd.verb == "open":
             s.opened_kind = result.opened_kind  # the instant open's front check reads it
         switches = (  # only an open can move the target, and only on the client's say-so
@@ -612,8 +617,10 @@ class WireSink(Executor):
         return item
 
 
+# Posted by the client with no effect it could see; it may have run after all.
+NOT_TAKEN = frozenset({"type_no_effect", "click_no_effect"})
 # Client refusals the planner can work around. Nothing was posted for any of
-# them, so another turn is safe. A safety denial, a failed post or anything
+# them but NOT_TAKEN, so another turn is safe. A safety denial, a failed post or anything
 # unknown still stops the task, and so does every refusal in Drive mode, where
 # the real pointer and keyboard are in play, but DRIVE_RECOVERABLE.
 # What a client's `observed.open` may say an `open` opened (docs/PROTOCOL.md).
@@ -644,6 +651,11 @@ RECOVERY_HINTS = {
     "does. Click it by its position, or type into it with type #N; for a password field, click it, then type "
     '(type "text", not type #N); if it really needs focus, say so with say and ask the user to switch to Drive '
     "mode.",
+    # Mac, Background mode: posted, and the app showed no effect (freefall 214, 1297).
+    "type_no_effect": "the app got the text but the field did not change, so it was most likely not typed. Look at "
+    "the new screenshot: if the text is there, go on; if not, click the field or use type #N, and do not type it twice.",
+    "click_no_effect": "the app got the click but the row is still not selected. Look at the new screenshot: use "
+    "press #N, a menu or the keyboard instead, or ask the user with say to switch to Drive mode.",
     # Windows, Background mode: refused before anything was sent to the app.
     "element_no_press": "that control has no press action, so nothing was pressed. Click it by its position, use "
     "another listed element that leads to the same place, or say so with say.",
@@ -903,7 +915,7 @@ def posted_nothing(error, cmd, session):
     """A refusal after which the app has surely done nothing. Not for a place
     that changed while the model thought (stale_target): three of those in a
     row, beside a blinking caret, must not end the task as refused."""
-    if error == "off_target_window" and in_parts(cmd):
+    if error == "off_target_window" and in_parts(cmd) or error_code(error) in NOT_TAKEN:
         return False
     return held_back(error, session, None) or bool(covered(error, cmd, session) or recoverable(error, session.mode))
 
@@ -1188,11 +1200,16 @@ class SessionBrain(Brain):
             return False
         return not any(_same_element(a, now) for a in asked)
 
+    def _task_cmd(self, cmd):
+        super()._task_cmd(cmd)
+        if cmd.args["op"] == "done":  # its question is settled (freefall 3442)
+            self.executor.s.asked.discard(cmd.args["id"])
+
     def _may_have_sent(self, cmd, error):
         """A line the Windows app refused for another window in front, after
         it may have sent part of it (a Return in a typed text can have gone
         out): a send in it counts as sent, so the next send there asks."""
-        if super()._may_have_sent(cmd, error):
+        if super()._may_have_sent(cmd, error) or error_code(error) in NOT_TAKEN:
             return True
         return bool(covered(error, cmd, self.executor.s)) and in_parts(cmd)
 
@@ -1265,7 +1282,7 @@ class SessionBrain(Brain):
             return None
         return bundle
 
-    def _note_focus_moved(self):
+    def _note_focus_moved(self, stale=False):
         if self._keys_refused:
             # keys_elsewhere refused the line: it was never posted, so focus
             # did not move, and no client report will ever name its id.
@@ -1275,6 +1292,7 @@ class SessionBrain(Brain):
         # gets a new brain, and the client's report may predate any of them.
         super()._note_focus_moved()
         s = self.executor.s
+        s.focus_moved_stale = stale
         s.focus_moved_t = self._focus_moved_t
         s.focus_moved_serial = s.serial
 
@@ -1578,10 +1596,11 @@ class SessionBrain(Brain):
                     "of the task."
                 )
             elif (hint := recoverable(error, task_mode(self))) and self._count_refusal() < MAX_RECOVERIES:
-                # The client refused the line and posted nothing: tell the
+                # The client refused the line and posted nothing (or saw no effect): tell the
                 # planner why and let it try another way on the next turn.
                 self._recoveries += 1
-                self.feedback.append(f"{cmd.raw} did not run ({error.split(':')[0]}): {hint}")
+                did = "had no effect" if error_code(error) in NOT_TAKEN else "did not run"
+                self.feedback.append(f"{cmd.raw} {did} ({error.split(':')[0]}): {hint}")
             elif self._repeat_blocked and (why or hint):
                 # The repeat guard already skipped a line of this turn, a third
                 # copy of the last two: the turn ends as stuck with its reason.
@@ -1662,7 +1681,7 @@ class SessionBrain(Brain):
         self._done_summary = None
         self._refused_turn = True
         self.interrupt("command rejected")
-        if self._recoveries < MAX_RECOVERIES:
+        if self._count_refusal() < MAX_RECOVERIES:
             self._recoveries += 1
             self.feedback.append(why)
         else:
@@ -1771,6 +1790,20 @@ class SessionBrain(Brain):
         else:
             self._key_app = None  # a link or a folder: the next fresh report names the app
 
+    async def _front_after_stale(self) -> str | None:
+        """The app in front, asked for: the last line that moves focus was
+        refused as stale, so it was never posted and no report will name it
+        (freefall 3397). None: not such a line, or no answer."""
+        s = self.executor.s
+        if s.target_app or not getattr(s, "focus_moved_stale", False) or "ax.query" not in s.capabilities:
+            return None
+        try:
+            reply = await s.window_query()
+        except Exception:
+            return None
+        name = reply.get("app") if isinstance(reply, dict) else None
+        return name if isinstance(name, str) and name else None
+
     async def keys_elsewhere(self, cmd) -> bool:
         """Drive: a press, type or key hold goes to the app in front. True
         (refuse the line, as a stale target) unless a fresh client report names
@@ -1792,8 +1825,9 @@ class SessionBrain(Brain):
         expected = s.target_app or self._key_app
         t0 = time.monotonic()
         deadline = t0 + FOCUS_REPORT_LAG_S
+        asked = None if self.fresh_front() else await self._front_after_stale()
         while True:
-            front = self.fresh_front()
+            front = self.fresh_front() or asked
             if front is not None and (expected is None or front.casefold() == expected.casefold()):
                 if not s.target_app:
                     self._key_app = front
@@ -1809,7 +1843,7 @@ class SessionBrain(Brain):
             if time.monotonic() >= deadline or self._stopping():
                 break
             await asyncio.sleep(0.05)
-        name = s.state.get("frontmost_app")
+        name = asked or s.state.get("frontmost_app")
         shown = _clean_text(name)[:80] if isinstance(name, str) else ""  # the client's text, for the planner only
         self._log("keys_front", verb=cmd.verb, expected=expected, front=front, reported=shown, refused=True)
         self._keys_refused = True

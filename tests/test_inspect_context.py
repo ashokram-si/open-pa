@@ -36,6 +36,19 @@ def test_inspect_numbers_crops_after_the_actual_screen_frames(screens):
     assert f"Image {screens + 2} shows inspect (4, 5, 14, 13)" in context
 
 
+def test_an_area_looked_at_twice_is_sent_once():
+    """freefall 3303: `inspect` of A, B and A again sent the picture of A twice."""
+    brain, _ = guide_brain(["inspect 4 5 10 8\ninspect 96 64 32 32\ninspect 4 5 10 8\n", 'say "OK"\n'])
+    asyncio.run(brain.run("Explain the fields"))
+    call = brain.provider.calls[1]
+    context = call["messages"][1].content
+    assert call["images"] == 3  # the screen and two areas
+    assert context.count("shows inspect (4, 5, 14, 13)") == 1
+    # The picture and its number stay together: the last look at an area counts.
+    assert "Image 2 shows inspect (96, 64, 128, 96)" in context
+    assert "Image 3 shows inspect (4, 5, 14, 13)" in context
+
+
 @pytest.mark.parametrize(
     ("region", "center"),
     [
