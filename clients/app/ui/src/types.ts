@@ -154,12 +154,14 @@ export interface SettingsView {
   default_talk: string
   voice_local: boolean
   speech_models: string[]
+  /** Download sizes, in the order of speech_models. */
+  speech_models_mb: number[]
   stt_languages: string[]
   mic: string
   recording: boolean
 }
 
-export type SpeechRuntime = { state: 'ready' } | { state: 'needs-runtime' } | { state: 'unavailable' }
+export type SpeechRuntime = { state: 'ready' | 'needs-runtime' | 'needs-vc-runtime' | 'blocked' | 'broken' | 'unavailable' }
 export interface SpeechStatus {
   runtime: SpeechRuntime
   models: [string, boolean][]

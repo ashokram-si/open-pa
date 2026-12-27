@@ -28,6 +28,11 @@ pub enum SpeechRuntime {
     Ready,
     /// The brain's Python lacks the `local-stt` extra.
     NeedsRuntime,
+    /// Windows can't load the speech engine: Microsoft's Visual C++ runtime is
+    /// not on this PC, a policy (Smart App Control) blocks it, or another error.
+    NeedsVcRuntime,
+    Blocked,
+    Broken,
     /// The brain's Python cannot run local speech models.
     Unavailable,
 }
@@ -285,6 +290,9 @@ pub fn parse_speech_status(out: &str) -> SpeechStatus {
         match l {
             "unavailable" => runtime = SpeechRuntime::Unavailable,
             "needs-runtime" => runtime = SpeechRuntime::NeedsRuntime,
+            "needs-vc-runtime" => runtime = SpeechRuntime::NeedsVcRuntime,
+            "blocked" => runtime = SpeechRuntime::Blocked,
+            "broken" => runtime = SpeechRuntime::Broken,
             _ => {
                 if let Some((id, state)) = l.split_once(' ')
                     && SPEECH_MODELS.contains(&id)
@@ -306,6 +314,15 @@ mod tests {
     fn status_lines_are_read_strictly() {
         let s = parse_speech_status("needs-runtime\nparakeet:v3 missing\nwhisper:small ready\nrubbish x\nevil ready\n");
         assert_eq!(s.runtime, SpeechRuntime::NeedsRuntime);
+        for (line, want) in [
+            ("needs-vc-runtime", SpeechRuntime::NeedsVcRuntime),
+            ("blocked", SpeechRuntime::Blocked),
+            ("broken", SpeechRuntime::Broken),
+        ] {
+            let s = parse_speech_status(&format!("{line}\nwhisper:small missing\n"));
+            assert_eq!(serde_json::to_value(&s.runtime).unwrap()["state"], line);
+            assert_eq!(s.runtime, want);
+        }
         assert_eq!(
             s.models,
             [("parakeet:v3".to_string(), false), ("whisper:small".to_string(), true)]

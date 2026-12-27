@@ -149,6 +149,25 @@ describe('SettingsView', () => {
     expect(w.text()).toContain('speech runtime is not installed')
   })
 
+  it.each([
+    ['needs-vc-runtime', 'Microsoft Visual C++ runtime'],
+    ['blocked', 'Windows blocked'],
+    ['broken', 'could not start'],
+  ])('speech engine %s: says so, offers typing and no download', async (state, words) => {
+    const { w } = mountIt({ speechStatus: vi.fn(async () => ({ runtime: { state }, models: [['whisper:small', false]] })) as never })
+    await flushPromises()
+    const said = w.get('[data-testid="speech-problem"]').text()
+    expect(said).toContain(words)
+    expect(said).toContain('you can type'.slice(4))
+    expect(w.find('[data-action="download"]').exists()).toBe(false)
+  })
+
+  it('shows the size before a download', async () => {
+    const { w } = mountIt()
+    await flushPromises()
+    expect(w.get('[data-model="parakeet:v3"]').text()).toContain('670 MB')
+  })
+
   it('app notes: add and remove go to the brain, the app never stores them', async () => {
     const { api, w } = mountIt({
       notes: vi.fn(async (a: string) => ({ ok: true, error: null, app: 'Mail', apps: a === 'remove' ? {} : { Mail: ['Sign with Best'] }, enabled: true })),

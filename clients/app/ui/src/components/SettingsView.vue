@@ -83,6 +83,17 @@ function onSpeech(p: SpeechProgress) {
     void refreshSpeech()
   }
 }
+// Why on-device speech can't run here. Then no model is offered: a download
+// would not help. Typing works, and no hosted service takes over.
+const PROBLEMS = { 'needs-runtime': 'stt.needs_runtime', 'needs-vc-runtime': 'stt.needs_vc', blocked: 'stt.blocked', broken: 'stt.broken', unavailable: 'stt.unavailable' } as const
+const speechProblem = computed(() => {
+  const state = speech.value?.runtime.state
+  return state && state !== 'ready' ? t(PROBLEMS[state]) : ''
+})
+function size(id: string): string {
+  const mb = props.view?.speech_models_mb[props.view.speech_models.indexOf(id)]
+  return mb ? `${mb} MB` : ''
+}
 const ready = (m: string) => speech.value?.models.some(([id, ok]) => id === m && ok) ?? false
 const sttMode = computed({
   get: () => (s.value.stt === '' ? 'default' : s.value.stt === 'whisper-local' ? 'whisper' : 'model'),
@@ -165,11 +176,10 @@ onBeforeUnmount(() => {
       <option v-for="c in view.stt_languages" :key="c" :value="c">{{ c === '' ? t('stt.language.auto') : c }}</option>
     </select>
     <h4>{{ t('stt.models') }}</h4>
-    <p v-if="speech?.runtime.state === 'needs-runtime'" class="muted">{{ t('stt.needs_runtime') }}</p>
-    <p v-if="speech?.runtime.state === 'unavailable'" class="muted">{{ t('stt.unavailable') }}</p>
-    <ul v-if="speech && speech.runtime.state !== 'unavailable'" class="models" data-testid="speech-models">
+    <p v-if="speechProblem" class="muted" role="status" data-testid="speech-problem">{{ speechProblem }}</p>
+    <ul v-if="speech && !speechProblem" class="models" data-testid="speech-models">
       <li v-for="[id] in speech.models" :key="id" :data-model="id">
-        <span>{{ id }}</span>
+        <span>{{ id }} <small class="muted">{{ size(id) }}</small></span>
         <span v-if="id in progress">{{ format('stt.progress', { p: Math.round(progress[id]! * 100) }) }}</span>
         <span v-else>{{ ready(id) ? t('stt.ready') : t('stt.missing') }}</span>
         <button v-if="id in progress" type="button" data-action="cancel" @click="api.speechCancel()">{{ t('stt.cancel') }}</button>

@@ -2347,7 +2347,8 @@ def cmd_serve(args):
 
 def cmd_speech_model(args):
     """Short lines OpenPA.app reads. status: "unavailable" (wrong Python), or
-    "needs-runtime" if the local-stt extra is missing, then "<spec>
+    "needs-runtime" if the local-stt extra is missing, or on Windows a state of
+    local_speech.LOAD_PROBLEMS when it cannot be loaded, then "<spec>
     ready|missing" per model. install: "progress 0.42" lines, then "ready"
     or "error <why>". The local-stt extra ships with the brain; nothing here
     installs Python packages."""
@@ -2372,6 +2373,9 @@ def cmd_speech_model(args):
             return 0
         if not runtime:
             print("needs-runtime", flush=True)
+        elif state := local_speech.load_problem()[0]:
+            runtime = False
+            print(state, flush=True)
         for spec in local_speech.MODELS:
             print(spec, "ready" if runtime and local_speech.installed(spec) else "missing", flush=True)
         return 0
@@ -2394,6 +2398,8 @@ def cmd_speech_model(args):
             raise local_speech.LocalSpeechError(local_speech.UNSUPPORTED)
         if not runtime:
             raise local_speech.LocalSpeechError(local_speech.NO_RUNTIME)
+        if why := local_speech.load_problem()[1]:
+            raise local_speech.LocalSpeechError(why)
         local_speech.install(args.model, progress)
     except local_speech.LocalSpeechError as exc:
         print(f"error {exc}", flush=True)
