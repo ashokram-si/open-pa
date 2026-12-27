@@ -1,5 +1,6 @@
 #!/usr/bin/env swift
-// Generate Open PA's macOS AppIcon.icns from the brand Drop geometry.
+// Draw Open PA's macOS AppIcon.icns: a receipt with a torn bottom edge and an
+// undo arrow on it. Original artwork, the same mark as app/Sources/OpenPAClient/UI/Mark.swift.
 // Usage: swift app/scripts/make_icon.swift [output.icns]
 import AppKit
 import CoreGraphics
@@ -7,159 +8,76 @@ import Foundation
 
 let outPath = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "app/Resources/AppIcon.icns"
 
-func color(_ hex: UInt32, alpha: CGFloat = 1.0) -> CGColor {
-    CGColor(
-        colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!,
-        components: [
-            CGFloat((hex >> 16) & 0xFF) / 255.0,
-            CGFloat((hex >> 8) & 0xFF) / 255.0,
-            CGFloat(hex & 0xFF) / 255.0,
-            alpha,
-        ]
-    )!
+func color(_ hex: UInt32, alpha: CGFloat = 1) -> CGColor {
+    CGColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
+            blue: CGFloat(hex & 0xFF) / 255, alpha: alpha)
 }
 
-func drawIcon(size px: Int) -> NSBitmapImageRep {
-    let s = CGFloat(px)
-    let rep = NSBitmapImageRep(
-        bitmapDataPlanes: nil,
-        pixelsWide: px,
-        pixelsHigh: px,
-        bitsPerSample: 8,
-        samplesPerPixel: 4,
-        hasAlpha: true,
-        isPlanar: false,
-        colorSpaceName: .deviceRGB,
-        bytesPerRow: 0,
-        bitsPerPixel: 0
-    )!
-    rep.size = NSSize(width: s, height: s)
+let ink = color(0x17150F), yellow = color(0xFFD02E), red = color(0xD3122A), paper = color(0xFFFEF9)
 
+func drawIcon(size px: Int) -> NSBitmapImageRep {
+    let rep = NSBitmapImageRep(
+        bitmapDataPlanes: nil, pixelsWide: px, pixelsHigh: px, bitsPerSample: 8, samplesPerPixel: 4,
+        hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
     NSGraphicsContext.saveGraphicsState()
     let ctx = NSGraphicsContext(bitmapImageRep: rep)!.cgContext
-    let cs = CGColorSpace(name: CGColorSpace.sRGB)!
+    // Draw on a 1024 grid with the origin at the top left.
+    let s = CGFloat(px) / 1024
+    ctx.translateBy(x: 0, y: CGFloat(px))
+    ctx.scaleBy(x: s, y: -s)
+    func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
 
-    // Flip to top-left origin so DropShape coordinates match SwiftUI directly.
-    ctx.translateBy(x: 0, y: s)
-    ctx.scaleBy(x: 1, y: -1)
-
-    // Standard macOS Big Sur+ icon inset (~9.7% margin, continuous-feel rounded rect).
-    let inset = s * (100.0 / 1024.0)
-    let box = CGRect(x: inset, y: inset, width: s - 2 * inset, height: s - 2 * inset)
-    let radius = box.width * 0.225
-    let squircle = CGPath(roundedRect: box, cornerWidth: radius, cornerHeight: radius, transform: nil)
-
-    // Subtle outer elevation shadow.
+    // The plate, inset like other macOS icons.
+    let plate = CGPath(roundedRect: CGRect(x: 100, y: 100, width: 824, height: 824),
+                       cornerWidth: 185, cornerHeight: 185, transform: nil)
     ctx.saveGState()
-    ctx.setShadow(offset: CGSize(width: 0, height: -s * 0.018), blur: s * 0.032, color: color(0x000000, alpha: 0.32))
-    ctx.addPath(squircle)
-    ctx.setFillColor(color(0x0E1222))
+    ctx.setShadow(offset: CGSize(width: 0, height: -12 * s), blur: 28 * s, color: color(0x000000, alpha: 0.3))
+    ctx.addPath(plate)
+    ctx.setFillColor(yellow)
     ctx.fillPath()
     ctx.restoreGState()
 
-    // Clip to squircle for background + glow + rim.
-    ctx.saveGState()
-    ctx.addPath(squircle)
-    ctx.clip()
-
-    // Stratos midnight gradient background.
-    let bgGrad = CGGradient(
-        colorsSpace: cs,
-        colors: [color(0x1C233B), color(0x12172A), color(0x0B0E1A)] as CFArray,
-        locations: [0.0, 0.55, 1.0]
-    )!
-    ctx.drawLinearGradient(
-        bgGrad,
-        start: CGPoint(x: box.minX, y: box.minY),
-        end: CGPoint(x: box.maxX, y: box.maxY),
-        options: []
-    )
-
-    // Soft warm canopy ambient glow behind the Drop.
-    let glowGrad = CGGradient(
-        colorsSpace: cs,
-        colors: [color(0xFF6233, alpha: 0.34), color(0xFF6233, alpha: 0.10), color(0xFF6233, alpha: 0.0)] as CFArray,
-        locations: [0.0, 0.45, 1.0]
-    )!
-    let glowCenter = CGPoint(x: box.midX + box.width * 0.04, y: box.midY + box.height * 0.06)
-    ctx.drawRadialGradient(
-        glowGrad,
-        startCenter: glowCenter,
-        startRadius: 0,
-        endCenter: glowCenter,
-        endRadius: box.width * 0.58,
-        options: []
-    )
-
-    // Subtle crisp glass inner rim.
-    ctx.addPath(squircle)
-    ctx.setStrokeColor(color(0xFFFFFF, alpha: 0.14))
-    ctx.setLineWidth(max(1.0, s * 0.008))
-    ctx.strokePath()
-
-    // Official Open PA DropShape geometry (28x28 box: tip (3,3), tangent (18.43,7.34), circle (16,16) r=9).
-    let dropBoxSize = box.width * 0.72
-    let dropOrigin = CGPoint(
-        x: box.midX - dropBoxSize * 0.50,
-        y: box.midY - dropBoxSize * 0.50
-    )
-    let k = dropBoxSize / 28.0
-    func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-        CGPoint(x: dropOrigin.x + x * k, y: dropOrigin.y + y * k)
-    }
-
-    let dropPath = CGMutablePath()
-    dropPath.move(to: pt(3, 3))
-    dropPath.addLine(to: pt(18.43, 7.34))
-    let c = pt(16, 16)
-    let a0 = atan2(7.34 - 16.0, 18.43 - 16.0)
-    let a1 = atan2(18.43 - 16.0, 7.34 - 16.0)
-    dropPath.addArc(center: c, radius: 9.0 * k, startAngle: a0, endAngle: a1, clockwise: false)
-    dropPath.closeSubpath()
-
-    // Drop shadow under the Drop mark.
-    ctx.saveGState()
-    ctx.setShadow(offset: CGSize(width: 0, height: -s * 0.02), blur: s * 0.045, color: color(0xFF4514, alpha: 0.42))
-    ctx.addPath(dropPath)
-    ctx.setFillColor(color(0xFF6233))
+    // The receipt: straight sides, six torn teeth at the bottom.
+    let left: CGFloat = 302, right: CGFloat = 722, top: CGFloat = 212, low: CGFloat = 806, tooth: CGFloat = 56
+    let receipt = CGMutablePath()
+    receipt.move(to: p(left, top))
+    receipt.addLine(to: p(right, top))
+    receipt.addLine(to: p(right, low))
+    let step = (right - left) / 12
+    for i in 1...12 { receipt.addLine(to: p(right - CGFloat(i) * step, i % 2 == 1 ? low - tooth : low)) }
+    receipt.closeSubpath()
+    ctx.setLineJoin(.round)
+    ctx.addPath(receipt)
+    ctx.setFillColor(paper)
     ctx.fillPath()
-    ctx.restoreGState()
-
-    // Canopy gradient fill on the Drop.
-    ctx.saveGState()
-    ctx.addPath(dropPath)
-    ctx.clip()
-    let dropGrad = CGGradient(
-        colorsSpace: cs,
-        colors: [color(0xFF9666), color(0xFF6233), color(0xDF4216)] as CFArray,
-        locations: [0.0, 0.52, 1.0]
-    )!
-    ctx.drawLinearGradient(
-        dropGrad,
-        start: pt(3, 3),
-        end: pt(23, 24),
-        options: []
-    )
-
-    // Signature tilted specular highlight pill (matching assets/openpa-logo-light.png).
-    ctx.saveGState()
-    let specCenter = pt(13.6, 13.8)
-    ctx.translateBy(x: specCenter.x, y: specCenter.y)
-    ctx.rotate(by: -CGFloat.pi / 4.0)
-    let specRect = CGRect(x: -4.2 * k, y: -2.4 * k, width: 8.4 * k, height: 4.8 * k)
-    ctx.setFillColor(color(0xFFFFFF, alpha: 0.34))
-    ctx.fillEllipse(in: specRect)
-    ctx.restoreGState()
-
-    ctx.restoreGState()  // unclip drop
-
-    // Subtle crisp edge around the Drop for legibility at 16px/32px.
-    ctx.addPath(dropPath)
-    ctx.setStrokeColor(color(0xFFFFFF, alpha: 0.25))
-    ctx.setLineWidth(max(0.75, s * 0.005))
+    ctx.addPath(receipt)
+    ctx.setStrokeColor(ink)
+    ctx.setLineWidth(34)
     ctx.strokePath()
 
-    ctx.restoreGState()  // unclip squircle
+    // One printed line.
+    ctx.setLineCap(.butt)
+    ctx.setLineWidth(38)
+    ctx.move(to: p(376, 316))
+    ctx.addLine(to: p(648, 316))
+    ctx.strokePath()
+
+    // The undo arrow: right along the top, round, and back.
+    ctx.setStrokeColor(red)
+    ctx.setLineWidth(54)
+    ctx.move(to: p(450, 470))
+    ctx.addLine(to: p(545, 470))
+    ctx.addArc(center: p(545, 555), radius: 85, startAngle: -.pi / 2, endAngle: .pi / 2, clockwise: false)
+    ctx.addLine(to: p(420, 640))
+    ctx.strokePath()
+    ctx.setFillColor(red)
+    ctx.setLineWidth(16)
+    ctx.move(to: p(368, 470))
+    ctx.addLine(to: p(466, 390))
+    ctx.addLine(to: p(466, 550))
+    ctx.closePath()
+    ctx.drawPath(using: .fillStroke)
+
     NSGraphicsContext.restoreGraphicsState()
     return rep
 }
@@ -175,8 +93,7 @@ let specs: [(String, Int)] = [16, 32, 128, 256, 512].flatMap { pt in
 }
 
 for (name, px) in specs {
-    let rep = drawIcon(size: px)
-    let data = rep.representation(using: .png, properties: [:])!
+    let data = drawIcon(size: px).representation(using: .png, properties: [:])!
     try data.write(to: tmpDir.appendingPathComponent(name))
 }
 

@@ -581,7 +581,7 @@ struct SettingsView: View {
         Form {
             Section {
                 HStack(spacing: 12) {
-                    DropMark(size: 36)
+                    MarkView(size: 36)
                     VStack(alignment: .leading) {
                         Text("Open PA").font(T.title)
                         Text("Version \(OpenPA.version). Open source, model-agnostic.").font(T.callout).foregroundStyle(P.ink2)

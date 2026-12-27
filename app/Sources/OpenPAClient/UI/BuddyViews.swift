@@ -1,25 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// The Drop: a circle (r 9, centre 16,16 in a 28 pt box) with a tangent point
-/// at (3, 3), which is the hotspot.
-public struct DropShape: Shape {
-    public init() {}
-    public func path(in rect: CGRect) -> Path {
-        let k = rect.width / 28
-        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * k, y: rect.minY + y * k) }
-        var path = Path()
-        path.move(to: p(3, 3))
-        path.addLine(to: p(18.43, 7.34))
-        let c = p(16, 16)
-        let a0 = atan2(7.34 - 16, 18.43 - 16)
-        let a1 = atan2(18.43 - 16, 7.34 - 16)
-        path.addArc(center: c, radius: 9 * k, startAngle: .radians(a0), endAngle: .radians(a1), clockwise: false)
-        path.closeSubpath()
-        return path
-    }
-}
-
 /// Inner glyph: pause bars, check or "!".
 struct BuddyGlyph: View {
     let state: BuddyState
@@ -96,17 +77,15 @@ public struct BuddyView: View {
                     .position(x: 16, y: 16)
             }
             // Two stacked fills so state colour crossfades instead of interpolating gradients.
-            DropShape().fill(Theme.Gradient.body(for: .idle)).opacity(state.usesCanopy ? 1 : 0)
-            DropShape().fill(Theme.Gradient.body(for: state)).opacity(state.usesCanopy ? 0 : 1)
+            PointerShape().fill(Theme.Gradient.body(for: .idle)).opacity(state.usesCanopy ? 1 : 0)
+            PointerShape().fill(Theme.Gradient.body(for: state)).opacity(state.usesCanopy ? 0 : 1)
             if state == .thinking {
-                ShimmerBand(time: time).frame(width: 28, height: 28).clipped().mask(DropShape())
+                ShimmerBand(time: time).frame(width: 28, height: 28).clipped().mask(PointerShape())
             }
-            Ellipse().fill(.white.opacity(0.35)).frame(width: 9, height: 6)
-                .rotationEffect(.degrees(-45)).position(x: 12.5, y: 12.5)
             if Theme.Accessibility.increaseContrast {
-                DropShape().stroke(Theme.Palette.ink.opacity(0.6), lineWidth: 2.6)
+                PointerShape().stroke(Theme.Palette.ink.opacity(0.6), lineWidth: 2.6)
             }
-            DropShape().stroke(.white.opacity(0.95), lineWidth: 1.6)
+            PointerShape().stroke(.white.opacity(0.95), lineWidth: 1.6)
             BuddyGlyph(state: state)
         }
         .frame(width: 28, height: 28)

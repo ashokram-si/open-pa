@@ -5,7 +5,7 @@ import OpenPAClient
 import OpenPACore
 import SwiftUI
 
-// Open PA: menu-bar app. The Drop lives on screen; this shell is the quiet
+// Open PA: menu-bar app. The pointer lives on screen; this shell is the quiet
 // utility around it (popover, onboarding, settings, history).
 //
 //   OpenPA.app                      normal launch
@@ -528,19 +528,21 @@ enum AppWindows {
 /// Menu-bar icon: template outline, with an orange dot during tasks or microphone capture.
 enum StatusIcon {
     static func image(running: Bool) -> NSImage {
-        let size = NSSize(width: 18, height: 18)
-        let img = NSImage(size: size, flipped: true) { _ in
-            let k: CGFloat = 14 / 28
-            let p = NSBezierPath()
-            func pt(_ x: CGFloat, _ y: CGFloat) -> NSPoint { NSPoint(x: 2 + x * k, y: 2 + y * k) }
-            p.move(to: pt(3, 3))
-            p.line(to: pt(18.43, 7.34))
-            p.appendArc(withCenter: pt(16, 16), radius: 9 * k, startAngle: atan2(7.34 - 16, 18.43 - 16) * 180 / .pi,
-                        endAngle: atan2(18.43 - 16, 7.34 - 16) * 180 / .pi, clockwise: false)
-            p.close()
-            p.lineWidth = 1.4
-            NSColor.black.setStroke()
-            p.stroke()
+        let img = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { _ in
+            guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
+            let k: CGFloat = 18 / 28
+            ctx.scaleBy(x: k, y: k)
+            ctx.setStrokeColor(NSColor.black.cgColor)
+            ctx.setFillColor(NSColor.black.cgColor)
+            ctx.setLineJoin(.round)
+            ctx.setLineWidth(2)
+            ctx.addPath(Mark.receipt.cgPath)
+            ctx.strokePath()
+            ctx.addPath(Mark.arrow.cgPath)
+            ctx.strokePath()
+            ctx.addPath(Mark.arrowHead.cgPath)
+            ctx.fillPath()
+            ctx.scaleBy(x: 1 / k, y: 1 / k)
             if running {
                 NSColor(srgbRed: 1, green: 0.384, blue: 0.2, alpha: 1).setFill()
                 NSBezierPath(ovalIn: NSRect(x: 13, y: 13, width: 4, height: 4)).fill()

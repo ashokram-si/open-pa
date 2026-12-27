@@ -1,3 +1,4 @@
+import OpenPAClient
 import OpenPACore
 import SwiftUI
 
@@ -13,7 +14,7 @@ struct DriveStepView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
-                DropMark(size: 28)
+                MarkView(size: 28)
                 Text(DriveDefault.title).font(T.title).foregroundStyle(P.ink)
             }
             .padding(.bottom, 14)
