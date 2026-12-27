@@ -157,6 +157,12 @@ private func step(_ id: String, _ line: String) -> Step {
 @Test(arguments: [
     ("my password is Tr0ub4dor-horse, sign in", "Tr0ub4dor-horse"),
     ("PIN: 4417", "4417"),
+    ("My password is Blue Horse Staple. Sign in.", "Staple"),
+    ("my password is blue horse staple sign in", "horse"),
+    ("Type my password, Hunter 2.", "Hunter"),
+    ("My pin is 40 417 and open mail", "417"),
+    ("Pay with card, 411, 1111, 1111, 1111.", "11"),
+    ("My card number is 411, 11, 11, 11, one, one, one, one, one, one, one.", "one"),
     ("use \("gh" + "p_" + String(repeating: "Zq7", count: 12))", "Zq7Zq7"),
     ("pay with \(["4111", "1111", "1111", "1111"].joined(separator: " "))", "1111"),
 ])
@@ -169,7 +175,8 @@ func historyKeepsNoSaidSecret(title: String, secret: String) throws {
     #expect(kept.persisted.title == kept.title)
 }
 
-@Test(arguments: ["open the password settings", "call 555 0100", "order 1234567890123", "pin the tab"])
+@Test(arguments: ["open the password settings", "call 555 0100", "order 1234567890123", "pin the tab", "type my password into the box",
+                  "reset my password on that site", "pay with the card ending in 4417", "open card number 12"])
 func historyKeepsOrdinaryRequests(title: String) {
     let kept = TaskRecord(id: "1", title: title, state: "done", started: Date(timeIntervalSince1970: 0), mode: "background").persisted
     #expect(kept.title == title && !kept.titleIsRedacted)

@@ -109,6 +109,8 @@ async def run(brain, cmd) -> tuple[bool, str]:
         if verb == "rename":
             summary += f" to {args['to']}"
         by = await _ask(brain, undo, verb, args, summary, ask, shown, paths, now, by_hand=other)
+        if by is None and brain._stopping():
+            return False, "stopped"  # nobody said no: the question was withdrawn
         if by is None:
             brain.killswitch.trigger("not done: the user did not say yes")
             return False, "the user said no"

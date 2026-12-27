@@ -79,6 +79,7 @@ brain -> app  receipt.show   {receipt}                       when a task ends, a
 app -> brain  receipt.get    {task}                          answered with receipt.show
 brain -> app  undo.recover   {tasks}                         at start, if a task was cut off
 app -> brain  undo.keep      {task}
+app -> brain  undo.preview   {}                              show the last task's receipt, undo nothing
 app -> brain  demo.start     {}                              the demo, without AI or network
 ```
 
@@ -112,7 +113,7 @@ Rows expire after 30 days, also those with an unknown outcome and those in a dam
 
 ## Undo
 
-Rows are undone newest first. Before each one, the current value must equal the saved new value. If it doesn't, that change is kept and both values are shown. Older changes to the same thing are kept too, and everything else is still undone. "Undo that" is only ever about the newest change. If it can't be undone, Open PA says so and touches nothing. File undo also checks size, time and file identity, and never overwrites.
+Rows are undone newest first. Before each one, the current value must equal the saved new value. If it doesn't, that change is kept and both values are shown. Older changes to the same thing are kept too, and everything else is still undone. "Undo that" is only ever about the newest change. Spoken, it always asks first and names that change, because speech to text also writes it for other sentences. If it can't be undone, Open PA says so and touches nothing. File undo also checks size, time and file identity, and never overwrites.
 
 ## Files
 
@@ -121,6 +122,10 @@ File actions run in the brain, so Mac and Windows share one implementation. Only
 ## Approval
 
 An approval covers one journal row: action, target, content and screen state. A yes to one file or folder does not cover its folder or what is in it. It works once and expires after 120 seconds. Not undoable actions need a click or a key press, because a voice can come from a video. So does every button the rules do not know, in any language.
+
+## The locked screen
+
+When the screen is locked or another user takes over, a task stops before its next step. No picture, sound or button list is captured or sent, no question can be answered, and nothing that waits in a list starts. A step already sent may finish and is recorded. After unlocking the task stays paused until the user presses Continue, and it looks at the screen again first. A question that was open is asked again. Stop always works, and the receipt and undo stay complete. Live and the microphone go off. The time away counts for no limit. An app without a Continue button (the command-line clients, an undo in the Windows app) stops the task instead. `server/away.py` holds the rule; [the messages](../protocol/README.md#the-locked-screen) come from the app.
 
 ## Other programs
 

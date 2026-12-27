@@ -421,7 +421,7 @@ final class AppState: ObservableObject {
             if companion.talk != oldValue.talk {
                 defaults.set(true, forKey: CompanionSettings.talkMovedKey)
             }
-            if companion.talk != oldValue.talk || companion.stop != oldValue.stop || companion.open != oldValue.open {
+            if companion.talk != oldValue.talk || companion.stop != oldValue.stop || companion.open != oldValue.open || companion.undo != oldValue.undo {
                 shortcutsChanged?()
             }
             if companion.memoryEnabled != oldValue.memoryEnabled { sendMemory() }
@@ -436,6 +436,9 @@ final class AppState: ObservableObject {
     @Published var openShortcutNote: String?
     /// The open shortcut, only when it works on this Mac.
     var workingOpenShortcut: Shortcut? { openShortcutNote == nil ? companion.open : nil }
+    /// Why the undo shortcut does not work on this Mac; nil when it works.
+    @Published var undoShortcutNote: String? { didSet { receipts.keys = workingUndoShortcut?.display } }
+    var workingUndoShortcut: Shortcut? { undoShortcutNote == nil ? companion.undo : nil }
     /// Set on the launch where a saved ⌃Space was changed to ⌃⇧Space.
     @Published var talkMovedNote: String?
     /// The latest answer Open PA gave in words (Copy / Insert).
@@ -461,6 +464,9 @@ final class AppState: ObservableObject {
     @Published var listening = false
     @Published var live = false
     @Published var liveDetail: String?
+    /// A task waits for the user's Continue: the screen was locked while it ran.
+    @Published var taskPaused = false
+    var lockWatch: LockWatch?
     /// Why the last Live start failed, from the brain's live.state; shown
     /// under the Live switch until Live is turned on again.
     @Published var liveError: String?
@@ -607,6 +613,9 @@ final class AppState: ObservableObject {
     @Published var heard: SpeechHeard?
     /// The text in the command box fixes what was heard.
     var correcting = false
+    /// Ends "Undo that?" by itself. Replaceable in tests.
+    var questionTimer: (Double, @escaping () -> Void) -> Void = { s, run in DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: run) }
+    var questionTurn = 0
     /// Opens the command box (set by the app delegate).
     var openCommandBox: () -> Void = {}
     var audioSeq: UInt32 = 0
@@ -1309,6 +1318,7 @@ final class AppState: ObservableObject {
             let why = BrainLaunch.scrub(reason, url: url)  // shown in the UI: never a token from the URL
             self.status = .unreachable(why)
             self.receipts.disconnected()
+            self.taskPaused = false
             self.failPending(why)
             if self.live { self.endLive(notify: false) }
             if lost { self.recover(after: why) }
@@ -1335,6 +1345,8 @@ final class AppState: ObservableObject {
             }
         }
         receipts.sendUndo = { [weak self] in self?.session?.requestUndo(task: $0) }
+        receipts.sendPreview = { [weak self] in self?.session?.previewUndo() }
+        receipts.sendAskedUndo = { [weak self] in self?.session?.requestUndo(task: $0, askOld: true) }
         receipts.sendKeep = { [weak self] in self?.session?.keepTask($0) }
         receipts.sendDemo = { [weak self] in self?.session?.startDemo() }
         receipts.sendStop = { [weak self] in self?.stop() }
@@ -1347,6 +1359,10 @@ final class AppState: ObservableObject {
         }
         s.events.undoRecover = { [weak self, weak s] tasks in
             if let self, let s, self.session === s { self.receipts.received(interrupted: tasks) }
+        }
+        s.startsAway = { LockWatch.isAway() }
+        s.events.taskHold = { [weak self, weak s] h in
+            if let self, let s, self.session === s { self.held(h) }
         }
         s.events.heard = { [weak self, weak s] h in
             guard let self, let s, self.session === s else { return }
@@ -1875,6 +1891,49 @@ final class AppState: ObservableObject {
         if let session, status == .connected { session.startLive(provider: LiveProviders.forApp(liveProvider)) } else if status != .connecting { connect() }
         overlay.model.set(state: .listening, text: soundArrived ? nil : Self.openingMic)
     }
+
+    /// Nobody the user knows of is at a locked Mac, or at one another user
+    /// took over: the microphone closes, Live stays off until it is turned on
+    /// again, and a running task pauses until the user presses Continue.
+    func watchLock(_ locks: NotificationCenter = DistributedNotificationCenter.default(),
+                   _ users: NotificationCenter = NSWorkspace.shared.notificationCenter) {
+        lockWatch = LockWatch(locks: locks, users: users) { [weak self] away in
+            MainActor.assumeIsolated { self?.userLeft(away) }
+        }
+    }
+
+    func userLeft(_ away: Bool) {
+        session?.setAway(away)  // first: nothing said or shown after it goes out
+        guard away else { return }
+        if listening {
+            mic.stop()
+            endAudioCapture()
+            listening = false
+            talkInterrupted = false
+            overlay.model.set(state: .idle)
+        }
+        dropTalk()
+        guard live else { return }
+        setLive(false)
+        overlay.model.showError(Self.liveLocked)
+    }
+
+    /// A task waits because the screen was locked: the command box, the menu
+    /// and the pill say so, with Continue and Stop.
+    func held(_ state: TaskHold.State) {
+        taskPaused = state == .paused
+        if taskPaused { overlay.model.set(state: .paused, text: Self.pausedByLock) }
+    }
+
+    func continueTask() {
+        guard taskPaused else { return }
+        taskPaused = false
+        overlay.model.set(state: .thinking)
+        session?.continueTask()
+    }
+
+    static let pausedByLock = "Paused. Press Continue in Open PA"
+    static let liveLocked = "Live is off: the Mac was locked"
 
     func endLive(notify: Bool) {
         guard live else { return }

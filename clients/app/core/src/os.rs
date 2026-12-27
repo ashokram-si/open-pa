@@ -98,6 +98,7 @@ impl BackendFactory for OsFactory {
             hooks: RunHooks {
                 target: target.unwrap_or(FAKE_TARGET),
                 user_events: Box::new(move || monitor.drain()),
+                away: Some(openpa_windows::win::lock::watch()),
                 consent: None,
                 owner_token: None,
             },

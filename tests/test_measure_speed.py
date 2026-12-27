@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+from openpa.server import dispatch
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "measure_speed.py"
 pytestmark = pytest.mark.skipif(not SCRIPT.exists(), reason="needs scripts/measure_speed.py")
@@ -86,7 +88,8 @@ def test_another_checkout_is_not_the_baseline(ms, monkeypatch, tmp_path, capsys)
     assert "not an untouched checkout" in capsys.readouterr().out
 
 
-def test_an_instant_command_and_a_stop_are_timed_on_the_real_wire(ms, tmp_path):
+def test_an_instant_command_and_a_stop_are_timed_on_the_real_wire(ms, monkeypatch, tmp_path):
+    monkeypatch.setattr(dispatch, "SCRIPTED_VENDORS", set(dispatch.SCRIPTED_VENDORS))  # it empties the list
     home = ms.os.environ.get("HOME")
     assert len(ms.own_runs(ms.instant_ms, 'done "ok"\n', 1, tmp_path / "a")) == 1
     plan = "".join(f"scroll 640 400 0 {-n}\n" for n in range(1, 41))

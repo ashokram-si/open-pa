@@ -34,7 +34,12 @@ public enum EventType {
     public static let undoRequest = "undo.request"
     public static let undoKeep = "undo.keep"
     public static let receiptGet = "receipt.get"
+    /// The screen was locked or another user took over, or the user is back.
+    public static let screenLock = "screen.lock"
+    /// The user's Continue for a task that waited since then.
+    public static let taskContinue = "task.continue"
     /// Run the sample-files demo: no AI, only its own folder.
+    public static let undoPreview = "undo.preview"
     public static let demoStart = "demo.start"
     /// The AI list (protocol/README.md, "AI providers"): Settings > Models.
     public static let providersList = "providers.list"
@@ -77,6 +82,7 @@ public enum EventType {
     public static let undoRestore = "undo.restore"
     public static let undoReport = "undo.report"
     public static let undoRecover = "undo.recover"
+    public static let taskHold = "task.hold"
     public static let receiptShow = "receipt.show"
 }
 
@@ -671,16 +677,19 @@ public struct InputTextAppend: Codable, Equatable, Sendable {
     public var confidence: Double? = nil
     /// The voice was cut off: still loud at the release, or the microphone went away.
     public var clipped: Bool? = nil
+    /// What other recognizers on this Mac wrote for the same recording.
+    public var alternatives: [String]? = nil
     public var pointer: ClientState.Point? = nil
     /// The user edited what was heard: the task those words started stops first.
     public var corrects: Bool? = nil
     public init(text: String, replay: Bool? = nil, spoken: Bool? = nil, confidence: Double? = nil, clipped: Bool? = nil,
-                pointer: ClientState.Point? = nil, corrects: Bool? = nil) {
+                alternatives: [String]? = nil, pointer: ClientState.Point? = nil, corrects: Bool? = nil) {
         self.text = text
         self.replay = replay
         self.spoken = spoken
         self.confidence = confidence
         self.clipped = clipped
+        self.alternatives = alternatives
         self.pointer = pointer
         self.corrects = corrects
     }
@@ -692,9 +701,13 @@ public struct SpeechHeard: Codable, Equatable, Sendable {
     public enum Status: String, Codable, Sendable { case run, cut, unsure }
     public var text: String
     public var status: Status
-    public init(text: String, status: Status) {
+    /// The recognizer's own words when `text` is what they probably meant:
+    /// the app asks "Undo that?" and Return says yes.
+    public var heard: String?
+    public init(text: String, status: Status, heard: String? = nil) {
         self.text = text
         self.status = status
+        self.heard = heard
     }
 }
 
@@ -1270,8 +1283,14 @@ public struct UndoRequest: Codable, Equatable, Sendable {
     /// last or task
     public var scope: String
     public var task: String?
+    /// Ask first when the change is more than an hour old (the undo shortcut).
+    public var ask_old: Bool?
 
-    public init(scope: String, task: String? = nil) { self.scope = scope; self.task = task }
+    public init(scope: String, task: String? = nil, askOld: Bool = false) {
+        self.scope = scope
+        self.task = task
+        ask_old = askOld ? true : nil
+    }
 }
 
 public struct UndoReportRow: Codable, Equatable, Sendable {
@@ -1357,6 +1376,19 @@ public struct ReceiptShow: Codable, Equatable, Sendable {
     public var receipt: Receipt
 
     public init(_ receipt: Receipt) { self.receipt = receipt }
+}
+
+/// `screen.lock`.
+public struct ScreenLock: Codable, Equatable, Sendable {
+    public var locked: Bool
+
+    public init(_ locked: Bool) { self.locked = locked }
+}
+
+/// `task.hold`: whether a task waits because the screen was locked.
+public struct TaskHold: Codable, Equatable, Sendable {
+    public enum State: String, Codable, Sendable { case locked, paused, none }
+    public var state: State
 }
 
 /// `receipt.get` and `undo.keep`.

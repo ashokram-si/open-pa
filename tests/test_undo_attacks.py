@@ -980,7 +980,7 @@ async def say(a, text, **more):
     await a.send("input.text.append", text=text, spoken=True, **more)
 
 
-SPOKEN = ["Undo that.", "And do that.", "undo everything", "On do everything"]
+SPOKEN = ["Undo that.", "undo everything", "On do everything"]
 
 
 @pytest.mark.parametrize("words", SPOKEN)
@@ -994,13 +994,13 @@ def test_a_spoken_undo_has_the_limits_of_a_typed_one(monkeypatch, tmp_path, word
         answer = a.until("say")
         await say(a, words, confidence=0.9)
         await answer
-        assert len(a.confirms) == old  # an old change is asked about first
+        assert len(a.confirms) == 1  # always asked: what was heard may be another sentence
         assert a.fields["Title"] == ("hello" if old else "")
 
     run(monkeypatch, tmp_path, body, capabilities=["undo", "speech.heard"])
 
 
-@pytest.mark.parametrize("words", [*SPOKEN, "I'll do that", "I knew it"])
+@pytest.mark.parametrize("words", [*SPOKEN, "And do that.", "I'll do that", "I knew it"])
 def test_an_unsure_undo_only_asks(monkeypatch, tmp_path, words):
     async def body(a):
         await a.ask("write hello", [['type "hello"'], WROTE])

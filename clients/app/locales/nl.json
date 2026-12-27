@@ -16,6 +16,8 @@
   "tasks.title": "Taken",
   "tasks.empty": "Nog geen taken.",
   "tasks.stop": "Stop",
+  "tasks.continue": "Doorgaan",
+  "tasks.paused": "Gepauzeerd: het scherm was vergrendeld. De taak kijkt eerst opnieuw naar het scherm.",
   "tasks.state.running": "Bezig",
   "tasks.state.done": "Klaar",
   "tasks.state.stopped": "Gestopt",

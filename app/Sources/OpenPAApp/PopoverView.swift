@@ -75,6 +75,10 @@ struct PopoverView: View {
 
     private var activity: some View {
         VStack(spacing: 0) {
+            if state.taskPaused {
+                Divider().overlay(P.hairline)
+                PausedCard(state: state).padding(14)
+            }
             if let a = state.answer {
                 Divider().overlay(P.hairline)
                 answerCard(a).padding(14)
@@ -394,6 +398,24 @@ struct PopoverView: View {
     }
 }
 
+/// The screen was locked while a task ran: it goes on only when the user says so.
+struct PausedCard: View {
+    @ObservedObject var state: AppState
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Paused").font(T.headline).foregroundStyle(P.ink)
+            Text("The screen was locked, so this task stopped before its next step. It looks at the screen again before it goes on.")
+                .font(T.label).foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button("Continue") { state.continueTask() }.buttonStyle(PaperButton(strong: true))
+                Button("Stop") { state.stop() }.buttonStyle(PaperButton(strong: false))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+    }
+}
+
 /// The receipt in the command box, or the button that shows what undo does.
 struct ReceiptSection: View {
     @ObservedObject var model: ReceiptModel
@@ -420,12 +442,16 @@ struct HeardRow: View {
             Image(systemName: heard.status == .run ? "waveform" : "questionmark.circle.fill")
                 .font(.system(size: 11)).foregroundStyle(heard.status == .run ? P.ink3 : P.hold).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(heard.status == .run ? "Heard: \u{201C}\(heard.text)\u{201D}" : AppState.heardNote(heard.status))
+                Text(heard.status == .run ? "Heard: \u{201C}\(heard.text)\u{201D}" : AppState.heardNote(heard))
                     .font(T.callout).foregroundStyle(P.ink2).lineLimit(3).fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
             }
             Spacer(minLength: 0)
-            if heard.status == .run || state.draft != heard.text {
+            if heard.heard != nil {
+                Button(heard.text.hasPrefix("undo") ? "Undo" : "Yes") { state.answerHeard() }.buttonStyle(LinkButton())
+                    .accessibilityHint("Does what the question asks.")
+            }
+            if heard.status == .run || state.draft != (heard.heard ?? heard.text) {
                 Button("Edit") { state.editHeard() }.buttonStyle(LinkButton())
                     .accessibilityHint("Puts what was heard in the box. Return stops the request it started and runs the fixed one.")
             }
