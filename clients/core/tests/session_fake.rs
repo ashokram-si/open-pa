@@ -168,6 +168,31 @@ fn frames_say_they_were_captured_after_the_inputs_before_them() {
     let captured = brain.expect("media.frame.meta")["captured"].as_f64().unwrap();
     assert!(at < captured && captured <= ts, "{at} < {captured} <= {ts}");
 }
+
+#[test]
+fn a_frame_drawn_before_the_click_and_grabbed_after_it_does_not_show_the_click() {
+    // Windows hands over the newest frame it drew. One drawn just before the
+    // click and first read after it is not what the click did (freefall 1733).
+    let (mut c, mut brain, h) = session(Mode::DryRun, false);
+    assert!(c.capture_once().unwrap());
+    brain.expect("media");
+    brain.expect("media.frame.meta");
+    let drawn = std::time::Instant::now();
+    std::thread::sleep(Duration::from_millis(2));
+    let click = json!([{"cmd_id": "c1", "line": "click 640 360", "frame_seq": 1, "mode": "dry-run"}]);
+    let at = command(&mut brain, &mut c, click)[0]["at"].as_f64().unwrap();
+    *h.drawn.borrow_mut() = Some(drawn);
+    assert!(c.capture_once().unwrap());
+    brain.expect("media");
+    let captured = brain.expect("media.frame.meta")["captured"].as_f64().unwrap();
+    assert!(captured < at, "{captured} < {at}");
+    // Nothing new was drawn since: the next one is the screen after the click.
+    *h.drawn.borrow_mut() = None;
+    assert!(c.capture_once().unwrap());
+    brain.expect("media");
+    let captured = brain.expect("media.frame.meta")["captured"].as_f64().unwrap();
+    assert!(captured > at, "{captured} > {at}");
+}
 #[test]
 fn keyboard_and_text_commands_do_not_require_a_frame_mapping() {
     let (mut c, mut brain, h) = session(Mode::DryRun, false);

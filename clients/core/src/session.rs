@@ -500,7 +500,11 @@ impl<T: Transport> Client<T> {
             changed_rect: None,
             region: private.then_some(plan.region),
             windows: plan.windows,
-            captured: Some(captured),
+            // A frame drawn before an input shows nothing of it, however late it is read (freefall 1733).
+            captured: Some(match frame.drawn {
+                Some(t) => captured.min(t.saturating_duration_since(self.started).as_secs_f64()),
+                None => captured,
+            }),
         };
         self.send(ev::FRAME_META, &meta)?;
         self.frames.push_back((
