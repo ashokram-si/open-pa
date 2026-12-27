@@ -2,7 +2,7 @@
 PY := .venv/bin/python
 CLI := $(PY) -m openpa.cli
 
-.PHONY: app app-debug app-stable app-adhoc forget-signing brain-only open brain doctor demo dmg dmg-check test test-python test-swift clean help
+.PHONY: app app-debug app-stable app-adhoc forget-signing brain-only open brain doctor demo dmg dmg-check release-parts test test-python test-swift clean help
 
 help:
 	@echo "make app         Python brain + OpenPA.app in one go (scripts/install.sh), signed with a"
@@ -64,6 +64,11 @@ demo: $(PY)
 
 dmg:
 	scripts/build_dmg.sh
+
+# SHA256SUMS and the parts list for the installers in DIST, Mac or Windows.
+DIST ?= dist
+release-parts: $(PY)
+	$(PY) scripts/release_parts.py "$(DIST)"
 
 dmg-check:
 	scripts/check_dmg.sh

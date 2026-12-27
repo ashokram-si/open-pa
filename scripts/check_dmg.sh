@@ -4,7 +4,10 @@
 # a PATH that has no Homebrew, pyenv, uv or system Python, and check that the
 # app started its bundled brain, finished a dry run without any AI.
 #
-#   scripts/check_dmg.sh [path/to/OpenPA.dmg]      default: dist/OpenPA.dmg
+#   scripts/check_dmg.sh [--no-app] [path/to/OpenPA.dmg]      default: dist/OpenPA.dmg
+#
+# --no-app: check the bundle and run only its brain, in a sandbox, against a
+# fake client (scripts/check_bundle.py). The app itself is never started.
 #
 # Uses only tools every Mac has (hdiutil, codesign, plutil, grep). Writes the
 # self-test output (result.json, brain.log, three onboarding PNGs) to
@@ -17,6 +20,8 @@ set -eu
 # Resolved (pwd -P), as dmg_brain.py resolves the paths it builds from, so a
 # checkout reached through a symlink is still found by the leak check below.
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
+RUN_APP=1
+[ "${1:-}" != --no-app ] || { RUN_APP=0; shift; }
 DMG="${1:-$ROOT/dist/OpenPA.dmg}"
 OUTPUT_ROOT="${OPENPA_CHECK_OUT:-$ROOT/build/dmg/check}"
 MNT="$ROOT/build/dmg/mnt"
@@ -43,6 +48,15 @@ if spctl --assess --type execute "$APP" 2>/dev/null; then
   echo "   Gatekeeper: accepted"
 else
   echo "   Gatekeeper: not accepted (expected for an ad-hoc or un-notarized build)"
+fi
+
+PYTHON="$(command -v python3 || true)"
+[ -x "$ROOT/.venv/bin/python" ] && PYTHON="$ROOT/.venv/bin/python"
+echo "== the bundle, and its brain alone with a fake client"
+"$PYTHON" "$ROOT/scripts/check_bundle.py" "$APP" --brain || fail "the bundle check failed"
+if [ "$RUN_APP" = 0 ]; then
+  echo "PASS (the app was not started)"
+  exit 0
 fi
 
 echo "== no build paths inside the app (the build root anywhere, the home folder in our files)"
