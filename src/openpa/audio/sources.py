@@ -41,6 +41,8 @@ def read_wav(path: str | Path) -> tuple[bytes, int]:
 def write_wav(path: str | Path, pcm: bytes, rate: int) -> None:
     if rate <= 0:
         raise ValueError("WAV sample rate must be positive")
+    if rate * 2 >= 2**32:  # the header's byte rate field; checked before the old file is opened
+        raise ValueError("WAV sample rate is too high")
     if len(pcm) % 2:
         raise ValueError("PCM16 audio must contain whole samples")
     with wave.open(str(path), "wb") as w:

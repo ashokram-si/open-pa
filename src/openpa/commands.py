@@ -381,6 +381,16 @@ def _element_line(verb: str, verb_raw: str, verb_word: str, rest: str, raw: str,
     return Command(kind, args, line, index, source=raw if raw != line else None)
 
 
+ONE_PER_LINE = "write one command per line"
+
+
+def _text_after_quote(text: str) -> bool:
+    """`"hello" press enter`: a quote that opens, closes and then goes on. A
+    quote closed only at the end (`'it's fine'`) is one text."""
+    s = text.strip()
+    return bool(s) and s[0] in "\"'" and not _unterminated_quote(s) and s[-1] != s[0]
+
+
 def _unquoted_line_break(text: str) -> bool:
     """A line break outside quotes: what follows is not part of this command."""
     quote_char, escaped = "", False
@@ -430,6 +440,14 @@ def parse_line(
     def bad(reason: str) -> Rejected:
         return Rejected(raw=raw, reason=reason, index=index)
 
+    def extra(more: list[str]) -> Rejected | None:
+        """The line goes on after a complete command. Running only the first
+        part would show the whole line as done. "Press Enter to submit" is
+        prose; a line with numbers is a command."""
+        if verb in {"press", "hold", "release"} and m.group(1)[0].isupper():
+            return None
+        return bad(f"unexpected {' '.join(more)!r} after the command; {ONE_PER_LINE}")
+
     def in_bounds(x: int, y: int) -> bool:
         if width is None or height is None:
             return x >= 0 and y >= 0
@@ -470,6 +488,8 @@ def parse_line(
             rest = rest[1:].strip()
         if _unterminated_quote(rest):
             return bad("unterminated quoted string")
+        if _text_after_quote(rest):
+            return bad(f"text after the closing quote; {ONE_PER_LINE}")
         text = _unquote(rest)
         if verb in {"type"} and not text:
             return bad("type needs text")
@@ -494,6 +514,8 @@ def parse_line(
         xy = _nums(tokens, 2)
         if xy is None:
             return bad(f"{verb} needs X Y") if tokens and re.match(_NUM, tokens[0]) else None
+        if tokens[2:]:
+            return extra(tokens[2:])
         if not in_bounds(*xy):
             return bad(f"point {xy[0]},{xy[1]} outside screenshot")
         return Command(verb, {"x": xy[0], "y": xy[1]}, raw, index)
@@ -506,12 +528,14 @@ def parse_line(
             return bad(f"point {xy[0]},{xy[1]} outside screenshot")
         button = "right" if verb_raw in {"rightclick", "right_click"} else "left"
         count = 1
-        for t in tokens[2:]:
+        for i, t in enumerate(tokens[2:], 2):
             tl = t.lower()
             if tl in {"left", "right", "middle"}:
                 button = tl
             elif re.fullmatch(r"x[1-3]", tl):
                 count = int(tl[1:])
+            elif VERB_ALIASES.get(tl, tl) in VERBS:
+                return extra(tokens[i:])
             else:
                 return bad(f"unknown click option {t!r}")
         if not 1 <= count <= 3:
@@ -522,6 +546,8 @@ def parse_line(
         v = _nums(tokens, 4)
         if v is None:
             return bad("drag needs X1 Y1 X2 Y2")
+        if tokens[4:]:
+            return extra(tokens[4:])
         if not (in_bounds(v[0], v[1]) and in_bounds(v[2], v[3])):
             return bad("drag point outside screenshot")
         return Command("drag", {"x1": v[0], "y1": v[1], "x2": v[2], "y2": v[3]}, raw, index)
@@ -530,6 +556,8 @@ def parse_line(
         v = _nums(tokens, 4)
         if v is None:
             return bad("scroll needs X Y DX DY")
+        if tokens[4:]:
+            return extra(tokens[4:])
         if not in_bounds(v[0], v[1]):
             return bad("scroll point outside screenshot")
         return Command("scroll", {"x": v[0], "y": v[1], "dx": v[2], "dy": v[3]}, raw, index)
@@ -538,6 +566,8 @@ def parse_line(
         v = _nums(tokens, 4)
         if v is None:
             return bad("inspect needs X Y W H")
+        if tokens[4:]:
+            return extra(tokens[4:])
         if v[2] <= 0 or v[3] <= 0:
             return bad("inspect needs positive W H")
         return Command("inspect", {"x": v[0], "y": v[1], "w": v[2], "h": v[3]}, raw, index)
@@ -546,6 +576,8 @@ def parse_line(
         v = _nums(tokens, 4)
         if v is None:
             return bad("copy needs X Y W H")
+        if tokens[4:]:
+            return extra(tokens[4:])
         if v[2] < MIN_COPY_PX or v[3] < MIN_COPY_PX:
             return bad(f"copy needs W and H of at least {MIN_COPY_PX}")
         if not in_bounds(v[0], v[1]):
@@ -558,6 +590,8 @@ def parse_line(
         combo = parse_combo(rest.replace(" ", "")) if "+" in rest else parse_combo(tokens[0])
         if combo is None:
             return bad(f"unknown key in {rest!r}")
+        if "+" not in rest and tokens[1:]:
+            return extra(tokens[1:])
         return Command("press", {"keys": combo}, raw, index)
 
     if verb in {"hold", "release"}:
@@ -569,8 +603,12 @@ def parse_line(
             button = tokens[1].lower() if len(tokens) > 1 else "left"
             if button not in {"left", "right", "middle"}:
                 return bad(f"unknown mouse button {tokens[1]!r}")
+            if tokens[2:]:
+                return extra(tokens[2:])
             return Command(verb, {"key": "mouse", "button": button, "modifier": False}, raw, index)
         key = normalize_key(tokens[0])
+        if tokens[1:] and (key is not None or tokens[0].lower() == "all"):
+            return extra(tokens[1:])
         if key is None:
             if verb == "release" and tokens[0].lower() == "all":
                 return Command("release", {"key": "all"}, raw, index)
@@ -581,6 +619,8 @@ def parse_line(
         v = _nums(tokens, 1)
         if v is None:
             return bad("wait needs MS")
+        if tokens[1:] and [t.lower() for t in tokens[1:]] != ["ms"]:
+            return extra(tokens[1:])
         if not 0 <= v[0] <= MAX_WAIT_MS:
             return bad(f"wait must be 0-{MAX_WAIT_MS} ms")
         return Command("wait", {"ms": v[0]}, raw, index)
@@ -591,6 +631,8 @@ def parse_line(
         if sub == "add":
             if _unterminated_quote(tail):
                 return bad("unterminated quoted string")
+            if _text_after_quote(tail):
+                return bad(f"text after the closing quote; {ONE_PER_LINE}")
             text = _unquote(tail)
             if not text:
                 return bad("task add needs text")

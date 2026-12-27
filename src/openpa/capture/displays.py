@@ -72,7 +72,7 @@ def cursor_position() -> tuple[float, float]:
 
 
 def display_at(x: float, y: float, displays: list[DisplayGeometry] | None = None) -> DisplayGeometry | None:
-    for d in displays or list_displays():
+    for d in list_displays() if displays is None else displays:
         if d.x <= x < d.x + d.width_pt and d.y <= y < d.y + d.height_pt:
             return d
     return None

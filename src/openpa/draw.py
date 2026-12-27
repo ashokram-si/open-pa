@@ -226,7 +226,9 @@ def _text(raw: str, verb: str) -> str | Bad:
             return Bad(f"{verb} text longer than {limit} chars")
         if any(not (c.isprintable() or c in "\n\t") for c in text):
             return Bad(f"{verb} text has control characters")
-        text = strip_links(text)
+        text = strip_links(text).strip()
+        if not text:  # it was only a link
+            return Bad(f"{verb} needs text")
     else:
         text = " ".join(text.split())
         limit = MAX_TEXT if verb == "text" else MAX_LABEL
@@ -301,7 +303,10 @@ def parse(verb: str, verb_word: str, rest: str, raw: str, index: int, in_bounds,
         return command_cls("clear", {}, "clear", index, source=raw if raw != "clear" else None) if not rest else None
     toks = tokens(rest)
     if isinstance(toks, Bad):
-        return bad(toks.reason)
+        plain = rest.lstrip(":").strip()
+        if verb != "answer" or prose_ok or not plain or plain[0] in "\"'#":
+            return bad(toks.reason)
+        toks = plain.split()  # `answer I don't see it`: an apostrophe opens no quote
     if verb == "answer" and toks and toks[0].startswith(":"):
         toks[0] = toks[0][1:]
         if not toks[0]:
@@ -313,6 +318,10 @@ def parse(verb: str, verb_word: str, rest: str, raw: str, index: int, in_bounds,
         or _quoted(first)
         or (verb == "erase" and first.startswith("@"))
     )
+    if verb == "answer" and starts and _number(first) is not None:
+        # `answer 3 emails are unread`: a number is a place only before Y (or
+        # before a quoted text, a place with its Y missing).
+        starts = len(toks) > 1 and (_number(toks[1]) is not None or _quoted(toks[1]))
     if verb == "answer" and toks and not starts and not prose_ok:
         # `answer The menu is at the top` (lowercase verb): the rest is the text.
         body = rest.lstrip(":").strip().replace('"', '\\"')
