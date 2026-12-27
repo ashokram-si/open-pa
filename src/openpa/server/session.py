@@ -1590,7 +1590,9 @@ class Session:
             printer=lambda _: None,
             pointer=None if guide else self.pointer(),  # the pointer lane clicks: never in Guide
             elements=self.elements if self.reads_elements else None,
-            app_notes=AppNotes.in_data_dir(cfg.data_dir) if self.app_notes and getattr(cfg, "data_dir", "") else None,
+            app_notes=AppNotes.in_data_dir(cfg.data_dir)
+            if self.app_notes and not outside and getattr(cfg, "data_dir", "")
+            else None,
             telemetry=self.telemetry,
             frames_held=lambda: self.frames_held,
             frame_ready=lambda f: self.frame_hold(f) is None and (self.fresh_after is None or f.t > self.fresh_after),

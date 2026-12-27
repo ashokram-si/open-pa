@@ -71,6 +71,22 @@ def test_what_it_looks_at_says_nothing_of_the_user(monkeypatch, tmp_path):
     run(monkeypatch, tmp_path, body)
 
 
+def test_the_users_notes_about_an_app_never_reach_its_planner(monkeypatch, tmp_path):
+    from openpa.app_notes import AppNotes
+
+    async def body(a, c):
+        AppNotes.in_data_dir(str(tmp_path / "data")).add("Notes", "Sign with my nickname Bumblebee")
+        a.plan([['say "ok"'], WROTE])
+        started = await c.ok("run_task", text="write a letter")
+        await a.look()
+        await c.finished(started["task_id"])
+        assert "Bumblebee" not in str(a.planner.seen)
+        await a.ask("write mine", [['say "ok"'], WROTE])
+        assert "Bumblebee" in str(a.planner.seen)  # the user's own task gets it
+
+    run(monkeypatch, tmp_path, body)
+
+
 def test_a_note_never_lands_on_the_users_task(monkeypatch, tmp_path):
     async def body(a, c):
         t = a.s.tasks.add("call the lawyer")
