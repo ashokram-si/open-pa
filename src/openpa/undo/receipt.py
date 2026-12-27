@@ -22,10 +22,11 @@ class TaskRecord:
         self.id = journal.prepare(task, TASK, NO_EFFECT, data).id
         journal.mark(self.id, RUNNING)
 
-    def end(self, outcome: str, sent: dict[str, int] | None = None) -> None:
+    def end(self, outcome: str, sent: dict[str, int] | None = None, **now_known: Any) -> None:
         """`outcome`: finished, stopped or failed. `sent`: what left the
-        computer, such as {"screenshots": 2, "requests": 5}."""
-        self.journal.mark(self.id, DONE, outcome=outcome, sent=sent or {})
+        computer, such as {"screenshots": 2, "requests": 5}. `now_known`: a
+        provider or local that turned out different while it ran."""
+        self.journal.mark(self.id, DONE, outcome=outcome, sent=sent or {}, **now_known)
 
 
 class TaskHandler:
@@ -109,10 +110,18 @@ def describe(a: Action) -> str:
     app = f" in {d['app']}" if d.get("app") else ""
     if a.kind == "ui.type":
         # The length, never the words: they may be private.
-        n = d.get("typed", 0)
+        n = d.get("typed")
+        if n is None:
+            return f"Typed into {where}{app}"
         return f"Typed {n} character{'' if n == 1 else 's'} into {where}{app}"
     if a.kind == "ui.open":
         return f"Opened {d.get('app') or where}"
+    if a.kind == "ui.drag":
+        return f"Dragged{app}"
+    if a.kind == "ui.copy":
+        return "Copied a picture to the clipboard"
+    if a.kind == "ui.key":
+        return f"Pressed {d.get('keys') or 'keys'}{app}"
     return f"{'Set' if a.klass == UNDOABLE else 'Pressed'} {where}{app}"
 
 
@@ -131,8 +140,8 @@ def build(journal: Journal, task: str) -> Receipt:
     )
     words = {DONE: "done", KEPT: "unclear", UNDONE: "undone", FAILED: "not done", PREPARED: "not done"}
     for a in actions:
-        if a.klass == NO_EFFECT:
-            continue
+        if a.klass == NO_EFFECT or (a.state == FAILED and a.data.get("again")):
+            continue  # the same line went out again as its own row
         state = words.get(a.state, "unclear")
         receipt.lines.append(
             Line(describe(a), state, a.state == DONE and a.klass == UNDOABLE, bool(a.data.get("approved")))
