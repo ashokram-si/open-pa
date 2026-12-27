@@ -83,7 +83,9 @@ class Receipt:
 
     def privacy(self) -> str:
         if self.local:
-            return f"AI: {self.provider}, on this computer. Nothing left it."
+            # Only about AI: the task itself may have sent a mail or opened a page.
+            where = "" if self.provider.startswith("none") else ", on this computer"
+            return f"AI: {self.provider}{where}. Nothing was sent to an AI service."
         if self.sent is None:
             return f"AI: {self.provider}. The task was cut off or not saved, so what was sent wasn't counted."
         what = ", ".join(f"{n} {k if n != 1 else k.rstrip('s')}" for k, n in self.sent.items() if n)

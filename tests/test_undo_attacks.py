@@ -225,3 +225,18 @@ def test_live_actions_do_not_say_nothing_left(monkeypatch, tmp_path):
         assert got["lines"] and got["local"] is False
 
     run(monkeypatch, tmp_path, body)
+
+
+def test_a_sent_message_is_not_nothing_left(monkeypatch, tmp_path):
+    from openpa.undo import receipt
+
+    async def body(a):
+        button(a, "Send")
+        a.s.cfg.decider = "local"
+        shown = a.until("receipt.show")
+        await a.s.call("act", lines=[CLICK])
+        got = (await shown)["receipt"]
+        assert got["lines"][0]["state"] == "done"
+        assert "Nothing left" not in receipt.build(a.journal, got["task"]).as_text()
+
+    run(monkeypatch, tmp_path, body)

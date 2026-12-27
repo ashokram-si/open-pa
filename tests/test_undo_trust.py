@@ -202,7 +202,7 @@ def test_receipt_matches_the_journal(log, tmp_path):
 def test_every_ending_has_a_receipt(log, outcome):
     receipt.TaskRecord(log, "t", "Do it", "Ollama", local=True).end(outcome)
     text = receipt.build(log, "t").as_text()
-    assert f"Result: {outcome}" in text and "Nothing was changed" in text and "Nothing left it" in text
+    assert f"Result: {outcome}" in text and "Nothing was changed" in text and "Nothing was sent to an AI service" in text
 
 
 def test_an_interrupted_task_still_gets_one(log):
