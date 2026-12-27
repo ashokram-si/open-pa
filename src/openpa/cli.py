@@ -1669,6 +1669,26 @@ def cmd_bench(args) -> int:
     return 0
 
 
+def cmd_key_check(args) -> int:
+    """One JSON line for an app that is about to save a pasted key: the same
+    free check as `providers.check`. The key comes from this command's own
+    environment, never from its arguments, and nothing is saved here."""
+    from . import key_check, route_settings
+
+    cfg = _config_from_args(args)
+    settings = route_settings.open_settings(cfg)
+    try:
+        if args.address:
+            address = route_settings.checked(args.id, "base_url", args.address)
+            settings.rows[args.id] = {**settings.rows.get(args.id, {}), "base_url": address}
+        c = asyncio.run(key_check.check(args.id, cfg, settings))
+        said = {"status": c.status, "message": c.message[:300]}
+    except ValueError as exc:
+        said = {"status": "unknown", "message": str(exc)[:300]}
+    print(json.dumps(said))
+    return 0
+
+
 # ---------------------------------------------------------------------- models
 def cmd_models(args) -> int:
     """Public model list of OpenRouter or Vercel AI Gateway, no key sent; or the
@@ -1891,6 +1911,12 @@ def build_parser() -> argparse.ArgumentParser:
     serve.set_defaults(func=cmd_serve)
     demo = sub.add_parser("demo-undo", help="tidy a sample folder, then undo everything (no AI, no network, no login)")
     demo.set_defaults(func=cmd_demo_undo)
+    from .route_settings import KINDS
+
+    key = sub.add_parser("key-check", help="ask an AI service whether its key works (sends no screen, costs nothing)")
+    key.add_argument("id", choices=[k for k in KINDS if k not in ("codex", "ollama")])
+    key.add_argument("--address", help="for a service with its own address: the one to check, not saved")
+    key.set_defaults(func=cmd_key_check)
     speech = sub.add_parser("speech-model", help="on-device speech-to-text: download, check or remove the model")
     speech.add_argument("action", choices=["install", "status", "remove"])
     speech.add_argument(
