@@ -65,6 +65,7 @@ private let mixed = UndoReport(task: "t1", undone: 1, stopped: true, rows: [
         let here = receipt(provider: "Ollama", local: true, sent: ["screenshots": 4])
         #expect(ReceiptModel.ai(here) == "Ollama, on this computer" && ReceiptModel.sent(here) == "Nothing was sent to an AI service")
         #expect(ReceiptModel.ai(receipt(provider: "no AI", local: true)) == "No AI used")
+        #expect(ReceiptModel.ai(receipt(provider: "none, fixed rules", local: true)) == "No AI used")
         #expect(ReceiptModel.sent(receipt(sent: nil)) == "Not counted, the task was cut off")
         #expect(ReceiptModel.sent(receipt(sent: [:])) == "Nothing")
     }
@@ -221,6 +222,19 @@ private let mixed = UndoReport(task: "t1", undone: 1, stopped: true, rows: [
         m.received(receipt("demo", [line("Moved a.pdf to Documents", "undone")], provider: "none", local: true))
         #expect(m.working == nil && m.report.map(ReceiptModel.headline) == "12 changes undone.")
         #expect(m.receipt.map(ReceiptModel.ai) == "No AI used" && m.receipt.map(ReceiptModel.isStamped) == true)
+    }
+
+    @Test func theCommandBoxOffersTheDemoUnlessAReceiptIsStillNeeded() {
+        let (m, _) = model()
+        #expect(m.offersDemo)
+        m.received(receipt("a", [line("Moved a.pdf to Documents", "undone")]))
+        #expect(m.offersDemo, "also below a receipt that is done with")
+        m.received(receipt())
+        #expect(m.receipt!.can_undo > 0 && !m.offersDemo)
+        m.received(interrupted: [receipt("b")])
+        #expect(!m.offersDemo)
+        m.disconnected()
+        #expect(!m.offersDemo)
     }
 
     @Test func somethingThatIsGoneShowsOnlyWhatOpenPAWrote() {

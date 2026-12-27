@@ -50,22 +50,23 @@ enum OnboardingRender {
 
     /// The receipt of the sample folder, as the brain writes it.
     nonisolated static func sampleReceipt(_ task: String) -> Receipt {
-        let files = ["photo.jpg to Pictures", "invoice.pdf to Documents", "song.mp3 to Music"]
-        return Receipt(task: task, request: "Tidy a sample folder", outcome: "finished", provider: "no AI", local: true, sent: [:], started: 0,
-                       lines: files.map { ReceiptLine(text: "Moved \($0)", state: "undone", canUndo: false) })
+        let folders = ["Pictures", "Documents", "Spreadsheets", "Music", "Videos", "Archives", "Other"].map { "Created the folder \($0)" }
+        let files = (1...12).map { "Moved Sample \($0).txt to Documents" }
+        return Receipt(task: task, request: "Tidy a sample folder", outcome: "finished", provider: "none, fixed rules", local: true, sent: [:], started: 0,
+                       lines: (folders + files).map { ReceiptLine(text: $0, state: "undone", canUndo: false) })
     }
 
     static func demoRunning(_ s: AppState) {
         s.firstLookState = .running
-        s.firstLookLines = ["Here is a sample folder with 12 mixed files.", "Moved 12 files. Now I undo everything."]
+        s.firstLookLines = ["Here is a sample folder with 12 mixed files.", "Made 7 folders and moved 12 files, 19 changes in all. Now I undo everything."]
     }
 
     static func demoDone(_ s: AppState) {
-        s.firstLookLines = ["Here is a sample folder with 12 mixed files.", "Moved 12 files. Now I undo everything.",
-                            "Undid 12 changes. Every file is back exactly as it was."]
-        s.receipts.received(UndoReport(task: "sample", undone: 12, stopped: false, rows: []))
+        s.firstLookLines = ["Here is a sample folder with 12 mixed files.", "Made 7 folders and moved 12 files, 19 changes in all. Now I undo everything.",
+                            "Undid 19 changes. Every file is back exactly as it was."]
+        s.receipts.received(UndoReport(task: "sample", undone: 19, stopped: false, rows: []))
         s.receipts.received(sampleReceipt("sample"))
-        s.firstLookState = .done(planned: 12, said: s.firstLookLines[2])
+        s.firstLookState = .done(planned: 19, said: s.firstLookLines[2])
     }
 
     static let shots: [Shot] = [

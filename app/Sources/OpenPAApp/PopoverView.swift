@@ -396,7 +396,8 @@ struct ReceiptSection: View {
         if ReceiptStack.hasCard(model) {
             Divider().overlay(P.hairline)
             ReceiptStack(model: model).padding(14)
-        } else if model.available {
+        }
+        if model.offersDemo {
             Divider().overlay(P.hairline)
             Button("Try undo with sample files") { model.startDemo() }.buttonStyle(LinkButton())
                 .frame(maxWidth: .infinity, alignment: .leading).padding(14)

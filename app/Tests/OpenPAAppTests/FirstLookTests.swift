@@ -79,10 +79,10 @@ private func firstRunState() -> (AppState, () -> [[String]]) {
 @MainActor private func brainDemo(_ s: AppState, stopped: Bool = false) {
     let task = "demo-1"
     s.firstLookSaid("Here is a sample folder with 12 mixed files.")
-    s.firstLookSaid("Moved 12 files. Now I undo everything.")
-    s.receipts.received(UndoReport(task: task, undone: stopped ? 11 : 12, stopped: stopped, rows: []))
+    s.firstLookSaid("Made 7 folders and moved 12 files, 19 changes in all. Now I undo everything.")
+    s.receipts.received(UndoReport(task: task, undone: stopped ? 18 : 19, stopped: stopped, rows: []))
     s.receipts.received(OnboardingRender.sampleReceipt(task))
-    s.firstLookSaid(stopped ? "Not everything went back." : "Undid 12 changes. Every file is back exactly as it was.")
+    s.firstLookSaid(stopped ? "Not everything went back." : "Undid 19 changes. Every file is back exactly as it was.")
 }
 
 @MainActor @Test func aFinishedDemoShowsEveryStepAtAReadablePaceAndLeavesNoSession() {
@@ -104,9 +104,9 @@ private func firstRunState() -> (AppState, () -> [[String]]) {
         waits.removeLast().1()
     }
     #expect(s.firstLookLines.count == 3)
-    #expect(s.firstLookState == .done(planned: 12, said: "Undid 12 changes. Every file is back exactly as it was."))
+    #expect(s.firstLookState == .done(planned: 19, said: "Undid 19 changes. Every file is back exactly as it was."))
     waits[0].1()  // the time limit comes later: nothing to end
-    #expect(s.firstLookState == .done(planned: 12, said: "Undid 12 changes. Every file is back exactly as it was."))
+    #expect(s.firstLookState == .done(planned: 19, said: "Undid 19 changes. Every file is back exactly as it was."))
     #expect(s.demo == .idle, "the practice page's own dry run is untouched")
     #expect(s.brainAccounts == ["OPENAI_API_KEY"], "the next start gives the brain the allowed AI's key")
 }

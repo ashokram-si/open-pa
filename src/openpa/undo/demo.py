@@ -14,8 +14,8 @@ from pathlib import Path
 from . import tidy
 from .engine import UndoEngine
 from .files import FileActions
-from .journal import Journal
-from .receipt import TaskHandler, TaskRecord, build
+from .journal import DONE, Journal
+from .receipt import TASK, TaskHandler, TaskRecord, build
 
 SAMPLES = [
     "Holiday 01.jpg", "Holiday 02.jpg", "Screenshot 2026-12-01.png", "Invoice March.pdf",
@@ -30,6 +30,16 @@ def snapshot(folder: Path) -> dict[str, tuple[bytes, int]]:
         for p in sorted(folder.rglob("*"))
         if p.is_file()
     }
+
+
+def moved_words(moved: dict[str, int]) -> str:
+    """Counted like the receipt and the undo: a folder made is a change too."""
+    return f"Made {moved['folders']} folders and moved {moved['files']} files, {moved['changes']} changes in all."
+
+
+def undone_words(undone: dict) -> str:
+    end = "Every file is back exactly as it was." if undone["exact"] else "Not everything went back."
+    return f"Undid {undone['undone']} changes. {end}"
 
 
 async def demo(journal: Journal, parent: str | Path | None = None) -> AsyncIterator[tuple[str, object]]:
@@ -50,10 +60,13 @@ async def demo(journal: Journal, parent: str | Path | None = None) -> AsyncItera
         todo = tidy.plan(folder)
         yield "plan", todo.as_text()
         record = TaskRecord(journal, task, "Tidy this folder", "none, fixed rules", local=True)
-        moved, _problems = tidy.run(files, task, todo)
+        tidy.run(files, task, todo)
         record.end("finished")
-        yield "moved", moved
-        yield "receipt", build(journal, task)
+        receipt = build(journal, task)
+        done = [a.kind for a in journal.task(task) if a.state == DONE and a.kind != TASK]
+        folders = done.count("file.mkdir")
+        yield "moved", {"files": len(done) - folders, "folders": folders, "changes": len(done)}
+        yield "receipt", receipt
         report = await UndoEngine(journal, {"file": files, "task": TaskHandler()}).undo_task(task)
         yield "undone", {"undone": report.undone, "exact": snapshot(folder) == before and not report.stopped}
     finally:
