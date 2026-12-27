@@ -278,6 +278,12 @@ public final class Executor {
     struct TargetLeftFront: Error {}
     /// Keys refused before they are posted; `message` is the outcome's error.
     struct RefusedKeys: Error { let message: String }
+    /// The screen was locked or another user took over: a line under way posts
+    /// nothing more. Keys could reach the lock screen's password field.
+    struct UserLeft: Error, CustomStringConvertible {
+        var description: String { "screen_locked: the screen was locked before this line was finished" }
+    }
+    public var userLeft: () -> Bool = { false }
     static let sessionChordRefused = "bad_command: system chord (lock, log out or Force Quit) is never sent"
     static let appOnlyChordRefused = "bad_command: system shortcut (app search, app switcher, screenshot, Dock, "
         + "VoiceOver or a focus key) is not sent while keys go only to the shared app"
@@ -560,6 +566,7 @@ public final class Executor {
     func postAll(_ evs: [OSEvent], to target: PostTarget, keysTo: PostTarget? = nil, beforeKey: (() -> Bool)? = nil) throws {
         do {
             for e in evs {
+                if e.kind != .keyUp, e.kind != .mouseUp, userLeft() { throw UserLeft() }
                 if let beforeKey, e.kind == .keyDown || e.kind == .unicode, !beforeKey() { throw TargetLeftFront() }
                 // Lock, log out and Force Quit chords reach loginwindow even when
                 // posted to one process: never, in any acting mode, however the

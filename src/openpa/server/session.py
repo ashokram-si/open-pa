@@ -40,7 +40,7 @@ from ..typed_text import scrub as scrub_typed
 from ..elements import ElementStore
 from ..types import Frame
 from ..undo import phrases
-from . import providers_api
+from . import away, providers_api
 from .tool_calls import OwnTasks, ToolDoor, check_mode
 
 # The task path: the safety gate's rules, the planner loop, the speech and
@@ -500,6 +500,7 @@ class Session:
         self.serial = 0
         self.sent_cmd_id = None  # the last cmd_id sent in computer.commands (dispatch.py)
         self.pending = {}
+        self.asking: set[str] = set()  # those of `pending` that ask the user something
         self.audio = bytearray()
         # Push to talk ran past MAX_TALK_S: the rest is dropped and input.audio.end says so.
         self.audio_overflow = False
@@ -520,6 +521,8 @@ class Session:
         self.acting_owner = None
         self.current = None
         self.stopping = False
+        self.away = away.Away(self)
+        self.client_hold = None  # the client's own frames_held, also while the user is away
         self.stopped = set()
         # Tasks whose last run ended on a question to the user (public #1164):
         # MCP reports them as needing input, not completed.
@@ -720,7 +723,12 @@ class Session:
                 brain.cfg.max_seconds += loop.time() - asked_at  # this task's brain only
 
     async def request(self, key, kind, timeout, /, **data):
+        question = kind in away.QUESTIONS
+        if question and self.away.locked:
+            return None  # nobody may answer it
         future = self.pending[key] = asyncio.get_running_loop().create_future()
+        if question:
+            self.asking.add(key)
         try:
             await self.emit(kind, **data)
             async with asyncio.timeout(timeout):
@@ -729,6 +737,7 @@ class Session:
             return None
         finally:
             self.pending.pop(key, None)
+            self.asking.discard(key)
 
     async def answers_drive(self, text, by) -> bool:
         """The user said or typed yes or no while a Drive ask is open: the
@@ -1225,6 +1234,8 @@ class Session:
 
     async def receive(self, msg):
         if isinstance(msg, bytes):
+            if self.away.locked:
+                return  # a picture or sound from behind the lock screen
             live = self.live
             was_overrun = live is not None and live.audio_overrun
             self.media(msg)
@@ -1235,7 +1246,17 @@ class Session:
         d = event["data"]
         if not isinstance(d, dict):
             raise ValueError("invalid event data")
+        if self.away.locked and event["type"] not in away.TAKEN:
+            if event["type"] not in away.QUIET:
+                await self.emit("error", code="screen_locked", message=away.MESSAGE)
+            return
         match event["type"]:
+            case "screen.lock":
+                await self.screen_lock(d["locked"])
+            case "task.continue":
+                if self.away.state is not None:
+                    self.away.go_on()
+                    await self.away.tell()
             case "media.frame.meta":
                 if type(d["seq"]) is not int or (
                     "display" in d and (type(d["display"]) is not int or not 0 <= d["display"] <= 0xFFFFFFFF)
@@ -1347,7 +1368,7 @@ class Session:
                 # client cannot tell): never keep an older focus.
                 # Checked first: a malformed hold rejects the whole report,
                 # never half of it.
-                self.note_frames_held(d.get("frames_held"))
+                self.note_client_hold(d.get("frames_held"))
                 # The session's first report is no switch: nothing was in front before it.
                 front_before = (
                     (self.state.get("frontmost_app"), self.state.get("frontmost_bundle")) if self.state_t else None
@@ -1706,7 +1727,13 @@ class Session:
         """A planner task or a task list is running."""
         return any(j is not None and not j.done() for j in (self.job, self.list_job))
 
+    def here(self):
+        """Refuse new work behind a locked screen."""
+        if self.away.locked:
+            raise ValueError(away.MESSAGE)
+
     def idle(self):
+        self.here()
         if self.turn_busy():
             raise ValueError("busy, stop the active task first")
 
@@ -1759,6 +1786,7 @@ class Session:
         delegation and MCP clients are still refused (they watch or poll the
         task they asked for), and so are instant commands and routines (they
         run as themselves, now or never)."""
+        self.here()
         if user and key is None and provider is None and self.undo.wanted and (said := phrases.match(text)):
             return await self.undo_words(said, text, mode, decider)
         if (
@@ -1970,6 +1998,7 @@ class Session:
         async def run_one(i, text):
             tid, mode, provider, decider, user = entries[i]
             if i:
+                await self.away.wait()
                 t = self.tasks.get(tid)
                 if t is None or t.status == "done":
                     return "skipped"  # the user dismissed or finished it from the list
@@ -2040,6 +2069,26 @@ class Session:
                 self.tasks.done(tid)
                 self.stopped.add(tid)
 
+    async def screen_lock(self, locked):
+        """The app says that the screen was locked or another user took over
+        (true), or that the user is back (false). See away.py."""
+        if not isinstance(locked, bool):
+            raise ValueError("invalid screen lock")
+        if locked:
+            self.away.lock()
+            await self.live_stop(reason="The screen was locked")
+        else:
+            self.away.unlock()
+        await self.away.tell()
+
+    def note_client_hold(self, reason):
+        """The app's own hold. While the user is away theirs comes first."""
+        if self.away.state is None:
+            self.note_frames_held(reason)
+        elif reason is not None and not (isinstance(reason, str) and 0 < len(reason) <= 200 and reason.isprintable()):
+            raise ValueError("invalid frames_held")
+        self.client_hold = reason
+
     def note_frames_held(self, reason):
         """client.state's frames_held: a short reason while the client holds
         frames, absent once they flow again. Frames that arrived before now
@@ -2072,6 +2121,8 @@ class Session:
 
     def held_message(self):
         if self.frames_held is not None:
+            if self.away.state is not None:
+                return "held: " + (away.MESSAGE if self.away.locked else away.CONTINUE)
             return f"held: the app is not sending the screen ({self.frames_held[0]}); wait until it does"
         return "held: waiting for a fresh frame after the app resumed sending the screen"
 
@@ -2978,6 +3029,7 @@ class Session:
         far is undone with it. A second request while one runs is dropped."""
         if not self.undo.wanted:
             raise ValueError("undo needs the capability undo")
+        self.here()
         if self.undo_job is not None and not self.undo_job.done():
             await self.emit("error", code="undo_busy", message="Still undoing. One moment.")
             return None
@@ -3130,6 +3182,7 @@ class Session:
         # A task list must not start its next task while the session closes
         # (the provider warm-up below can take a moment): it reads this.
         self.closing = True
+        self.away.close()
         self.tool.close()
         self.providers.close()
         for future in list(self.pending.values()):
@@ -3157,6 +3210,8 @@ class Session:
             await self.stop(False, wait=SHUTDOWN_CLOSE_WAIT_S if getattr(self, "shutting_down", False) else None)
 
     async def call(self, op, **args):
+        if op in ("observe", "act", "run_task", "decide", "set_mode"):
+            self.here()
         if self.local and op == "run_task":
             self.validate_mode(args.get("mode") or self.mode)
         if op == "decide" and args["questions"] and DECIDERS.get(split_spec(self.cfg.decider)[0]) == "local":

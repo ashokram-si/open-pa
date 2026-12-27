@@ -1753,3 +1753,98 @@ fn a_task_that_ended_on_a_question_does_not_look_done() {
         assert_eq!(*state.borrow() == CompanionState::Done, done, "{outcome:?}");
     }
 }
+
+// OPA-sec-82: the screen is locked, or another user has the computer.
+
+type Flag = std::rc::Rc<std::cell::Cell<bool>>;
+
+/// A session that can be locked; `go_on` is the Continue button, when it has one.
+fn lockable(mode: Mode, button: bool) -> (Client<MemTransport>, Brain, FakeHandles, Flag, Flag) {
+    let (mut c, brain, h) = session_with(mode, true, |cfg| cfg.confirm = ConfirmPolicy::Ask);
+    let (away, go_on) = (Flag::default(), Flag::default());
+    let (a, g) = (away.clone(), go_on.clone());
+    let source = button.then(|| Box::new(move || g.take()) as _);
+    c.set_away_source(Some(Box::new(move || a.get())), source);
+    (c, brain, h, away, go_on)
+}
+
+#[test]
+fn a_lock_holds_every_step_question_and_picture_until_continue() {
+    let (mut c, mut brain, h, away, go_on) = lockable(Mode::Background, true);
+    c.capture_once().unwrap();
+    while !brain.idle() {}
+    let sent = h.posted.borrow().len();
+    brain.say(
+        "computer.commands",
+        json!({"cmds": [
+        {"cmd_id": "a", "line": "wait 5000", "mode": "background"},
+        {"cmd_id": "b", "line": "press a", "mode": "background"}]}),
+    );
+    brain.say(
+        "confirm.request",
+        json!({"confirm_id": "q", "summary": "send", "countdown_s": 60}),
+    );
+    c.pump(T).unwrap();
+    c.pump(T).unwrap();
+    assert!(c.waits_for_user());
+
+    away.set(true);
+    assert!(!c.capture_once().unwrap());
+    assert_eq!(brain.expect("screen.lock"), json!({"locked": true}));
+    let held = brain.expect("computer.command.results");
+    for r in held["results"].as_array().unwrap() {
+        assert_eq!(r["error"], "held: the screen is locked");
+    }
+    // Neither an answer to the open question nor one to a new one.
+    brain.say(
+        "confirm.request",
+        json!({"confirm_id": "r", "summary": "send", "countdown_s": 60}),
+    );
+    brain.say("ax.query", json!({"query_id": "x", "what": "tree"}));
+    c.pump(T).unwrap();
+    let _ = c.pump(T);
+    assert!(brain.idle());
+    let late = command(
+        &mut brain,
+        &mut c,
+        json!([{"cmd_id": "c", "line": "press b", "mode": "background"}]),
+    );
+    assert_eq!(late[0]["error"], "held: the screen is locked");
+
+    brain.say("task.hold", json!({"state": "paused"}));
+    go_on.set(true); // pressed behind the lock: does not count
+    c.pump(T).unwrap();
+    away.set(false);
+    c.pump(Duration::ZERO).unwrap();
+    assert_eq!(brain.expect("screen.lock"), json!({"locked": false}));
+    assert!(brain.idle() && c.waits_for_user(), "unlocking is not Continue");
+    go_on.set(true);
+    c.pump(Duration::ZERO).unwrap();
+    brain.expect("task.continue");
+    assert!(c.capture_once().unwrap() && !c.waits_for_user());
+    assert_eq!(h.posted.borrow().len(), sent, "nothing was posted meanwhile");
+}
+
+#[test]
+fn esc_twice_works_while_locked() {
+    let (mut c, mut brain, _h, away, _) = lockable(Mode::Background, true);
+    away.set(true);
+    c.poll_user().unwrap();
+    brain.expect("screen.lock");
+    for t in [0.0, 0.1] {
+        let kind = UserEventKind::KeyDown { escape: true };
+        c.on_user_event(UserEvent { kind, tag: 0, t }).unwrap();
+    }
+    assert!(c.stopped());
+    brain.expect("computer.input.nack");
+}
+
+#[test]
+fn without_a_continue_button_a_lock_stops_the_task() {
+    let (mut c, mut brain, _h, away, _) = lockable(Mode::Background, false);
+    away.set(true);
+    c.poll_user().unwrap();
+    assert!(c.stopped());
+    brain.expect("screen.lock");
+    brain.expect("computer.input.nack");
+}

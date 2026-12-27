@@ -121,6 +121,10 @@ File actions run in the brain, so Mac and Windows share one implementation. Only
 
 An approval covers one journal row: action, target, content and screen state. A yes to one file or folder does not cover its folder or what is in it. It works once and expires after 120 seconds. Not undoable actions need a click or a key press, because a voice can come from a video. So does every button the rules do not know, in any language.
 
+## The locked screen
+
+When the screen is locked or another user takes over, a task stops before its next step. No picture, sound or button list is captured or sent, no question can be answered, and nothing that waits in a list starts. A step already sent may finish and is recorded. After unlocking the task stays paused until the user presses Continue, and it looks at the screen again first. A question that was open is asked again. Stop always works, and the receipt and undo stay complete. Live and the microphone go off. The time away counts for no limit. An app without a Continue button (the command-line clients, an undo in the Windows app) stops the task instead. `server/away.py` holds the rule; [the messages](../protocol/README.md#the-locked-screen) come from the app.
+
 ## Other programs
 
 `openpa mcp` lets a program such as Claude Code use the running app ([setup](claude-code.md)). It goes through the same gate, limits, journal and receipts. `server/tool_calls.py` holds the only list of what it may do; answering a question and changing a setting are not on it.

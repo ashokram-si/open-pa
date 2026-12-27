@@ -201,7 +201,7 @@ private func watchState(_ mic: FakeMic) -> AppState {
 }
 
 /// OPA-sec-79: behind the lock screen, or while another user is at the Mac.
-@MainActor @Test(arguments: [ClientSession.screenLocked, NSWorkspace.sessionDidResignActiveNotification])
+@MainActor @Test(arguments: [LockWatch.lockedName, NSWorkspace.sessionDidResignActiveNotification])
 func lockingTheMacClosesTheMicrophone(_ name: Notification.Name) {
     let mic = FakeMic()
     let state = watchState(mic)
@@ -218,6 +218,20 @@ func lockingTheMacClosesTheMicrophone(_ name: Notification.Name) {
     #expect(state.listening && mic.starts == 2)
     center.post(name: name, object: nil)
     #expect(!state.listening && mic.stops == 2)
+}
+
+/// OPA-sec-82: unlocking is not Continue.
+@MainActor @Test func aPausedTaskShowsContinueUntilItIsPressed() {
+    let state = watchState(FakeMic())
+    state.held(.locked)
+    #expect(!state.taskPaused)
+    state.held(.paused)
+    #expect(state.taskPaused && state.overlay.model.labelText == AppState.pausedByLock)
+    state.continueTask()
+    #expect(!state.taskPaused)
+    state.held(.paused)
+    state.held(.none)
+    #expect(!state.taskPaused)
 }
 
 @MainActor @Test func modeChangeThatEndsLiveStopsTheWatch() {

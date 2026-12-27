@@ -475,6 +475,12 @@ fn stop_task(app: State<'_, Arc<App>>, id: u64) -> bool {
     stopped
 }
 
+/// The user's Continue for a task that waits since the screen was locked.
+#[tauri::command]
+fn continue_task(app: State<'_, Arc<App>>, id: u64) -> bool {
+    app.bridge.go_on(id)
+}
+
 #[tauri::command]
 fn list_tasks(app: State<'_, Arc<App>>) -> Vec<TaskInfo> {
     app.bridge.tasks()
@@ -641,6 +647,7 @@ fn main() {
             boot,
             ask,
             stop_task,
+            continue_task,
             list_tasks,
             brain_status,
             ai_list::ai_view,

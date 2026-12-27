@@ -420,6 +420,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             }
             m.addItem(.separator())
         }
+        if state.taskPaused {
+            for (title, action) in [("Continue the paused task", #selector(continueTask)), ("Stop the paused task", #selector(stopTask))] {
+                let i = NSMenuItem(title: title, action: action, keyEquivalent: "")
+                i.target = self
+                m.addItem(i)
+            }
+            m.addItem(.separator())
+        }
         UndoMenu.items(state.receipts, target: self, showReceipt: #selector(showReceipt), undoLast: #selector(undoLast),
                        undoEverything: #selector(undoEverything), demo: #selector(startUndoDemo)).forEach(m.addItem)
         let settings = NSMenuItem(title: "Settings…", action: #selector(openSettingsWindow), keyEquivalent: ",")
@@ -431,6 +439,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     lazy var receiptPanel = ReceiptPanel(state.receipts)
     @objc func showReceipt() { receiptPanel.show(key: true) }
+    @objc func continueTask() { state.continueTask() }
+    @objc func stopTask() { state.stop() }
     @objc func undoLast() { state.receipts.undoLast(); receiptPanel.show() }
     @objc func undoEverything() { state.receipts.undoEverything(); receiptPanel.show() }
     @objc func startUndoDemo() { state.receipts.startDemo() }

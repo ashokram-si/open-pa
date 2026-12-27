@@ -420,6 +420,10 @@ onBeforeUnmount(() => {
               </button>
               <button v-if="latest.state === 'running'" type="button" class="chip" data-testid="stop-task" @click="props.api.stopTask(latest.id)">{{ t('tasks.stop') }}</button>
             </div>
+            <p v-if="latest.state === 'running' && latest.paused" role="alert" data-testid="paused">
+              {{ t('tasks.paused') }}
+              <button type="button" class="chip" data-testid="continue-task" @click="props.api.continueTask(latest.id)">{{ t('tasks.continue') }}</button>
+            </p>
             <p v-if="waiting" class="error" role="alert" data-testid="heard-note">{{ t('heard.' + latest.heard!.status) }}</p>
             <p v-else-if="fixing === latest.id" role="status">{{ t('heard.fixing') }}</p>
             <p v-else-if="correction !== undefined && previous === undefined" role="status">{{ t('bar.steer') }}</p>

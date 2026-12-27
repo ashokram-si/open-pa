@@ -176,6 +176,7 @@ class ToolDoor:
             raise ValueError(SAID_NO)
         if op == "stop":
             raise ValueError(NOT_RUNNING)
+        self.s.here()  # nobody could answer
         asking = self.asking.get(who)
         if asking is None or asking.done():
             if self.asks >= MAX_ASKS:
@@ -204,6 +205,8 @@ class ToolDoor:
                 raise ValueError(NOT_ALLOWED)
             check_mode(args.get("mode"), s.mode)
             args = {"text": args["text"], "mode": args.get("mode"), "outside": True}
+        if op not in ("tasks", "task_status", "receipt", "stop"):
+            s.here()  # not behind a locked screen
         await self.enter(op, client, proof)
         who = (_name(client), proof if isinstance(proof, str) else "")
         CALLER.set(who)

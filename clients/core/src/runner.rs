@@ -25,7 +25,7 @@ use crate::owner;
 use crate::privacy::{CaptureScope, TargetBinding, WindowInfo, private_display};
 use crate::protocol::{BrainEvent, DEFAULT_BRAIN_URL, DisplayInfo, Mode};
 use crate::safety::ConfirmPolicy;
-use crate::session::{ANOTHER_OPENPA, Client, ClientConfig, UserMonitor};
+use crate::session::{ANOTHER_OPENPA, AwaySource, Client, ClientConfig, ContinueSource, LOCKED_FIRST, UserMonitor};
 use crate::transport::{Transport, WsTransport};
 use crate::ui::{AnswerSource, AudioSource, UiEvent, UiObserver};
 
@@ -221,6 +221,9 @@ pub struct RunHooks {
     /// between brain messages and before every command (Esc twice stops
     /// everything, other input takes over).
     pub user_events: UserMonitor,
+    /// Whether the screen is locked or another user has the computer. None:
+    /// not known here (`--fake` runs).
+    pub away: Option<AwaySource>,
     /// The consent step before the first frame. None only for `--fake`
     /// runs, which send the fixture frame, never this computer's screen.
     pub consent: Option<consent::Gate>,
@@ -237,6 +240,7 @@ impl RunHooks {
         RunHooks {
             target: FAKE_TARGET,
             user_events: Box::new(Vec::new),
+            away: None,
             consent: None,
             owner_token: None,
         }
@@ -277,6 +281,8 @@ pub struct UiHooks {
     pub observer: Option<UiObserver>,
     /// Set to ask the user instead of denying.
     pub answers: Option<AnswerSource>,
+    /// The user's Continue after a lock. None: a lock stops the task.
+    pub go_on: Option<ContinueSource>,
     /// A voice session: no typed request; push-to-talk audio comes from here.
     pub audio: Option<AudioSource>,
     /// Explicit follow-up only. The brain treats this as untrusted context.
@@ -331,6 +337,7 @@ pub fn run_undo(
     let t = WsTransport::connect(brain, Duration::from_secs(5)).map_err(Unavailable)?;
     let mut c = Client::new(cfg, t, backends);
     c.set_user_monitor(hooks.user_events);
+    c.set_away_source(hooks.away, None);
     c.set_observer(observer);
     c.start(Duration::from_secs(5)).map_err(Unavailable)?;
     if !c.undo_on() {
@@ -451,6 +458,7 @@ pub fn run_with_ui(
     let windows_probe = a.fake && a.text.is_none() && !voice && cfg.platform.as_deref() == Some("windows");
     let mut c = Client::new(cfg, t, backends);
     c.set_user_monitor(hooks.user_events);
+    c.set_away_source(hooks.away, ui.go_on);
     if let Some(mut observer) = ui.observer {
         if let Some(bounds) = display {
             observer(UiEvent::Display { bounds });
@@ -510,7 +518,13 @@ pub fn run_with_ui(
     if stop_requested(&mut c, &mut output)? {
         return Ok(());
     }
+    if c.away() {
+        return Err(LOCKED_FIRST.into());
+    }
     let sent = c.capture_once()?;
+    if c.away() {
+        return Err(LOCKED_FIRST.into());
+    }
     if stop_requested(&mut c, &mut output)? {
         return Ok(()); // and no request
     }
@@ -548,7 +562,7 @@ pub fn run_with_ui(
         output(format!("say: {s}"));
     }
     if c.stopped() {
-        output("stopped: Esc pressed twice".into());
+        output(stopped_by(&c).into());
     }
     if !released.is_empty() {
         output(format!("released: {}", released.join(", ")));
@@ -580,9 +594,17 @@ fn wait_for_receipt<T: Transport>(c: &mut Client<T>) {
 fn stop_requested<T: Transport>(c: &mut Client<T>, output: &mut impl FnMut(String)) -> Result<bool, String> {
     c.poll_user()?;
     if c.stopped() {
-        output("stopped: Esc pressed twice".into());
+        output(stopped_by(c).into());
     }
     Ok(c.stopped())
+}
+
+fn stopped_by<T: Transport>(c: &Client<T>) -> &'static str {
+    if c.locked_out {
+        "stopped: the screen was locked"
+    } else {
+        "stopped: Esc pressed twice"
+    }
 }
 
 /// What a dry-run result line says: the line was only planned.
@@ -781,7 +803,7 @@ fn wait_for_task<T: Transport>(
             };
             response = Some(now.saturating_add(delay));
         }
-        if now >= due(response) {
+        if now >= due(response) || std::mem::take(&mut c.look_again) {
             c.poll_user()?;
             if c.stopped() {
                 return Ok(());

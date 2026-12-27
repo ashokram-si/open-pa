@@ -11,8 +11,8 @@
 
 use serde::Serialize;
 
-use crate::protocol::SpeechHeard;
 use crate::protocol::undo::{ActionClass, By, Receipt, UndoReport};
+use crate::protocol::{HoldState, SpeechHeard};
 
 /// A drawing in display-local points.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -93,7 +93,11 @@ pub enum UiEvent {
     UndoRecover {
         tasks: Vec<Receipt>,
     },
-    /// The confirmation is over: `answered`, `timeout` or `stopped`.
+    /// Whether the task waits because the screen was locked (`task.hold`).
+    Hold {
+        state: HoldState,
+    },
+    /// The confirmation is over: `answered`, `timeout`, `stopped` or `locked`.
     ConfirmClosed {
         confirm_id: String,
         approved: bool,
@@ -190,6 +194,9 @@ impl CompanionState {
                 _ => self,
             },
             UiEvent::Stopped => CompanionState::Paused,
+            UiEvent::Hold {
+                state: HoldState::Paused | HoldState::Locked,
+            } => CompanionState::Paused,
             _ => self,
         }
     }
