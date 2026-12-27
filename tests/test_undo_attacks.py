@@ -318,3 +318,15 @@ def test_opening_a_message_that_mentions_an_order_never_asks(monkeypatch, tmp_pa
         assert not a.confirms
 
     run(monkeypatch, tmp_path, body)
+
+
+@pytest.mark.parametrize("label", ["Follow", "Löschen", "送信", "Ѕend"])
+@pytest.mark.parametrize("role", ["AXStaticText", "AXListItem", "AXHeading"])
+def test_a_page_that_acts_through_plain_text_asks(monkeypatch, tmp_path, label, role):
+    async def body(a):
+        button(a, label, role)
+        a.yes = False
+        await a.ask("go on", [[CLICK], WROTE])
+        assert a.confirms and not a.lines()
+
+    run(monkeypatch, tmp_path, body)

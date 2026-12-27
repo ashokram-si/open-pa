@@ -79,6 +79,7 @@ SHOW_WORDS = re.compile(
 SHOW_ROLES = {"tab", "row", "cell", "outlinerow", "disclosuretriangle", "treeitem", "listitem",
               "menubaritem", "scrollbar", "statictext", "heading"}  # fmt: skip
 CONTENT_ROLES = {"row", "cell", "outlinerow", "treeitem"}  # picking one opens or selects it
+PAGE_ROLES = {"statictext", "heading", "listitem"}
 VALUE_ROLES = {"checkbox", "switch", "toggle", "radiobutton", "radio", "popupbutton", "combobox",
                "slider", "incrementor", "stepper", "togglebutton"}  # fmt: skip
 TEXT_ROLES = {"textfield", "textarea", "searchfield", "combobox", "field", "document", "edit"}
@@ -206,6 +207,8 @@ def _press(facts: Facts) -> str:
     if FINAL_WORDS.search(label):
         # A long row is content that mentions the word, such as a mail about an order.
         return NO_EFFECT if role in CONTENT_ROLES and len(label.split()) > 4 else FINAL
+    if role in PAGE_ROLES and (ACT_WORDS.fullmatch(label) or ACT_PARTS.match(label) or _disguised(label)):
+        return UNSURE  # a page can make any text a button
     if role in SHOW_ROLES:
         return NO_EFFECT  # picks what is shown
     if role in VALUE_ROLES:
