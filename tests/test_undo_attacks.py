@@ -426,3 +426,35 @@ def test_files_go_back_after_the_drive_got_a_new_number(monkeypatch, tmp_path, h
         assert report["undone"] == 1, report
 
     go(monkeypatch, tmp_path, body)
+
+
+def test_a_second_app_does_not_break_an_undo_that_runs(monkeypatch, tmp_path):
+    async def body():
+        hub = make_hub(monkeypatch, tmp_path)
+        async with app(monkeypatch, tmp_path, hub) as a:
+            await a.ask("write it", [['type "one"'], WROTE])
+            asked, go_on = asyncio.Event(), asyncio.Event()
+
+            async def slow(d):
+                asked.set()
+                await go_on.wait()
+
+            async def late(d):
+                asyncio.create_task(answer(d))
+                return True
+
+            async def answer(d):
+                await slow(d)
+                await a.send("undo.restored", **a.put_back(d))
+
+            a.on_restore = late
+            report = a.until("undo.report")
+            await a.send("undo.request", scope="last")
+            await asked.wait()
+            async with app(monkeypatch, tmp_path, hub, setup=lambda b: b.fields.update(a.fields)) as b:
+                await asyncio.sleep(0.1)
+                assert ui(a)[0].state == j.UNDOING and not b.kinds("undo.recover")
+                go_on.set()
+                assert (await report)["undone"] == 1 and ui(a)[0].state == j.UNDONE
+
+    asyncio.run(body())

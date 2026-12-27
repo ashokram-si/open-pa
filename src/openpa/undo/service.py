@@ -6,6 +6,7 @@ serves only older clients writes nothing new.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import re
@@ -47,6 +48,9 @@ class UndoService:
         self.journal: Journal | None = None
         self.notice = ""  # told to the user once: the history was set aside, or can't be kept
         self.active: set[str] = set()  # tasks running now, never "cut off"
+        # One undo or crash check at a time, over all connected apps: each
+        # would settle the rows the other is working on.
+        self.turn = asyncio.Lock()
         self._opened = False
         self._lock = threading.Lock()
         self._held: int | None = None

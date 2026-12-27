@@ -191,7 +191,8 @@ class SessionUndo:
             await self.s.emit("error", code="undo_history", message=notice)
         if self.journal is None or not self.service.recovers:
             return
-        cut = await self.engine().recover(skip=lambda task: task in self.service.active)
+        async with self.service.turn:
+            cut = await self.engine().recover(skip=lambda task: task in self.service.active)
         shown = [r for r in (receipt.build(self.journal, task) for task in cut) if r.lines]
         if shown:
             await self.s.emit("undo.recover", tasks=[r.as_dict() for r in shown])
@@ -766,9 +767,10 @@ class SessionUndo:
         if self.journal is not None:
             await s.label("Working")
             try:
-                with acting():
-                    engine = self.engine()
-                    report = await (engine.undo_last() if scope == "last" and not task else engine.undo_task(task))
+                async with self.service.turn:
+                    with acting():
+                        engine = self.engine()
+                        report = await (engine.undo_last() if scope == "last" and not task else engine.undo_task(task))
             except AgentActing as exc:
                 await s.emit("error", code="busy_agent", message=str(exc))
             finally:
