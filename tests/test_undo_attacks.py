@@ -389,3 +389,21 @@ def test_unknown_facts_do_not_break_the_task(monkeypatch, tmp_path, extra):
         assert got["outcome"] == "finished"
 
     run(monkeypatch, tmp_path, body)
+
+
+def test_another_folder_with_the_same_name_in_the_trash_is_left(monkeypatch, tmp_path, home):  # noqa: F811
+    """The user emptied the Trash and trashed another folder of that name."""
+
+    async def body(a):
+        (home / "Downloads" / "Project").mkdir()
+        (home / "Downloads" / "Project" / "mine.txt").write_text("mine")
+        await a.ask("tidy up my Downloads", [['trash "~/Downloads/Project"'], WROTE])
+        (row,) = ui(a, "file.")
+        there = row.data["dst"]
+        os.rename(there, tmp_path / "emptied")
+        os.mkdir(there)
+        report = await undo(a)
+        assert report["undone"] == 0 and report["rows"][0]["outcome"] == "conflict"
+        assert os.path.isdir(there) and not (home / "Downloads" / "Project").exists()
+
+    go(monkeypatch, tmp_path, body)
