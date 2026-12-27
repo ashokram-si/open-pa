@@ -12,6 +12,7 @@ from time import monotonic
 from typing import AsyncIterator
 
 CHUNK_MS = 30
+MAX_MIC_BACKLOG_MS = 60_000
 
 
 def read_wav(path: str | Path) -> tuple[bytes, int]:
@@ -115,12 +116,30 @@ async def mic_chunks(rate: int = 16000, chunk_ms: int = CHUNK_MS) -> AsyncIterat
     except ImportError as exc:  # pragma: no cover - optional
         raise RuntimeError("live mic needs the voice extra: pip install 'openpa[voice]'") from exc
     loop = asyncio.get_running_loop()
-    q: asyncio.Queue[bytes] = asyncio.Queue()
+    q: asyncio.Queue[bytes | RuntimeError] = asyncio.Queue(maxsize=max(1, MAX_MIC_BACKLOG_MS // max(1, chunk_ms)))
+    failed = False
 
-    def cb(indata, frames, t, status):  # pragma: no cover - needs hardware
-        loop.call_soon_threadsafe(q.put_nowait, bytes(indata))
+    def enqueue(pcm: bytes, overflow: bool) -> None:
+        nonlocal failed
+        if failed:
+            return
+        if not overflow and not q.full():
+            q.put_nowait(pcm)
+            return
+        # Words before and after lost audio must not become one request (freefall 3272).
+        failed = True
+        while not q.empty():
+            q.get_nowait()
+        reason = "input overrun" if overflow else "speech processing could not catch up"
+        q.put_nowait(RuntimeError(f"microphone stopped ({reason}); start voice input again"))
+
+    def cb(indata, frames, t, status):
+        loop.call_soon_threadsafe(enqueue, bytes(indata), bool(status.input_overflow))
 
     blocksize = rate * chunk_ms // 1000
     with sd.RawInputStream(samplerate=rate, channels=1, dtype="int16", blocksize=blocksize, callback=cb):
         while True:
-            yield await q.get(), rate
+            pcm = await q.get()
+            if isinstance(pcm, RuntimeError):
+                raise pcm
+            yield pcm, rate

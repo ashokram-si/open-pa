@@ -358,6 +358,9 @@ pub struct ClientState {
     /// a value, never another app's. Absent: nothing focused, or unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ax_focus: Option<brain::AxFocus>,
+    /// Why no picture is sent now. The last one is not the current screen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frames_held: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]

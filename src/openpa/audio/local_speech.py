@@ -17,8 +17,10 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import importlib.metadata
+import json
 import math
 import os
+import re
 import shutil
 import stat
 import sys
@@ -29,6 +31,8 @@ from dataclasses import dataclass
 from itertools import chain
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Iterable
+
+from .languages import normalize_language
 
 if TYPE_CHECKING:
     import httpx
@@ -75,12 +79,20 @@ class LocalModel:
     # when `revision` answers 404 or other bytes: upstream repos rewrite their
     # history, and the hashes, not the revision, decide what is installed.
     older: tuple[str, ...] = ()
+    detects: frozenset[str] = frozenset()  # what it tells apart itself: only to choose a model
 
     @property
     def size(self) -> int:
         """Bytes to download."""
         return sum(size for _, size, _ in self.files.values())
 
+
+# The language tokens of Whisper Small; Turbo adds Cantonese.
+_WHISPER = frozenset(
+    "af am ar as az ba be bg bn bo br bs ca cs cy da de el en es et eu fa fi fo fr gl gu ha haw he hi hr "
+    "ht hu hy id is it ja jw ka kk km kn ko la lb ln lo lt lv mg mi mk ml mn mr ms mt my ne nl nn no oc "
+    "pa pl ps pt ro ru sa sd si sk sl sn so sq sr su sv sw ta te tg th tk tl tr tt uk ur uz vi yi yo zh".split()
+)
 
 MODELS = {
     # 0.3.0 pinned 36f28a2, which upstream removed on 17 Dec 2026. 676e7df
@@ -110,6 +122,7 @@ MODELS = {
             "52f237ef8ceb35228717b31a9f689eec2b5d704b",  # config.json and vocab.txt
             "30888a17aa193ffcca9f8c9348bc03cee370bcc5",  # vocab.txt and both weights
         ),
+        detects=frozenset("bg hr cs da nl en et fi fr de el hu it lv lt mt pl pt ro sk sl es sv ru uk".split()),
     ),
     # The int8 encoder invents text on CPUs without VNNI (Intel Macs), so this
     # pairs the full-precision encoder with the int8 decoder. 0.3.0 pinned
@@ -164,6 +177,7 @@ MODELS = {
         "whisper",
         "quantized",
         "Apache-2.0",
+        detects=_WHISPER,
     ),
     "whisper:turbo": LocalModel(
         "whisper-large-v3-turbo-quantized",
@@ -191,6 +205,7 @@ MODELS = {
         "whisper",
         "quantized",
         "MIT",
+        detects=_WHISPER | {"yue"},
     ),
 }
 DEFAULT = "parakeet:v3"
@@ -265,10 +280,16 @@ def problem(spec: str) -> str | None:
     return None
 
 
-def downloaded(*exclude: str) -> str | None:
+def downloaded(*exclude: str, language: str = "") -> str | None:
     """A speech model on this computer that can run now, other than `exclude`:
-    push to talk's fallback when the configured speech-to-text cannot work."""
-    for spec in MODELS:
+    push to talk's fallback when the configured speech-to-text cannot work.
+    One that knows `language` comes first (freefall 3325)."""
+    try:
+        code = normalize_language(language)
+    except ValueError:
+        code = ""
+    order = sorted(MODELS, key=lambda s: bool(code) and code not in (MODELS[s].languages or MODELS[s].detects))
+    for spec in order:
         if spec not in exclude and problem(spec) is None:
             return spec
     return None
@@ -322,7 +343,14 @@ def install(
         folder.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
         raise LocalSpeechError(f"Cannot create the speech model folder: {exc.strerror or exc}") from exc
-    needed = sum(size for name, (_, size, _) in model.files.items() if not (folder / name).is_file())
+
+    def size_of(path: Path) -> int:
+        try:
+            return path.stat().st_size
+        except OSError:
+            return 0
+
+    needed = sum(size for name, (_, size, _) in model.files.items() if size_of(folder / name) != size)
     if shutil.disk_usage(folder).free < needed:
         raise LocalSpeechError(f"Not enough free space: the speech model needs {needed / 1e6:.0f} MB.")
     total = model.size
@@ -354,6 +382,13 @@ def install(
     try:
         for name, (remote, size, sha) in model.files.items():
             target = folder / name
+            if target.is_file() and target.stat().st_size == size:
+                with target.open("rb") as f:
+                    good = hashlib.file_digest(f, "sha256").hexdigest() == sha
+                if good:
+                    done += size
+                    progress(done / total)
+                    continue
 
             partial = folder / f"{name}.part"
 
@@ -419,7 +454,7 @@ def install(
                     while chunk := f.read(CHUNK):
                         yield chunk
 
-            sources = [target, *(d / model.folder / remote for d in (other_copies() if copies is None else copies))]
+            sources = [*(d / model.folder / remote for d in (other_copies() if copies is None else copies))]
             gone = 0
             revisions = (model.revision, *model.older)
             try:
@@ -508,6 +543,14 @@ class Model:
         opts.log_severity_level = 3
         self.np, self.spec = np, spec
         self.options = {"language": language(m.languages)} if m.languages else {}
+        self.hints = set(m.languages)
+        if m.kind == "whisper":
+            # It has one token for each language it can be told (freefall 3434).
+            try:
+                tokens = json.loads((model_dir(spec) / "added_tokens.json").read_text(encoding="utf-8"))
+                self.hints = {t[2:-2] for t in tokens if re.fullmatch(r"<\|[a-z]{2,3}\|>", t)}
+            except (OSError, ValueError):
+                pass  # then it detects the language, as before
         self.asr = onnx_asr.load_model(
             m.kind, str(model_dir(spec)), quantization=m.variant, sess_options=opts, providers=["CPUExecutionProvider"]
         ).with_timestamps()
@@ -521,7 +564,7 @@ class Model:
         if len(wave) < RATE // 10:
             return Transcript("")
         # The loaded model is shared. Override its default only for this utterance.
-        options = {"language": language_hint} if language_hint in MODELS[self.spec].languages else self.options
+        options = {"language": language_hint} if language_hint in self.hints else self.options
         result = self.asr.recognize(wave, sample_rate=RATE, **options)
         # Models that report no token probabilities leave it unknown.
         probabilities = list(result.logprobs or ())

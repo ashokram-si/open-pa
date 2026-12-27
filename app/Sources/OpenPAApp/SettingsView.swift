@@ -21,8 +21,8 @@ struct SettingsView: View {
     }
 
     @ObservedObject var state: AppState
-    @StateObject var mic = MicrophonePermission()
     @StateObject var appNotes = AppNotesModel()
+    @StateObject var speechModels = SpeechModels()  // here, so a download outlives a change of page
     @ViewState var reportNote: String?
     @ViewState var noteApp = ""
     @ViewState var noteText = ""
@@ -246,30 +246,7 @@ struct SettingsView: View {
             }
             memorySection
             appNotesSection
-            Section(header: FormHeader("Permissions")) {
-                let granted = state.currentPermissions()
-                permissionRow("Screen Recording", granted.screenRecordingWorks) {
-                    PermissionsModel.open("Privacy_ScreenCapture")
-                }
-                permissionRow(ControlPermission.name(), granted.accessibility) {
-                    PermissionsModel.open("Privacy_Accessibility")
-                }
-                if let note = ControlPermission.note() {
-                    Text(note).font(T.callout).foregroundStyle(P.ink2)
-                }
-                if let stale = InputReadiness.staleGrantNote(granted) {
-                    Text(stale).font(T.callout).foregroundStyle(P.ink2)
-                }
-                permissionRow("Microphone", mic.status == .authorized,
-                              button: mic.status == .notDetermined ? "Allow" : "Open") {
-                    Task { await mic.resolve { PermissionsModel.open("Privacy_Microphone") } }
-                }
-                .disabled(mic.requesting)
-                .onAppear { mic.refresh() }
-                .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-                    mic.refresh()
-                }
-            }
+            PermissionsSection(state: state)
         }
     }
 
@@ -278,15 +255,6 @@ struct SettingsView: View {
         var apps = AppState.shareableApps()
         if !saved.isEmpty, !apps.contains(saved) { apps.insert(saved, at: 0) }
         return apps
-    }
-
-    func permissionRow(_ name: String, _ ok: Bool, button: String = "Open", action: @escaping () -> Void) -> some View {
-        LabeledContent(name) {
-            HStack {
-                Image(systemName: ok ? "checkmark.circle.fill" : "circle").foregroundStyle(ok ? P.landed : P.ink3)
-                Button(button, action: action)
-            }
-        }
     }
 
     var shortcuts: some View {
@@ -362,7 +330,7 @@ struct SettingsView: View {
                 Text("The language you speak. It goes to speech to text and tells the model how to read your request. Applies to the brain Open PA starts.")
                     .font(T.callout).foregroundStyle(P.ink2)
             }
-            SpeechRecognitionSection(state: state)
+            SpeechRecognitionSection(state: state, models: speechModels)
             spokenReplies
         }
         .onAppear { microphoneList = state.microphones.inputDevices() }
@@ -437,6 +405,12 @@ struct SettingsView: View {
                     Text("Remember my recent tasks and preferences")
                     Text("Kept only on this Mac in ~/.openpa/memory.json (readable by you alone). A short summary goes to the AI in use with each request, so it plans with your context. Nothing else leaves the Mac.")
                         .font(T.callout).foregroundStyle(P.ink2)
+                    let omitted = state.companion.memoryEnabled ? MemoryStore.omittedFromContext(memoryContents) : 0
+                    if omitted > 0 {
+                        Text(omitted == 1 ? "1 saved entry does not fit in the summary. It stays saved here."
+                             : "\(omitted) saved entries do not fit in the summary. They stay saved here.")
+                            .font(T.callout).foregroundStyle(P.ink2)
+                    }
                 }
             }
             if memoryContents.isEmpty {
@@ -537,6 +511,51 @@ struct SettingsView: View {
                     if let reportNote { Text(reportNote).font(T.caption).foregroundStyle(P.ink2) }
                 }
                 Text(DiagnosticReport.contents).font(T.callout).foregroundStyle(P.ink2)
+            }
+        }
+    }
+}
+
+/// Settings > Privacy: what macOS allows now, read again on each return to the app.
+struct PermissionsSection: View {
+    @ObservedObject var state: AppState
+    @StateObject var mic = MicrophonePermission()
+    @ViewState private var returns = 0
+
+    var body: some View {
+        Section(header: FormHeader("Permissions")) {
+            let _ = returns  // read them again after each return to the app
+            let granted = state.currentPermissions()
+            permissionRow("Screen Recording", granted.screenRecordingWorks) {
+                PermissionsModel.open("Privacy_ScreenCapture")
+            }
+            permissionRow(ControlPermission.name(), granted.accessibility) {
+                PermissionsModel.open("Privacy_Accessibility")
+            }
+            if let note = ControlPermission.note() {
+                Text(note).font(T.callout).foregroundStyle(P.ink2)
+            }
+            if let stale = InputReadiness.staleGrantNote(granted) {
+                Text(stale).font(T.callout).foregroundStyle(P.ink2)
+            }
+            permissionRow("Microphone", mic.status == .authorized,
+                          button: mic.status == .notDetermined ? "Allow" : "Open") {
+                Task { await mic.resolve { PermissionsModel.open("Privacy_Microphone") } }
+            }
+            .disabled(mic.requesting)
+            .onAppear { mic.refresh() }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                mic.refresh()
+                returns += 1
+            }
+        }
+    }
+
+    func permissionRow(_ name: String, _ ok: Bool, button: String = "Open", action: @escaping () -> Void) -> some View {
+        LabeledContent(name) {
+            HStack {
+                Image(systemName: ok ? "checkmark.circle.fill" : "circle").foregroundStyle(ok ? P.landed : P.ink3)
+                Button(button, action: action)
             }
         }
     }

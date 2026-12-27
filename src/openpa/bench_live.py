@@ -315,6 +315,28 @@ class Bench:
             if delay > 0:
                 await asyncio.sleep(delay)
 
+    async def watch_labels(self, r: RunResult, clock, timeout_s: float, guard) -> None:
+        """Wait for the two results. One read slower than the time left does
+        not count (freefall 2511)."""
+        deadline = time.monotonic() + timeout_s
+        while time.monotonic() < deadline:
+            if guard.tripped:
+                raise GuardTripped(guard.tripped)
+            if r.search_done is None:
+                found = await self.read_label("result-label")
+                if time.monotonic() >= deadline:
+                    return
+                if found == EXPECT_SEARCH:
+                    r.search_done = clock.now()
+            opened = await self.read_label("opened-label")
+            if time.monotonic() >= deadline:
+                return
+            if opened == EXPECT_OPEN:
+                r.verified = clock.now()
+                r.ok = True
+                break
+            await asyncio.sleep(0.05)
+
     async def run_one(
         self,
         mode: str,
@@ -366,17 +388,7 @@ class Bench:
             if mode == "planner":
                 await audio
                 await s.receive(json.dumps({"type": "input.audio.end", "data": {}}))
-            deadline = time.monotonic() + timeout_s
-            while time.monotonic() < deadline:
-                if guard.tripped:
-                    raise GuardTripped(guard.tripped)
-                if r.search_done is None and (await self.read_label("result-label")) == EXPECT_SEARCH:
-                    r.search_done = s.clock.now()
-                if (await self.read_label("opened-label")) == EXPECT_OPEN:
-                    r.verified = s.clock.now()
-                    r.ok = True
-                    break
-                await asyncio.sleep(0.05)
+            await self.watch_labels(r, s.clock, timeout_s, guard)
             stop.set()
             if guard.tripped:
                 raise GuardTripped(guard.tripped)
@@ -638,7 +650,17 @@ async def bench_live(args, cfg: Config) -> int:
         if not p.exists():
             print(f"missing {p}: build with `OPENPA_CONFIG=debug app/scripts/bundle.sh`")
             return 2
+    if args.runs < 1:
+        print("--runs must be at least 1")
+        return 2
+    modes = [m.strip() for m in args.modes.split(",") if m.strip()]
+    if not modes or set(modes) - {"live", "planner"}:
+        print("--modes takes live, planner or both")
+        return 2
     clients = [c.strip() for c in getattr(args, "clients", "headless").split(",") if c.strip()]
+    if not clients:
+        print(f"--clients names no client ({', '.join(CLIENTS)})")
+        return 2
     if unknown := [c for c in clients if c not in CLIENTS]:
         print(f"unknown client {unknown[0]!r} for --clients ({', '.join(CLIENTS)})")
         return 2
@@ -660,7 +682,6 @@ async def bench_live(args, cfg: Config) -> int:
     bench.planner_scripts = await bench.calibrate() if args.planner.startswith("fake:fixture") else []
     await bench.start_brain()
     results: list[RunResult] = []
-    modes = [m.strip() for m in args.modes.split(",") if m.strip()]
     tripped = None
     try:
         for i in range(1, args.runs + 1):

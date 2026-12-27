@@ -1,6 +1,7 @@
 """Use the configured language for each utterance, including on a warm model."""
 
 import asyncio
+import json
 import math
 import sys
 from types import SimpleNamespace
@@ -58,7 +59,34 @@ def test_preloaded_model_does_not_keep_another_requests_language(runtime):
     assert [call.kwargs["language"] for call in calls] == ["fr", "es", "en", "fr"]
 
 
-@pytest.mark.parametrize("spec", ["parakeet:v3", "whisper:small", "whisper:turbo"])
-def test_auto_detecting_models_keep_their_own_language_detection(runtime, spec):
-    recognize(spec, "fr")
+def test_parakeet_keeps_its_own_language_detection(runtime):
+    recognize("parakeet:v3", "fr")
     assert "language" not in runtime.load_model.return_value.recognize.call_args.kwargs
+
+
+@pytest.mark.parametrize("spec, cantonese", [("whisper:small", None), ("whisper:turbo", "yue")])
+def test_whisper_is_told_the_language(runtime, monkeypatch, tmp_path, spec, cantonese):
+    """freefall 3434 (adapted from Freefall PR 1972)."""
+    tokens = {"<|fr|>": 50265, "<|haw|>": 50352, "<|transcribe|>": 50359, "<|0.00|>": 50364}
+    if cantonese:
+        tokens["<|yue|>"] = 50358
+    (tmp_path / "added_tokens.json").write_text(json.dumps(tokens), encoding="utf-8")
+    monkeypatch.setattr(local_speech, "model_dir", lambda _: tmp_path)
+    for code in ("fr-FR", "auto", "zz", "haw", "yue-HK"):
+        recognize(spec, code)
+    calls = runtime.load_model.return_value.recognize.call_args_list
+    assert [call.kwargs.get("language") for call in calls] == ["fr", None, None, "haw", cantonese]
+
+
+def test_the_fallback_knows_the_language(monkeypatch):
+    """freefall 3325 (adapted from Freefall PR 3328)."""
+    here = {CANARY, "whisper:small"}
+    monkeypatch.setattr(local_speech, "problem", lambda spec: None if spec in here else "missing")
+    assert local_speech.downloaded() == CANARY
+    assert local_speech.downloaded(language="fr-CA") == CANARY
+    assert local_speech.downloaded(language="zh-CN") == "whisper:small"
+    assert local_speech.downloaded("whisper:small", language="ja") == CANARY  # better than nothing
+    here.add("parakeet:v3")
+    assert local_speech.downloaded(language="ja") == "whisper:small"
+    assert local_speech.downloaded(language="pl") == "parakeet:v3"
+    assert local_speech.downloaded(language="not a language") == "parakeet:v3"

@@ -445,9 +445,23 @@ final class AppState: ObservableObject {
     /// The brain said Live is on (live.state on=true) since the last start:
     /// a later on=false with an error is a dropped session, not a failed start.
     var liveRan = false
+    /// The download whose model is still the user's latest speech choice.
+    private var pendingSpeechChoice: UUID?
+
+    /// Uses the model once it is here, unless the user chose something else
+    /// or started Live meanwhile (freefall 3433).
+    func downloadSpeechModel(_ id: String, using models: SpeechModels) {
+        let choice = UUID()
+        let started = models.install(id) { [weak self] in
+            if let self, self.pendingSpeechChoice == choice { self.speechModel = id }
+        }
+        if started { pendingSpeechChoice = choice }
+    }
+
     /// Who turns push to talk into text (`SpeechChoice`); "" = macOS on this Mac.
     @Published var speechModel: String {
         didSet {
+            pendingSpeechChoice = nil
             guard speechModel != oldValue else { return }
             defaults.set(speechModel, forKey: "speechModel")
             if SpeechChoice.staysHere(speechModel) && live { endLive(notify: true) }
@@ -1634,6 +1648,13 @@ final class AppState: ObservableObject {
     }
 
     func stop() {
+        if demo == .running, !pendingText.isEmpty {
+            // Not sent yet, so no "stopped" comes back for it (freefall 3117).
+            failPending("Stopped before it started.")
+            connectionAttempt = UUID()
+            closeSession()
+            status = .off
+        }
         pendingText.removeAll()  // a request still waiting for the brain is dropped too
         if !listening { dropTalk() }
         session?.userStop()
@@ -1815,6 +1836,7 @@ final class AppState: ObservableObject {
             overlay.model.showError(Self.micProblem(error))
             return
         }
+        pendingSpeechChoice = nil
         live = true
         liveDetail = "Starting"
         liveRan = false
@@ -1952,7 +1974,7 @@ final class AppState: ObservableObject {
 
     func taskUpdated(_ t: TaskUpdated) {
         if t.state == "active" { receipts.taskStarted() }
-        TaskBook.update(t, session: brainSession, mode: effectiveMode.rawValue, in: &tasks)
+        TaskBook.update(t, session: brainSession, mode: (session?.config.mode ?? effectiveMode).rawValue, in: &tasks)
         // Task ids restart with each brain session; this set is cleared on connect.
         if MemoryPolicy.remembers(t, memoryOn: companion.memoryEnabled, firstRun: forcedMode != nil),
            rememberedTaskIDs.insert(t.task_id).inserted {
@@ -1964,7 +1986,7 @@ final class AppState: ObservableObject {
     }
 
     func commandDone(_ c: WireCommand, _ out: ExecOutcome) {
-        var s = Step(id: c.cmd_id, line: c.line, text: Step.words(for: c.line), status: out.ok ? .done : .failed, ok: out.ok, via: out.via,
+        var s = Step(id: c.cmd_id, line: c.line, text: Step.words(for: c.line, dryRun: c.mode == InputMode.dryRun.rawValue || out.via == "dry-run"), status: out.ok ? .done : .failed, ok: out.ok, via: out.via,
                      error: out.ok ? nil : out.error)
         if let w = confirmStarted.removeValue(forKey: c.cmd_id) { s.waitedMs = Date().timeIntervalSince(w) * 1000 }
         TaskBook.record(s, session: brainSession, in: &tasks)
@@ -2004,13 +2026,30 @@ extension Step {
         var s = self
         let chars = n == 1 ? "char" : "chars"
         s.line = "\(prefix) [typed \(n) \(chars)]"
-        s.text = "Typed \(n) \(chars)"
+        s.text = "\(via == "dry-run" ? "Would type" : "Typed") \(n) \(chars)"
         return s
     }
 
-    /// Plain words for a command line ("click 712 116" -> "Clicked").
-    static func words(for line: String) -> String {
+    /// Plain words for a command line ("click 712 116" -> "Clicked"). A dry
+    /// run clicks and types nothing, so it says "Would click" (freefall 1889).
+    static func words(for line: String, dryRun: Bool = false) -> String {
         guard let c = CommandParser.parse(line)?.command else { return line }
+        if dryRun {
+            switch c {
+            case .type(let t), .typeElement(_, let t): return "Would type \"\(t)\""
+            case .click: return "Would click"
+            case .double: return "Would double-click"
+            case .press(let k): return "Would press \(k.joined(separator: "+"))"
+            case .pressElement: return "Would press"
+            case .scroll: return "Would scroll"
+            case .drag: return "Would drag"
+            case .move: return "Would move"
+            case .focusElement: return "Would focus"
+            case .open(let name): return "Would open \(name)"
+            case .done(let t): return "Dry run, nothing was done." + (t.isEmpty ? "" : " \(t)")
+            default: break  // these do happen: words, waits, drawings
+            }
+        }
         switch c {
         case .type(let t): return "Typed \"\(t)\""
         case .click: return "Clicked"

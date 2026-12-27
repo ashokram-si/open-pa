@@ -78,6 +78,7 @@ struct HistoryView: View {
     func detail(_ t: TaskRecord) -> some View {
         let scale = max(1, t.steps.map(\.totalMs).max() ?? 1)
         let waited = t.steps.compactMap(\.waitedMs).reduce(0, +)
+        let notice = replayNotice(for: t)
         return ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -100,22 +101,47 @@ struct HistoryView: View {
                     }
                 }
                 HStack(spacing: 8) {
-                    Button("Replay in Dry-run") {
-                        state.chooseMode(.dryRun)
-                        state.ask(t.title, replay: true)  // never remembered: the title may be model text
-                    }.buttonStyle(SecondaryButton())
-                        // A typing request saved as its length: nothing to replay.
-                        .disabled(t.titleIsRedacted)
+                    Button("Replay in Dry-run") { replay(t) }
+                        .buttonStyle(SecondaryButton())
+                        .disabled(notice != nil)
+                        .accessibilityHint(notice ?? "Plans this request again in Dry-run. Nothing is clicked or typed.")
                     Button("Copy log") {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(Self.copyLog(t), forType: .string)
                     }.buttonStyle(SecondaryButton())
+                }
+                if let notice {
+                    Text(notice).font(T.callout).foregroundStyle(P.ink2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(P.surface)
+    }
+
+    /// Why a replay has to wait, or nil. It changes the mode, and that closes
+    /// the session with every task in it (freefall 3244).
+    func replayNotice(for task: TaskRecord) -> String? {
+        if task.titleIsRedacted { return "Only the length of this typing request was saved, so it can't be replayed." }
+        if state.status == .connecting || !state.pendingText.isEmpty {
+            return "A request is waiting for Open PA to connect. Replay after it is done."
+        }
+        guard let session = state.brainSession else { return nil }
+        let mine = TaskBook.run(session: session, task: "")
+        let busy = state.tasks.contains {
+            ($0.state == "active" || $0.state == "queued") && $0.run?.hasPrefix(mine) == true
+        }
+        return busy ? "A task is running or waiting, and a replay would stop it. Replay after it is done." : nil
+    }
+
+    func replay(_ task: TaskRecord) {
+        // A task can start between drawing the button and pressing it.
+        guard let now = state.tasks.first(where: { $0.id == task.id && $0.run == task.run }),
+              now.title == task.title, replayNotice(for: now) == nil else { return }
+        state.chooseMode(.dryRun)
+        state.ask(now.title, replay: true)  // never remembered: the title may be model text
     }
 
     /// What Copy log puts on the clipboard: one line per step and its time,

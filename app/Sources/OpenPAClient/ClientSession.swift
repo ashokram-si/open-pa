@@ -916,7 +916,11 @@ public final class ClientSession {
 
     /// Start the always-on live session (voice + screen). Audio then goes to
     /// the live model continuously via `sendAudio`; no `endAudio` needed.
+    /// The user ended Live: words heard before that may still arrive.
+    private var liveEnded = false
+
     public func startLive(provider: String? = nil) {
+        liveEnded = false
         stopped = false
         tap?.resetKillSwitch()
         send(EventType.liveStart, LiveStart(provider: provider, speak: speakLive))
@@ -925,6 +929,8 @@ public final class ClientSession {
     public func stopLive() {
         send(EventType.liveStop, [String: String]())
         voice?.flush()
+        liveEnded = true
+        if overlay?.model.bubble?.style == .transcript { overlay?.model.bubble = nil }
     }
 
     static func axTarget(session: String?, query: String?) -> String? { session }
@@ -1343,7 +1349,10 @@ public final class ClientSession {
         case EventType.liveState:
             if let l = try? env.payload(LiveState.self) {
                 live = l.on ? l : nil
-                if !l.on { voice?.flush() }
+                if !l.on {
+                    voice?.flush()
+                    if overlay?.model.bubble?.style == .transcript { overlay?.model.bubble = nil }
+                }
                 overlay?.model.set(state: l.on && config.sendsMicrophone ? .listening : .idle)
                 if let e = l.error { overlay?.model.showError(e) }
                 events.liveState(l)
@@ -1351,7 +1360,7 @@ public final class ClientSession {
         case EventType.liveTranscript:
             if let t = try? env.payload(LiveTranscript.self) {
                 if t.role == "user", t.final == true { overlay?.model.hearConfirm(t.text) }
-                if t.role == "user" { overlay?.model.transcript(t.text) } else { overlay?.model.say(t.text) }
+                if t.role == "user" { if !liveEnded { overlay?.model.transcript(t.text) } } else { overlay?.model.say(t.text) }
                 events.liveTranscript(t)
             }
         case EventType.speechHeard:
@@ -2073,11 +2082,14 @@ public final class ClientSession {
     public func userStop() {
         halt(nack: .escape)
         speechRun += 1
+        let first = !stopped
         stopped = true
         overlay?.model.set(state: .paused, text: Self.stoppedLabel)
+        if first { overlay?.model.say(Self.stoppedHint) }
     }
 
     static let stoppedLabel = "Stopped"
+    static let stoppedHint = "Stopped. Talk or type a request to go on."
 
     /// Cancel pending work, release held input, tell the brain.
     func halt(nack scope: NackScope?) {

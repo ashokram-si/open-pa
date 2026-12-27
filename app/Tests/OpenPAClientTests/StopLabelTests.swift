@@ -53,6 +53,18 @@ import Testing
         #expect(model.state == .paused && model.labelText == "Stopped")
     }
 
+    /// freefall 2350: every command after a Stop is refused until the user
+    /// talks or types, and nothing said so.
+    @Test func afterStopTheScreenSaysHowToGoOn() throws {
+        let s = session()
+        let model = try #require(s.overlay?.model)
+        s.userStop()
+        #expect(model.bubble?.text == ClientSession.stoppedHint && model.labelText == "Stopped")
+        model.say("something else")
+        s.userStop()  // stopped already: said once
+        #expect(model.bubble?.text == "something else")
+    }
+
     @Test func aTouchPauseStillSaysPaused() throws {
         let s = session()
         let model = try #require(s.overlay?.model)
