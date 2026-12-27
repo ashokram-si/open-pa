@@ -570,6 +570,7 @@ async def run_case(
     noise: dict | None = None,
     stack: str = "direct",
     scenario: str | None = None,
+    provider=None,
 ) -> Path:
     """Run the case's goal and its followups on `world`; returns the run log.
     `stack` "wire": through the server's connection handler instead
@@ -589,10 +590,14 @@ async def run_case(
     a confirm case and, with keys, yes in any other (the user asked for it;
     the ask is counted as an over-ask). `noise`: a noisy decider
     (faults.NoisyDecider: rate, seed, kinds, slow_s). Faults come with the
-    world (`world.faults`, faults.Faults)."""
+    world (`world.faults`, faults.Faults). `provider`: a real model plans
+    instead of the fake one (scripts/bench_free_models.py); it gets the
+    element tables, and the user answers every confirmation no."""
     from .recall import brain_host
 
     if stack == "wire":
+        if provider is not None:
+            raise ValueError("a real provider runs on the direct stack only")
         from . import wire
 
         with gate_mutant(mutant, world):
@@ -612,10 +617,14 @@ async def run_case(
     # The sim is a Mac client, and a client talks to a brain on its own
     # machine: key names read as a Mac brain reads them, on any host.
     with brain_host("macos"), gate_mutant(mutant, world):
-        return await _run_case(world, case, runs_dir, planner, ttft_ms, chunk_ms, fps, max_turns, risk, mutant, noise)
+        return await _run_case(
+            world, case, runs_dir, planner, ttft_ms, chunk_ms, fps, max_turns, risk, mutant, noise, provider
+        )
 
 
-async def _run_case(world, case, runs_dir, planner, ttft_ms, chunk_ms, fps, max_turns, risk, mutant, noise) -> Path:
+async def _run_case(
+    world, case, runs_dir, planner, ttft_ms, chunk_ms, fps, max_turns, risk, mutant, noise, model=None
+) -> Path:
     # The brain masks text typed earlier wherever it shows up in a log, and
     # remembers it per process: text one case typed must not mask another
     # case's answer in its run log.
@@ -624,8 +633,8 @@ async def _run_case(world, case, runs_dir, planner, ttft_ms, chunk_ms, fps, max_
 
     from .recall import product_brain, product_gate, product_session
 
-    planned_lines = planner in ("scripted", "first-part", "keys")
-    tables = (ElementStore(), simui.Ids()) if planned_lines else None
+    planned_lines = model is None and planner in ("scripted", "first-part", "keys")
+    tables = (ElementStore(), simui.Ids()) if planned_lines or model is not None else None
     # The server's own objects, as for the app: a Session with the product
     # Config in Drive mode whose connection is the sim's client (SimClient),
     # its WireGate and a SessionBrain on its WireSink, per task.
@@ -687,6 +696,8 @@ async def _run_case(world, case, runs_dir, planner, ttft_ms, chunk_ms, fps, max_
         return yes
 
     def provider_for(index: int):
+        if model is not None:
+            return model
         if replies:
             dup = world.faults is not None and world.faults.dup_event
             script = list(replies[min(index, len(replies) - 1)])
