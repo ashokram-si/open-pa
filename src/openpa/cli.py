@@ -1884,6 +1884,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="use a hosted safety checker or speech-to-text only when you named it (config file, "
         "OPENPA_DECIDER / OPENPA_STT or --decider / --stt), never just because its key is set",
     )
+    serve.add_argument(
+        "--owner-token-stdin",
+        action="store_true",
+        help="for the app that starts this brain: its owner token is the first line on stdin",
+    )
     serve.set_defaults(func=cmd_serve)
     speech = sub.add_parser("speech-model", help="on-device speech-to-text: download, check or remove the model")
     speech.add_argument("action", choices=["install", "status", "remove"])
@@ -2191,7 +2196,7 @@ def run_until_terminated(main, *, grace=SHUTDOWN_GRACE_S, hard_stop=None) -> boo
 
 
 def cmd_serve(args):
-    from .server import bind_address, check_serve_host, serve
+    from .server import bind_address, check_serve_host, read_owner_token, serve
     from .typed_text import scrub_console
 
     allow_remote = bool(getattr(args, "allow_remote", False))
@@ -2200,6 +2205,13 @@ def cmd_serve(args):
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
+    owner = {}
+    if getattr(args, "owner_token_stdin", False):
+        try:
+            owner = {"owner_token": read_owner_token(sys.stdin.fileno())}
+        except (OSError, ValueError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
 
     # The app keeps this process's output as brain.log: a typed value in any
     # line (an error, a traceback) prints as its length and kind only.
@@ -2257,7 +2269,7 @@ def cmd_serve(args):
 
     try:
         run_until_terminated(
-            lambda: serve(args.host, args.port, cfg, on_listening=listening, allow_remote=allow_remote)
+            lambda: serve(args.host, args.port, cfg, on_listening=listening, allow_remote=allow_remote, **owner)
         )
     except OSError as exc:
         # 48 on macOS, 98 on Linux; Windows sockets report WSAEADDRINUSE (10048).

@@ -5,6 +5,7 @@ connect, the Rust clients, a remote client) can only make them stricter."""
 
 import asyncio
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -217,3 +218,88 @@ def test_without_an_owner_token_no_client_is_the_owner():
     for fields in [owner_fields(), {"owner_token": APP_OWNER_TOKEN}, {}]:
         assert not hub.is_owner(fields)
     assert not hub.owner_only
+
+
+# freefall 2275: other programs of this user can read the environment a process
+# was started with, also after it removed a value from os.environ.
+
+
+def _pipe(data):
+    read, write = os.pipe()
+    os.write(write, data)
+    return read, write
+
+
+def test_the_token_can_come_on_stdin_and_leaves_the_rest_there(monkeypatch):
+    from openpa.server import read_owner_token
+
+    monkeypatch.setenv(OWNER_TOKEN_ENV, "e" * 64)
+    read, write = _pipe(b"a" * 64 + b"\r\nrest")
+    try:
+        assert read_owner_token(read) == "a" * 64
+        assert os.read(read, 99) == b"rest"  # exit_with_app watches the same pipe
+        assert OWNER_TOKEN_ENV not in os.environ
+    finally:
+        os.close(read)
+        os.close(write)
+
+
+@pytest.mark.parametrize("line", [b"", b"\n", b"short\n", b"\xff" * 64 + b"\n", b"a" * 5000, b" " * 64 + b"\n"])
+def test_a_missing_or_broken_token_on_stdin_starts_no_brain(line, monkeypatch, capsys):
+    import types
+
+    from openpa import cli, server
+
+    read, write = _pipe(line)
+    os.close(write)
+    monkeypatch.setattr(sys, "stdin", types.SimpleNamespace(fileno=lambda: read))
+    monkeypatch.setattr(server, "serve", lambda *a, **k: pytest.fail("a brain without its owner started"))
+    try:
+        assert cli.main(["serve", "--provider", "fake:demo", "--owner-token-stdin"]) == 2
+    finally:
+        os.close(read)
+    assert "owner token" in capsys.readouterr().err
+
+
+def test_a_brain_started_with_the_token_on_stdin_serves_only_its_owner(tmp_path):
+    """The real `serve`: the token is in no environment and no argument, and
+    the brain still stops when its stdin closes."""
+    import socket
+    import subprocess
+
+    import websockets
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    env = {k: v for k, v in os.environ.items() if not k.endswith("_API_KEY")}
+    env |= {"HOME": str(tmp_path), "USERPROFILE": str(tmp_path), "OPENPA_EXIT_WITH_APP": "1"}
+    argv = ["serve", "--host", "127.0.0.1", "--port", str(port), "--provider", "fake:demo", "--owner-token-stdin"]
+    brain = subprocess.Popen(
+        [sys.executable, "-m", "openpa.cli", *argv], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env, text=True
+    )
+    try:
+        brain.stdin.write(APP_OWNER_TOKEN + "\n")
+        brain.stdin.flush()
+        for line in brain.stdout:
+            if line.startswith("brain listening"):
+                break
+        else:
+            pytest.fail("the brain did not start")
+
+        async def create(fields):
+            async with websockets.connect(f"ws://127.0.0.1:{port}/v1/session") as ws:
+                await ws.send(json.dumps({"type": "session.create", "data": {"client": {}, **fields}}))
+                try:
+                    return json.loads(await asyncio.wait_for(ws.recv(), 10))["type"]
+                except websockets.ConnectionClosed as exc:
+                    return exc.rcvd.reason
+
+        assert "only the app that started it" in asyncio.run(create({}))
+        assert asyncio.run(create(owner_fields())) == "session.created"
+        brain.stdin.close()
+        assert brain.wait(20) is not None
+    finally:
+        brain.kill()
+        brain.stdout.close()
+        brain.wait()

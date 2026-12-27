@@ -54,7 +54,7 @@ import Testing
     }
 
     /// argv of a running process (KERN_PROCARGS2), what `ps` shows.
-    func arguments(of pid: pid_t) -> [String] {
+    func arguments(of pid: pid_t, withEnvironment: Bool = false) -> [String] {
         var mib = [CTL_KERN, KERN_PROCARGS2, pid]
         var size = 0
         guard sysctl(&mib, 3, nil, &size, nil, 0) == 0 else { return [] }
@@ -62,7 +62,7 @@ import Testing
         guard sysctl(&mib, 3, &buf, &size, nil, 0) == 0, size > 4 else { return [] }
         let argc = Int(buf.withUnsafeBytes { $0.load(as: Int32.self) })
         let parts = buf[4..<size].split(separator: 0, omittingEmptySubsequences: true).map { String(decoding: $0, as: UTF8.self) }
-        return Array(parts.dropFirst().prefix(argc))  // drop the exec path
+        return Array(parts.dropFirst().prefix(withEnvironment ? parts.count : argc))  // drop the exec path
     }
 
     /// A TCP listener standing in for a brain someone else started.
@@ -288,6 +288,9 @@ import Testing
         #expect(b.ownerToken(for: try #require(URL(string: "ws://127.0.0.1:\(port + 1)/v1/session"))) == nil)
         let pid = try #require(b.process?.processIdentifier)
         #expect(!arguments(of: pid).joined(separator: " ").contains(token))
+        // Nor in its environment, which any program of this user can read (freefall 2275).
+        let environment = arguments(of: pid, withEnvironment: true).joined(separator: " ")
+        #expect(environment.contains("OPENPA_EXIT_WITH_APP=1") && !environment.contains(token))
         #expect(!b.logTail().contains(token))
         b.stop()
         #expect(b.ownerToken(for: ours) == nil)  // the next brain gets a new one
@@ -326,7 +329,7 @@ import Testing
         #expect(go(BrainLaunch.Voice(local: true, language: "es")) == .started, "log: \(b.logTail())")
         let first = try #require(b.process?.processIdentifier)
         let argv = arguments(of: first)
-        #expect(Array(argv.suffix(4)) == ["--stt", "whisper-local", "--stt-language", "es"], "argv: \(argv)")
+        #expect(Array(argv.suffix(5)) == ["--stt", "whisper-local", "--stt-language", "es", "--owner-token-stdin"], "argv: \(argv)")
         let log = b.logTail()
         #expect(log.contains("audio stays on this Mac") && log.contains("Spanish"), "log: \(log)")
         #expect(go(BrainLaunch.Voice(local: true, language: "es")) == .started)
