@@ -155,6 +155,7 @@ _SOUNDS_LIKE = (
         "type",
     ),
     (re.compile(r"^(?:(?:please|place|praise|present) )?return$"), "press return"),
+    (re.compile(r"^(?:presenter|present(?: her)?|press cent(?:er|re)|prisoner)$"), "press enter"),
     (re.compile(r"^(?:press|rest) (?:time|tap|tag|term|10|ten)$"), "press tab"),
     (re.compile(r"^(?:presse|praise) escape$"), "press escape"),
     (re.compile(r"^next (?:time|tap|tag)$"), "next tab"),

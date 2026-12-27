@@ -239,7 +239,7 @@
   "say.4": "Turn the volume down",
   "say.does.4": "Changes the sound",
   "say.5": "Type sounds good",
-  "say.does.5": "Types those words where your cursor is",
+  "say.does.5": "Types those words at your cursor",
   "say.6": "Roll back the last task",
   "say.does.6": "Asks, then undoes what it can",
   "say.note": "These need no AI. Anything else you ask goes to the AI you chose.",

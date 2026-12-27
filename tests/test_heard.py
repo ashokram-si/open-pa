@@ -313,6 +313,7 @@ def test_an_unclear_undo_is_a_question_with_what_was_heard():
         ("Taxi tomorrow", ["Type see tomorrow."], "Type see tomorrow."),
         ("Next time", [], "next tab"),
         ("Please return", [], "press return"),
+        ("Presenter", [], "press enter"),
         ("Press game", ["Press escape."], "Press escape."),
     ],
 )

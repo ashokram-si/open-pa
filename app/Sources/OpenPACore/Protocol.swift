@@ -1425,7 +1425,7 @@ public enum OpenPA {
         (say: "Open calculator", does: "Opens an app by its name"),
         (say: "Take a screenshot", does: "Saves a picture of your screen"),
         (say: "Turn the volume down", does: "Changes the sound"),
-        (say: "Type sounds good", does: "Types those words where your cursor is"),
+        (say: "Type sounds good", does: "Types those words at your cursor"),
         (say: "Roll back the last task", does: "Asks, then undoes what it can"),
     ]
 }
