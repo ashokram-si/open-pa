@@ -27,7 +27,7 @@ final class UndoDesk<Node: UndoNode>: UndoDesking {
     let subject: (Command, AXNode?, CGPoint?) -> Reader.Subject
     /// What undo prepares on, before its own queue: the executor queue.
     let prepareOn: DispatchQueue
-    let queue = DispatchQueue(label: "openpa.undo", qos: .userInitiated)
+    let queue: DispatchQueue
     /// The contract's 300 ms, less the time a reply needs to leave.
     var deadline = 0.28
     /// Runs the block after that many seconds, off the main thread. Tests put
@@ -45,9 +45,11 @@ final class UndoDesk<Node: UndoNode>: UndoDesking {
     /// How many actions keep their control: enough for a long task.
     static var kept: Int { 300 }
 
-    init(reader: Reader, prepareOn: DispatchQueue, subject: @escaping (Command, AXNode?, CGPoint?) -> Reader.Subject) {
+    init(reader: Reader, prepareOn: DispatchQueue, queue: DispatchQueue = DispatchQueue(label: "openpa.undo", qos: .userInitiated),
+         subject: @escaping (Command, AXNode?, CGPoint?) -> Reader.Subject) {
         self.reader = reader
         self.prepareOn = prepareOn
+        self.queue = queue
         self.subject = subject
     }
 
@@ -71,12 +73,20 @@ final class UndoDesk<Node: UndoNode>: UndoDesking {
             queue.async { [self] in
                 let expired = { once.used || gate.stopped || self.reader.now() >= end }
                 guard !once.used else { return }
-                var c = reader.capture(id: id, subject: what, lastPopUp: lock.withLock { lastPopUp }, expired: expired)
+                var c = reader.capture(id: id, subject: what, typing: Self.typed(command), lastPopUp: lock.withLock { lastPopUp }, expired: expired)
                 if gate.stopped { c.prepared = UndoPrepared(id: id, restorable: false, reason: "stopped") }
                 guard once.take() else { return }
                 keep(c)
                 answer(c.prepared)
             }
+        }
+    }
+
+    static func typed(_ command: Command) -> String? {
+        switch command {
+        case .type(let t): return t
+        case .typeElement(_, let t): return t
+        default: return nil
         }
     }
 
@@ -102,16 +112,11 @@ final class UndoDesk<Node: UndoNode>: UndoDesking {
     func after(id: String, command: Command?, outcome out: ExecOutcome, stopped: @escaping () -> Bool,
                reply: @escaping (UndoOutcome) -> Void) {
         let c = capture(id)
-        var typed: String?
-        switch command {
-        case .type(let t)?: typed = t
-        case .typeElement(_, let t)?: typed = t
-        default: break
-        }
+        let typed = command.flatMap(Self.typed)
         queue.async { [self] in
             // A launch that timed out can still finish: not "nothing happened".
             let posted = out.via != "none" || out.postedAt != nil || out.error == "open_timeout"
-            let r = reader.after(c, id: id, ok: out.ok, posted: posted, via: out.via, typed: typed, stopped: stopped)
+            let r = reader.after(c, id: id, ok: out.ok, posted: posted, via: out.via, typed: typed, insertion: { i in self.lock.withLock { self.captures[id]?.insertion = i } }, stopped: stopped)
             if let who = r.launched { lock.withLock { launched[id] = who } }
             DispatchQueue.main.async { reply(r.outcome) }
         }
@@ -119,15 +124,19 @@ final class UndoDesk<Node: UndoNode>: UndoDesking {
 
     func restore(_ r: UndoRestore, reply: @escaping (UndoRestored) -> Void) {
         // Found by the target: the restore has an id of its own.
-        let (gate, who, node) = lock.withLock { () -> (UndoGate, ProcessIdentity?, Node?) in
+        let (gate, who, node, insertion) = lock.withLock { () -> (UndoGate, ProcessIdentity?, Node?, UndoInsertion?) in
             let mine = order.reversed().first { captures[$0]?.prepared.target == r.target }
+            // Two steps in one text have one target: the one that found this old value.
+            let step = order.reversed().first {
+                captures[$0]?.prepared.target == r.target && captures[$0]?.insertion?.ours != nil && captures[$0]?.before == r.value
+            }
             return (self.gate, order.reversed().lazy.compactMap { [self] id in
                 captures[id]?.prepared.target == r.target ? launched[id] : nil
-            }.first, mine.flatMap { captures[$0]?.node })
+            }.first, mine.flatMap { captures[$0]?.node }, step.flatMap { captures[$0]?.insertion })
         }
         queue.async { [self] in
             let out = gate.stopped ? UndoRestored(id: r.id, outcome: "failed")
-                : reader.restore(r, launched: who, known: node, gate: gate)
+                : reader.restore(r, launched: who, known: node, insertion: insertion, gate: gate)
             DispatchQueue.main.async { reply(out) }
         }
     }
@@ -191,7 +200,11 @@ extension AXNode: UndoNode {
         guard let arg = AXValueCreate(.cfRange, &range),
               AXUIElementCopyParameterizedAttributeValue(element, kAXAttributedStringForRangeParameterizedAttribute as CFString, arg, &out) == .success,
               let text = out as? NSAttributedString, text.length == n else { return .unknown }
-        return Self.style(of: text)
+        guard Self.style(of: text) == .plain else { return .rich }
+        // Indents, spacing, alignment and lists show only in the RTF. An app
+        // without it: known by its looks alone, as before.
+        guard let all = undoFormat(NSRange(location: 0, length: n)) else { return .plain }
+        return UndoFormat.uniform(all.rtf) ? .plain : .rich
     }
 
     /// Rich when two parts look different, or it holds a picture, a file or a
