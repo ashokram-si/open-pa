@@ -247,6 +247,7 @@ Parsed = Union[Command, Rejected]
 
 _PREFIX = re.compile(r"^\s*(?:[-*•>]+\s*|\d+[.)]\s+|`+)?")
 _NUM = r"-?\d+(?:\.\d+)?"
+_TYPE = re.compile(_PREFIX.pattern + r"type\b", re.I)
 _SMART = str.maketrans({"“": '"', "”": '"', "„": '"', "‘": "'", "’": "'"})
 
 
@@ -284,8 +285,19 @@ def _unterminated_quote(text: str) -> bool:
     return True
 
 
+def _straight_quotes(line: str) -> str:
+    """Curly quotes as straight ones. In a `type` line only the outer pair
+    changes: the quotes inside are the user's text."""
+    if _TYPE.match(line):
+        ends = [i for i, ch in enumerate(line) if ch in '"“”„']
+        if len(ends) > 1:
+            a, b = ends[0], ends[-1]
+            return f'{line[:a].translate(_SMART)}"{line[a + 1 : b]}"{line[b + 1 :].translate(_SMART)}'
+    return line.translate(_SMART)
+
+
 def _clean(line: str) -> str:
-    s = line.translate(_SMART).strip()
+    s = _straight_quotes(line).strip()
     s = _PREFIX.sub("", s, count=1)
     s = s.rstrip("`").strip()
     # click(10, 20) / click 10,20 -> click 10 20

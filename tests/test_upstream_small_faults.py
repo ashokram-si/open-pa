@@ -351,3 +351,38 @@ def test_replay_shows_the_error_of_a_failed_run(tmp_path, capsys):
     log.write_text(json.dumps({"type": "run_done", "t": 1.0, "status": "error", "error": "no key"}) + "\n")
     cli.main(["replay", str(log)])
     assert "error: no key" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "line, text",
+    [
+        ('type "She said “yes”, it’s fine"', "She said “yes”, it’s fine"),  # freefall 1768
+        ("type “it’s fine”", "it’s fine"),
+        ("type “smart quotes”", "smart quotes"),
+        ('type "plain"', "plain"),
+    ],
+)
+def test_curly_quotes_inside_the_text_stay(line, text):
+    cmd = parse_line(line)
+    assert isinstance(cmd, Command) and cmd.args["text"] == text
+
+
+def test_a_line_after_curly_quotes_is_still_refused():
+    assert not isinstance(parse_line("type “a” press return"), Command)
+
+
+def test_a_text_only_gemma_is_not_picked():  # freefall 1806
+    from openpa.first_model import vision_model
+
+    assert vision_model(["gemma3:1b", "gemma3:270m-it-qat", "library/gemma3:1b-it-q4_K_M"]) is None
+    assert vision_model(["gemma3:1b", "gemma3:12b"]) == "gemma3:12b"
+    assert vision_model(["gemma3"]) == "gemma3"
+
+
+def test_erasing_an_area_frees_kept_places():  # freefall 2717
+    budget = draw.DrawBudget(per_turn=99, per_window=99)
+    keep = [Command("box", {"keep": True}, "box") for _ in range(budget.max_kept)]
+    assert [budget.check(c, i) for i, c in enumerate(keep)] == [None] * len(keep)
+    assert budget.check(keep[0], 50)
+    assert budget.check(Command("erase", {"x": 0, "y": 0, "w": 9, "h": 9}, "erase 0 0 9 9"), 51) is None
+    assert budget.check(keep[0], 52) is None

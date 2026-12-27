@@ -31,6 +31,7 @@ key decides it.
 from __future__ import annotations
 
 import json
+import re
 from functools import lru_cache
 from importlib import resources
 from typing import Callable
@@ -65,6 +66,10 @@ VISION_HINTS = (
     "-vl",
     "vision",
 )
+
+
+# The two smallest gemma3 sizes read no pictures.
+TEXT_ONLY = re.compile(r"gemma3:(?:1b|270m)(?!\w)")
 
 
 @lru_cache(maxsize=1)
@@ -126,7 +131,7 @@ def vision_model(pulled: list[str]) -> str | None:
     if LOCAL_DEFAULT in names:
         return LOCAL_DEFAULT
     for name in names:
-        if any(h in name.lower() for h in VISION_HINTS):
+        if any(h in name.lower() for h in VISION_HINTS) and not TEXT_ONLY.search(name.lower()):
             return name
     return None
 

@@ -592,6 +592,11 @@ class DrawBudget:
         if verb == "erase":
             if "id" in cmd.args:
                 self.kept.discard(cmd.args["id"])
+            else:
+                # An area: which drawings it took is known only on the client,
+                # which has a limit of its own. Never refuse for a lost count.
+                self.kept.clear()
+                self.kept_anonymous = 0
             return None
         self.times = [t for t in self.times if now - t < self.window_s]
         if self.turn_count >= self.per_turn:
