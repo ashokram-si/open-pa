@@ -129,7 +129,7 @@ impl EventSink for Sink {
             self.settle();
         }
         // Words nobody is sure of wait in the bar for Enter.
-        if task.waits_for_words() && task.state == openpa_app_core::bridge::TaskState::Stopped {
+        if task.waits_for_words() && !task.asks_quietly() && task.state == openpa_app_core::bridge::TaskState::Stopped {
             let app = self.app.clone();
             let _ = self.app.run_on_main_thread(move || show_popover(&app));
         }
@@ -168,6 +168,14 @@ impl EventSink for Sink {
         } else if !open {
             show_receipt_quietly(&w);
         }
+    }
+
+    fn pointer(&self) -> Option<([f64; 4], [f64; 2])> {
+        let at = self.app.cursor_position().ok()?;
+        let screen = self.app.monitor_from_point(at.x, at.y).ok()??;
+        let (p, size) = (screen.position(), screen.size());
+        let (x, y, w, h) = (p.x as f64, p.y as f64, size.width as f64, size.height as f64);
+        Some(([x, y, w, h], [(at.x - x) / w, (at.y - y) / h]))
     }
 
     /// The undo shortcut: the card, with the keyboard on it.
@@ -235,7 +243,7 @@ fn hide(app: &AppHandle, label: &str) {
 /// captured monitor) and the confirm pill while a confirmation is open.
 fn apply_overlay_windows(app: &AppHandle, m: &OverlayModel) {
     if let Some(w) = app.get_webview_window(OVERLAY) {
-        if m.state == CompanionState::Idle && m.drawings.is_empty() {
+        if m.state == CompanionState::Idle && m.drawings.is_empty() && m.question.is_none() {
             let _ = w.hide();
         } else {
             if let Some([x, y, width, height]) = m.display {

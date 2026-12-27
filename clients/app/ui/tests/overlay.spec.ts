@@ -34,6 +34,20 @@ describe('OverlayApp', () => {
   })
 
   it.each([
+    [[0.2, 0.3], '20%', 'translate(0px)'],
+    [[0.9, 0.95], '90%', 'translate(calc(-100% - 36px), calc(-100% - 36px))'],
+  ] as const)('asks beside the pointer at %s, with no button and no companion', async (at, left, transform) => {
+    const { api } = fakeApi({ question: { text: 'undo that', keys: 'ctrl+alt+shift+Backspace', at: [...at] } })
+    const w = mount(OverlayApp, { props: { api } })
+    await flushPromises()
+    const q = w.get('[data-testid="question"]')
+    expect(q.text()).toBe('Undo that? ctrl+alt+shift+Backspace shows it')
+    expect((q.element as HTMLElement).style.left).toBe(left)
+    expect((q.element as HTMLElement).style.transform).toBe(transform)
+    expect(w.find('button').exists() || w.find('[data-testid="companion"]').exists()).toBe(false)
+  })
+
+  it.each([
     ['listening', 'Listening'],
     ['thinking', 'Thinking'],
     ['working', 'Working'],

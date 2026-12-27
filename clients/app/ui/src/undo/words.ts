@@ -126,6 +126,12 @@ export const askTitle = (r: Receipt): string => t(r.can_undo > 0 ? 'undo.ask.tit
 export const hint = (keys: string | null): string =>
   format(keys ? 'undo.hint.keys' : 'undo.hint', { phrase: t('undo.phrase'), keys: keys ?? '' })
 
+/** "undo that" -> "Undo that?", with the keys that show what it would undo. */
+export function question(text: string, keys: string | null = null): string {
+  const asked = `${text.charAt(0).toUpperCase()}${text.slice(1)}?`
+  return keys ? format('heard.ask_keys', { question: asked, keys }) : asked
+}
+
 /** What a key does while the card asks. Anything typed closes it: the user
  *  was writing somewhere else. */
 export function askKey(e: Pick<KeyboardEvent, 'key' | 'repeat' | 'ctrlKey' | 'altKey' | 'metaKey' | 'shiftKey'>, tabbed: boolean): 'undo' | 'close' | 'pass' | 'nothing' {

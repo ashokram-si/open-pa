@@ -699,7 +699,11 @@ fn words_that_are_cut_short_or_unsure_wait_for_the_user() {
         assert_eq!(t.waits_for_words(), want != Run);
         // Words that only sound like an undo come with what it was taken for.
         let own = (want == Unsure).then_some(words);
-        assert_eq!((heard.heard.as_deref(), heard.text != words), (own, own.is_some()), "{t:?}");
+        assert_eq!(
+            (heard.heard.as_deref(), heard.text != words),
+            (own, own.is_some()),
+            "{t:?}"
+        );
         if want == Run {
             assert_eq!(t.state, TaskState::Done, "{t:?}");
             continue;
@@ -723,6 +727,41 @@ fn words_that_are_cut_short_or_unsure_wait_for_the_user() {
             "follow_up"
         );
     }
+}
+
+/// OPA-win-19: words that only sound like an undo ask beside the pointer. No
+/// key, no draft and no receipt is touched, and the question goes by itself.
+#[test]
+fn a_sound_alike_asks_quietly_and_goes_away() {
+    use openpa_app_core::overlay::QUESTION_STAYS;
+    let Some(py) = python() else { return };
+    let (_brain, b, id) = spoken(&py, "I'll do that", &said(1.5), false);
+    let t = finished(&b, id);
+    assert!(t.asks_quietly() && t.waits_for_words(), "{t:?}");
+    let o = b.overlay();
+    let q = o.question.clone().expect("a question");
+    assert_eq!((q.text.as_str(), q.keys, q.at), ("undo that", None, None));
+    assert_eq!((o.state, o.confirm), (CompanionState::Idle, None));
+    assert!(b.receipts().working.is_none() && b.receipts().asking.is_none());
+    std::thread::sleep(QUESTION_STAYS + Duration::from_millis(500));
+    assert_eq!(b.overlay().question, None);
+    // The words can still be fixed afterwards, by typing them.
+    let next = b.correct_heard("open the settings", "dry-run", None, id).unwrap();
+    assert_eq!(finished(&b, next).state, TaskState::Done);
+
+    // The undo shortcut is an answer too: the question goes at once.
+    b.set_undo_keys(Some("ctrl+alt+shift+Backspace".into()));
+    let (_brain, b, id) = spoken(&py, "I'll do that", &said(1.5), false);
+    finished(&b, id);
+    assert!(b.overlay().question.is_some());
+    b.press_undo_shortcut();
+    assert_eq!(b.overlay().question, None);
+    // A new task leaves none behind.
+    let (_brain, b, id) = spoken(&py, "I'll do that", &said(1.5), false);
+    finished(&b, id);
+    let next = b.correct_heard("open the settings", "dry-run", None, id).unwrap();
+    assert_eq!(b.overlay().question, None);
+    finished(&b, next);
 }
 
 #[test]

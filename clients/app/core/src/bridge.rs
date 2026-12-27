@@ -23,7 +23,7 @@ use openpa_client_core::ui::{AudioMsg, CompanionState, ConfirmAnswer, UiEvent};
 use serde::Serialize;
 
 use crate::os::{AppEntry, BackendFactory};
-use crate::overlay::OverlayModel;
+use crate::overlay::{OverlayModel, QUESTION_STAYS, QuestionView};
 use crate::owner::OwnerToken;
 use crate::receipts::{Asking, Pressed, ReceiptsModel};
 
@@ -87,6 +87,12 @@ impl TaskInfo {
     pub fn waits_for_words(&self) -> bool {
         self.heard.as_ref().is_some_and(|h| h.status != HeardStatus::Run)
     }
+
+    /// The words only sounded like an undo. Most of the time they were not
+    /// one, so nothing opens and the keyboard stays where it is.
+    pub fn asks_quietly(&self) -> bool {
+        self.heard.as_ref().is_some_and(|h| h.heard.is_some())
+    }
 }
 
 /// Where task changes go (the Tauri shell emits them to the window).
@@ -96,6 +102,11 @@ pub trait EventSink: Send + Sync + 'static {
     fn overlay_changed(&self, _model: &OverlayModel) {}
     /// The receipt window changed (a new snapshot).
     fn receipts_changed(&self, _model: &ReceiptsModel) {}
+    /// The display the pointer is on (x, y, width, height), and where on it
+    /// the pointer is, 0 to 1 each way.
+    fn pointer(&self) -> Option<([f64; 4], [f64; 2])> {
+        None
+    }
     /// The undo shortcut has something to show: the receipt gets the keyboard.
     fn receipt_asks(&self) {}
     /// The agent said something (spoken replies, when on).
@@ -128,6 +139,8 @@ struct Shared {
     stop: Option<Arc<AtomicBool>>,
     next_id: u64,
     overlay: OverlayModel,
+    /// Counts the quiet questions, so a timer closes only its own.
+    questions: u64,
     receipts: ReceiptsModel,
     /// Answers from the pill, drained by the session.
     answers: Vec<ConfirmAnswer>,
@@ -174,6 +187,7 @@ impl Bridge {
                 stop: None,
                 next_id: 1,
                 overlay: OverlayModel::default(),
+                questions: 0,
                 receipts: ReceiptsModel::default(),
                 answers: Vec::new(),
                 audio: Vec::new(),
@@ -264,6 +278,7 @@ impl Bridge {
     /// The undo shortcut. It shows what the last task changed, with the
     /// keyboard on it, and undoes nothing, however often it is pressed.
     pub fn press_undo_shortcut(&self) {
+        self.close_question(None);
         let pressed = {
             let mut s = self.shared.lock().unwrap();
             let busy = s.stop.is_some() || s.held;
@@ -730,9 +745,50 @@ impl Bridge {
                 (Err(e), _) if e == "task stopped" => (CompanionState::Paused, None),
                 (Err(e), _) => (CompanionState::Error, Some(e.clone())),
             };
-            s.overlay.end_task(state, error);
+            // A question is not a stopped task: only its few words show.
+            let asks = s.overlay.question.is_some();
+            s.overlay
+                .end_task(if asks { CompanionState::Idle } else { state }, error);
         }
         self.emit(id);
+        self.emit_overlay();
+    }
+
+    /// "Undo that?" beside the pointer. It goes away by itself; never over a
+    /// question the user has to answer.
+    fn ask_quietly(&self, text: &str) {
+        let place = self.sink.pointer();
+        let mut s = self.shared.lock().unwrap();
+        if s.overlay.confirm.is_some() {
+            return;
+        }
+        s.questions += 1;
+        let mine = s.questions;
+        if let Some((display, _)) = place {
+            s.overlay.display = Some(display);
+        }
+        s.overlay.question = Some(QuestionView {
+            text: text.into(),
+            keys: s.receipts.keys.clone().filter(|_| text.starts_with("undo")),
+            at: place.map(|(_, at)| at),
+        });
+        let this = self.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(QUESTION_STAYS);
+            this.close_question(Some(mine));
+        });
+    }
+
+    /// `only`: that question, not one that came after it.
+    fn close_question(&self, only: Option<u64>) {
+        {
+            let mut s = self.shared.lock().unwrap();
+            if s.overlay.question.is_none() || only.is_some_and(|n| n != s.questions) {
+                return;
+            }
+            s.overlay.question = None;
+            s.overlay.rev += 1;
+        }
         self.emit_overlay();
     }
 
@@ -878,6 +934,11 @@ impl Bridge {
                 }
                 observer.receipt_event(&e);
                 observer.shared.lock().unwrap().overlay.apply(&e);
+                if let UiEvent::Heard { heard } = &e
+                    && heard.heard.is_some()
+                {
+                    observer.ask_quietly(&heard.text);
+                }
                 observer.emit_overlay();
             })),
             answers: Some(Box::new(move || {

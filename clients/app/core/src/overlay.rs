@@ -33,6 +33,21 @@ pub struct PointerView {
     pub seq: u64,
 }
 
+/// "Undo that?" beside the pointer, for words that only sounded like an undo.
+/// It answers nothing by itself and takes no key.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct QuestionView {
+    /// What the words probably meant ("undo that").
+    pub text: String,
+    /// The undo shortcut, when it works.
+    pub keys: Option<String>,
+    /// The pointer's place on the overlay's display, 0 to 1 each way.
+    pub at: Option<[f64; 2]>,
+}
+
+/// How long the question stays (`questionStays` in the Mac app).
+pub const QUESTION_STAYS: std::time::Duration = std::time::Duration::from_secs(8);
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct OverlayModel {
     pub state: CompanionState,
@@ -42,6 +57,7 @@ pub struct OverlayModel {
     pub confirm: Option<ConfirmView>,
     pub error: Option<String>,
     pub pointer: Option<PointerView>,
+    pub question: Option<QuestionView>,
     pub display: Option<[f64; 4]>,
     /// Counts every change, so the UI can tell a new `Done` from the last one.
     pub rev: u64,
@@ -57,6 +73,7 @@ impl Default for OverlayModel {
             confirm: None,
             error: None,
             pointer: None,
+            question: None,
             display: None,
             rev: 0,
             next_id: 1,

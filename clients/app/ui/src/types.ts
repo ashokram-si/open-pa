@@ -11,7 +11,7 @@ export interface TaskInfo {
   lines: string[]
   error: string | null
   /** What push to talk heard. Unless it is "run", nothing ran. */
-  heard?: { text: string; status: 'run' | 'cut' | 'unsure' } | null
+  heard?: { text: string; status: 'run' | 'cut' | 'unsure'; /** Its own words, when text is what they probably meant. */ heard?: string } | null
 }
 
 export type BrainStatus =
@@ -117,6 +117,13 @@ export interface PointerView {
   seq: number
 }
 
+/** "Undo that?" beside the pointer; `at`: 0 to 1 each way on the display. */
+export interface QuestionView {
+  text: string
+  keys: string | null
+  at: [number, number] | null
+}
+
 export interface OverlayModel {
   state: CompanionState
   say: string | null
@@ -124,6 +131,7 @@ export interface OverlayModel {
   confirm: ConfirmView | null
   error: string | null
   pointer: PointerView | null
+  question?: QuestionView | null
   display?: [number, number, number, number] | null
   rev: number
 }
