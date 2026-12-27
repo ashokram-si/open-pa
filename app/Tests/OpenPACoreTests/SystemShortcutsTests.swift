@@ -155,3 +155,25 @@ final class MemoryDefaults: UserDefaults {
         #expect(SystemShortcuts.note(controlSpace).contains("switches the keyboard input source"))
     }
 }
+
+@Test func theUndoShortcutIsFreeAndNotOneSlipFromUndo() throws {
+    let undo = Shortcut.defaultUndo
+    #expect(undo.display == "⌃⇧⌘Z" && ShortcutRules.conflict(undo) == nil)
+    #expect(ShortcutRules.allowed(undo, others: [.defaultTalk, .defaultOpen, SystemShortcuts.fallbackTalk]))
+    #expect(!undo.modifiers.isSuperset(of: [.control, .option]), "those are the VoiceOver keys")
+    #expect(undo.modifiers.count == 3, "⌘Z is two keys away, ⇧⌘Z one")
+    #expect(!SystemShortcuts.holds(undo, symbolicHotKeys: nil, keyboardSources: 5))
+}
+
+@Test func theUndoShortcutIsKeptChangedOrTurnedOff() throws {
+    func read(_ json: String) throws -> CompanionSettings { try JSONDecoder().decode(CompanionSettings.self, from: Data(json.utf8)) }
+    #expect(try read("{}").undo == .defaultUndo, "settings saved before it existed")
+    #expect(try read(#"{"undo": null}"#).undo == nil, "turned off stays off")
+    var s = CompanionSettings()
+    s.undo = nil
+    #expect(try JSONDecoder().decode(CompanionSettings.self, from: JSONEncoder().encode(s)).undo == nil)
+    s.undo = Shortcut("control+cmd+u")
+    #expect(try JSONDecoder().decode(CompanionSettings.self, from: JSONEncoder().encode(s)) == s)
+    s.stop = s.undo  // the same keys twice: the undo shortcut gives way
+    #expect(try JSONDecoder().decode(CompanionSettings.self, from: JSONEncoder().encode(s)).undo == nil)
+}

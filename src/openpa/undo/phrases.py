@@ -14,7 +14,7 @@ LAST = re.compile(
 )
 TASK = re.compile(
     r"undo\s+(?:everything|all(?:\s+of\s+(?:it|that|this))?|it\s+all|(?:the|that|this)\s+(?:whole\s+)?task|"
-    r"the\s+last\s+task)|desha(?:cer|z|ce)\s+todo",
+    r"(?:the|my)\s+last\s+task)|(?:roll\s*back|reverse)\s+(?:the|my)\s+last\s+task|desha(?:cer|z|ce)\s+todo",
     re.I,
 )
 RECEIPT = re.compile(r"(?:show|see|open|give)(?:\s+me)?(?:\s+(?:the|my|a))?(?:\s+last)?\s+receipt|receipt", re.I)

@@ -73,12 +73,21 @@ none of them, and works as before. The design is in `docs/architecture.md`.
 | `computer.commands` with `journal_id` | brain to client | The result then carries `undo`: `{id, outcome, after}`. For an app it opened also `target`, now with `pid` and `started`. |
 | `confirm.request` with `action_class`, `action`, `target`, `content` | brain to client | Show exactly this. |
 | `confirm.reply` with `by` | client to brain | `click`, `key` or `voice`. Missing counts as voice, which is not enough for `not_undoable`. |
-| `undo.request` | client to brain | `last`, or a whole `task`. A running task stops first. |
+| `undo.request` | client to brain | `last`, or a whole `task`. A running task stops first. With `ask_old`, a change more than an hour old is asked about first. |
 | `undo.restore` / `undo.restored` | brain asks | Put `value` back only if the target is the same and its value equals `expect`. With `expect` equal to `value` it is only a check: write nothing. |
 | `undo.report`, `receipt.show` | brain to client | The end of every undo; the end of every task. |
 | `undo.recover` | brain to client | After `session.created`, when a task was cut off. Answer with `undo.request` or `undo.keep`. |
 | `receipt.get` | client to brain | Show a task's receipt again. |
+| `undo.preview` | client to brain | The undo shortcut: show what the last task changed. Answered with `receipt.show`, or `error` code `undo` when there is nothing. Changes nothing. |
 | `demo.start` | client to brain | The demo: a sample folder, no AI, no network. |
+
+**The undo shortcut.** One key combination, from any app, never undoes
+anything by itself. It sends `undo.preview` and shows that receipt with the
+keyboard on it. A second, different key (Return) or a click then sends
+`undo.request` with `scope: "task"`, that receipt's `task` and `ask_old: true`.
+Return counts only after 0.7 s and when it is not a held key; pressing the
+shortcut again, or typing anything else, never confirms. Esc closes.
+The Mac default is Control+Shift+Command+Z.
 
 Three rules a client must keep: never send a password field's value, label or
 length; never press, type or force anything to restore beyond the one named
@@ -94,7 +103,8 @@ user was asked), `undo_busy`, `undo` and `demo`.
 An app can turn a push to talk into text itself (Open PA for Mac does) or send
 the sound. Its own text goes in `input.text.append` with `spoken: true`, and
 with `confidence` (0 to 1, the least sure word), `clipped` (the recording was
-cut) and `pointer` (where it was as the keys came up). A recording goes as
+cut), `alternatives` (what other recognizers on the computer wrote for the same
+recording) and `pointer` (where it was as the keys came up). A recording goes as
 audio frames, then `input.audio.end` with the same `pointer` and `clipped`.
 The brain treats both the same way.
 
@@ -102,8 +112,12 @@ A client that advertises `speech.heard` in `session.create` gets that event
 for each push to talk. `run`: the task starts, and the text can be shown.
 `cut` (the sentence stops in the middle) and `unsure` (a word the recognizer
 was not sure of, or one that only sounds like an undo): nothing runs until the
-user edits or confirms the text. A client without it gets an `error` that asks
-to say it again. "Stop" is never questioned.
+user edits or confirms the text. With `heard`, `text` is what those words
+probably meant: ask "Undo that?" beside the pointer. Mostly it was not one, so
+that question never takes the keyboard, never touches a draft and goes away by
+itself (8 s on the Mac); the undo shortcut or a button answers it. A client
+without `speech.heard` gets an `error` that asks to say it again. "Stop" is never questioned.
+"And do that" only ever asks, whatever the client reports.
 
 `input.text.append` with `corrects: true` replaces the last spoken request: the
 brain stops the task it started, if that still runs, and does the new one.

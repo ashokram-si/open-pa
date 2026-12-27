@@ -16,6 +16,7 @@ from urllib.parse import unquote_plus
 
 from ..open_sites import SITES
 from ..tlds import TLDS
+from .osfile import elsewhere
 
 EMAIL = re.compile(r"[\w.+'-]+@[\w-]+(?:\.[\w-]+)+")
 PHONE = re.compile(r"(?<![\w.])\+?\d(?:[\s().-]?\d){6,14}(?![\w])")
@@ -162,8 +163,10 @@ class Boundary:
         return any(f" {_spaced(w)} " in self.said for w in (app, short, *words) if _spaced(w))
 
     def folder(self, path: str | Path) -> str:
+        if elsewhere(path):
+            return f"{Path(path).name} is on another computer."
         real = Path(path).expanduser().resolve()
-        if any(real == f or real.is_relative_to(f) for f in (x.resolve() for x in self.folders)):
+        if any(real == f or real.is_relative_to(f) for f in (x.resolve() for x in self.folders if not elsewhere(x))):
             return ""
         return f"{real.name} is outside the folders you named."
 

@@ -56,10 +56,27 @@ _TYPE_BARE = re.compile(
     r"""(?:^|(?<=: )|(?<=  ))([\s>*`-]*)(type|write)(\s*#\s*\d+)?(?:\s*:\s*|\s+)(?![\[#"'“”‘’`])([^\r\n]+)""", re.M
 )
 # "password: hunter2", "my PIN is 1234": a value no key shape knows.
-SAID_SECRET = re.compile(
-    r"\b((?:passwords?|passcode|passphrase|pin|cvv|cvc|secret|recovery code|one.time code|otp)\b\s*(?:is\b|=|:)\s*)"
-    r"(?!\[hidden\]|\[typed )(\S+)",
+# Said aloud it is often several words ("my password is Blue Horse Staple"),
+# so all of it goes, up to the end of the sentence or the next such name.
+_SECRET_NAME = r"(?:passwords?|pass ?code|pass ?phrase|pass word|pin|cvv|cvc|secret|(?:recovery|one.time|security|verification) code|otp)\b"
+_SECRET_END = rf"(?=[.;!?](?:\s|$)|[\r\n]|$|\s+and\s+(?:my |the )?{_SECRET_NAME}\s*(?:is\b|=|:))"
+_SAID_SECRET = re.compile(
+    rf"\b({_SECRET_NAME}\s*(?:is\b|:)\s*(?!\[hidden\]|\[typed )(?=\S))[^\r\n]+?{_SECRET_END}"
+    rf"|\b({_SECRET_NAME}\s*=\s*)(?!\[hidden\]|\[typed )\S+",
     re.I,
+)
+# "type my password hunter two": no "is", but not "type my password into the box".
+_ENTER_SECRET = re.compile(
+    rf"\b((?:type|enter|use|write|fill in|put in) (?:in )?(?:my|the|this) {_SECRET_NAME},?\s+)"
+    r"(?!\[|(?:is|in|into|on|onto|for|to|at|from|with|here|there|and|again|now|please|when|if|field|box|manager|settings?|page|app)\b)"
+    rf"[^\r\n]+?{_SECRET_END}",
+    re.I,
+)
+# A card number as speech recognizers write it: commas, words, a digit lost.
+# After "card" it goes without the checksum.
+_DIGIT = r"(?:\d|\b(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)\b)"
+_SAID_CARD = re.compile(
+    rf"\b(cards?\b(?:\s+number)?[\s,:]*(?:is\b[\s,:]*)?){_DIGIT}(?:[ ,.-]{{0,2}}{_DIGIT}){{7,}}", re.I
 )
 _DIGITS = re.compile(r"\d(?:[ -]?\d){12,18}")
 _PLACEHOLDER = re.compile(r"\[typed \d+ chars?: [a-z ]+\]")
@@ -145,7 +162,9 @@ def _line(m: re.Match[str]) -> str:
 def hide_secrets(text: str) -> str:
     """`text` without card numbers and what follows "password is": for what
     is written down and may hold the user's own words."""
-    text = SAID_SECRET.sub(r"\1[hidden]", text)
+    text = _SAID_SECRET.sub(lambda m: f"{m.group(1) or m.group(2)}[hidden]", text)
+    text = _ENTER_SECRET.sub(r"\1[hidden]", text)
+    text = _SAID_CARD.sub(r"\1[hidden]", text)
     return _DIGITS.sub(lambda m: "[hidden]" if kind_of(m.group(0)) == "card number" else m.group(0), text)
 
 

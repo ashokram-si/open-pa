@@ -11,6 +11,7 @@ enum Transcribe {
         var path: String
         var heard: String
         var confidence: Double?
+        var alternatives: [String] = []
         var clipped: Bool
         var ms: Double  // from the release of the keys to the text
         var failed: Bool
@@ -53,7 +54,7 @@ enum Transcribe {
         let outcome = await talk.finish()
         let ms = (ContinuousClock.now - released) / .milliseconds(1)
         var row = Row(path: path, heard: "", clipped: talk.release?.clipped ?? false, ms: ms, failed: outcome == .failed)
-        if case .heard(let h) = outcome { (row.heard, row.confidence) = (h.text, h.confidence) }
+        if case .heard(let h) = outcome { (row.heard, row.confidence, row.alternatives) = (h.text, h.confidence, h.alternatives) }
         return row
     }
 

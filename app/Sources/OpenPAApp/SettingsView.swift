@@ -261,21 +261,30 @@ struct SettingsView: View {
         Form {
             Section(header: FormHeader("Keys")) {
                 LabeledContent("Push to talk (hold)") {
-                    ShortcutRecorder(current: state.companion.talk, others: [state.companion.stop, state.companion.open],
+                    ShortcutRecorder(current: state.companion.talk, others: [state.companion.stop, state.companion.open, state.companion.undo],
                                      clearable: false) { s in
                         if let s { state.companion.talk = s }
                     }
                 }
                 LabeledContent("Open the command box") {
-                    ShortcutRecorder(current: state.companion.open, others: [state.companion.talk, state.companion.stop],
+                    ShortcutRecorder(current: state.companion.open, others: [state.companion.talk, state.companion.stop, state.companion.undo],
                                      clearable: true) { s in
                         state.companion.open = s
                     }
                 }
                 if let note = state.openShortcutNote { Text(note).font(T.callout).foregroundStyle(P.cutaway) }
+                LabeledContent("Undo the last task") {
+                    ShortcutRecorder(current: state.companion.undo,
+                                     others: [state.companion.talk, state.companion.stop, state.companion.open], clearable: true) { s in
+                        state.companion.undo = s
+                    }
+                }
+                if let note = state.undoShortcutNote { Text(note).font(T.callout).foregroundStyle(P.cutaway) }
+                Text("Works from any app. It shows what would be undone; Return undoes it, Esc keeps it. You can also say \u{201C}\(ReceiptModel.clearPhrase)\u{201D}.")
+                    .font(T.callout).foregroundStyle(P.ink2)
                 LabeledContent("Stop everything") { Keycap(text: "Esc Esc") }
                 LabeledContent("Also stop with") {
-                    ShortcutRecorder(current: state.companion.stop, others: [state.companion.talk, state.companion.open],
+                    ShortcutRecorder(current: state.companion.stop, others: [state.companion.talk, state.companion.open, state.companion.undo],
                                      clearable: true) { s in
                         state.companion.stop = s
                     }

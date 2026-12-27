@@ -1,8 +1,8 @@
 """What to do with a push-to-talk transcript: run it, or ask first.
 
-  control(text, busy)   the short commands people rely on ("undo that",
+  control(text, ...)    the short commands people rely on ("undo that",
                         "cancel", "stop"), also when the recognizer wrote a
-                        word that only sounds like one ("And do that.")
+                        word that only sounds like one ("Undue that.")
   judge(...)            "run", "cut" (the sentence stops in the middle) or
                         "unsure" (the recognizer was not sure of a word)
   clipped(pcm, rate)    the recording ends in the middle of a sound
@@ -18,8 +18,10 @@ The lists come from measured mishearings of generated speech
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 
+from . import spoken_words
 from .utterance import _norm, is_stop
 from .vad import rms_dbfs
 
@@ -27,25 +29,50 @@ from .vad import rms_dbfs
 # report it on the same 0 to 1 scale; see benchmarks/speech/README.md for how many right and
 # wrong transcripts each value would stop.
 UNSURE = 0.4
+# The same in a language whose sentence endings Open PA does not know. Not
+# measured: it only asks more often there.
+UNSURE_ELSEWHERE = 0.6
 
 # Whole utterances that mean nothing else in English, so they can be corrected.
-_UNDO_SOUNDS = r"(?:un ?do|and ?do|an ?do|on ?do|en ?do|ando|undue|undew|done do|unto|hundo)"
-_CERTAIN = (
+_UNDO_SOUNDS = r"(?:un ?do|an ?do|on ?do|en ?do|ando|undue|undew|done do|unto|hundo)"
+_THAT = r"(?:that|dat|this)"
+_IT = r"(?:it|is|eat)"
+_LAST = r"(?:the )?last(?: one)?"
+_ALL = r"(?:every ?thing|all)"
+_UNDO = (
     (re.compile(rf"^{_UNDO_SOUNDS}$"), "undo"),
-    (re.compile(rf"^{_UNDO_SOUNDS} (?:that|dat|this)$"), "undo that"),
-    (re.compile(rf"^{_UNDO_SOUNDS} (?:it|is|eat)$"), "undo it"),
-    (re.compile(rf"^{_UNDO_SOUNDS} (?:the )?last(?: one)?$"), "undo the last one"),
-    (re.compile(rf"^{_UNDO_SOUNDS} (?:every ?thing|all)$"), "undo everything"),
+    (re.compile(rf"^{_UNDO_SOUNDS} {_THAT}$"), "undo that"),
+    (re.compile(rf"^{_UNDO_SOUNDS} {_IT}$"), "undo it"),
+    (re.compile(rf"^{_UNDO_SOUNDS} {_LAST}$"), "undo the last one"),
+    (re.compile(rf"^{_UNDO_SOUNDS} {_ALL}$"), "undo everything"),
+    # Longer, and heard far more often (benchmarks/speech/README.md): what the app teaches.
+    (re.compile(rf"^(?:{_UNDO_SOUNDS}|roll(?:ed)? ?back|reverse) (?:the|my) last task$"), "undo the last task"),
+)
+_WHOLE = {"undo everything", "undo the last task"}
+# The same misheard, or its keys let go too early.
+_MAYBE_TASK = re.compile(
+    r"^(?:roll(?:ed)? ?back|reverse)(?: to)?(?: (?:the|a|my))? last (?:tasks?|test|app)$"
+    r"|^(?:roll(?:ed)? ?back|reverse)(?: (?:the|my))?(?: last)?$"
+)
+_CERTAIN = (
     (re.compile(r"^(?:cancel|cansel|cancell|cancelled|cabsol|council|pancil|cancil|kansel)$"), "cancel"),
     (re.compile(r"^(?:cansel|council|cabsol|cancil|pancil) that$"), "cancel that"),
     (re.compile(r"^show (?:me )?(?:the |my )?(?:receipts?|received?|reseat|recede)$"), "show receipt"),
 )
-# Sounds like an undo, but is something people say: ask.
+_WHAT = rf"(?P<what>{_THAT}|{_IT}|{_LAST}|{_ALL})"
+# How an undo is misheard when nobody would ask for the words themselves: ask.
 _MAYBE_UNDO = re.compile(
-    r"^(?:oh )?(?:i|i'll|i will|i knew|a new|a new lad|do|don't do|uh do|under|and|new) ?"
-    r"(?:do |it ){0,2}(?P<what>that|it|(?:the )?last(?: one)?|every ?thing)$"
-    r"|^(?:i'll |oh |i )do(?: it)?$|^i knew it$"
+    r"^(?:(?:oh|uh) )?(?:(?:i'll|i will|i'm|i|and|an|until|unto|under) (?:just )?(?:do|doing|due|you|new|knew)(?: it)?"
+    rf"|(?:i )?knew|a new|a little|until|unto|under|new) {_WHAT}$"
+    r"|^(?:oh |uh )?(?:i'll |i |and |an )(?:do|knew)$|^(?:un|and|an) ?(?:do|new|due)$"
 )
+# These are also requests or answers, so they are one only just after a task.
+_MAYBE_JUST_DONE = re.compile(
+    rf"^(?:(?:oh|uh) )?(?:do|don't do|i don't do|another|and|no) {_WHAT}$|^(?:i|a|an|and|until|i don't do|{_IT} is)$"
+)
+# "And do that": the same sounds, and people say it. A recognizer that wrote
+# this makes another one's "undo" a question.
+_AND_DO = re.compile(rf"^(?:and|until|unto) (?:(?:do|you) )?{_WHAT}$")
 _MAYBE_CANCEL = re.compile(r"^(?:capsule|cancer|pencil|candle|cattle|cadle|castle|counsel|tensile)(?: that)?$")
 
 
@@ -55,25 +82,56 @@ class Control:
     sure: bool  # False: ask before acting on it
 
 
-def control(text: str, busy: bool = False) -> Control | None:
+def _undo(what: str | None) -> str:
+    if not what:
+        return "undo"
+    if "last" in what:
+        return "undo the last one"
+    if what == "all" or what.startswith("every"):
+        return "undo everything"
+    return "undo it" if re.fullmatch(_IT, what) else "undo that"
+
+
+def heard_undo(texts: Sequence[str]) -> bool:
+    """One of these transcripts is an undo by itself."""
+    return any(pattern.match(_norm(t)) for t in texts for pattern, _ in _UNDO)
+
+
+def control(text: str, busy: bool = False, also: Sequence[str] = (), just_done: bool = False) -> Control | None:
     """The control phrase this transcript stands for; None for anything else.
+
     `busy`: a task runs. A likely "cancel" then stops it without a question,
-    because stopping is always safe."""
+    because stopping is always safe. `also`: what other recognizers on this
+    computer wrote for the same recording. `just_done`: a task has just
+    finished, so an undo is likely."""
     said = _norm(text)
+    others = [o for o in map(_norm, also) if o]
     for pattern, phrase in _CERTAIN:
         if pattern.match(said):
             return Control(phrase, True)
+    if is_stop(text) or (busy and any(is_stop(o) for o in also)):
+        return Control("cancel", True)
     if _MAYBE_CANCEL.match(said):
         return Control("cancel", busy)
     if busy and re.match(r"^don't do (?:that|it)$", said):
         return Control("cancel", True)  # said of what it is doing right now
-    if m := _MAYBE_UNDO.match(said):
-        what = m.group("what")
-        if not what:
-            return Control("undo", False)
-        what = "the last one" if "last" in what else "everything" if what.startswith("every") else what
-        return Control(f"undo {what}", False)
-    return None
+    if foreign := spoken_words.undo(text, just_done):
+        phrase, sure, cancels = foreign
+        return Control("cancel", True) if cancels and busy else Control(phrase, sure)
+
+    heard = [phrase for o in (said, *others) for pattern, phrase in _UNDO if pattern.match(o)]
+    own = next((phrase for pattern, phrase in _UNDO if pattern.match(said)), None)
+    maybe = _MAYBE_UNDO.match(said) or (_MAYBE_JUST_DONE.match(said) if just_done else None)
+    if heard and (own or maybe):
+        # Everything is more than one step: every recognizer that heard an undo has to say so.
+        phrase = own or heard[0]
+        whole = {h in _WHOLE for h in heard} | ({_undo(maybe["what"]) in _WHOLE} if maybe else set())
+        return Control(phrase, len(whole) == 1 and not any(_AND_DO.match(o) for o in (said, *others)))
+    if heard:
+        return Control(heard[0], False)
+    if maybe:
+        return Control(_undo(maybe["what"]), False)
+    return Control("undo the last task", False) if _MAYBE_TASK.match(said) else None
 
 
 # A request never ends in one of these: something was still to come.
@@ -81,22 +139,51 @@ _OPEN_END = frozenset(
     "the a an and or but my your our their its his every called named titled saying because than".split()
 )
 # These end a question ("who is this from") but not a command.
-_OPEN_END_COMMAND = frozenset("to for with from of at into onto as if".split())
+_OPEN_END_COMMAND = frozenset("to for with from of at into onto as if about between".split())
 _QUESTION = re.compile(r"^(?:what|who|where|when|which|why|how|whose|is|are|was|were|do|does|did|can|could)\b")
 
 
+# A command that still needs its object, place or content.
+_OPEN_REQUEST = re.compile(
+    r"^(?:please )?(?:"
+    r"(?:open|close|search for|find|move|drag|rename|delete|remove|create|write|turn(?: on| off)?|take|put|set|send|remind me|tell|add|change|"
+    r"make|print|share|forward|reply that)"
+    r"|(?:move|drag) (?!.*\b(?:to|in|into|onto|on|up|down|left|right|back|forward|here|there|out|under|over|after|before|above|"
+    r"below|off|away|next)\b).+"
+    r"|rename (?!.*\b(?:to|as)\b).+"
+    r"|remind me (?!.*\b(?:to|about|that|of)\b).+"
+    r"|(?:send|write|draft|compose|forward) (?:me |him |her |them )?(?:an? |the |this )?(?:new )?(?:message|email|mail|text|note)"
+    r"|set (?:a|an|the|my) (?:timer|alarm)(?: (?:for|at) \S+)?(?<!minute)(?<!minutes)(?<!hour)(?<!seconds)(?<!noon)(?<!midnight)(?<!\d[ap]m)"
+    r"|turn (?:the|my) \w+|turn (?:on|off) (?:the )?(?:dark|light|night|airplane|low|do not)"
+    r")$"
+)
+# "the third", with no thing named, and a second command that has only begun.
+_OPEN_WORDS = re.compile(
+    r"\b(?:the|my) (?:next|previous|first|second|third|fourth|fifth|new|other)$"
+    r"|\b(?:to|and) (?:call|email|text|message|send|open|close|buy|turn|turn on|turn off|move|delete|put|make|create|write|tell)$"
+    r"|\b(?:i|we|you|it|they|he|she|that) (?:will|would|can|could|should)(?: be| not)?$|\b(?:i'll|i'm|i am|we'll|we're)$"
+    r"|\bthat (?:i|we|you|he|she|they)$|^open ?p ?a$"  # the name alone
+)
+
+
 def unfinished(text: str) -> bool:
-    """English only: the words stop where a sentence cannot end."""
+    """The words stop where a sentence cannot end, or a command has no object.
+    Knows English and the languages in spoken_words.py."""
     stripped = text.strip()
     if stripped.endswith(("...", "…", "-", "–", ",")):
         return True
-    words = _norm(text).split()
+    code = spoken_words.language(text)
+    if code not in (None, "en"):
+        return spoken_words.ends_open(text, code)
+    said = _norm(text)
+    words = said.split()
     if len(words) < 2:
-        return bool(words) and words[0] in (_OPEN_END | _OPEN_END_COMMAND)
-    last = words[-1]
-    if last in _OPEN_END:
+        return bool(words) and (words[0] in (_OPEN_END | _OPEN_END_COMMAND) or _OPEN_REQUEST.match(said) is not None)
+    if words[-1] in _OPEN_END:
         return True
-    return last in _OPEN_END_COMMAND and not stripped.endswith("?") and not _QUESTION.match(" ".join(words))
+    if stripped.endswith("?") or _QUESTION.match(said):
+        return False
+    return words[-1] in _OPEN_END_COMMAND or bool(_OPEN_REQUEST.match(said) or _OPEN_WORDS.search(said))
 
 
 CLIP_WINDOW_S = 0.03
@@ -120,12 +207,20 @@ def clipped(pcm: bytes, rate: int) -> bool:
 _NOTHING_SAID = frozenset("i oh uh um ah eh hm hmm".split())
 
 
-def judge(text: str, confidence: float | None = None, cut_off: bool = False) -> str:
-    """ "run", "cut" or "unsure" for a cleaned, non-empty transcript."""
+def judge(
+    text: str,
+    confidence: float | None = None,
+    cut_off: bool = False,
+    language: str = "",
+    also: Sequence[str] = (),
+) -> str:
+    """ "run", "cut" or "unsure" for a cleaned, non-empty transcript. `also`:
+    as for control(); one of them often keeps the last "with" or "of"."""
     if is_stop(text):
         return "run"  # a stop is never questioned
-    if unfinished(text) or cut_off:
+    if cut_off or any(unfinished(t) for t in (text, *also)):
         return "cut"
-    if _norm(text) in _NOTHING_SAID or (confidence is not None and confidence < UNSURE):
+    least = UNSURE if spoken_words.covered(text, language) else UNSURE_ELSEWHERE
+    if _norm(text) in _NOTHING_SAID or (confidence is not None and confidence < least):
         return "unsure"
     return "run"

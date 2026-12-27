@@ -156,6 +156,9 @@ pub struct UndoRequest {
     pub scope: UndoScope,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task: Option<String>,
+    /// Ask first when the change is more than an hour old (the undo shortcut).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ask_old: bool,
 }
 
 /// `undo.keep` and `receipt.get`.
