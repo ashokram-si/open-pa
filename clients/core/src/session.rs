@@ -144,6 +144,8 @@ const KEEP_TABLES: usize = 8;
 /// have moved focus (`FOCUS_REPORT_LAG_S` in server/dispatch.py), plus room
 /// for the result to reach it.
 pub const FOCUS_SETTLE: Duration = Duration::from_millis(1500);
+/// `client.state` `frames_held` while the shared window shows nothing.
+const HELD_NO_WINDOW: &str = "the shared window is minimized, hidden or closed";
 
 const POINTER_REFUSAL_HINT: &str =
     "Background pointer input refused. Check that the requested point is inside the target window and unobstructed.";
@@ -230,6 +232,8 @@ pub struct Client<T: Transport> {
     /// The `ax_focus` of the last `client.state` sent (None: none, as before
     /// the first report).
     reported_focus: Option<AxFocus>,
+    /// The brain was told that no picture comes (`HELD_NO_WINDOW`).
+    held_no_window: bool,
     /// What [`Client::keep_alive`] read and did not act on, oldest first;
     /// `pump` hands it over before reading the socket again.
     unread: VecDeque<Result<Incoming, String>>,
@@ -286,6 +290,7 @@ impl<T: Transport> Client<T> {
             last_ran_at: None,
             focus_settled: true,
             reported_focus: None,
+            held_no_window: false,
             unread: VecDeque::new(),
             observer: None,
             answers: None,
@@ -459,6 +464,7 @@ impl<T: Transport> Client<T> {
             Ok(p) => p,
             Err(why) => {
                 self.log.push(format!("no frame: {why:?}"));
+                self.hold_frames(true)?;
                 return Ok(false);
             }
         };
@@ -484,6 +490,8 @@ impl<T: Transport> Client<T> {
         if self.stopped {
             return Ok(false);
         }
+        // Before the picture: the brain takes the next one after this as fresh.
+        self.hold_frames(false)?;
         self.seq += 1;
         let seq = self.seq;
         let size = [frame.width, frame.height];
@@ -520,6 +528,16 @@ impl<T: Transport> Client<T> {
             self.send_table(target, seq, plan.region, size)?;
         }
         Ok(true)
+    }
+
+    /// Tell the brain, once, that the last picture is not the current screen,
+    /// or that pictures come again (freefall 3401).
+    fn hold_frames(&mut self, held: bool) -> Result<(), String> {
+        if self.held_no_window == held {
+            return Ok(());
+        }
+        self.held_no_window = held;
+        self.send_state(self.b.input.held(), Point { x: 0.0, y: 0.0 }, None)
     }
 
     fn send_table(&mut self, target: TargetBinding, seq: u32, region: [f64; 4], size: [u32; 2]) -> Result<(), String> {
@@ -1398,6 +1416,7 @@ impl<T: Transport> Client<T> {
             pointer,
             drive_consent: (self.cfg.mode == Mode::Drive).then_some(self.cfg.drive_consent),
             ax_focus: self.reported_focus.clone(),
+            frames_held: self.held_no_window.then(|| HELD_NO_WINDOW.into()),
         };
         self.send(ev::CLIENT_STATE, &state)
     }
