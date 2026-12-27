@@ -974,3 +974,102 @@ def test_a_short_hold_of_the_history_costs_nothing(monkeypatch, tmp_path):
     assert log.prepare("t", "file.move", j.UNDOABLE, {}).state == j.PREPARED
     log.close()
     other.close()
+
+
+async def say(a, text, **more):
+    await a.send("input.text.append", text=text, spoken=True, **more)
+
+
+SPOKEN = ["Undo that.", "And do that.", "undo everything", "On do everything"]
+
+
+@pytest.mark.parametrize("words", SPOKEN)
+@pytest.mark.parametrize("old", [False, True])
+def test_a_spoken_undo_has_the_limits_of_a_typed_one(monkeypatch, tmp_path, words, old):
+    async def body(a):
+        await a.ask("write hello", [['type "hello"'], WROTE])
+        if old:
+            monkeypatch.setattr("openpa.server.undoing.OLD_S", -1)
+            a.yes = False
+        answer = a.until("say")
+        await say(a, words, confidence=0.9)
+        await answer
+        assert len(a.confirms) == old  # an old change is asked about first
+        assert a.fields["Title"] == ("hello" if old else "")
+
+    run(monkeypatch, tmp_path, body, capabilities=["undo", "speech.heard"])
+
+
+@pytest.mark.parametrize("words", [*SPOKEN, "I'll do that", "I knew it"])
+def test_an_unsure_undo_only_asks(monkeypatch, tmp_path, words):
+    async def body(a):
+        await a.ask("write hello", [['type "hello"'], WROTE])
+        for more in ({"confidence": 0.1}, {"clipped": True}):
+            heard = a.until("speech.heard")
+            await say(a, words, **more)
+            assert (await heard)["status"] in ("unsure", "cut")
+            await asyncio.sleep(0.05)
+            assert a.fields["Title"] == "hello" and not a.restores and not a.kinds("undo.report")
+
+    run(monkeypatch, tmp_path, body, capabilities=["undo", "speech.heard"])
+
+
+def test_an_unsure_cancel_still_stops(monkeypatch, tmp_path):
+    async def body(a):
+        button(a, "Send")
+        asked = a.until("confirm.request")
+        a.on_confirm = lambda _d: True  # nobody answers
+        a.plan([[CLICK], WROTE])
+        await a.send("input.text.append", text="send it")
+        await a.look()
+        await asked
+        await say(a, "Council.", confidence=0.1)
+        await asyncio.sleep(0.1)
+        assert a.s.job.done() and not a.lines()
+
+    run(monkeypatch, tmp_path, body, capabilities=["undo", "speech.heard"])
+
+
+@pytest.mark.parametrize("how", ["spoken", "edited", "typed"])
+@pytest.mark.parametrize("words", ["yes", "yes do it", "go ahead"])
+def test_words_never_answer_a_question_that_needs_a_click(monkeypatch, tmp_path, how, words):
+    async def body(a):
+        button(a, "Send")
+        asked = a.until("confirm.request")
+        a.on_confirm = lambda _d: True  # nobody clicks
+        a.plan([[CLICK], WROTE])
+        await say(a, "send it", confidence=0.9)
+        await a.look()
+        await asked
+        a.plan([['done "ok"']])
+        more = {"spoken": dict(spoken=True, confidence=0.9), "edited": dict(corrects=True), "typed": {}}[how]
+        await a.send("input.text.append", text=words, **more)
+        await a.look()
+        await asyncio.sleep(0.3)
+        assert not a.lines() and not [r for r in ui(a) if r.data.get("approved")]
+
+    run(monkeypatch, tmp_path, body, capabilities=["undo", "speech.heard"])
+
+
+def test_an_edited_undo_takes_back_what_the_wrong_words_did(monkeypatch, tmp_path):
+    async def body(a):
+        reached = asyncio.Event()
+        real = a.do
+
+        async def did(c):
+            await real(c)
+            if c["line"].startswith("type"):
+                reached.set()
+
+        a.do = did
+        a.plan([['type "hello"'], ["wait 5"], WROTE])
+        await say(a, "write hello", confidence=0.9)
+        await a.look()
+        async with asyncio.timeout(5):
+            await reached.wait()
+        await asyncio.sleep(0.05)
+        report = a.until("undo.report")
+        await a.send("input.text.append", text="undo that", corrects=True)
+        assert (await report)["undone"] == 1 and a.fields["Title"] == ""
+
+    run(monkeypatch, tmp_path, body, capabilities=["undo", "speech.heard"])

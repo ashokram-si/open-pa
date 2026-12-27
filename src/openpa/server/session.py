@@ -1070,7 +1070,8 @@ class Session:
                 if not control.sure:
                     await self.ask_heard(text, "unsure")
                     return
-                confidence = None  # a phrase from a short, known list
+                if not text.startswith("undo"):
+                    confidence = None  # a phrase from a short, known list, and it changes nothing
             if is_stop(text):
                 # "stop", "arrête", "توقف" ...: stop like Esc twice, even while
                 # a task runs (a new task would only be refused as busy).
