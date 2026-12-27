@@ -3625,6 +3625,11 @@ class Brain:
                 elif not guard.text.strip() and not self._stopping():
                     # A stream of role or usage events can end normally. Sending
                     # the screen again with command feedback would waste a turn.
+                    if getattr(getattr(self.provider, "timing", None), "thought_chars", 0):
+                        raise ProviderError(
+                            "the model sent only thinking and no answer: raise max_tokens, or pick a model "
+                            "that thinks less"
+                        )
                     raise ProviderError("the planner returned no text")
                 elif getattr(getattr(self.provider, "timing", None), "truncated", False) and parser.buffer.strip():
                     # The reply stopped at the token limit in the middle of a

@@ -3,6 +3,7 @@ server that speaks /v1/chat/completions. OpenRouter subclasses this."""
 
 from __future__ import annotations
 
+from contextlib import aclosing
 from typing import AsyncIterator, Sequence
 from urllib.parse import urlsplit
 
@@ -102,7 +103,7 @@ class OpenAICompatibleProvider:
         if not self.base_url:
             raise ProviderError(f"no base URL for {self.vendor}")
         self.timing = StreamTiming()
-        async for ev in sse_json(
+        events = sse_json(
             f"{self.base_url}/chat/completions",
             headers=self.headers(),
             payload=self.payload(messages, images, max_tokens),
@@ -110,33 +111,39 @@ class OpenAICompatibleProvider:
             base_url=self.base_url,
             model_spec=self.name,
             before=self.on_request,
-        ):
-            if ev.get("error"):  # some servers add an empty one to good events
-                err = ev["error"]
-                msg = (
-                    str(err.get("message") or err.get("code") or err.get("type") or err)
-                    if isinstance(err, dict)
-                    else str(err)
-                )
-                # An error after HTTP 200 carries its status in the event (OpenRouter).
-                code = err.get("code") if isinstance(err, dict) else None
-                status = code if type(code) is int and 400 <= code <= 599 else None
-                raise ProviderError(f"{self.vendor} error: {redact_provider_text(msg)[:200]}", status=status)
-            for choice in ev.get("choices") or []:
-                text = (choice.get("delta") or {}).get("content")
-                if text:
-                    self.timing.mark_token()
-                    yield text
-                self.timing.ended = self.timing.ended or bool(choice.get("finish_reason"))
-                if choice.get("finish_reason") == "length":
-                    self.timing.truncated = True
-            usage = ev.get("usage")
-            if usage:
-                self.timing.input_tokens = usage.get("prompt_tokens")
-                self.timing.output_tokens = usage.get("completion_tokens")
-                cost = usage.get("cost")
-                if isinstance(cost, (int, float)) and not isinstance(cost, bool) and cost >= 0:
-                    self.timing.cost_usd = float(cost)
+        )
+        async with aclosing(events):
+            async for ev in events:
+                if ev.get("error"):  # some servers add an empty one to good events
+                    err = ev["error"]
+                    msg = (
+                        str(err.get("message") or err.get("code") or err.get("type") or err)
+                        if isinstance(err, dict)
+                        else str(err)
+                    )
+                    # An error after HTTP 200 carries its status in the event (OpenRouter).
+                    code = err.get("code") if isinstance(err, dict) else None
+                    status = code if type(code) is int and 400 <= code <= 599 else None
+                    raise ProviderError(f"{self.vendor} error: {redact_provider_text(msg)[:200]}", status=status)
+                for choice in ev.get("choices") or []:
+                    delta = choice.get("delta") or {}
+                    thought = delta.get("reasoning_content") or delta.get("reasoning")
+                    if isinstance(thought, str):
+                        self.timing.thought_chars += len(thought)
+                    text = delta.get("content")
+                    if text:
+                        self.timing.mark_token()
+                        yield text
+                    self.timing.ended = self.timing.ended or bool(choice.get("finish_reason"))
+                    if choice.get("finish_reason") == "length":
+                        self.timing.truncated = True
+                usage = ev.get("usage")
+                if usage:
+                    self.timing.input_tokens = usage.get("prompt_tokens")
+                    self.timing.output_tokens = usage.get("completion_tokens")
+                    cost = usage.get("cost")
+                    if isinstance(cost, (int, float)) and not isinstance(cost, bool) and cost >= 0:
+                        self.timing.cost_usd = float(cost)
         self.timing.cut_if_not_ended()
         self.timing.mark_done()
 

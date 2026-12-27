@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import math
 import sys
+from contextlib import aclosing
 from typing import Any, AsyncIterator, Mapping, Sequence
 
 from ..act.keys import normalize_key
@@ -499,57 +500,59 @@ class GeminiComputerUseProvider:
                 return format_say(combined) + "\n"
 
             try:
-                async for event in sse_json(
+                events = sse_json(
                     url,
                     headers=headers,
                     payload=payload,
                     timing=self.timing,
                     base_url=self.base_url,
                     model_spec=self.name,
-                ):
-                    if "error" in event:
-                        raise ProviderError(f"Gemini Computer Use error: {stream_error_text(event['error'])}")
+                )
+                async with aclosing(events):
+                    async for event in events:
+                        if "error" in event:
+                            raise ProviderError(f"Gemini Computer Use error: {stream_error_text(event['error'])}")
 
-                    usage = event.get("usageMetadata")
-                    if isinstance(usage, Mapping):
-                        if usage.get("promptTokenCount") is not None:
-                            self.timing.input_tokens = usage.get("promptTokenCount")
-                        if usage.get("candidatesTokenCount") is not None:
-                            self.timing.output_tokens = usage.get("candidatesTokenCount")
+                        usage = event.get("usageMetadata")
+                        if isinstance(usage, Mapping):
+                            if usage.get("promptTokenCount") is not None:
+                                self.timing.input_tokens = usage.get("promptTokenCount")
+                            if usage.get("candidatesTokenCount") is not None:
+                                self.timing.output_tokens = usage.get("candidatesTokenCount")
 
-                    for cand in event.get("candidates", ()):
-                        parts = cand.get("content", {}).get("parts", ())
-                        for part in parts:
-                            if part.get("thought"):
-                                continue
-                            fc = part.get("functionCall") or part.get("function_call")
-                            if isinstance(fc, Mapping):
-                                pending = flush_text_buffer()
-                                if pending is not None:
-                                    self.timing.mark_token()
-                                    yielded = True
-                                    yield pending
-                                lines = action_to_lines(
-                                    str(fc.get("name", "")),
-                                    fc.get("args"),
-                                    width=width,
-                                    height=height,
-                                    require_confirmation_blocks=self.require_confirmation_blocks,
-                                )
-                                for line in lines:
-                                    self.timing.mark_token()
-                                    yielded = True
-                                    yield line + "\n"
-                                continue
-                            text = part.get("text")
-                            if isinstance(text, str) and text:
-                                text_buffer.append(text)
-                                if "\n" in text:
+                        for cand in event.get("candidates", ()):
+                            parts = cand.get("content", {}).get("parts", ())
+                            for part in parts:
+                                if part.get("thought"):
+                                    continue
+                                fc = part.get("functionCall") or part.get("function_call")
+                                if isinstance(fc, Mapping):
                                     pending = flush_text_buffer()
                                     if pending is not None:
                                         self.timing.mark_token()
                                         yielded = True
                                         yield pending
+                                    lines = action_to_lines(
+                                        str(fc.get("name", "")),
+                                        fc.get("args"),
+                                        width=width,
+                                        height=height,
+                                        require_confirmation_blocks=self.require_confirmation_blocks,
+                                    )
+                                    for line in lines:
+                                        self.timing.mark_token()
+                                        yielded = True
+                                        yield line + "\n"
+                                    continue
+                                text = part.get("text")
+                                if isinstance(text, str) and text:
+                                    text_buffer.append(text)
+                                    if "\n" in text:
+                                        pending = flush_text_buffer()
+                                        if pending is not None:
+                                            self.timing.mark_token()
+                                            yielded = True
+                                            yield pending
             except ProviderError as exc:
                 # Some models reject a thinkingLevel with HTTP 400: drop it once
                 # and retry, reusing the frames encoded for this turn.

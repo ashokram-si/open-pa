@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-from typing import Any, AsyncIterator, Callable
+from typing import Any, AsyncGenerator, AsyncIterator, Callable
 from urllib.request import getproxies
 
 import httpx
@@ -263,7 +263,7 @@ async def sse_json(
     model_spec: str = "",
     last: Callable[[dict[str, Any]], bool] | None = None,
     before: Callable[[], None] | None = None,
-) -> AsyncIterator[dict[str, Any]]:
+) -> AsyncGenerator[dict[str, Any], None]:
     """POST `payload` and yield each SSE `data:` JSON object as it arrives.
     `model_spec` ("ollama:qwen2.5vl:7b") is named when the server answers 404.
     `last` tells the event after which the server sends nothing more: it is
