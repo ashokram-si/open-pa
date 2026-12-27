@@ -458,6 +458,7 @@
   "ai.gemini.paid": "Betaald",
   "ai.gemini.note": "Bij het gratis abonnement kunnen mensen bij Google lezen wat je verstuurt. Gebruik het niet bij privéschermen. In de EER, het VK en Zwitserland vraagt Google apps het betaalde abonnement te gebruiken.",
   "ai.gemini.region": "Ik ben niet in de EER, het VK of Zwitserland",
+  "ai.training": "Gebruik gratis modellen die mogen trainen op wat ik verstuur. Uit: alleen gratis modellen die dat niet doen, en die zijn vaak druk.",
   "ai.limit": "Hoogste bedrag per dag",
   "ai.limit.first": "Stel eerst een limiet in. Zonder limiet blijft deze AI uit.",
   "ai.price.unknown": "We kennen de prijs van dit model niet. Neem die over van de prijspagina van het bedrijf, per miljoen tokens.",

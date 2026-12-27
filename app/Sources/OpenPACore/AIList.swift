@@ -65,6 +65,7 @@ public enum AIList {
     /// Said wherever a free model is offered (benchmarks/models/FREE-MODELS.md).
     public static let freeModelsNote =
         "Free models can be slow or busy, and no free model has passed our control test yet. For steady work, use another AI below."
+    public static let privacyPage = "https://github.com/ashokram-si/open-pa/blob/main/PRIVACY.md"
     public static let screenNote = "It sees your screen and what you ask, while it works on a request."
 
     // MARK: - What is active

@@ -27,6 +27,14 @@ FREE_WARNING = (
     "Free models are often busy or slow, and none passed all our tests. If one doesn't work well, "
     "use your ChatGPT plan, a model on this computer, or a paid key."
 )
+# Who gets the screen when those free models are on. The user's yes is for these
+# words (routes.py), so an older yes to "OpenRouter" alone does not count.
+TRAINING_LABEL = "OpenRouter, and companies behind free models that may keep what you send and train their AI on it"
+TRAINING_WARNING = (
+    "To cost nothing, some free models let their company keep what you send, including pictures of your screen, and "
+    "train AI on it. You can't take that back later. Don't use them with private things on screen. You can turn "
+    "these models off here."
+)
 GEMINI_FREE_WARNING = (
     "On Gemini's free tier, people at Google may read what you send, including your screen, and Google uses it to "
     "improve its products. In the European Economic Area, the UK and Switzerland, apps must use the paid tier."
@@ -62,7 +70,7 @@ KINDS: dict[str, Kind] = {
 # Text models we know of: they never get a screenshot.
 TEXT_ONLY = frozenset({"deepseek-v4-pro"})
 
-_FLAGS = ("enabled", "region_ok", "vision")
+_FLAGS = ("enabled", "region_ok", "vision", "training")
 _MONEY = ("usd_per_day", "usd_in", "usd_out")
 _MODEL = re.compile(r"[A-Za-z0-9][\w./:@+~-]{0,199}")
 
@@ -89,6 +97,7 @@ class Built:
     base_url: str = ""  # only for a server the user added
     price_from: str = ""  # "user", "list" or "" (unknown)
     warning: str = ""
+    training: bool | None = None  # may the company train on it? None: not a choice for this one
 
 
 class Settings:
@@ -205,6 +214,7 @@ def one(rid: str, row: Mapping[str, Any], config: Config) -> Built:
     label, problem, warning, base, price_from = kind.name, _model_gaps(rid, model), "", "", ""
     route_kind = {"codex": SIGNED_IN, "ollama": LOCAL, "ollama-remote": FREE, "nvidia": FREE}.get(rid, PAID)
     per_day = None
+    training: bool | None = None
     moved = False  # the user's config sends this provider's requests to another server
     if kind.address:
         base = row.get("base_url") or ""
@@ -226,6 +236,9 @@ def one(rid: str, row: Mapping[str, Any], config: Config) -> Built:
 
         if is_free(model):
             route_kind, warning = FREE, FREE_WARNING
+            training = row.get("training") is not False
+            if training:
+                label, warning = label.replace(kind.name, TRAINING_LABEL, 1), f"{TRAINING_WARNING} {FREE_WARNING}"
             per_day = row.get("requests_per_day") or int(data()["requests_per_day"])
     elif rid == "gemini":
         tier = row.get("tier")
@@ -269,7 +282,7 @@ def one(rid: str, row: Mapping[str, Any], config: Config) -> Built:
         vision=vision,
         problem=problem,
     )
-    return Built(route, kind.vendor, base, price_from, warning)
+    return Built(route, kind.vendor, base, price_from, warning, training)
 
 
 def build(settings: Settings, config: Config, *, every: bool = False) -> list[Built]:

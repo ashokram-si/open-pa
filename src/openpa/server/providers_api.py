@@ -28,7 +28,18 @@ if TYPE_CHECKING:
 EVENTS = frozenset(
     {"providers.list", "providers.set", "providers.consent", "providers.check", "ollama.pull", "ollama.cancel"}
 )
-SETTINGS = ("enabled", "model", "usd_per_day", "usd_in", "usd_out", "base_url", "tier", "region_ok", "vision")
+SETTINGS = (
+    "enabled",
+    "model",
+    "usd_per_day",
+    "usd_in",
+    "usd_out",
+    "base_url",
+    "tier",
+    "region_ok",
+    "vision",
+    "training",
+)
 
 
 def _only(data: dict[str, Any], *names: str) -> None:
@@ -159,6 +170,7 @@ class ProvidersApi:
                     "base_url": b.base_url or None,
                     "tier": row.get("tier"),
                     "region_ok": row.get("region_ok") is True,
+                    "training": b.training,
                     "warning": b.warning,
                 }
             )

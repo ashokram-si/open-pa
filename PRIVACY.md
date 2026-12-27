@@ -1,0 +1,47 @@
+# Privacy policy
+
+Last changed: 27 December 2026. It covers the Open PA app and the brain that runs on your computer.
+
+**Open PA has no server, no account, no ads and no usage statistics.** We, the people who make Open PA, get nothing from your computer. What you do with it goes only to the companies you allow.
+
+## What leaves your computer
+
+While Open PA works on a request with an online AI, that AI gets:
+
+- your request, in text, or your voice if you chose an online voice service
+- pictures of your screen
+- the names of the buttons and what is in the fields you can see in the app in front
+
+A password field goes as "a password field is here" and nothing more. Keys with a known form are hidden. A picture can still show private things, so close what an AI should not see.
+
+Nothing goes to an AI company before you press **Allow** next to its name. **Stop allowing** in Settings ends it. If you use only a model on your own computer, your requests and your screen stay there.
+
+After each task the receipt says who got something and how much. [Who Open PA talks to](docs/network.md) lists every address.
+
+## Free models that may train on what you send
+
+Open PA's free start uses OpenRouter. Some companies offer a model for free there **because they may keep what you send and train their AI on it**. That includes your request and the pictures of your screen.
+
+- You are asked first, in those words. Without your yes nothing is sent.
+- **You can't take back what was sent.** We can't delete it for you. People at that company may see it.
+- Don't use these models with private things on screen: messages, health, money, work secrets, or other people's data.
+- You can turn them off in Settings > Models > OpenRouter. Then Open PA asks OpenRouter to use only companies that don't keep or train on it, and asks for your yes again. Those models are often busy.
+- Open PA never gives this permission for a paid model.
+
+Which models these are is in [free_models.json](src/openpa/free_models.json), marked `training`. OpenRouter and each company have their own privacy policy, and those apply to what they get.
+
+## What stays on your computer
+
+- **Undo history and receipts:** up to 30 days. Passwords and keys that Open PA recognises are not written down.
+- **Your AI keys:** in the Mac Keychain or Windows Credential Manager.
+- **Your settings, the companies you allowed, and how many requests you used.** No request text is in these.
+
+You can delete them at any time.
+
+## Without a task
+
+A few connections happen without a task, such as checking a key or downloading a speech model you asked for. The check for a new version is off until you turn it on. [The full list](docs/network.md) says what starts each one.
+
+## Changes and questions
+
+Changes to this page are public in the project's history. If a change means that a company gets more, or may do more with it, the app asks for your yes again. Questions: [open an issue](https://github.com/ashokram-si/open-pa/issues). Don't put private data in it. For a security problem, see [SECURITY.md](SECURITY.md).

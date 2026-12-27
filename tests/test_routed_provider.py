@@ -276,7 +276,9 @@ def test_every_free_model_busy_says_so_honestly(ai, tmp_path):
     result, *_ = run(cfg)
     assert result.status == "error" and "busy" in result.error
     assert "Free models are often busy or slow" in result.error and "Settings > Models" in result.error
-    assert used(cfg, "openrouter") == len(ai.posts) == 2, "no element list: the text-only model is not asked"
+    assert used(cfg, "openrouter") == len(ai.posts), "every request is counted"
+    asked = [b["model"] for _, _, b in ai.posts]
+    assert asked == [m.id for m in openrouter_free.models() if m.vision], "no element list: no text-only model"
 
 
 def test_the_day_limit_told_by_the_server_closes_the_provider_for_today(ai, tmp_path):

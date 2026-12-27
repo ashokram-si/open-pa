@@ -55,7 +55,7 @@ Open PA needs an AI to plan a task. You choose which one, and nothing is sent to
 | [Claude Code](docs/claude-code.md), with Open PA as its tool | Part of your plan | Anthropic |
 | Ollama | $0 | Nobody. It runs on your computer |
 
-**The free models were not good enough in our test.** On 27 December 2026 they were too busy to answer, or too weak: [what we saw](benchmarks/models/FREE-MODELS.md). It was a small test. A small local model failed too.
+**The free models are a compromise.** The one that worked best in our test on 27 December 2026 belongs to a company that may keep what you send, including pictures of your screen, and train AI on it. Open PA asks for your yes first, and you can turn such models off ([privacy policy](PRIVACY.md)). It got 4 of 6 sample tasks right and guessed when it should have asked. The free models that don't train on it were too busy to answer or too weak: [what we saw](benchmarks/models/FREE-MODELS.md). It was a small test. A small local model failed too.
 
 ## What it can't do yet
 
@@ -80,4 +80,4 @@ Open PA started from [Freefall](https://github.com/walidboulanouar/freefall) (MI
 
 Have you ever wanted to undo something an AI did? [Tell us what happened](https://github.com/ashokram-si/open-pa/issues/new). If you have a Mac or a Windows PC, the [test list](docs/test-sessions.md) starts with 15 minutes on each. [How to contribute](CONTRIBUTING.md). [Report a security problem](SECURITY.md).
 
-Licence: [Apache 2.0](LICENSE).
+Licence: [Apache 2.0](LICENSE). [Privacy policy](PRIVACY.md). [Conditions of use](TERMS.md).

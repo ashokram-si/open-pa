@@ -82,6 +82,10 @@ def make_provider(built: route_settings.Built, config: Config) -> Any:
     if built.base_url:
         key = route_settings.key_for(r.id, config)
         return OpenAICompatibleProvider(r.model, key, built.base_url, vendor=r.id, think_off=r.id == "ollama-remote")
+    if built.training:  # the ledger holds the user's yes to these words (route_settings.TRAINING_LABEL)
+        from .openrouter import create as openrouter
+
+        return openrouter(r.model, config, training_ok=True)
     return get_provider(f"{built.vendor}:{r.model}", config)
 
 

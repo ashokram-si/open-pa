@@ -6,6 +6,8 @@
   gets the turn. The loop asks for that (`recover`) only when nothing of the
   turn ran, and plans the turn again, because models write coordinates
   differently.
+- A model marked `training` in the list belongs to a company that may keep what
+  it gets and train on it. It is asked only when the user accepted that.
 - A model that reads text only gets no screenshot, and runs only when the app
   sent a list of what is on screen.
 """
@@ -46,6 +48,7 @@ TEXT_ONLY = (
 class FreeModel:
     id: str
     vision: bool
+    training: bool = False
 
 
 def is_free(model: str) -> bool:
@@ -60,7 +63,7 @@ def data() -> dict:
 
 
 def models() -> tuple[FreeModel, ...]:
-    out = tuple(FreeModel(m["id"], bool(m["vision"])) for m in data()["models"])
+    out = tuple(FreeModel(m["id"], bool(m["vision"]), m.get("training") is True) for m in data()["models"])
     if not out or not all(m.id.endswith(":free") for m in out):
         raise ProviderError("free_models.json may only name models that end in :free")
     return out
@@ -81,7 +84,15 @@ class FreeOpenRouter:
     supports_audio_in = False
     on_request: Callable[[], None] | None = None
 
-    def __init__(self, key: str | None, base_url: str, clock: Callable[[], float] = time.monotonic):
+    def __init__(
+        self,
+        key: str | None,
+        base_url: str,
+        clock: Callable[[], float] = time.monotonic,
+        *,
+        training_ok: bool = False,
+    ):
+        self.training_ok = training_ok
         self._key, self.base_url, self._clock = key, base_url, clock
         self._made: dict[str, OpenRouterProvider] = {}
         self._tried: set[str] = set()  # models that already failed on this turn
@@ -110,13 +121,21 @@ class FreeOpenRouter:
 
         assert self.model is not None
         if self.model.id not in self._made:
-            self._made[self.model.id] = OpenRouterProvider(self.model.id, self._key, self.base_url)
+            made = self._made[self.model.id] = OpenRouterProvider(self.model.id, self._key, self.base_url)
+            made.training_ok = self.training_ok and self.model.training
         return self._made[self.model.id]
 
     def _pick(self, elements: bool) -> FreeModel | None:
         now = self._clock()
         return next(
-            (m for m in models() if m.id not in self._tried and _busy.get(m.id, 0.0) <= now and (m.vision or elements)),
+            (
+                m
+                for m in models()
+                if m.id not in self._tried
+                and _busy.get(m.id, 0.0) <= now
+                and (m.vision or elements)
+                and (self.training_ok or not m.training)
+            ),
             None,
         )
 

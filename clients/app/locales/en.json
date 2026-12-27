@@ -458,6 +458,7 @@
   "ai.gemini.paid": "Paid",
   "ai.gemini.note": "On the free plan, people at Google may read what you send. Don't use it with private screens. In the EEA, the UK and Switzerland, Google asks apps to use the paid plan.",
   "ai.gemini.region": "I'm not in the EEA, the UK or Switzerland",
+  "ai.training": "Use free models that may train on what I send. Off: only free models that don't, and those are often busy.",
   "ai.limit": "Most to spend in a day",
   "ai.limit.first": "Set a limit first. Without one, this AI stays off.",
   "ai.price.unknown": "We don't know this model's price. Copy it from the company's price page, for one million tokens.",

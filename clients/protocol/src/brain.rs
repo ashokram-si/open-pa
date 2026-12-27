@@ -457,6 +457,9 @@ pub struct ProvidersSet {
     pub region_ok: Option<Option<bool>>,
     #[serde(default, deserialize_with = "given", skip_serializing_if = "Option::is_none")]
     pub vision: Option<Option<bool>>,
+    /// May free models be asked whose company may keep and train on it?
+    #[serde(default, deserialize_with = "given", skip_serializing_if = "Option::is_none")]
+    pub training: Option<Option<bool>>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

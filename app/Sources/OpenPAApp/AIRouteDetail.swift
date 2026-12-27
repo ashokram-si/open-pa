@@ -26,6 +26,7 @@ struct AIRouteDetail: View {
             if route.id == "ollama" { OllamaSection(state: state, route: route) } else if route.id != "codex" { modelRow }
             if route.id == "gemini" { geminiTier }
             if route.kind == "paid" { spending }
+            if let training = route.training { trainingRow(training) }
             if !route.warning.isEmpty {
                 Label(route.warning, systemImage: "exclamationmark.triangle").font(T.callout).foregroundStyle(P.ink)
                     .fixedSize(horizontal: false, vertical: true).obLabel(route.warning)
@@ -154,6 +155,18 @@ struct AIRouteDetail: View {
                 OBSwitch(title: "I'm not in the EEA, the UK or Switzerland",
                          isOn: Binding(get: { route.region_ok }, set: { ai.set(ProvidersSet(id: "gemini", regionOK: $0)) }),
                          hint: "Needed before the free plan can be used")
+            }
+        }
+    }
+
+    /// The yes itself is the receiver row below; this only turns these models off.
+    func trainingRow(_ on: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            OBSwitch(title: "Use free models that may train on what I send",
+                     isOn: Binding(get: { on }, set: { ai.set(ProvidersSet(id: route.id, training: $0)) }),
+                     hint: "Off: only free models whose company does not train on it. They are often busy.")
+            if let page = URL(string: AIList.privacyPage) {
+                WebLink(title: "Privacy policy", url: page).obControl("Privacy policy", hint: "Opens Open PA's privacy policy in your browser")
             }
         }
     }
