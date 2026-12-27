@@ -83,8 +83,8 @@ struct SettingsView: View {
                     }
                     Text("Careful waits for the screen to settle after every step.").font(T.callout).foregroundStyle(P.ink2)
                 }
-                Toggle("Show the buddy", isOn: $state.showBuddy)
-                Toggle("Follow my cursor when idle", isOn: $state.followCursor)
+                Toggle("Show the pointer while Open PA works", isOn: $state.showBuddy)
+                Toggle("Keep it beside my cursor when idle", isOn: $state.followCursor)
             }
             Section(header: FormHeader("Drawing on screen")) {
                 Toggle(isOn: $state.drawingOn) {

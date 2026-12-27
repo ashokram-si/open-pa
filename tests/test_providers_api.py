@@ -11,6 +11,7 @@ from fake_ai import BAD_KEY, KEY, KEY_ENVS, fake_ai
 from openpa import route_settings
 from openpa.brain.loop import RunResult
 from openpa.providers import chatgpt, openrouter_free
+from openpa.providers.base import ProviderError
 from openpa.providers._http import aclose_all
 from openpa.server.session import Session, failure_message
 from openpa.tasks.paused import KEEP_S, Paused, note
@@ -270,6 +271,47 @@ def test_codex_is_asked_through_its_own_status_command(ai, tmp_path, monkeypatch
             assert c["status"] == status and words in c["message"], c
 
     talk(ai.config(tmp_path, provider="routes:"), body)
+
+
+def test_chatgpt_is_tried_with_one_question_only_after_the_yes(ai, tmp_path, monkeypatch):
+    """A plan can refuse every model Codex lists (OPA-ai-73)."""
+    refused, asked = "Codex error: The 'gpt-5.5' model is not supported when using Codex.", []
+    monkeypatch.setattr(chatgpt, "ownership_issue", lambda *a: None)
+    monkeypatch.setattr(chatgpt, "find_codex", lambda cfg: "/stub/codex")
+    monkeypatch.setattr(chatgpt, "login_status", lambda exe: "chatgpt")
+    monkeypatch.setattr(chatgpt, "launch_argv", lambda exe: [exe])
+    says = {"error": refused, "text": ""}
+
+    class Stub:
+        async def stream(self, messages, *a, **kw):
+            asked.append([m.content for m in messages])
+            if says["error"]:
+                raise ProviderError(says["error"])
+            yield says["text"]
+
+    monkeypatch.setattr(chatgpt, "create", lambda model, cfg: Stub())
+    cfg = ai.config(tmp_path, provider="routes:")
+
+    async def body(s, ws, say):
+        async def check(n):
+            await say("providers.check", id="codex")
+            c = await ws.wait("providers.checked", n)
+            await ws.wait("providers.state", n)
+            await asyncio.sleep(0.01)
+            return c
+
+        assert (await check(1))["status"] == "ok" and not asked  # not allowed yet: nothing is sent
+        rows = route_settings.open_settings(cfg).rows
+        route_settings.open_ledger(cfg).accept(route_settings.one("codex", rows.get("codex", {}), cfg).route)
+        c = await check(2)
+        assert c["status"] == "invalid" and "not supported" in c["message"] and asked == [["Reply with: ok"]]
+        says["error"] = ""
+        assert (await check(3))["status"] == "invalid"  # an empty answer is none
+        says["text"] = "ok"
+        c = await check(4)
+        assert c["status"] == "ok" and c["message"].startswith("ChatGPT answered.")
+
+    talk(cfg, body)
 
 
 # ------------------------------------------------------------ a paused task

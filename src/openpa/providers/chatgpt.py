@@ -127,6 +127,8 @@ PLAN_LIMIT = (
 )
 _PLAN_LIMIT = re.compile(r"usage[ _]?limit|SpendLimit|sessionBudget", re.I)
 SIGN_IN_HINT = "Run `codex login` in Terminal and choose Sign in with ChatGPT."
+# Seen with a Codex half a year old: every model it lists is refused.
+UPDATE_HINT = "If that does not help, Codex may be too old: run `codex update` in Terminal."
 INSTALL_HINT = (
     "Open PA could not find a trusted Codex CLI. Install it yourself (see developers.openai.com/codex), "
     "run `codex login`, or set codex_bin / OPENPA_CODEX_BIN to its absolute path."
@@ -170,6 +172,7 @@ def codex_error(prefix: str, err: Any, model: str | None) -> str:
             )
         else:
             out += ' Set the model to "default", and check the "model" line in ~/.codex/config.toml.'
+        out += f" {UPDATE_HINT}"
     return out
 
 
@@ -1101,6 +1104,28 @@ async def list_models(config: Any) -> list[dict]:
         return model_choices(await client.request("model/list", {}, timeout=30))
     finally:
         await close_all()
+
+
+TRY_S = 30.0
+
+
+async def try_it(model: str, config: Any) -> str:
+    """One small real request, no screen: "" when an answer came, else why not.
+    Only this shows whether the plan has the model; Codex's own list also
+    names models that are then refused."""
+    from .base import Message
+
+    said = ""
+    try:
+        async with asyncio.timeout(TRY_S):
+            stream = create("" if model == "default" else model, config).stream([Message("user", "Reply with: ok")])
+            async for part in stream:
+                said += part if isinstance(part, str) else str(getattr(part, "text", "") or "")
+    except TimeoutError:
+        return f"Codex is signed in, but ChatGPT did not answer in {TRY_S:.0f} s. Try again."
+    except ProviderError as exc:
+        return str(exc)
+    return "" if said.strip() else "Codex is signed in, but the answer was empty. Try again."
 
 
 async def close_all() -> None:

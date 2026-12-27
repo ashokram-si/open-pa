@@ -191,6 +191,14 @@ class ProvidersApi:
         out: dict[str, Any] = {"id": rid}
         if rid == "codex":
             out["status"], out["message"] = await asyncio.to_thread(codex_status, cfg)
+            route = route_settings.one("codex", route_settings.open_settings(cfg).rows.get("codex", {}), cfg).route
+            if out["status"] == "ok" and route_settings.open_ledger(cfg).accepted(
+                route
+            ):  # nothing goes to OpenAI before that yes
+                if why := await chatgpt.try_it(route.model, cfg):
+                    out["status"], out["message"] = "invalid", error_text(ProviderError(why))[:600]
+                else:
+                    out["message"] = "ChatGPT answered. " + out["message"]
         elif rid == "ollama":
             out |= await self._check_ollama()
         else:
