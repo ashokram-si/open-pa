@@ -645,6 +645,8 @@ final class AppState: ObservableObject {
     }
     /// What the last push to talk heard, shown in the command box.
     @Published var heard: SpeechHeard?
+    /// "What can I say?" is open in the command box.
+    @Published var showsExamples = false
     /// The text in the command box fixes what was heard.
     var correcting = false
     /// Ends "Undo that?" by itself. Replaceable in tests.
@@ -1387,6 +1389,11 @@ final class AppState: ObservableObject {
         receipts.sendPreview = { [weak self] in self?.session?.previewUndo() }
         receipts.sendAskedUndo = { [weak self] in self?.session?.requestUndo(task: $0, askOld: true) }
         receipts.sendKeep = { [weak self] in self?.session?.keepTask($0) }
+        receipts.sendAgain = { [weak self] task in
+            guard let self else { return }
+            if let problem = self.checkReadiness(for: .typed) { return self.receipts.failed(problem.full) }
+            self.session?.startAgain(task)
+        }
         receipts.sendDemo = { [weak self] in self?.session?.startDemo() }
         receipts.sendStop = { [weak self] in self?.stop() }
         receipts.announce = { Announcer.shared.announce($0) }

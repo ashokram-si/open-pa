@@ -63,4 +63,17 @@ import Testing
             }
         }
     }
+
+    /// macOS 27.2 has no `>=` for Date, and an app built with a newer SDK stops
+    /// there (#1167). A comparison of times uses `<` only.
+    @Test func datesAreComparedWithLessThanOnly() throws {
+        let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources")
+        let files = try #require(FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil))
+        for case let f as URL in files where f.pathExtension == "swift" {
+            for line in try String(contentsOf: f, encoding: .utf8).split(separator: "\n") {
+                for bad in ["Date() >=", "Date() <=", "Date() >", "now >= until"] { #expect(!line.contains(bad), "\(f.lastPathComponent): \(line)") }
+            }
+        }
+    }
 }

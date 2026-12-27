@@ -334,8 +334,8 @@ class LocalWhisper(OpenAITranscription):
             where = httpx.URL(self.base_url).netloc.decode("ascii")
             raise LocalSpeechError(
                 "No local Whisper server. See Settings.",
-                f"No local Whisper server answers at {where} ({type(exc).__name__}). Start it as in "
-                "the README section Voice that stays on your Mac, pick a speech model on this Mac, or turn off Voice stays on this Mac "
+                f"No local Whisper server answers at {where} ({type(exc).__name__}). Start "
+                "that server, pick a speech model on this Mac, or turn off Voice stays on this Mac "
                 "in Settings > Voice.",
             ) from exc
         self.last_ms = (time.perf_counter() - t0) * 1000

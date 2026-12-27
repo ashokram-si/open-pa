@@ -28,6 +28,7 @@ import re
 import sys
 import threading
 from collections import OrderedDict
+from datetime import datetime
 from typing import Any, TextIO
 
 MAX_VALUES = 512
@@ -94,6 +95,30 @@ def kind_of(value: str, hint: str = "text") -> str:
     if 13 <= len(digits) <= 19 and digits.isdigit() and _luhn(digits):
         return "card number"
     return hint if hint in KINDS else "text"
+
+
+# How apps name photos: a time in milliseconds, 2001 to 2033, or a date and a
+# time of day, with up to three digits after it. Cards that start with 1 have
+# 15 or more digits. None starts with 2001 to 2033, but for enRoute: 2014, 15 digits.
+_TIME_NAME = re.compile(r"1\d{12}")
+_DATE_NAME = re.compile(r"(20\d\d)[ -]?(\d\d)[ -]?(\d\d)[ -]?(\d\d)[ -]?(\d\d)[ -]?(\d\d)(?:[ -]?\d{1,3})?")
+_ENROUTE = re.compile(r"2014\d{11}")
+
+
+def _is_time(run: str) -> bool:
+    if _TIME_NAME.fullmatch(run):
+        return True
+    m = _DATE_NAME.fullmatch(run)
+    if m is None or _ENROUTE.fullmatch(re.sub(r"[ -]", "", run)):
+        return False
+    try:
+        return 2001 <= datetime(*map(int, m.groups())).year <= 2033
+    except ValueError:
+        return False
+
+
+def _is_card(digits: str, file_name: bool) -> bool:
+    return kind_of(digits) == "card number" and not (file_name and _is_time(digits))
 
 
 def _luhn(digits: str) -> bool:
@@ -165,14 +190,15 @@ def _line(m: re.Match[str]) -> str:
     return f"{verb}{el} {placeholder(value)}{tail}"
 
 
-def hide_secrets(text: str) -> str:
+def hide_secrets(text: str, *, file_name: bool = False) -> str:
     """`text` without card numbers and what follows "password is": for what
-    is written down and may hold the user's own words."""
+    is written down and may hold the user's own words. `file_name`: it is the
+    path of a file, where a date or a time is not a card number."""
     text = _SAID_SECRET.sub(lambda m: f"{m.group(1) or m.group(2)}[hidden]", text)
     text = _ENTER_SECRET.sub(r"\1[hidden]", text)
     text = _SAID_NUMBER.sub(r"\1[hidden]", text)
     text = _SAID_CARD.sub(r"\1[hidden]", text)
-    return _DIGITS.sub(lambda m: "[hidden]" if kind_of(m.group(0)) == "card number" else m.group(0), text)
+    return _DIGITS.sub(lambda m: "[hidden]" if _is_card(m.group(0), file_name) else m.group(0), text)
 
 
 def scrub(text: Any) -> Any:
@@ -223,7 +249,7 @@ def scrub_obj(obj: Any, keep: frozenset[str] = frozenset()) -> Any:
     return obj
 
 
-def holds_secret(text: str) -> bool:
+def holds_secret(text: str, *, file_name: bool = False) -> bool:
     """`text` holds a password, credential or card value this brain typed, or
     a card number. For what must never be saved (undo/service.py)."""
     if not text:
@@ -232,4 +258,4 @@ def holds_secret(text: str) -> bool:
         known = [v for v, k in _values.items() if k in ("password", "credential", "payment", "card number")]
     if any(len(v) >= MIN_VALUE_CHARS and v in text for v in known):
         return True
-    return any(kind_of(m) == "card number" for m in _DIGITS.findall(text))
+    return any(_is_card(m, file_name) for m in _DIGITS.findall(text))

@@ -194,7 +194,7 @@ pub struct UndoRequest {
     pub ask_old: bool,
 }
 
-/// `undo.keep` and `receipt.get`.
+/// `undo.keep`, `task.again` and `receipt.get`.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct UndoTaskRef {
@@ -272,6 +272,9 @@ pub struct Receipt {
     /// The receipt as a text to save. None: an older brain.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<ReceiptFile>,
+    /// Only for a cut-off task: the user may start it again (`task.again`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub again: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

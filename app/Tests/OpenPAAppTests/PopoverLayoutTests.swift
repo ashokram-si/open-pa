@@ -69,3 +69,20 @@ import Testing
     state.tasks = []
     #expect(try await settle(overflow: false) == idle)
 }
+
+/// "What can I say?" opens a short list under the talk shortcut.
+@MainActor
+@Test func theExamplePhrasesOpenAndCloseInTheCommandBox() async throws {
+    _ = NSApplication.shared
+    let suite = "io.github.ashokram-si.openpa.example-phrases-tests"
+    let store = try #require(UserDefaults(suiteName: suite))
+    store.removePersistentDomain(forName: suite)
+    defer { store.removePersistentDomain(forName: suite) }
+    let state = AppState(store: store)
+    state.keyIsSaved = { _ in true }
+    let host = NSHostingView(rootView: PopoverView(state: state))
+    let closed = host.fittingSize
+    state.showsExamples = true
+    let open = NSHostingView(rootView: PopoverView(state: state)).fittingSize
+    #expect(open.width == closed.width && open.height > closed.height + 80 && open.height < closed.height + 220)
+}

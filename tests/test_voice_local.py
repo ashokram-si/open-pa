@@ -321,7 +321,7 @@ def test_local_transcription_says_what_to_do_when_no_server_runs(offline, monkey
     with pytest.raises(LocalSpeechError, match="No local Whisper server") as exc:
         asyncio.run(make_stt(cfg.stt, cfg).transcribe(b"\0\0" * 1600, 16000))
     assert str(exc.value) == "No local Whisper server. See Settings."
-    assert "the README section Voice that stays on your Mac" in exc.value.detail
+    assert "Start that server, pick a speech model on this Mac" in exc.value.detail and "README" not in exc.value.detail
     assert "Cannot transcribe" not in exc.value.detail
 
 

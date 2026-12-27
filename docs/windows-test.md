@@ -3,7 +3,7 @@
 The Windows app compiles and its tests pass, but it has never run on Windows.
 
 It works inside the app you choose. It can't open apps yet, so open the app before you ask.
-This list is what only a real PC can show. **Part 1 takes 15 minutes and is the
+This list is what only a real PC can show. The order for a Mac and a PC together is in [test-sessions.md](test-sessions.md). **Part 1 takes 15 minutes and is the
 part that matters.** Everything after it is optional; stop when you like.
 
 Write **OK** or what you saw instead. For anything wrong, note the step number

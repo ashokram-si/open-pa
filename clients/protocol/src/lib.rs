@@ -56,6 +56,7 @@ pub mod ev {
     pub const UNDO_RESTORED: &str = "undo.restored";
     pub const UNDO_REQUEST: &str = "undo.request";
     pub const UNDO_KEEP: &str = "undo.keep";
+    pub const TASK_AGAIN: &str = "task.again";
     pub const RECEIPT_GET: &str = "receipt.get";
     pub const UNDO_PREVIEW: &str = "undo.preview";
     pub const DEMO_START: &str = "demo.start";
@@ -104,7 +105,7 @@ pub mod ev {
     pub const SPEECH_HEARD: &str = "speech.heard";
 }
 
-pub const CLIENT_TO_BRAIN: [&str; 35] = [
+pub const CLIENT_TO_BRAIN: [&str; 36] = [
     ev::SESSION_CREATE,
     ev::INPUT_TEXT_APPEND,
     ev::INPUT_AUDIO_END,
@@ -135,6 +136,7 @@ pub const CLIENT_TO_BRAIN: [&str; 35] = [
     ev::UNDO_RESTORED,
     ev::UNDO_REQUEST,
     ev::UNDO_KEEP,
+    ev::TASK_AGAIN,
     ev::RECEIPT_GET,
     ev::UNDO_PREVIEW,
     ev::DEMO_START,
@@ -354,6 +356,14 @@ pub struct SpeechHeard {
     /// probably meant. The app asks, without taking the keyboard.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub heard: Option<String>,
+}
+
+impl SpeechHeard {
+    /// Words that only sound like an undo or a cancel: a quiet question. Any
+    /// other command they were probably meant to be waits in the box.
+    pub fn asks_quietly(&self) -> bool {
+        self.heard.is_some() && (self.text.starts_with("undo") || self.text.starts_with("cancel"))
+    }
 }
 
 /// `Run`: the request starts. `Cut` and `Unsure`: nothing runs until the user
@@ -841,5 +851,23 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
+    }
+}
+
+#[cfg(test)]
+mod heard_tests {
+    use super::*;
+
+    #[test]
+    fn only_an_undo_or_a_cancel_asks_quietly() {
+        let h = |text: &str, heard: Option<&str>| SpeechHeard {
+            text: text.into(),
+            status: HeardStatus::Unsure,
+            heard: heard.map(Into::into),
+        };
+        assert!(h("undo that", Some("I'll do that")).asks_quietly());
+        assert!(h("cancel", Some("council")).asks_quietly());
+        assert!(!h("type hello world", Some("Tight hello world")).asks_quietly());
+        assert!(!h("undo that", None).asks_quietly());
     }
 }

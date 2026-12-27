@@ -221,10 +221,11 @@ import Testing
         s.requestUndo(task: nil)
         s.requestUndo(task: "t1")
         s.keepTask("t1")
+        s.startAgain("t1")
         s.getReceipt("t1")
         s.startDemo()
-        #expect(sent.all.map(\.type) == ["undo.request", "undo.request", "undo.keep", "receipt.get", "demo.start"])
+        #expect(sent.all.map(\.type) == ["undo.request", "undo.request", "undo.keep", "task.again", "receipt.get", "demo.start"])
         #expect(sent.all[0].data == ["scope": "last", "task": nil] && sent.all[1].data == ["scope": "task", "task": "t1"])
-        #expect(sent.all[2].data == ["task": "t1"] && sent.all[3].data == ["task": "t1"] && sent.all[4].data == [:])
+        #expect(sent.all[2].data == ["task": "t1"] && sent.all[3].data == ["task": "t1"] && sent.all[4].data == ["task": "t1"] && sent.all[5].data == [:])
     }
 }

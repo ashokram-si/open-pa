@@ -229,8 +229,12 @@ extension AppState {
     func showHeard(_ h: SpeechHeard) {
         heard = h
         guard h.status != .run else { return }
-        if h.heard != nil { return askQuietly(h) }
-        if draft.isEmpty { editHeard() }
+        if h.heard != nil, h.text.hasPrefix("undo") || h.text.hasPrefix("cancel") { return askQuietly(h) }
+        if draft.isEmpty {
+            // Return runs what was probably meant; Edit has the words as heard.
+            draft = h.text
+            correcting = true
+        }
         let short = h.status == .cut ? "That was cut short: check it" : "Not sure I heard that: check it"
         if overlay.model.confirm == nil {
             overlay.model.set(state: .error, text: short)  // never over a question the user has to answer
@@ -265,7 +269,7 @@ extension AppState {
     /// The button beside the question in the command box.
     func answerHeard() {
         guard let h = heard, h.heard != nil else { return }
-        let typed = draft
+        let typed = draft == h.text ? "" : draft
         correcting = true
         ask(h.text)
         if draft.isEmpty { draft = typed }  // half typed words are not part of the answer
@@ -285,7 +289,7 @@ extension AppState {
     }
 
     static func heardNote(_ h: SpeechHeard) -> String {
-        if let words = h.heard { return "\(question(h.text)). Heard: \u{201C}\(words)\u{201D}. Nothing ran." }
+        if let words = h.heard { return "\(question(h.text)) Heard: \u{201C}\(words)\u{201D}. Nothing ran." }
         switch h.status {
         case .run: return "Heard"
         case .cut: return "This was cut short, so nothing ran. Finish it and press Return."

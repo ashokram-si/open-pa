@@ -374,6 +374,9 @@ struct OllamaSection: View {
                 Text(a.message).font(T.callout).foregroundStyle(P.ink).fixedSize(horizontal: false, vertical: true).obLabel(a.message)
                 let models = a.models ?? []
                 ForEach(models, id: \.name) { m in modelRow(m) }
+                if models.contains(where: { !$0.vision }) {
+                    Text(Self.blind).font(T.callout).foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true)
+                }
                 if a.status != "ok", let url = URL(string: "https://ollama.com/download") {
                     WebLink(title: "Get Ollama", url: url)
                         .obControl("Get Ollama", hint: "Opens ollama.com in your browser. Install it, open it, then press Look again.")
@@ -391,6 +394,9 @@ struct OllamaSection: View {
         .onAppear { if answer == nil, !isStatic { ai.check("ollama") } }
     }
 
+    static let blind = "Open PA works from a picture of your screen, so a model that can't see pictures can't be used. "
+        + "Pick one that can, such as qwen3-vl."
+
     func modelRow(_ m: OllamaModel) -> some View {
         let picked = route.model == m.name
         let detail = "\(Self.gb(m.size_gb))\(m.fits ? "" : ", too big for this Mac's memory")\(m.vision ? "" : ", can't see pictures")"
@@ -404,7 +410,8 @@ struct OllamaSection: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .obControl(m.name, hint: "Use this model. \(detail)", value: picked ? "Selected" : "Not selected")
+        .disabled(!m.vision)
+        .obControl(m.name, hint: m.vision ? "Use this model. \(detail)" : Self.blind, value: picked ? "Selected" : "Not selected")
     }
 
     @ViewBuilder func suggestion(_ s: OllamaSuggestion) -> some View {

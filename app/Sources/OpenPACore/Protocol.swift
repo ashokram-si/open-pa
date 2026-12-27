@@ -33,6 +33,7 @@ public enum EventType {
     public static let undoRestored = "undo.restored"
     public static let undoRequest = "undo.request"
     public static let undoKeep = "undo.keep"
+    public static let taskAgain = "task.again"
     public static let receiptGet = "receipt.get"
     /// The screen was locked or another user took over, or the user is back.
     public static let screenLock = "screen.lock"
@@ -1359,9 +1360,11 @@ public struct Receipt: Codable, Equatable, Sendable {
     public var can_undo: Int
     /// The receipt as a text to save. Nil: an older brain.
     public var file: ReceiptFile?
+    /// Only for a cut-off task: the user may start it again (`task.again`).
+    public var again: Bool?
 
     public init(task: String, request: String, outcome: String, provider: String, local: Bool, sent: [String: Int]?, started: Double,
-                lines: [ReceiptLine], file: ReceiptFile? = nil) {
+                lines: [ReceiptLine], file: ReceiptFile? = nil, again: Bool? = nil) {
         self.task = task
         self.request = request
         self.outcome = outcome
@@ -1372,6 +1375,7 @@ public struct Receipt: Codable, Equatable, Sendable {
         self.lines = lines
         can_undo = lines.filter(\.can_undo).count
         self.file = file
+        self.again = again
     }
 }
 
@@ -1408,7 +1412,7 @@ public struct TaskHold: Codable, Equatable, Sendable {
     public var state: State
 }
 
-/// `receipt.get` and `undo.keep`.
+/// `receipt.get`, `undo.keep` and `task.again`.
 public struct UndoTaskRef: Codable, Equatable, Sendable {
     public var task: String
 
@@ -1435,6 +1439,14 @@ public enum OpenPA {
     /// `focus.bundle`: every `ax_focus` names the app it was read in.
     /// `undo`: the old value is read before a change and can be put back.
     public static let capabilities = ["ax.query", "ax.elements", "ax.front", "live", "focus.bundle", "undo", "providers", "task.outcome"] + (liveVoiceOutput ? ["voice.out"] : [])
-    /// Instant commands that need no model or key (src/openpa/instant.py).
-    public static let instantExamples = ["scroll down", "next tab", "zoom in", "open Safari", "again"]
+    /// "What can I say?": only phrases that were measured (benchmarks/speech/README.md,
+    /// SHOWN in more_sets.py). They need no model or key. The Windows app has the same.
+    public static let sayExamples = [
+        (say: "Scroll down", does: "Moves the page"),
+        (say: "Open calculator", does: "Opens an app by its name"),
+        (say: "Take a screenshot", does: "Saves a picture of your screen"),
+        (say: "Turn the volume down", does: "Changes the sound"),
+        (say: "Type sounds good", does: "Types those words at your cursor"),
+        (say: "Roll back the last task", does: "Asks, then undoes what it can"),
+    ]
 }

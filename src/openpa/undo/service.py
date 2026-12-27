@@ -12,6 +12,7 @@ import os
 import sqlite3
 import threading
 import time
+from functools import partial
 from pathlib import Path
 
 from ..datadir import UNDO_FILE as FILE_NAME
@@ -24,9 +25,10 @@ LOCK_NAME = "undo.lock"
 log = logging.getLogger("openpa.undo")
 
 
-def is_secret(text: str) -> bool:
-    """`text` must never reach the disk."""
-    if holds_secret(text) or hide_secrets(text) != text:
+def is_secret(text: str, *, file_name: bool = False) -> bool:
+    """`text` must never reach the disk. `file_name`: it is the path of a file
+    or folder, where a date or a time is an ordinary name."""
+    if holds_secret(text, file_name=file_name) or hide_secrets(text, file_name=file_name) != text:
         return True
     # Pieces overlap, so a key across a cut is seen whole in one of them.
     step = MAX_SCAN - 4096
@@ -44,6 +46,8 @@ class UndoService:
         # One undo or crash check at a time, over all connected apps: each
         # would settle the rows the other is working on.
         self.turn = asyncio.Lock()
+        # Rows of any app that are still to be written: an undo waits for them.
+        self.saving: set[asyncio.Future] = set()
         self._opened = False
         self._lock = threading.Lock()
         self._held: int | None = None
@@ -89,7 +93,7 @@ class UndoService:
         path = self.folder / FILE_NAME
         journal = None
         try:
-            journal = Journal(path, is_secret)
+            journal = Journal(path, is_secret, partial(is_secret, file_name=True))
             journal.verify()
         except (JournalTampered, sqlite3.DatabaseError, ValueError, KeyError) as exc:
             if isinstance(exc, sqlite3.OperationalError) and not isinstance(exc, JournalTampered):
@@ -101,7 +105,7 @@ class UndoService:
                 "The undo history was changed or damaged outside Open PA, so it isn't used. "
                 f"It was kept as {aside.name} in {self.folder}. Earlier tasks can't be undone."
             )
-            journal = Journal(path, is_secret)
+            journal = Journal(path, is_secret, partial(is_secret, file_name=True))
         self.journal = journal
 
     def _set_aside(self, path: Path) -> Path:

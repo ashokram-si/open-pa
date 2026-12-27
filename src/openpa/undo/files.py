@@ -44,6 +44,22 @@ BAD_WINDOWS_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]|[. ]$|^(con|prn|aux|nul|co
 ELSEWHERE = "That is on another computer, so I leave it alone."
 
 
+# Undo needs the names, and the journal never keeps such a one.
+SECRET_NAME = "a name here looks like a card number, password or key, and I never write those down"
+
+
+# Letters for the ten digits, see part_name.
+_NO_DIGITS = str.maketrans("0123456789", "ghijklmnop")
+
+
+def part_name() -> str:
+    """A fresh name for an unfinished copy. It goes into the journal, which
+    keeps no text that looks like a secret. Random digits look like a card
+    number about once in 540 names, and the copy was then refused. So it has
+    no digits."""
+    return f".openpa-{uuid.uuid4().hex.translate(_NO_DIGITS)}.part"
+
+
 class Refused(Exception):
     """A plain sentence for the user. Nothing was changed."""
 
@@ -167,8 +183,8 @@ class FileActions:
         }
         action = self.journal.prepare(task, kind, UNDOABLE, data)
         if action.klass != UNDOABLE:  # the name itself was withheld as a secret
-            self.journal.mark(action.id, FAILED)
-            raise Refused(f"{first.name} looks like it holds a secret, so I leave it alone.")
+            self.journal.mark(action.id, FAILED, why=SECRET_NAME)
+            raise Refused(f"I left {first.name} alone: {SECRET_NAME}. Nothing was changed.")
         self.journal.mark(action.id, RUNNING)
         try:
             after = act() or {}
@@ -201,7 +217,7 @@ class FileActions:
             raise Refused(f"{src.name} is only in the cloud. Download it first.")
         data = {"src": str(src), "dst": str(dst), "before": before, "far": far}
         if far:
-            data["part"] = str(dst.parent / f".openpa-{uuid.uuid4().hex}.part")
+            data["part"] = str(dst.parent / part_name())
 
         def act():
             _relocate(src, dst, before, data.get("part"))
@@ -221,7 +237,7 @@ class FileActions:
             raise Refused("Copying folders and links isn't supported yet.")
         if osfile.online_only(src):
             raise Refused(f"{src.name} is only in the cloud. Download it first.")
-        part = dst.parent / f".openpa-{uuid.uuid4().hex}.part"
+        part = dst.parent / part_name()
 
         def act():
             _copy_exact(src, part, before)
@@ -279,9 +295,14 @@ class FileActions:
             return
         # Move, rename and trash all go back to where they came from.
         src = self._inside(d["src"], roots["src"])
-        if osfile.elsewhere(d["dst"]):
+        place = d.get("dst")
+        if place is None and action.kind == "file.trash":
+            place = osfile.find_trashed(src, d["before"])  # the journal did not keep it: it looked like a secret
+            if place is None:
+                raise Conflict(f"{src.name} is in the Trash, but I can't tell which one it is.", d["before"], None)
+        if osfile.elsewhere(place):
             raise Refused(ELSEWHERE)
-        dst = Path(d["dst"]) if action.kind == "file.trash" else self._inside(d["dst"], roots["dst"])
+        dst = Path(place) if action.kind == "file.trash" else self._inside(place, roots["dst"])
         want = d["before"] if action.kind == "file.trash" else (d.get("after") or d["before"])
         now = identity(dst)
         # The Trash keeps the item itself, so another one of that name is not it.
@@ -291,7 +312,7 @@ class FileActions:
             raise Conflict(f"The folder {src.parent.name} is gone.", str(src.parent), None)
         if identity(src) is not None and not osfile.case_only(dst, src):
             raise Conflict(f"Something else is now called {src.name}.", None, identity(src))
-        part = str(src.parent / f".openpa-{uuid.uuid4().hex}.part")
+        part = str(src.parent / part_name())
         _relocate(dst, src, now, part)
         if action.kind == "file.trash":
             osfile.forget_trash_record(dst)

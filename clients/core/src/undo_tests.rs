@@ -253,6 +253,70 @@ fn text_goes_there_and_back() {
     assert_eq!(r.text(f), "old");
 }
 
+/// The window was closed and another one with its title opened (OPA-sec-95).
+#[test]
+fn a_new_window_with_the_same_name_is_not_the_old_one() {
+    let mut r = Room::new();
+    let f = r.add(0, Class::Toggle, "Wrap");
+    r.set(f, |c| c.toggled = Some(Toggled::Off));
+    let target = r.prepare(&Subject::PressRow(row(f))).target.unwrap();
+    r.set(f, |c| c.toggled = Some(Toggled::On));
+    let w = r.add(0, Class::Other, "Untitled");
+    r.set(w, |c| {
+        (c.info.window, c.parent, c.info.role) = (true, None, "window".into())
+    });
+    let g = r.add(w, Class::Toggle, "Wrap");
+    r.set(g, |c| c.toggled = Some(Toggled::On));
+    r.set(0, |c| {
+        c.kids.retain(|k| *k == f);
+        c.info.window = false;
+    });
+    let u = r.restore(&target, RestoreKind::Toggle, On(true), On(false));
+    assert_eq!(u.outcome, Restored::Gone);
+    assert_eq!(r.desk.all.borrow()[g].toggled, Some(Toggled::On));
+    // The first one is still there next to it: that one, and only that one.
+    r.set(0, |c| c.info.window = true);
+    let u = r.restore(&target, RestoreKind::Toggle, On(true), On(false));
+    assert_eq!(u.outcome, Restored::Undone);
+    let all = r.desk.all.borrow();
+    assert_eq!(
+        (all[f].toggled, all[g].toggled),
+        (Some(Toggled::Off), Some(Toggled::On))
+    );
+}
+
+/// The user's letter lands while ours is read back (OPA-sec-88).
+#[test]
+fn a_letter_of_the_user_is_never_undone() {
+    for now in ["Ann Leez", "zAnn Lee", "Ann Lee ", "Ann. Lee"] {
+        for via in ["pid-events", "ax-value"] {
+            let mut r = Room::new();
+            let f = r.field("Name", "Ann");
+            r.prepare(&Subject::Field(row(f)));
+            r.set(f, |c| c.text = Some(now.into()));
+            let a = r.after(via, true, true, Some(" Lee"));
+            assert_eq!((a.outcome, a.after), (Happened::Done, None), "{now} {via}");
+        }
+    }
+    let yes = [
+        ("", Some("a"), "a"),
+        ("old text", Some("new"), "new text"),
+        ("aaa", Some("a"), "aaaa"),
+        ("a\r\nb", Some("x\ny"), "a\nbx\ry"),
+        ("été", Some("é"), "étéé"),
+        ("Ann", None, "An"),
+        ("  a", None, "  a\n  "),
+    ];
+    let no = [
+        ("", Some("a"), "ab"),
+        ("Ann", Some(" Lee"), "Ann Le"),
+        ("", Some("0612345678"), "06-12345678"),
+        ("Ann", None, "Anz"),
+    ];
+    assert!(yes.iter().all(|(old, typed, now)| only_ours(old, *typed, now)));
+    assert!(!no.iter().any(|(old, typed, now)| only_ours(old, *typed, now)));
+}
+
 #[test]
 fn a_password_field_gives_its_role_and_nothing_else() {
     let mut r = Room::new();
@@ -520,7 +584,8 @@ fn a_target_must_match_in_every_part() {
     ] {
         assert_eq!(r.restore(&good, kind, e, v).outcome, Restored::Failed);
     }
-    // A second window that looks the same: which one is not known.
+    // A second window that looks the same: which one is not known after a restart.
+    r.reader.captures.clear();
     {
         let mut all = r.desk.all.borrow_mut();
         let (w, k) = (all.len(), all.len() + 1);

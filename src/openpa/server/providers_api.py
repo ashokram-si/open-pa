@@ -60,6 +60,8 @@ class ProvidersApi:
             values = {k: d[k] for k in SETTINGS if k in d}
             if values and "id" not in d:
                 raise ValueError("unknown provider")
+            if d.get("id") == "ollama" and isinstance(name := d.get("model"), str) and name:
+                await self._can_see(name)
             settings.change(d.get("id"), d.get("order"), **values)
         elif kind == "providers.consent":
             _only(d, "id", "receiver", "accept")
@@ -80,6 +82,15 @@ class ProvidersApi:
                 self.download.cancel()
             return
         await self.send_state()
+
+    async def _can_see(self, name: str) -> None:
+        """Refuses a model that Ollama says reads no pictures."""
+        from .. import first_model, ollama
+
+        have = await ollama.installed(self.s.cfg) or []
+        model = next((m for m in have if m.name == name), None)
+        if first_model.TEXT_ONLY.search(name.lower()) if model is None else not model.vision:
+            raise ValueError(first_model.cannot_see(name))
 
     @staticmethod
     def _id(d: dict[str, Any]) -> str:
@@ -205,6 +216,15 @@ class ProvidersApi:
             {"name": m.name[:200], "size_gb": m.size_gb, "vision": m.vision, "fits": ollama.fits(m, ram)}
             for m in have[:100]
         ]
+        # A model set before, or by hand: remember whether it takes pictures.
+        settings = route_settings.open_settings(self.s.cfg)
+        row = settings.rows.get("ollama", {})
+        for m in have:
+            if m.name == row.get("model") and m.vision != row.get("vision", True):
+                try:
+                    settings.change("ollama", vision=m.vision)
+                except OSError:
+                    pass
         model, ready = ollama.suggest(have, ram)
         if model is None:
             message = f"This computer has {ram:g} GB of memory, too little for the models we suggest."

@@ -20,7 +20,7 @@ public enum ToolRun {
             let now = Date()
             if exited == nil, !p.isRunning { (exited, heard) = (now, now) }
             if let exited, open.isEmpty || now.timeIntervalSince(heard) > quiet || now.timeIntervalSince(exited) > lastRead { return true }
-            if exited == nil, let until, now >= until { return false }
+            if exited == nil, let until, !(now < until) { return false }  // `<` only: see #1167
             if open.isEmpty {
                 usleep(20_000)
                 continue

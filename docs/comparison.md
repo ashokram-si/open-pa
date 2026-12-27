@@ -75,7 +75,7 @@ Checked on 27 December 2026, by reading the code, open pull requests and issues 
 
 **11. No hidden switch to another AI**
 - Freefall: a service that is not allowed is refused, never replaced (`src/freefall/safety/egress.py`). A cut-off cloud voice may go on in the voice on the Mac (issue 1612). With no key for the chosen speech service, voice goes to the company of the main AI, and only a start-up note says so (`src/freefall/cli.py`, `serve_notes`).
-- Open PA has that same speech switch today (bug OPA-voice-2). Do not claim this promise until it is fixed.
+- Open PA had that same speech switch and removed it: your voice goes only to a company you picked and allowed (`tests/test_voice_routes.py`).
 - NOCA: no automatic switch was found in its router or agent.
 - OpenUltron: uses the local model when the cloud fails (`server/ultron_brain.py:116`), and its window shows which one answered.
 - OpenJarvis: with a default engine it may choose another one and writes that in the log (`engine/_discovery.py:181`). An engine you name is never replaced.
@@ -85,13 +85,11 @@ Checked on 27 December 2026, by reading the code, open pull requests and issues 
 - A yes tied to one exact action: NOCA has it.
 - Going on after a crash: NOCA does more than we do.
 - A demo with no login: Freefall has it.
-- No hidden switch: none was found in NOCA, and ours is not finished.
+- No hidden switch: none was found in NOCA either.
 - "Asks only before what you cannot undo": Freefall uses nearly the same words.
 - Voice, screen control and stop keys: these come from Freefall.
 
 ## What is safe to say
-
-Once the undo work is on the main branch:
 
 - "Undo a whole task, not just the last step. Not found in these four projects on 27 December 2026."
 - "Open PA checks whether you changed something yourself before it undoes. Not found in these four projects on 27 December 2026."
@@ -105,4 +103,4 @@ Do not say "undo for every action". A sent message, a payment or an emptied Tras
 
 ## State of Open PA on this date
 
-Undo, receipts, limits from your words, tidying and the undo demo are in the branch `undo-brain`, with tests, and not yet on the main branch. The free AI order and its settings are in the branch `providers`.
+Undo, receipts, limits from your words, tidying, the demo and the order of AI services are on the main branch, with tests. Nothing is released, and the Windows app has not run on a real PC.

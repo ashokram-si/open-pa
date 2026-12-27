@@ -103,6 +103,35 @@ def test_unsure_whether_it_is_a_terminal():
         assert not unsure(line, "Foo", "com.foo.app"), line
 
 
+def test_a_screen_of_another_computer_may_hold_a_terminal():
+    """OPA-sec-89: Apple's own ids counted as ordinary programs."""
+    for app in [
+        ("Bildschirmfreigabe", "com.apple.ScreenSharing"),
+        ("Remote Desktop", "com.apple.RemoteDesktop"),
+        ("Windows App", "com.microsoft.rdc.macos"),
+        ("Host", "com.teamviewer.TeamViewer"),
+        ("My PC", "com.philandro.anydesk"),
+        ("My PC", "com.carriez.rustdesk"),
+        ("Remotedesktopverbindung", "mstsc.exe"),
+        ("Work PC", "msrdc.exe"),
+        ("Screen Sharing", ""),
+        ("Remote Desktop Connection", ""),
+        ("RealVNC Viewer", "org.foo.viewer"),
+    ]:
+        for line in ('type "ls"', "press return", 'type "ls\\n"', 'open "X"'):
+            assert "another computer" in unsure(line, *app), (line, app)
+        assert not unsure("click 5 5", *app), app
+    assert not unsure('type "x"', "Remote desktop tips - Safari", "com.apple.Safari")
+
+
+@pytest.mark.parametrize("path", ["terms", "determined", "docs/shell-scripts", "prompt", "remote-desktop"])
+def test_a_link_is_not_the_name_of_an_app(path):
+    """OPA-sec-90: "/terms" was called an app that may be a terminal."""
+    url = f"https://example.com/{path}"
+    assert not unsure(f'open "{url}"', url, "")
+    assert unsure('open "Hackterm"', "Hackterm", "")
+
+
 def test_a_command_typed_in_pieces_and_what_a_click_lands_on():
     assert why('type "enpa mcp"', typed="op")
     for name in ("Terminal", "New Terminal", "Open in Terminal", "Open PA", "settings.json", ".claude"):

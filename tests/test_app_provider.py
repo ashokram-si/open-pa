@@ -179,3 +179,26 @@ def test_doctor_names_the_ai_list(tmp_path):
     assert "OpenRouter (not allowed yet)" in ai_list_report(cfg)[0]
     route_settings.open_ledger(cfg).accept(route_settings.one("openrouter", {}, cfg).route)
     assert "OpenRouter (allowed)" in ai_list_report(cfg)[0]
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Multimodal data provided, but model does not support multimodal requests.",
+        "image input is not supported - hint: provide the mmproj",
+        "This model does not support images. Please use a model that does.",
+    ],
+)
+def test_a_server_that_takes_no_pictures_is_told_in_plain_words(monkeypatch, said):
+    async def run():
+        transport = httpx.MockTransport(lambda r: httpx.Response(400, json={"error": {"message": said}}))
+        async with httpx.AsyncClient(transport=transport) as client:
+            monkeypatch.setattr(_http, "client", lambda base_url: client)
+            p = OpenAICompatibleProvider("gemma3:1b", None, "http://127.0.0.1:11434/v1", vendor="ollama")
+            async for _ in p.stream([Message("user", "hi")]):
+                pass
+
+    with pytest.raises(ProviderError) as caught:
+        asyncio.run(run())
+    assert str(caught.value).startswith("gemma3:1b can't see pictures") and "HTTP" not in str(caught.value)
+    assert caught.value.status == 400

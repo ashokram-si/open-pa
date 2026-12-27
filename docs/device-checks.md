@@ -4,7 +4,7 @@ Date: 2026-12-27
 
 These need a person at a real Mac or Windows PC. Everything else about them is tested offline.
 
-If a check fails, note the line, what you saw and the log. The Windows app has its own longer list in [windows-test.md](windows-test.md).
+If a check fails, note the line, what you saw and the log. The Windows app has its own longer list in [windows-test.md](windows-test.md). What to do first, and how long it takes, is in [test-sessions.md](test-sessions.md).
 
 ## Mac
 
@@ -95,6 +95,8 @@ The numbers are Freefall issues, see [upstream-bugs.md](upstream-bugs.md). The m
 
 ### Stop
 
+Not yet: Drive is locked on Windows. Until it opens, do steps 9, 10 and 26 of [windows-test.md](windows-test.md).
+
 About 15 minutes, on Windows 11, in Drive. Offline, 50 of 50 stops worked in each case; the longest time was 111 ms, with a silent brain.
 
 1. **While typing**, in Notepad: Esc twice in the middle of a long text, 10 times. Typing ends at once, and Shift, Ctrl, Alt and the Windows key are up.
@@ -109,7 +111,7 @@ About 15 minutes, on Windows 11, in Drive. Offline, 50 of 50 stops worked in eac
 The numbers are Freefall issues, see [upstream-bugs.md](upstream-bugs.md). The most important come first. About 25 minutes, on Windows 11.
 
 1. **Token stays private** (2275): start Open PA; it connects. In Process Explorer (free, from Microsoft), the Environment tab of the brain's python.exe has no OPENPA_OWNER_TOKEN with a value.
-2. **Install and start** (1190): install the MSI on a PC without Open PA and start it from the Start menu. It opens, or says why not.
+2. **Install and start** (1190): run `OpenPA-Setup-x64.exe` on a PC without Open PA and start it from the Start menu. It opens, or says why not.
 3. **Tasks exactly as typed** (1061, 1292, 1826, 2555): type tasks with quotes, `&`, `%PATH%` and `!`. Each one is taken word for word. Close the window: the brain stops too.
 4. **Swapped mouse buttons** (3395): swap the buttons in Windows settings, then ask for a click. It is a normal click, not a menu.
 5. **Screen capture** (1266, 1783): capture starts, or a clear reason is shown.

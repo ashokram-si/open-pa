@@ -209,6 +209,42 @@ def test_ollama_is_checked_and_a_download_runs_and_is_cancelled(ai, tmp_path, mo
     talk(ai.config(tmp_path, provider="routes:"), body)
 
 
+def test_a_local_model_that_reads_no_pictures_is_refused_in_plain_words(ai, tmp_path):
+    rows = [{"name": "gemma3:1b", "size": 815_000_000}, {"name": "qwen3-vl:4b", "size": 3_300_000_000}]
+    rows += [{"name": "new:7b", "size": 1, "capabilities": ["completion"]}]
+    ai.gets["/api/tags"] = (200, {"models": rows})
+
+    async def body(s, ws, say):
+        for n, model in enumerate(("gemma3:1b", "new:7b"), 1):
+            await say("providers.set", id="ollama", enabled=True, model=model)
+            message = (await ws.wait("error", n))["message"]
+            assert message.startswith(f"{model} can't see pictures") and "qwen3-vl" in message
+            assert "ollama" not in route_settings.open_settings(s.cfg).rows
+        await say("providers.set", id="ollama", enabled=True, model="qwen3-vl:4b")
+        row = next(r for r in (await ws.wait("providers.state"))["routes"] if r["id"] == "ollama")
+        assert row["model"] == "qwen3-vl:4b" and row["vision"] is True
+
+    talk(ai.config(tmp_path, provider="routes:"), body)
+
+
+def test_a_text_model_set_before_gets_no_pictures(ai, tmp_path):
+    ai.gets["/api/tags"] = (200, {"models": [{"name": "new:7b", "size": 1, "capabilities": ["completion"]}]})
+    cfg = ai.config(tmp_path, provider="routes:")
+    settings = route_settings.open_settings(cfg)
+    settings.change("ollama", model="new:7b", enabled=True)
+
+    async def body(s, ws, say):
+        await say("providers.check", id="ollama")
+        await ws.wait("providers.checked")
+        row = next(r for r in (await ws.wait("providers.state"))["routes"] if r["id"] == "ollama")
+        assert row["vision"] is False
+        # Another model starts afresh.
+        settings.change("ollama", model="other:7b")
+        assert route_settings.one("ollama", settings.rows["ollama"], cfg).route.vision
+
+    talk(cfg, body)
+
+
 # ------------------------------------------------------------ Codex, a stand-in only
 def test_codex_is_asked_through_its_own_status_command(ai, tmp_path, monkeypatch):
     answers = {
