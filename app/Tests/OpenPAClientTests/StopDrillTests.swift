@@ -73,11 +73,14 @@ import Testing
         let before = poster.events.count
         let at = ProcessInfo.processInfo.systemUptime
         s.userStop()
+        // On a busy Mac this thread may wait between the two lines above. The
+        // time counts from the first, what still goes out from the second.
+        let told = ProcessInfo.processInfo.systemUptime
         try await Task.sleep(for: .milliseconds(25))
         let all = poster.events
         let late = all.filter { $0.at > at }
         return Try(midLine: before > 0 && before < planned, lastInputMs: late.last.map { ($0.at - at) * 1000 } ?? 0,
-                   after: late.map(\.event), all: all.map(\.event))
+                   after: late.filter { $0.at > told }.map(\.event), all: all.map(\.event))
     }
 
     func report(_ name: String, _ tries: [Try]) {
