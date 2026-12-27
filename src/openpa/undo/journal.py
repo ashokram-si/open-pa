@@ -11,6 +11,7 @@ The locked append and hash-chain approach follows OpenJarvis
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import os
@@ -87,6 +88,22 @@ def _strings(value: Any):
             yield from _strings(v)
 
 
+BUSY_MS = 30  # how long one try waits for another process that writes
+BUSY_S = 10.0  # how long a worker thread keeps trying
+
+
+def is_busy(exc: BaseException) -> bool:
+    return isinstance(exc, sqlite3.OperationalError) and "locked" in str(exc)
+
+
+def _on_a_loop() -> bool:
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return False
+    return True
+
+
 class Journal:
     """`is_secret(text)` says whether a string must never reach the disk."""
 
@@ -114,6 +131,7 @@ class Journal:
         db.execute("CREATE INDEX IF NOT EXISTS by_action ON events(action, seq)")
         db.execute("CREATE INDEX IF NOT EXISTS by_task ON events(task, seq)")
         db.execute("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        db.execute(f"PRAGMA busy_timeout={BUSY_MS}")
 
     def close(self) -> None:
         with self._lock:
@@ -150,6 +168,18 @@ class Journal:
         return kept
 
     def _append(self, aid: str, task: str | None, state: str, data: dict[str, Any]) -> None:
+        """Another process may be writing. A worker thread waits for it. The
+        event loop never does: it also reads the user's stop."""
+        until = time.monotonic() + (0 if _on_a_loop() else BUSY_S)
+        while True:
+            try:
+                return self._write(aid, task, state, data)
+            except sqlite3.OperationalError as exc:
+                if not is_busy(exc) or time.monotonic() >= until:
+                    raise
+            time.sleep(0.02)  # without the lock, so the loop is not held up by it
+
+    def _write(self, aid: str, task: str | None, state: str, data: dict[str, Any]) -> None:
         text = json.dumps(data, ensure_ascii=True, sort_keys=True)
         with self._lock:
             db = self._db

@@ -34,6 +34,7 @@ from ..undo.boundary import Boundary
 from ..undo.classify import MOVE_KEYS, TEXT_ROLES, Facts, _role, classify, needs_hand, stricter, unread
 from ..undo.engine import NOT_POSSIBLE, Conflict
 from ..undo.files import FileActions
+from ..undo.journal import is_busy
 from ..undo.receipt import TaskHandler, TaskRecord
 
 log = logging.getLogger("openpa.undo")
@@ -186,6 +187,7 @@ class SessionUndo:
         self.receivers: list[str] = []  # services not on this computer that got something
         self.recordings = 0  # sent to a hosted speech service since the last task
         self.voice: str | None = None  # that service
+        self._saving: set[asyncio.Task] = set()
         self.observed = 0  # pictures another program (MCP) got since the last task
         self.confirm_by: dict[str, str] = {}  # how each open question was answered
 
@@ -344,7 +346,9 @@ class SessionUndo:
             if self.journal is not None:
                 with suppress(Exception):  # a full disk: every change asks (prepare)
                     # Nothing is known yet: a crash must not leave "nothing was sent" behind.
-                    record = TaskRecord(self.journal, self.key, request, receipt.NOT_KNOWN, local=False)
+                    record = await asyncio.to_thread(
+                        TaskRecord, self.journal, self.key, request, receipt.NOT_KNOWN, local=False
+                    )
             result = await run()
             outcome = self._outcome(key)
             return result
@@ -358,17 +362,20 @@ class SessionUndo:
             self.approvals.cancel_all()
             self.service.active.discard(name)
             if record is not None:
+                provider = " and ".join(self.receivers) or self.used or "none"
+                local, only_changes = not self.receivers, key is None or not self.on
+                saved = True
+
+                async def shown() -> None:
+                    if show:
+                        # A question answered in Guide, or lines that changed nothing
+                        # for another program, need no receipt on screen.
+                        await self.show(name, only_changes=only_changes)
+
                 with suppress(Exception):
-                    record.end(
-                        outcome,
-                        sent,
-                        provider=" and ".join(self.receivers) or self.used or "none",
-                        local=not self.receivers,
-                    )
-                if show:
-                    # A question answered in Guide, or lines that changed nothing
-                    # for another program, need no receipt on screen.
-                    await self.show(name, only_changes=key is None or not self.on)
+                    saved = self._save(lambda: record.end(outcome, sent, provider=provider, local=local), then=shown)
+                if saved:
+                    await shown()
 
     def _name(self, key: str | None) -> str:
         """The task's own id, as the app knows it. A task run again is a new
@@ -754,10 +761,34 @@ class SessionUndo:
         if error.startswith((AX_FOCUS_FAILED, SECURE_FIELD)) and state == j.FAILED:
             data["again"] = True  # the brain asks and sends it as a new row
         try:
-            self.journal.mark(line.row, state, **data)
+            self._save(lambda: self.journal.mark(line.row, state, **data))
             line.state = state
         except Exception as exc:  # noqa: BLE001 - it stays open: "unclear", settled later
             log.error("undo journal: %s", type(exc).__name__)
+
+    def _save(self, write, then=None) -> bool:
+        """Write down how something ended. While another process holds the
+        history it is written a little later, off the loop: stop can't wait.
+        `then`: a coroutine function to run after a late write."""
+        try:
+            write()
+            return True
+        except Exception as exc:
+            if not is_busy(exc):
+                raise
+
+        async def later() -> None:
+            try:
+                await asyncio.to_thread(write)
+            except Exception as exc:  # noqa: BLE001 - it stays open: "unclear", settled later
+                log.error("undo journal: %s", type(exc).__name__)
+            if then is not None:
+                await then()
+
+        task = asyncio.create_task(later())
+        self._saving.add(task)
+        task.add_done_callback(self._saving.discard)
+        return False
 
     def late_result(self, reply: dict) -> None:
         """A result that came after a stop or a time-out: the only change it
@@ -770,7 +801,7 @@ class SessionUndo:
         if state in (j.DONE, j.FAILED):
             del self.late[row]
             with suppress(Exception):
-                self.journal.mark(row, state, **(found if state == j.DONE else {}))
+                self._save(lambda: self.journal.mark(row, state, **(found if state == j.DONE else {})))
 
     def finish(self) -> None:
         """The line is over. One that never went out changed nothing."""

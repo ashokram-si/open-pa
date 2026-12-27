@@ -919,3 +919,58 @@ def test_typing_over_text_that_was_not_saved_still_takes_a_spoken_yes(monkeypatc
         assert a.confirms and a.lines() == ['type "hello"']
 
     run(monkeypatch, tmp_path, body)
+
+
+@pytest.mark.parametrize("when", ["before", "result"])
+def test_stop_is_quick_while_another_process_holds_the_history(monkeypatch, tmp_path, when):
+    async def body(a):
+        other = sqlite3.connect(a.journal.path, isolation_level=None)
+        reached = asyncio.Event()
+
+        async def hold(d):
+            other.execute("BEGIN IMMEDIATE")
+            if when == "result":
+                await a.do(d)
+                asyncio.get_running_loop().call_later(0.05, reached.set)
+                return True
+            reached.set()
+            return None
+
+        if when == "before":
+            a.on_prepare = hold
+        else:
+            a.on_command = lambda c: hold(c) if c["line"].startswith("type") else None
+        a.plan([['type "hello"'], ["wait 5"], WROTE])
+        await a.send("input.text.append", text="write hello")
+        await a.look()
+        async with asyncio.timeout(5):
+            await reached.wait()
+        slow, last = 0.0, time.monotonic()
+        stopping = asyncio.create_task(a.s.stop())
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < 0.6:
+            await asyncio.sleep(0.005)
+            slow, last = max(slow, time.monotonic() - last), time.monotonic()
+        assert slow < 0.2, slow  # the loop that reads "stop" was never held longer
+        assert stopping.done()
+        other.execute("ROLLBACK")
+        other.close()
+        await asyncio.sleep(0.4)
+        (row,) = ui(a)[:1] or [None]
+        if when == "result":
+            assert row.state == j.DONE  # how it ended is saved once the history is free
+        else:
+            assert a.fields["Title"] == ""
+
+    run(monkeypatch, tmp_path, body)
+
+
+def test_a_short_hold_of_the_history_costs_nothing(monkeypatch, tmp_path):
+    """Files are worked on away from the loop, so they wait for the other one."""
+    log = Journal(tmp_path / "u.sqlite")
+    other = sqlite3.connect(tmp_path / "u.sqlite", isolation_level=None, check_same_thread=False)
+    other.execute("BEGIN IMMEDIATE")
+    threading.Timer(0.4, lambda: other.execute("ROLLBACK")).start()
+    assert log.prepare("t", "file.move", j.UNDOABLE, {}).state == j.PREPARED
+    log.close()
+    other.close()

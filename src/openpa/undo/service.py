@@ -86,7 +86,8 @@ class UndoService:
             for path in self.folder.glob("undo-damaged-*.sqlite*"):
                 if now - path.lstat().st_mtime > KEEP_DAYS * 86400:
                     path.unlink()
-        except Exception as exc:  # noqa: BLE001 - tried again tomorrow
+        except Exception as exc:  # noqa: BLE001
+            self._expired = 0.0  # tried again at the next task
             log.error("undo journal: %s", type(exc).__name__)
 
     def _open(self) -> None:
