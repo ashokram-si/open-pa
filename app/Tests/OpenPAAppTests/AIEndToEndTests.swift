@@ -146,7 +146,8 @@ import Testing
         #expect(first.path == "/api/v1/chat/completions")
         #expect(first.headers.first { $0.key.lowercased() == "authorization" }?.value == "Bearer \(key)")
         #expect((first.body["model"] as? String)?.hasSuffix(":free") == true)
-        #expect((first.body["provider"] as? [String: Any])?["data_collection"] as? String == "deny")
+        #expect((first.body["provider"] as? [String: Any])?["data_collection"] as? String == "allow", "the yes named the training")
+        #expect(receiver.contains("train their AI on it"))
 
         // The key is in no file and no list the app or the brain wrote.
         let files = FileManager.default.enumerator(at: home, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? []

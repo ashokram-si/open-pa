@@ -211,6 +211,7 @@ public final class Executor {
     /// scroll on its window or its menu bar, or a key while it is in front.
     func touchesListedApp(_ planned: [OSEvent], keysTo pid: pid_t?) -> Bool {
         var known: [pid_t: Bool] = [:]
+        lazy var panel = listedPanelOpen()  // once a line, not once for each piece of a long text
         func listed(_ p: pid_t?) -> Bool {
             guard let p else { return false }
             if let k = known[p] { return k }
@@ -227,10 +228,44 @@ public final class Executor {
                 if listed(windowOwnerAt(p)) { return true }
                 guard let top = displayTop(p), p.y < top + Self.menuBarHeight else { return false }
                 return listed(frontmostPID())
-            case .keyDown, .unicode: return listed(pid ?? frontmostPID())
+            case .keyDown, .unicode: return listed(pid ?? frontmostPID()) || (pid == nil && panel)
             default: return false
             }
         }
+    }
+
+    /// A panel of an app on the list floats over the app in front, such as a
+    /// password manager's quick search. It can hold the keyboard while the
+    /// other app stays the front one, and macOS does not reliably say so: while
+    /// it shows, no key goes to "whatever has the keyboard" (Plane OPA-sec-92).
+    func listedPanelOpen() -> Bool {
+        Self.panelOwners(windowRows(), front: frontmostPID(), own: ownPID, menuBars: SecureFieldMask.MenuBars.shared.current)
+            .contains(where: neverTouched)
+    }
+    /// The windows on screen, front to back. Replaceable in tests.
+    var windowRows: () -> [[String: Any]] = {
+        CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+    }
+
+    /// Who owns a window that may hold the keyboard beside the front app: any
+    /// above the normal level, and a normal one above the front app's first.
+    /// Not a menu bar icon, nor an invisible or empty window.
+    static func panelOwners(_ windows: [[String: Any]], front: pid_t?, own: pid_t, menuBars: [CGRect]) -> Set<pid_t> {
+        let frontAt = windows.firstIndex { ($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == front && front != nil }
+        var out: Set<pid_t> = []
+        for (i, w) in windows.enumerated() {
+            guard let pid = (w[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value, pid != own, pid != front,
+                  let b = w[kCGWindowBounds as String] as? [String: CGFloat] else { continue }
+            if let a = (w[kCGWindowAlpha as String] as? NSNumber)?.doubleValue, a <= 0 { continue }
+            let rect = CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0)
+            let layer = (w[kCGWindowLayer as String] as? NSNumber)?.intValue ?? 0
+            // The menu bars are read a moment after the start: until then an icon is known by its height.
+            let icon = menuBars.isEmpty ? layer == Int(CGWindowLevelForKey(.statusWindow)) && rect.height <= menuBarHeight
+                : SecureFieldMask.isStatusItem(layer: layer, rect: rect, menuBars: menuBars)
+            guard rect.width > 1, rect.height > 1, !icon else { continue }
+            if layer > 0 || frontAt.map({ i < $0 }) == true { out.insert(pid) }
+        }
+        return out
     }
 
     /// Open PA's own window is the frontmost one at a global point. Replaceable in tests.
@@ -628,8 +663,14 @@ public final class Executor {
             }
             if keyGuard == nil {
                 // An app on the list can come forward while a long text is typed.
+                // So can one of its panels: looked for at most every 50 ms.
                 var checked = frontmostPID()
+                var looked = Date()
                 keyGuard = { [unowned self] in
+                    if abs(looked.timeIntervalSinceNow) > 0.05 {
+                        if self.listedPanelOpen() { return false }
+                        looked = Date()
+                    }
                     let front = self.frontmostPID()
                     guard front != checked else { return true }
                     checked = front

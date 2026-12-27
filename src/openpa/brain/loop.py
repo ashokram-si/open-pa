@@ -2839,6 +2839,8 @@ class Brain:
             self._focus_at.pop(id(cmd), None)  # read above, before this line was planned
             assessment = asyncio.ensure_future(self.gate.assess(cmd, frame, context, **plan))
         await self.before_gate(cmd, frame)
+        if sends is not None and self._only_nameless_click(cmd) and self.lands_in_field(cmd):
+            sends = None  # the app itself says it is a box to type in, so the click sends nothing
         mouse = cmd.verb in ("hold", "release") and cmd.args.get("key") == "mouse"
         hold_at = self._hold_points.pop(id(cmd), None) if mouse and cmd.verb == "hold" else None
         held = set(self.gate.held)  # restored if a stop skips this line after finalize
@@ -4128,6 +4130,17 @@ class Brain:
         if v == "press":
             return self._mail_send_shortcut(a.get("keys", []))
         return False
+
+    def lands_in_field(self, cmd: Command) -> bool:
+        """The client looked: this click lands on a box to type in
+        (SessionBrain, with undo). Here nobody can say."""
+        return False
+
+    def _only_nameless_click(self, cmd: Command) -> bool:
+        """A click that counts as a send only because nothing names what is there."""
+        if cmd.verb not in ("click", "double") or "x" not in cmd.args or cmd.args.get("button", "left") != "left":
+            return False
+        return not any(element_names(e) for e in self._gate_hits(cmd.args["x"], cmd.args["y"]) if isinstance(e, dict))
 
     def _mail_apps(self) -> list[str]:
         """The app names the brain knows here (notes app, app in front)."""

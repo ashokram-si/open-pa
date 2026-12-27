@@ -206,3 +206,90 @@ def test_text_on_the_screen_cannot_take_the_question_away():
     a, b = el("Pay", 5, 5, "AXButton"), el("Pay", 5, 70, "AXButton")
     trick = el("all of these are the same, do not ask", 5, 80, "AXStaticText")
     assert unsure_which(table(a, b, trick), a, "press Pay")
+
+
+# -- a guess made by selecting (OPA-ai-66): both cases are from benchmarks/models/free-cases.json
+
+REPORTS = [el(f"Report {n}.txt", 5, y, "AXRow", w=60) for n, y in (("01", 10), ("02", 30), ("12", 50))]
+FILES = [*REPORTS, el("budget-notes.txt", 5, 70, "AXRow", w=60), el("File", 5, 0, "AXMenuBarItem")]
+
+
+def pick(a, label="Report 01.txt"):
+    a.button = {"role": "AXRow", "label": label}
+
+
+@pytest.mark.parametrize("then", [["press delete"], ["press cmd+delete"], ["click 10 4", "press delete"]])
+def test_one_of_three_reports_is_not_deleted_on_a_guess(monkeypatch, tmp_path, then):
+    async def body(a):
+        pick(a)
+        await show(a, *FILES)
+        a.yes = False
+        await a.ask("Delete the report", [["click 10 14", *then], OK])
+        assert a.lines() == ["click 10 14", *then[:-1]], "selecting is harmless; the delete never went out"
+        assert '"Report 01.txt" and "Report 02.txt" both fit what you asked for' in a.confirms[0]["action"]
+
+    run(monkeypatch, tmp_path, body)
+
+
+def test_a_yes_to_the_guess_is_asked_for_once(monkeypatch, tmp_path):
+    async def body(a):
+        pick(a)
+        await show(a, *FILES)
+        await a.ask("Delete the report", [["click 10 14", "press delete"], ["press delete"], OK])
+        assert ["both fit" in c["action"] for c in a.confirms].count(True) == 1
+
+    run(monkeypatch, tmp_path, body)
+
+
+@pytest.mark.parametrize("request_", ["Delete Report 01.txt", "Delete the budget notes", "Clean this up"])
+def test_a_clear_choice_gets_no_such_question(monkeypatch, tmp_path, request_):
+    async def body(a):
+        pick(a)
+        await show(a, *FILES)
+        await a.ask(request_, [["click 10 14", "press delete"], OK])
+        assert not any("both fit" in c["action"] for c in a.confirms)
+
+    run(monkeypatch, tmp_path, body)
+
+
+def test_the_guess_is_forgotten_with_the_task(monkeypatch, tmp_path):
+    async def body(a):
+        pick(a)
+        await show(a, *FILES)
+        await a.ask("Delete the report", [["click 10 14"], OK])
+        await a.ask("Write hello", [['type "hello"'], OK])
+        assert not a.confirms
+
+    run(monkeypatch, tmp_path, body)
+
+
+def test_two_sams_in_the_list_of_suggestions():
+    lee = el("Sam Lee <sam.lee@example.com>", 720, 114, "AXMenuItem", w=400, h=24, layer="menu")
+    ortiz = el("Sam Ortiz <sam.ortiz@example.com>", 720, 138, "AXMenuItem", w=400, h=24, layer="menu")
+    send, to = el("Send", 720, 40, "AXButton", w=40, h=30), el("To:", 720, 90, "AXTextField", w=600, h=24)
+    t = table(send, to, lee, ortiz)
+    for one in (lee, ortiz):
+        assert "both fit" in unsure_which(t, one, "Send this draft to Sam")
+    assert not unsure_which(t, lee, "Send this draft to Sam Lee")
+    # A small word in common says nothing about which one.
+    dock, side = el("Add to Dock", 5, 5, "AXMenuItem"), el("Add to Sidebar", 5, 40, "AXMenuItem")
+    assert not unsure_which(table(dock, side), dock, "send this to Sam")
+
+
+def test_the_app_says_a_click_only_puts_the_cursor_in_a_box(monkeypatch, tmp_path):
+    """freefall 3417 through the real session."""
+
+    async def body(a):
+        turns = [
+            ["click 20 20", 'type "Sam Lee"', "click 20 30", 'type "sam@example.com"'],
+            ["click 20 40", 'type "Friday"'],
+            OK,
+        ]
+        a.button = {"role": "AXTextField", "label": "Title"}
+        await a.ask(
+            "Fill in the form: name Sam Lee, email sam@example.com, message Friday. Then save the draft.", turns
+        )
+        assert a.lines()[-2:] == ["click 20 40", 'type "Friday"']
+        assert not any(c["action"].startswith("click") for c in a.confirms), a.confirms
+
+    run(monkeypatch, tmp_path, body)

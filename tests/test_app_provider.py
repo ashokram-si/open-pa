@@ -176,9 +176,9 @@ def test_doctor_names_the_ai_list(tmp_path):
     from openpa.config import Config
 
     cfg = Config(data_dir=str(tmp_path))
-    assert "OpenRouter (not allowed yet)" in ai_list_report(cfg)[0]
+    assert f"{route_settings.TRAINING_LABEL} (not allowed yet)" in ai_list_report(cfg)[0]
     route_settings.open_ledger(cfg).accept(route_settings.one("openrouter", {}, cfg).route)
-    assert "OpenRouter (allowed)" in ai_list_report(cfg)[0]
+    assert f"{route_settings.TRAINING_LABEL} (allowed)" in ai_list_report(cfg)[0]
 
 
 @pytest.mark.parametrize(

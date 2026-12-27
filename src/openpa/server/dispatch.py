@@ -1536,6 +1536,10 @@ class SessionBrain(Brain):
         if undo is not None and undo.on and isinstance(self.executor, WireSink):
             await undo.prepare(self, cmd, frame)
 
+    def lands_in_field(self, cmd) -> bool:
+        undo = getattr(self.executor.s, "undo", None)
+        return undo is not None and undo.on and undo.lands_in_field(self.executor.s.cmd_id)
+
     def sending(self, images: int) -> None:
         undo = getattr(self.executor.s, "undo", None)
         if undo is not None and isinstance(self.executor, WireSink):

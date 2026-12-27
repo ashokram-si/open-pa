@@ -52,7 +52,11 @@ def test_the_list_can_be_changed_with_no_task_session(tmp_path):
         await say("providers.list")
         kind, state = await hear()
         assert kind == "providers.state" and state["active"] and not state["routes"][0]["accepted"]
+        # An old yes to the company alone does not cover training (test_training_consent.py).
         await say("providers.consent", id="openrouter", receiver="OpenRouter", accept=True)
+        kind, wrong = await hear()
+        assert kind == "error" and "has changed" in wrong["message"]
+        await say("providers.consent", id="openrouter", receiver=state["routes"][0]["receiver"], accept=True)
         assert (await hear())[1]["routes"][0]["accepted"]
         await say("providers.consent", id="live:gemini", receiver="Google", accept=True)
         kind, wrong = await hear()
