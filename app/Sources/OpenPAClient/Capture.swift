@@ -548,7 +548,7 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
     lazy var passwordManagerWindows: () -> [CGRect] = { [weak self] in
         guard let self else { return [] }
         let target = self.options.guardsFrames ? self.bound?.pid : nil
-        return PasswordManagers.rects(self.windowList(), capturedPID: target) {
+        return PasswordManagers.rects(self.windowList(), capturedPID: target, isPart: { ElementReader.isPart($0) }) {
             NSRunningApplication(processIdentifier: $0)?.bundleIdentifier
         }
     }

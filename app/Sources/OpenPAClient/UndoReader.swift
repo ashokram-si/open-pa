@@ -63,6 +63,8 @@ struct UndoApps<Node: UndoNode> {
     var bundleAt: (String) -> String
     /// Asks an app to quit the normal way. Never forced.
     var quit: (pid_t) -> Bool
+    /// On the list of apps Open PA never touches.
+    var neverTouched: (pid_t) -> Bool = { _ in false }
 }
 
 /// Stops undo before it changes anything more. A change and the stop share
@@ -109,6 +111,10 @@ struct UndoReader<Node: UndoNode> {
         var prepared: UndoPrepared
         /// Typing into a formatted text (nil for everything else).
         var insertion: UndoInsertion?
+        /// The new value the brain was told after the action.
+        var told: JSONValue?
+        /// Undo has put it back.
+        var undone = false
     }
 
     static var maxText: Int { 100_000 }
@@ -315,7 +321,12 @@ struct UndoReader<Node: UndoNode> {
         }
         guard c.prepared.restorable, let node = c.node, let before = c.before else { return nil }
         guard let v = read(node, c.kind) else { return "the control can't be read any more" }
-        return Self.same(v, before) ? nil : "the value changed meanwhile"
+        guard Self.same(v, before) else { return "the value changed meanwhile" }
+        // Formatted words selected since would be typed over, and can't be put back.
+        if c.prepared.facts?.rich == true, let i = c.insertion, node.undoSelection() != NSRange(location: i.at, length: 0) {
+            return "the cursor moved"
+        }
+        return nil
     }
 
     // MARK: - After
@@ -420,6 +431,9 @@ struct UndoReader<Node: UndoNode> {
             return UndoRestored(id: r.id, outcome: word, now: long ? nil : v)
         }
         guard let expect = r.expect, let value = r.value, let kind = Kind(rawValue: r.kind) else { return say("failed") }
+        // Put on the list since the action: not even an undo touches it.
+        let pid = kind == .app ? apps.running(r.target.identifier) : r.target.pid.flatMap { pid_t(exactly: $0) }
+        if let pid, apps.neverTouched(pid) { return say("failed") }
         if kind == .app { return restoreApp(r, launched: launched, gate: gate) }
         guard let node = find(r.target, known: known) else { return say("gone") }
         guard let info = node.undoInfo() else { return say("gone") }
@@ -530,8 +544,10 @@ struct UndoReader<Node: UndoNode> {
                   name(n, info) == t.label else { return nil }
             return n
         }
+        // The control itself is still there, and this is another one like it.
+        if let known, known.undoInfo() != nil { return found.first { $0.undoSame(known) } }
         if found.count == 1 { return found[0] }
-        return known.flatMap { k in found.first { $0.undoSame(k) } }
+        return nil
     }
 
     // MARK: - Reading

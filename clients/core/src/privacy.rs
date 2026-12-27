@@ -11,6 +11,9 @@
 //! everything under them are never listed. The OS crates normalize roles
 //! (UI Automation control types, AT-SPI roles) before calling in here.
 
+use std::sync::RwLock;
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use crate::protocol::{AxElement, DisplayInfo};
 
 /// One app instance. A pid alone can be reused; the start time pins it.
@@ -139,6 +142,62 @@ pub fn is_password_manager(exe: &str, title: &str) -> bool {
     PASSWORD_MANAGER_TITLES
         .iter()
         .any(|(owner, t)| app.starts_with(owner) && title == *t)
+}
+
+/// The apps the user added to the ones Open PA never touches, squashed.
+static ADDED: RwLock<Vec<String>> = RwLock::new(Vec::new());
+/// The saved list can't be read. Nobody knows which apps are on it, so every
+/// app counts as listed until the user starts a new one.
+static UNREAD: AtomicBool = AtomicBool::new(false);
+
+pub fn set_never_touch_unread(unread: bool) {
+    UNREAD.store(unread, Ordering::SeqCst);
+}
+
+fn app_name(exe: &str) -> String {
+    let file = exe.rsplit(['/', '\\']).next().unwrap_or(exe).to_lowercase();
+    squash(file.strip_suffix(".exe").unwrap_or(&file))
+}
+
+/// The user's own list, the same for every session of this program: a change
+/// counts at once, also for a task that runs. Names as in the app list, the
+/// file name of the executable.
+pub fn set_never_touch(names: &[String]) {
+    let names = names.iter().map(|n| app_name(n)).filter(|n| !n.is_empty()).collect();
+    *ADDED.write().unwrap_or_else(|e| e.into_inner()) = names;
+}
+
+/// Whether Open PA must leave a window alone: a password manager, or an app
+/// the user added. Frames black it out, its controls are never listed, and
+/// the session refuses every action on it.
+pub fn is_never_touch(exe: &str, title: &str) -> bool {
+    let app = app_name(exe);
+    UNREAD.load(Ordering::SeqCst)
+        || is_password_manager(exe, title)
+        || (!app.is_empty() && ADDED.read().unwrap_or_else(|e| e.into_inner()).contains(&app))
+}
+
+/// The error of a line for an app on that list; nothing was done.
+pub fn never_touch_error() -> &'static str {
+    if UNREAD.load(Ordering::SeqCst) {
+        "never_touch_unread"
+    } else {
+        "never_touch"
+    }
+}
+
+/// A helper program of an app on the list, under any name: one of the
+/// programs that started it (`ancestors`, full paths) is listed, and it lies
+/// in that program's own folder. A browser the app opened lies elsewhere, and
+/// another app in the same folder was not started by it.
+pub fn is_helper(exe: &str, ancestors: &[String]) -> bool {
+    let low = |s: &str| s.replace('/', "\\").to_lowercase();
+    let exe = low(exe);
+    ancestors.iter().any(|a| {
+        let folder = low(a);
+        let folder = &folder[..folder.rfind('\\').map_or(0, |i| i + 1)];
+        !folder.is_empty() && exe.starts_with(folder) && is_never_touch(a, "")
+    })
 }
 
 /// The parts of `hide` inside `display`, for the plan.
@@ -334,6 +393,11 @@ pub fn plan_capture(
 /// Answers whether a pid is still the same process.
 pub trait ProcessProbe {
     fn start_time(&self, pid: u32) -> Option<u64>;
+    /// The process is on the list of apps Open PA never touches
+    /// (`is_never_touch`), or is Open PA itself.
+    fn never_touch(&self, _pid: u32) -> bool {
+        false
+    }
 }
 
 /// Checks every frame before it is sent. In Private mode the first frame from
@@ -1074,6 +1138,29 @@ mod tests {
         ] {
             assert!(!is_password_manager(exe, title), "{exe} {title}");
         }
+    }
+
+    #[test]
+    fn the_users_own_list_goes_through_the_same_rule() {
+        let bank = r"C:\Program Files\Fixture\FixtureBank.exe";
+        assert!(!is_never_touch(bank, ""));
+        set_never_touch(&["FixtureBank".into(), " ".into()]);
+        assert!(is_never_touch(bank, "") && is_never_touch("fixturebank", ""));
+        assert!(!is_never_touch(r"C:\x\FixtureBankTwo.exe", "") && !is_never_touch("", ""));
+        let started_by = |exe: &str, by: &str| is_helper(exe, &[r"C:\Windows\cmd.exe".into(), by.into()]);
+        assert!(started_by(r"c:\program files\fixture\bin\Sync.exe", bank));
+        assert!(!started_by(r"C:\Program Files\Browser\browser.exe", bank));
+        assert!(!started_by(
+            r"C:\Program Files\Fixture\Sync.exe",
+            r"C:\Windows\explorer.exe"
+        ));
+        assert!(!started_by(r"C:\Program Files\Fixture2\Sync.exe", bank) && !started_by("Sync.exe", "FixtureBank.exe"));
+        set_never_touch(&[]);
+        assert!(!is_never_touch(bank, "") && !started_by(r"C:\Program Files\Fixture\Sync.exe", bank));
+        assert!(
+            is_never_touch("Bitwarden.exe", ""),
+            "a password manager cannot be taken off"
+        );
     }
 
     #[test]

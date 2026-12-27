@@ -386,11 +386,15 @@ impl FakeInput {
 #[derive(Default, Clone)]
 pub struct FakeProbe {
     pub alive: Rc<RefCell<HashMap<u32, u64>>>,
+    pub listed: Rc<RefCell<Vec<u32>>>,
 }
 
 impl ProcessProbe for FakeProbe {
     fn start_time(&self, pid: u32) -> Option<u64> {
         self.alive.borrow().get(&pid).copied()
+    }
+    fn never_touch(&self, pid: u32) -> bool {
+        self.listed.borrow().contains(&pid)
     }
 }
 
@@ -407,6 +411,8 @@ pub struct FakeHandles {
     pub released: Rc<RefCell<Vec<Vec<String>>>>,
     pub fail_after: Rc<RefCell<Option<usize>>>,
     pub alive: Rc<RefCell<HashMap<u32, u64>>>,
+    /// Processes on the list of apps never touched.
+    pub listed: Rc<RefCell<Vec<u32>>>,
     pub password_managers: Rc<RefCell<Vec<[f64; 4]>>>,
     pub password_manager_targets: Rc<RefCell<Vec<Option<u32>>>>,
     pub plans: Rc<RefCell<Vec<CapturePlan>>>,
@@ -447,6 +453,7 @@ pub fn backends(target: Option<TargetBinding>) -> (Backends, FakeHandles) {
         released: input.released.clone(),
         fail_after: input.fail_after.clone(),
         alive: probe.alive.clone(),
+        listed: probe.listed.clone(),
         password_managers: capture.password_managers.clone(),
         password_manager_targets: capture.password_manager_targets.clone(),
         plans: capture.plans.clone(),

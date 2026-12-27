@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use openpa_app_core::brain;
 use openpa_app_core::brain_cli::{BrainCli, InstallLine, SpeechStatus};
 use openpa_app_core::bridge::AppError;
-use openpa_app_core::hotkey::{DEFAULT_TALK, HotkeySupport, Shortcut};
+use openpa_app_core::hotkey::{DEFAULT_TALK, DEFAULT_UNDO, HotkeySupport, Shortcut};
 use openpa_app_core::models;
 use openpa_app_core::settings::Settings;
 use serde::Serialize;
@@ -21,9 +21,14 @@ use crate::{App, POPOVER};
 #[derive(Serialize)]
 pub struct SettingsView {
     settings: Settings,
+    /// The list of apps never touched can't be read (`SettingsStore::open`).
+    never_touch_unread: bool,
     hotkey: HotkeySupport,
     /// The accelerator as the OS names it, for display.
     talk_display: String,
+    undo_hotkey: HotkeySupport,
+    undo_display: String,
+    default_undo: &'static str,
     /// Drive mode can be allowed in this version.
     drive_available: bool,
     default_talk: &'static str,
@@ -37,11 +42,13 @@ pub struct SettingsView {
 
 pub fn view(app: &App) -> SettingsView {
     let s = app.settings.get();
+    let shown = |text: &str| Shortcut::parse(text).map(|x| x.accelerator()).unwrap_or_default();
     SettingsView {
         hotkey: app.hotkey.lock().unwrap().clone(),
-        talk_display: Shortcut::parse(&s.talk_shortcut)
-            .map(|x| x.accelerator())
-            .unwrap_or_default(),
+        talk_display: shown(&s.talk_shortcut),
+        undo_hotkey: app.undo_hotkey.lock().unwrap().clone(),
+        undo_display: shown(&s.undo_shortcut),
+        default_undo: DEFAULT_UNDO,
         drive_available: crate::DRIVE_VERIFIED,
         default_talk: DEFAULT_TALK,
         voice_local: s.voice_local(),
@@ -50,6 +57,7 @@ pub fn view(app: &App) -> SettingsView {
         stt_languages: models::STT_LANGUAGES,
         mic: app.mic_label,
         recording: app.ptt.recording(),
+        never_touch_unread: app.settings.list_unread(),
         settings: s,
     }
 }
@@ -66,6 +74,9 @@ pub fn settings_set(handle: AppHandle, app: State<'_, Arc<App>>, patch: Value) -
     if app.ptt.live() {
         return Err("End live voice before changing settings.".into());
     }
+    if patch.get("never_touch").is_some() {
+        app.settings.start_new_list()?; // only when the old one can't be read
+    }
     let before = app.settings.get();
     let merged = before.patched(patch, crate::DRIVE_VERIFIED)?;
     let after = app.settings.update(|s| *s = merged)?;
@@ -75,8 +86,8 @@ pub fn settings_set(handle: AppHandle, app: State<'_, Arc<App>>, patch: Value) -
 
 /// Side effects of a settings change.
 fn apply_change(handle: &AppHandle, app: &Arc<App>, before: &Settings, after: &Settings) {
-    if before.talk_shortcut != after.talk_shortcut {
-        register_talk(handle, app);
+    if (&before.talk_shortcut, &before.undo_shortcut) != (&after.talk_shortcut, &after.undo_shortcut) {
+        register_shortcuts(handle, app);
     }
     if !after.voice_on {
         app.voice.stop();
@@ -163,28 +174,44 @@ pub fn ptt_release(handle: AppHandle, app: State<'_, Arc<App>>) {
     app.ptt.release();
 }
 
-/// (Re)register the talk shortcut for this session.
-pub fn register_talk(handle: &AppHandle, app: &Arc<App>) {
-    let gs = handle.global_shortcut();
-    let _ = gs.unregister_all();
-    let text = app.settings.get().talk_shortcut;
-    let Some(sc) = Shortcut::parse(&text) else {
-        *app.hotkey.lock().unwrap() = HotkeySupport::Failed {
-            detail: "unknown shortcut".into(),
-        };
-        return;
-    };
+/// (Re)register the talk and the undo shortcut for this session.
+pub fn register_shortcuts(handle: &AppHandle, app: &Arc<App>) {
+    let _ = handle.global_shortcut().unregister_all();
+    let s = app.settings.get();
     // The shortcut opens or closes the bar; there the user types, or clicks the
     // mic to talk (press and release no longer drive the microphone).
-    let result = gs.on_shortcut(sc.accelerator().as_str(), move |h, _s, event| {
-        if event.state() == ShortcutState::Pressed {
-            crate::toggle_popover(h);
+    *app.hotkey.lock().unwrap() = register(handle, &s.talk_shortcut, crate::toggle_popover);
+    // Shows the last task's receipt. It never undoes by itself.
+    let undo = register(handle, &s.undo_shortcut, |h| {
+        if let Some(app) = h.try_state::<Arc<App>>() {
+            app.bridge.press_undo_shortcut();
         }
     });
-    *app.hotkey.lock().unwrap() = match result {
+    let keys = Shortcut::parse(&s.undo_shortcut).filter(|_| undo == HotkeySupport::Global);
+    app.bridge.set_undo_keys(keys.map(|k| k.accelerator()));
+    *app.undo_hotkey.lock().unwrap() = undo;
+}
+
+fn register(handle: &AppHandle, text: &str, run: fn(&AppHandle)) -> HotkeySupport {
+    if text.is_empty() {
+        return HotkeySupport::Off;
+    }
+    let Some(sc) = Shortcut::parse(text) else {
+        return HotkeySupport::Failed {
+            detail: "unknown shortcut".into(),
+        };
+    };
+    let result = handle
+        .global_shortcut()
+        .on_shortcut(sc.accelerator().as_str(), move |h, _s, event| {
+            if event.state() == ShortcutState::Pressed {
+                run(h);
+            }
+        });
+    match result {
         Ok(()) => HotkeySupport::Global,
         Err(e) => HotkeySupport::Failed { detail: e.to_string() },
-    };
+    }
 }
 
 pub(crate) fn cli(_app: &App) -> Result<BrainCli, String> {
@@ -262,7 +289,7 @@ pub async fn speech_remove(app: State<'_, Arc<App>>, model: String) -> Result<()
 
 // ---- History, app notes, permissions, onboarding ----
 
-use openpa_app_core::brain_cli::{NotesAction, NotesAnswer};
+use openpa_app_core::brain_cli::{NewVersion, NotesAction, NotesAnswer};
 use openpa_app_core::history::Entry;
 use openpa_app_core::onboarding::{Facts, Flow, Step};
 use openpa_app_core::permissions::{self, Row};
@@ -297,6 +324,23 @@ pub async fn notes(
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// A newer version, if the user asked to be told and did not put it away yet.
+/// Off: the brain is not even started for it.
+#[tauri::command]
+pub async fn new_version(app: State<'_, Arc<App>>) -> Result<Option<NewVersion>, String> {
+    let app = app.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if app.fake || !app.settings.get().tell_new_version {
+            return None;
+        }
+        let found = cli(&app).ok()?.new_version()?;
+        let s = app.settings.get();
+        (s.tell_new_version && s.version_seen != found.version).then_some(found)
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]

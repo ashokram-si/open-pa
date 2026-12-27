@@ -8,7 +8,7 @@
 
 use std::net::SocketAddr;
 
-use openpa_client_core::privacy::{TargetBinding, WindowInfo, is_password_manager, visible_vaults_for};
+use openpa_client_core::privacy::{TargetBinding, WindowInfo, is_never_touch, visible_vaults_for};
 
 /// Which monitor streams a re-enumerated layout invalidates (#748), pure:
 /// a stream (keyed by -(display index + 1)) survives only when its monitor
@@ -38,6 +38,9 @@ pub struct RawWindow {
     /// HWND as an integer, so this stays OS-neutral.
     pub hwnd: isize,
     pub pid: u32,
+    /// GetWindow(GW_OWNER): the window this one is a dialog of, 0 for none.
+    /// Another program can show the dialog (a Store app's file picker).
+    pub owned_by: isize,
     pub visible: bool,
     /// DWMWA_CLOAKED: on another virtual desktop, or a suspended UWP frame.
     pub cloaked: bool,
@@ -185,7 +188,30 @@ pub fn window_infos(raws: &[RawWindow], start_time: &dyn Fn(u32) -> Option<u64>)
         .collect()
 }
 
-/// On-screen windows of password managers (privacy::is_password_manager), by
+/// Whether a window is one of an app never touched: of its program (`exe`),
+/// of a helper of it (`helper`), or a dialog of one of its windows.
+pub fn is_listed(
+    raws: &[RawWindow],
+    w: &RawWindow,
+    exe: &dyn Fn(u32) -> Option<String>,
+    helper: &dyn Fn(u32) -> bool,
+    title: &dyn Fn(isize) -> String,
+) -> bool {
+    let mut at = Some(w);
+    // Owners of owners; the limit only guards against a loop.
+    for _ in 0..8 {
+        let Some(w) = at else { return false };
+        let (pid, _) = owner(w);
+        if is_never_touch(&exe(pid).unwrap_or_default(), &title(w.hwnd)) || helper(pid) {
+            return true;
+        }
+        at = raws.iter().find(|o| w.owned_by != 0 && o.hwnd == w.owned_by);
+    }
+    false
+}
+
+/// On-screen windows of password managers and of the apps the user added to
+/// the list of apps never touched (privacy::is_never_touch), by
 /// the image path of the app that owns each window (`exe`) and its title.
 /// Frames black them out, in full screen and in Private mode. With
 /// `target_pid` (Private mode), a vault of that process is covered only by
@@ -194,16 +220,14 @@ pub fn password_manager_rects_for(
     raws: &[RawWindow],
     target_pid: Option<u32>,
     exe: &dyn Fn(u32) -> Option<String>,
+    helper: &dyn Fn(u32) -> bool,
     title: &dyn Fn(isize) -> String,
 ) -> Vec<[f64; 4]> {
     // EnumWindows lists top first: each vault loses the parts that opaque,
     // captured windows in front of it cover (privacy::visible_vaults_for).
     visible_vaults_for(
         raws,
-        |w| {
-            let (pid, _) = owner(w);
-            w.on_screen() && is_password_manager(&exe(pid).unwrap_or_default(), &title(w.hwnd))
-        },
+        |w| w.on_screen() && is_listed(raws, w, exe, helper, title),
         |w| w.on_screen() && !w.see_through && !w.excluded_from_capture,
         |w| target_pid.is_some_and(|pid| owner(w).0 == pid),
         target_pid.is_some(),
@@ -216,7 +240,7 @@ pub fn password_manager_rects(
     exe: &dyn Fn(u32) -> Option<String>,
     title: &dyn Fn(isize) -> String,
 ) -> Vec<[f64; 4]> {
-    password_manager_rects_for(raws, None, exe, title)
+    password_manager_rects_for(raws, None, exe, &|_| false, title)
 }
 
 /// The target's windows to capture in Private mode, bottom first (paint
@@ -621,6 +645,27 @@ mod tests {
     }
 
     #[test]
+    fn a_dialog_or_helper_of_a_listed_app_is_hidden_with_it() {
+        // 11 is a password manager, 20 shows a dialog of its window, 30 is a helper of it.
+        let exe = |pid: u32| Some(if pid == 11 { "KeePass.exe" } else { "PickerHost.exe" }.to_string());
+        let title = |_: isize| String::new();
+        let dialog = |owned_by| RawWindow {
+            owned_by,
+            ..raw(2, 20, [0, 0, 10, 10])
+        };
+        let hidden = |d: RawWindow, helper: u32| {
+            let raws = [d, raw(1, 11, [100, 0, 110, 10]), raw(3, 40, [200, 0, 210, 10])];
+            password_manager_rects_for(&raws, None, &exe, &|pid| pid == helper, &title)
+        };
+        let (of_dialog, of_app) = ([0.0, 0.0, 10.0, 10.0], [100.0, 0.0, 10.0, 10.0]);
+        assert_eq!(hidden(dialog(1), 0), [of_dialog, of_app]);
+        assert_eq!(hidden(dialog(3), 0), [of_app]);
+        assert_eq!(hidden(dialog(0), 0), [of_app]);
+        assert_eq!(hidden(dialog(2), 0), [of_app]); // owned by itself: no endless loop
+        assert_eq!(hidden(dialog(0), 20), [of_dialog, of_app]);
+    }
+
+    #[test]
     fn the_brains_process_is_the_far_end_of_our_own_connection() {
         let a = |s: &str| s.parse::<SocketAddr>().unwrap();
         let row = |from: &str, to: &str, pid: u32| {
@@ -743,11 +788,11 @@ mod tests {
             }
         };
         assert_eq!(
-            password_manager_rects_for(&raws, Some(11), &exe, &title),
+            password_manager_rects_for(&raws, Some(11), &exe, &|_| false, &title),
             vec![[100.0, 100.0, 400.0, 300.0]]
         );
         assert_eq!(
-            password_manager_rects_for(&raws, Some(12), &exe, &title),
+            password_manager_rects_for(&raws, Some(12), &exe, &|_| false, &title),
             vec![[0.0, 0.0, 100.0, 100.0]]
         );
         assert!(password_manager_rects(&raws, &exe, &title).is_empty());
@@ -771,11 +816,11 @@ mod tests {
         };
         let title = |_| String::from("FixtureApp");
         assert_eq!(
-            password_manager_rects_for(&raws, Some(10), &exe, &title),
+            password_manager_rects_for(&raws, Some(10), &exe, &|_| false, &title),
             vec![[0.0, 0.0, 200.0, 300.0]]
         );
         let covered = vec![raw(1, 10, [-10, -10, 500, 500]), raw(2, 11, [0, 0, 400, 300])];
-        assert!(password_manager_rects_for(&covered, Some(10), &exe, &title).is_empty());
+        assert!(password_manager_rects_for(&covered, Some(10), &exe, &|_| false, &title).is_empty());
     }
 
     #[test]
@@ -817,7 +862,7 @@ mod tests {
             vault.clone(),
         ];
         assert_eq!(
-            password_manager_rects_for(&raws, Some(store_pid), &exe, &title),
+            password_manager_rects_for(&raws, Some(store_pid), &exe, &|_| false, &title),
             vec![[0.0, 0.0, 400.0, 300.0]]
         );
 
@@ -825,7 +870,7 @@ mod tests {
         // app: the vault is covered as in non-target mode.
         let raws = vec![raw(2, 10, [200, 0, 600, 400]), vault.clone()];
         assert_eq!(
-            password_manager_rects_for(&raws, Some(host_pid), &exe, &title),
+            password_manager_rects_for(&raws, Some(host_pid), &exe, &|_| false, &title),
             vec![[0.0, 0.0, 200.0, 300.0]]
         );
         assert_eq!(
@@ -837,7 +882,7 @@ mod tests {
         // overlapping part of the vault (and is itself masked).
         let raws = vec![store_frame(4, store_pid, 14, [200, 0, 400, 300]), vault];
         assert_eq!(
-            password_manager_rects_for(&raws, Some(store_pid), &exe, &title),
+            password_manager_rects_for(&raws, Some(store_pid), &exe, &|_| false, &title),
             vec![[200.0, 0.0, 200.0, 300.0], [0.0, 0.0, 200.0, 300.0]]
         );
     }

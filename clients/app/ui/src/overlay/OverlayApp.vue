@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { api as realApi, type Api } from '../api'
 import { t } from '../i18n'
+import { question } from '../undo/words'
 import type { Drawing } from '../types'
 import AgentCursor from './AgentCursor.vue'
 import { useOverlayModel } from './useModel'
@@ -17,6 +18,13 @@ const visible = computed(() => model.value.state !== 'idle')
 const viewBox = computed(() => {
   const display = model.value.display
   return display ? `0 0 ${display[2]} ${display[3]}` : undefined
+})
+
+/** Beside the pointer, on the side where there is room. */
+const beside = computed(() => {
+  const [x, y] = model.value.question?.at ?? [0.5, 0.9]
+  const flip = `translate(${x > 0.6 ? 'calc(-100% - 36px)' : '0'}, ${y > 0.85 ? 'calc(-100% - 36px)' : '0'})`
+  return { left: `${x * 100}%`, top: `${y * 100}%`, transform: flip }
 })
 
 /** An arrow head: two short strokes back from the tip. */
@@ -51,6 +59,7 @@ function head(d: Extract<Drawing, { shape: 'arrow' }>): string {
       </template>
     </svg>
     <AgentCursor :pointer="model.pointer" />
+    <p v-if="model.question" class="question" role="status" :style="beside" data-testid="question">{{ question(model.question.text, model.question.keys) }}</p>
     <div v-if="visible" class="companion" :class="'st-' + model.state" role="status" data-testid="companion">
       <span class="orb" aria-hidden="true"></span>
       <span class="state">{{ t('overlay.state.' + model.state) }}</span>

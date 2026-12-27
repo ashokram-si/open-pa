@@ -26,8 +26,8 @@ def make(dist: Path, names: list[str], sums: dict[str, str] | None = None) -> Pa
 
 
 RELEASE = [
-    "OpenPA-macOS.dmg",
-    "OpenPA-windows-x64.msi",
+    "OpenPA.dmg",
+    "OpenPA-Setup-x64.exe",
     "openpa-sbom.spdx.json",
 ]
 
@@ -40,7 +40,7 @@ def test_the_expected_release_passes(tmp_path, capsys):
 
 
 def test_one_installer_is_enough(tmp_path):
-    assert release_files.problems(make(tmp_path / "dist", ["OpenPA-macOS.dmg"])) == []
+    assert release_files.problems(make(tmp_path / "dist", ["OpenPA.dmg"])) == []
 
 
 @pytest.mark.parametrize(
@@ -49,7 +49,10 @@ def test_one_installer_is_enough(tmp_path):
         "openpa-logo-light.png",
         "openpa-hook-talk-small.gif",
         "build.log",
-        "OpenPA.dmg",
+        "OpenPA-windows-x64.msi",
+        "OpenPA-0.3.1-x64.msi",
+        "Open PA_0.3.1_x64-setup.exe",
+        "OpenPA-Setup.exe",
         "OpenPA-linux-x86_64.AppImage",
     ],
 )
@@ -72,12 +75,12 @@ def test_no_installer_fails(tmp_path):
 def test_sha256sums_must_match_the_files_exactly(tmp_path):
     good = {n: hashlib.sha256(n.encode()).hexdigest() for n in RELEASE}
     missing = dict(good)
-    del missing["OpenPA-windows-x64.msi"]
-    assert "SHA256SUMS does not list OpenPA-windows-x64.msi" in release_files.problems(
+    del missing["OpenPA-Setup-x64.exe"]
+    assert "SHA256SUMS does not list OpenPA-Setup-x64.exe" in release_files.problems(
         make(tmp_path / "a", RELEASE, missing)
     )
-    wrong = dict(good, **{"OpenPA-macOS.dmg": "0" * 64})
-    assert "SHA256SUMS has the wrong SHA-256 for OpenPA-macOS.dmg" in release_files.problems(
+    wrong = dict(good, **{"OpenPA.dmg": "0" * 64})
+    assert "SHA256SUMS has the wrong SHA-256 for OpenPA.dmg" in release_files.problems(
         make(tmp_path / "b", RELEASE, wrong)
     )
     ghost = dict(good, **{"openpa.rb": "0" * 64})
@@ -94,8 +97,8 @@ def test_a_file_listed_twice_fails(tmp_path):
     # and `shasum -c` still fails for whoever checks the release.
     dist = make(tmp_path / "dist", RELEASE)
     sums = (dist / "SHA256SUMS").read_text()
-    (dist / "SHA256SUMS").write_text(f"{'0' * 64}  OpenPA-macOS.dmg\n" + sums)
-    assert "SHA256SUMS lists OpenPA-macOS.dmg more than once" in release_files.problems(dist)
+    (dist / "SHA256SUMS").write_text(f"{'0' * 64}  OpenPA.dmg\n" + sums)
+    assert "SHA256SUMS lists OpenPA.dmg more than once" in release_files.problems(dist)
 
 
 def test_binary_mode_lines_are_read(tmp_path):

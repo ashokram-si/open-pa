@@ -3,8 +3,9 @@ import type { Api } from '../src/api'
 import { emptyReceipts, type AiRoute, type AiView, type Settings, type SettingsView } from '../src/types'
 
 export const settings = (over: Partial<Settings> = {}): Settings => ({
+  never_touch: [], tell_new_version: false, version_seen: '',
   language: '', onboarded: true, onboarding_step: 'agent', default_mode: 'dry-run',
-  talk_shortcut: 'ctrl+space', voice_on: false, voice_rate: 0.5, stt: '', stt_language: '', auto_start_brain: true,
+  talk_shortcut: 'ctrl+space', undo_shortcut: 'ctrl+alt+shift+backspace', voice_on: false, voice_rate: 0.5, stt: '', stt_language: '', auto_start_brain: true,
   launch_at_login: false, consent_given: true, private_app: '', drive_consent: false, mic_device: '', ...over,
 })
 
@@ -31,9 +32,9 @@ export const aiView = (routes = [
 })
 
 export const view = (over: Partial<SettingsView> = {}, s: Partial<Settings> = {}): SettingsView => ({
-  settings: settings(s), hotkey: { state: 'global' }, talk_display: 'Ctrl+Space', drive_available: false,
+  settings: settings(s), hotkey: { state: 'global' }, talk_display: 'Ctrl+Space', undo_hotkey: { state: 'global' }, undo_display: 'Ctrl+Alt+Shift+Backspace', default_undo: 'ctrl+alt+shift+backspace', drive_available: false,
   default_talk: 'ctrl+space', voice_local: false, speech_models: ['parakeet:v3', 'whisper:small'], speech_models_mb: [670, 250],
-  stt_languages: ['', 'en', 'nl'], mic: 'fake', recording: false, ...over,
+  stt_languages: ['', 'en', 'nl'], mic: 'fake', recording: false, never_touch_unread: false, ...over,
 })
 
 /** Every call the UI can make, as a mock; override what a test cares about. */
@@ -64,6 +65,7 @@ export function mockApi(over: Record<string, unknown> = {}) {
     acceptConsent: vi.fn(async () => view()),
     fitPopover: vi.fn(async () => {}),
     hidePopover: vi.fn(async () => {}),
+    newVersion: vi.fn(async () => null),
     listMics: vi.fn(async () => ['Microphone Array', 'Headset Mic']),
     micLevel: vi.fn(async () => 0.4),
     onSummon: vi.fn(async () => () => {}),
@@ -76,6 +78,7 @@ export function mockApi(over: Record<string, unknown> = {}) {
     speechRemove: vi.fn(async () => {}),
     historyList: vi.fn(async () => []),
     historyClear: vi.fn(async () => {}),
+    undoShow: vi.fn(async () => {}),
     undoOpen: vi.fn(async () => {}),
     receiptsModel: vi.fn(async () => emptyReceipts),
     onReceipts: vi.fn(async (f: (p: never) => void) => { handlers.receipts = f; return () => {} }),

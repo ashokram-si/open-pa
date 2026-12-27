@@ -168,6 +168,10 @@ def refused_because(cmd: Command, reason: object) -> str:
     """Why a refused line stopped the task, for History, the log and the
     error (freefall 928): the line and the reason, never what it types."""
     line, why = cmd.raw, str(reason or "").removeprefix("denied: ")
+    if why == "never_touch":
+        why = NEVER_TOUCH
+    elif why == "never_touch_unread":
+        why = NEVER_TOUCH_UNREAD
     if cmd.verb in ("type", "el_type"):
         # Not from the line: the text can stand there with any quotes or none.
         line = "type (text not shown)"
@@ -711,7 +715,14 @@ OPEN_KINDS = frozenset({"app", "folder", "url", "draft"})
 REFUSED_FIRST = frozenset({
     "stale_target", "secure_field", "ax_focus_failed", "mode_unavailable", "dry_run_only", "guide_mode",
     "bad_command", "open_not_found", "off_target_app", "open_scheme_refused", "open_invalid_url",
+    "never_touch", "never_touch_unread", "open_unsupported",
 })  # fmt: skip
+
+# The app stands on the list of apps Open PA never touches (Settings, Privacy).
+# The client refuses it where it would act, and the task stops: no hint sends
+# the planner looking for a way around it.
+NEVER_TOUCH = "that app is on your list of apps Open PA never touches"
+NEVER_TOUCH_UNREAD = "your list of apps Open PA never touches can't be read; start a new one in Settings, Privacy"
 
 RECOVERY_HINTS = {
     "no_target_app": 'no app is receiving input yet. Write open "App name" for the app you need, or click '
@@ -720,6 +731,9 @@ RECOVERY_HINTS = {
     "in an app that is already open.",
     "off_target_app": "this session is limited to one app, so another app or a folder cannot be opened. Do the "
     "task inside the shared app, or tell the user with say what you need them to share.",
+    # Windows: the app has no launcher yet.
+    "open_unsupported": "apps, folders and links cannot be opened on Windows yet. Do the task inside the app you "
+    "see, or tell the user with say which app to open and choose first.",
     # Mac, Background mode: a click in a Chrome or Electron page that found
     # nothing with a press action; nothing was posted.
     "background_web_click": "the page did not take that click: in this browser a Background click works only on a "

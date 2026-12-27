@@ -29,8 +29,8 @@ from openpa.update import FEED_REPO as REPO  # the one place the feed repo is na
 
 MANIFEST = "openpa-update.json"
 NAMES = {
-    "macos-arm64": "OpenPA-macOS.dmg",
-    "windows-x64": "OpenPA-windows-x64.msi",
+    "macos-arm64": "OpenPA.dmg",
+    "windows-x64": "OpenPA-Setup-x64.exe",
     "linux-x86_64": "OpenPA-linux-x86_64.AppImage",
 }
 

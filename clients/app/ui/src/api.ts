@@ -3,7 +3,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import type {
-  AiView, AppEntry, AppError, Boot, BrainStatus, HistoryEntry, KeyAnswer, NotesAnswer, OnboardingView, OverlayModel,
+  AiView, AppEntry, AppError, Boot, BrainStatus, HistoryEntry, KeyAnswer, NewVersion, NotesAnswer, OnboardingView, OverlayModel,
   PermissionRow, ReceiptAction, ReceiptsModel, SettingsView, SpeechProgress, SpeechStatus, TaskInfo,
 } from './types'
 
@@ -17,7 +17,10 @@ export const api = {
   confirmAnswer: (confirmId: string, approved: boolean, key: boolean) => invoke<void>('confirm_answer', { confirmId, approved, key }),
   receiptsModel: () => invoke<ReceiptsModel>('receipts_model'),
   receiptAction: (action: ReceiptAction) => invoke<void>('receipt_action', { action }),
+  /** Saves the shown receipt in Downloads; the file's name. */
+  receiptSave: () => invoke<string>('receipt_save'),
   onReceipts: (f: (m: ReceiptsModel) => void): Promise<UnlistenFn> => listen<ReceiptsModel>('receipts-model', (e) => f(e.payload)),
+  undoShow: () => invoke<void>('undo_show'),
   undoOpen: (demo: boolean) => invoke<void>('undo_open', { demo }),
   fitCard: (height: number) => invoke<void>('fit_card', { height }),
   overlayModel: () => invoke<OverlayModel>('overlay_model'),
@@ -52,6 +55,8 @@ export const api = {
   historyClear: () => invoke<void>('history_clear'),
   notes: (action: 'list' | 'add' | 'remove', appName?: string, note?: string) =>
     invoke<NotesAnswer>('notes', { action, appName: appName ?? null, note: note ?? null }),
+  /** Null unless the user asked to be told and there is one. */
+  newVersion: () => invoke<NewVersion | null>('new_version'),
   permissionsCheck: () => invoke<PermissionRow[]>('permissions_check'),
   onboarding: (action: 'state' | 'next' | 'back' | 'skip' | 'restart') => invoke<OnboardingView>('onboarding', { action }),
   onSpeech: (f: (p: SpeechProgress) => void): Promise<UnlistenFn> =>

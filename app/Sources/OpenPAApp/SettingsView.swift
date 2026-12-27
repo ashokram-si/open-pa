@@ -241,10 +241,8 @@ struct SettingsView: View {
             Section(header: FormHeader("What the model sees")) {
                 Toggle("Let the model see Open PA", isOn: $state.letModelSeeOpenPA)
                 Text("Off: the buddy, pills and popover are hidden from screen capture.").font(T.callout).foregroundStyle(P.ink2)
-                Toggle("Hide password managers", isOn: $state.hidePasswordManagers)
-                Text("On: the visible part of 1Password, Bitwarden, KeePassXC, Dashlane, LastPass, Proton Pass, Keychain Access, Passwords and password prompt windows is black in every frame. Browser extension popups are not covered.")
-                    .font(T.callout).foregroundStyle(P.ink2)
             }
+            NeverTouchSection(state: state)
             memorySection
             appNotesSection
             PermissionsSection(state: state)
@@ -390,6 +388,13 @@ struct SettingsView: View {
                 launchNote = state.loginItem.note
             }))
             if let launchNote { Text(launchNote).font(T.callout).foregroundStyle(P.ink2) }
+            Toggle(isOn: $state.tellNewVersion) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Tell me when there is a new version")
+                    Text("Asks GitHub at most once a day for the public list of versions. It says nothing about you. You only get a link: nothing downloads or installs itself.")
+                        .font(T.callout).foregroundStyle(P.ink2)
+                }
+            }
             if UpdateCheck.enabled() {
                 Toggle(isOn: $state.updateDaily) {
                     VStack(alignment: .leading, spacing: 2) {

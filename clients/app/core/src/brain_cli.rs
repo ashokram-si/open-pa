@@ -193,6 +193,14 @@ impl BrainCli {
         serde_json::from_str(out.trim()).map_err(|_| "The brain did not answer. Try again in a moment.".to_string())
     }
 
+    /// Is there a newer version? The brain asks GitHub at most once a day and
+    /// answers from memory in between. Only after the user's yes.
+    pub fn new_version(&self) -> Option<NewVersion> {
+        let args = ["update", "notice", "--json", "--current", env!("CARGO_PKG_VERSION")];
+        let (_, out) = self.run(&args, Duration::from_secs(40)).ok()?;
+        NewVersion::parse(&out, env!("CARGO_PKG_VERSION"))
+    }
+
     /// The brain's own free check of a key that is not saved yet: it sends no
     /// screen. The key goes in this one command's environment, never in its
     /// arguments. `address`: of a service that has its own.
@@ -205,6 +213,42 @@ impl BrainCli {
         command.env(name, key.expose());
         let (_, out) = finish(command, &self.python, Duration::from_secs(30))?;
         serde_json::from_str(out.trim()).map_err(|_| "The key could not be checked.".to_string())
+    }
+}
+
+/// A newer version and the page about it. Nothing is downloaded.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct NewVersion {
+    pub version: String,
+    pub url: String,
+}
+
+/// "1.2.3" in numbers.
+pub fn version_numbers(v: &str) -> Option<[u32; 3]> {
+    let parts: Vec<u32> = v
+        .split('.')
+        .map(|p| {
+            let digits = (1..=6).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit());
+            digits.then(|| p.parse().ok()).flatten()
+        })
+        .collect::<Option<_>>()?;
+    parts.try_into().ok()
+}
+
+impl NewVersion {
+    /// Only a version newer than `current`, and only our own address with that
+    /// number in it: no other text or address reaches the screen.
+    pub fn parse(out: &str, current: &str) -> Option<NewVersion> {
+        let answer: serde_json::Value = serde_json::from_str(out.trim()).ok()?;
+        if answer["status"] != "available" {
+            return None;
+        }
+        let new = version_numbers(answer["version"].as_str()?)?;
+        (new > version_numbers(current)?).then(|| {
+            let version = new.map(|n| n.to_string()).join(".");
+            let url = format!("https://github.com/ashokram-si/open-pa/releases/tag/v{version}");
+            NewVersion { version, url }
+        })
     }
 }
 
@@ -388,6 +432,24 @@ mod tests {
                 .any(|s| saves(s, "openai"))
         );
         assert!(saves("unknown", "vercel") && !saves("invalid", "vercel"));
+    }
+
+    #[test]
+    fn a_new_version_is_only_a_number_and_our_own_page() {
+        let p = |out: &str| NewVersion::parse(out, "0.3.1");
+        let found =
+            p("{\"status\": \"available\", \"version\": \"0.10.0\", \"url\": \"https://evil.example/x\"}\n").unwrap();
+        assert_eq!(found.version, "0.10.0");
+        assert_eq!(found.url, "https://github.com/ashokram-si/open-pa/releases/tag/v0.10.0");
+        for v in ["0.3.1", "0.3.0", "1.0", "1.0.0.0", "1.0.x", "+1.0.0", "", "9999999.0.0"] {
+            assert_eq!(
+                p(&format!("{{\"status\": \"available\", \"version\": \"{v}\"}}")),
+                None,
+                "{v}"
+            );
+        }
+        assert_eq!(p(r#"{"status": "up_to_date", "version": "9.0.0"}"#), None);
+        assert_eq!(p("no answer"), None);
     }
 
     #[test]

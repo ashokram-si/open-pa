@@ -1393,7 +1393,10 @@ public final class ClientSession {
             let bundle = app?.bundleIdentifier
             let readContainer = readFocusContainer
             let readMenu = readMenuSnapshot
+            let listed = isVault
             DispatchQueue.global(qos: .utility).async { [weak self] in
+                // Nothing of an app on the list, not even what has the focus.
+                let app = listed(app) ? nil : app
                 let f = AXSearch.focus(of: app)
                 let container = readContainer(app)
                 let menu = readMenu(app)

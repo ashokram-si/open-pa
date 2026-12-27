@@ -3,11 +3,10 @@
 //! ```text
 //! openpa-windows [--fake] [--brain ws://127.0.0.1:8765/v1/session] [--text "..."]
 //!                  [--mode dry-run|background|guide] [--private NAME] [--seconds N]
-//!                  [--yes] [--allow-other-brain] [--show-password-managers]
+//!                  [--yes] [--allow-other-brain]
 //! ```
 //!
-//! Password manager windows are blacked out of every frame unless
-//! `--show-password-managers` is given.
+//! Password manager windows are blacked out of every frame.
 //!
 //! Dry-run is the default. `--fake` uses the fake backends (fixture frame,
 //! scripted accessibility tree, input recorder): nothing on this machine is
@@ -41,9 +40,6 @@ pub struct Args {
     /// ask in the terminal before the first frame).
     pub yes: bool,
     pub allow_other_brain: bool,
-    /// Send password manager windows as they are (`--show-password-managers`);
-    /// by default every frame blacks them out.
-    pub show_password_managers: bool,
 }
 
 pub fn parse_args(args: &[String]) -> Result<Args, String> {
@@ -56,7 +52,6 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
         seconds: 30,
         yes: false,
         allow_other_brain: false,
-        show_password_managers: false,
     };
     let mut it = args.iter();
     while let Some(flag) = it.next() {
@@ -76,7 +71,6 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
             "--fake" => a.fake = true,
             "--yes" => a.yes = true,
             "--allow-other-brain" => a.allow_other_brain = true,
-            "--show-password-managers" => a.show_password_managers = true,
             "--help" | "-h" => return Err(USAGE.into()),
             other => return Err(format!("unknown argument {other}\n{USAGE}")),
         }
@@ -129,7 +123,7 @@ fn startup_private_display(
 const REPEATED_TEXT: &str = "--text was given more than once: this client takes one --text per run \
      (for several tasks, put them in one --text as a numbered list, one task per line)";
 
-pub const USAGE: &str = "usage: [--fake] [--brain URL] [--text TEXT] [--mode dry-run|background|guide] [--private NAME] [--seconds N] [--yes] [--allow-other-brain] [--show-password-managers]
+pub const USAGE: &str = "usage: [--fake] [--brain URL] [--text TEXT] [--mode dry-run|background|guide] [--private NAME] [--seconds N] [--yes] [--allow-other-brain]
 Without --text, check the brain connection and exit. The default mode is dry-run.
 --yes accepts who gets the screen, without asking. It does not cover a brain Open PA did not start: add --allow-other-brain for one you started yourself.
 --fake uses a simulated desktop. It does not select an offline model.";
@@ -305,6 +299,10 @@ pub enum UndoAsk {
     Last,
     /// Everything a task changed.
     Task(String),
+    /// The undo shortcut: only show what the last task changed.
+    Preview,
+    /// The yes to that. The brain asks once more when it is an hour old.
+    Asked(String),
     /// A task that was cut off: leave its changes.
     Keep(String),
     Receipt(String),
@@ -316,17 +314,23 @@ pub enum UndoAsk {
 
 /// How long the brain gets for the receipt after the end of a task or an undo.
 const RECEIPT_WAIT: Duration = Duration::from_millis(1500);
+/// How long the undo shortcut waits for what it shows, as on the Mac.
+const PREVIEW_WAIT: Duration = Duration::from_secs(3);
+/// The most a question of the brain adds to an undo's time.
+const ASK_WAIT: Duration = Duration::from_secs(60);
 
 /// One undo button: connect to the brain this launch started, ask, answer its
 /// `undo.restore` requests, and end with its report and receipt. No screen is
 /// captured, no line of the brain is run (the session is a dry run), and each
-/// control it puts back must match its saved target in every part.
+/// control it puts back must match its saved target in every part. `ui.answers`:
+/// the user's answer when the brain asks about an old change; without it the
+/// answer is no.
 pub fn run_undo(
     client_name: &str,
     brain: &str,
     backends: Backends,
     hooks: RunHooks,
-    observer: UiObserver,
+    ui: UiHooks,
     ask: UndoAsk,
     budget: Duration,
 ) -> Result<(), UndoError> {
@@ -334,11 +338,19 @@ pub fn run_undo(
     let mut cfg = ClientConfig::new(client_name);
     cfg.owner_token = hooks.owner_token.clone().or_else(|| owner::from_env(brain));
     cfg.undo = true;
+    if ui.answers.is_some() {
+        cfg.confirm = ConfirmPolicy::Ask;
+    }
     let t = WsTransport::connect(brain, Duration::from_secs(5)).map_err(Unavailable)?;
     let mut c = Client::new(cfg, t, backends);
     c.set_user_monitor(hooks.user_events);
     c.set_away_source(hooks.away, None);
-    c.set_observer(observer);
+    if let Some(observer) = ui.observer {
+        c.set_observer(observer);
+    }
+    if let Some(answers) = ui.answers {
+        c.set_answer_source(answers);
+    }
     c.start(Duration::from_secs(5)).map_err(Unavailable)?;
     if !c.undo_on() {
         return Err(Unavailable("this brain keeps no undo journal".into()));
@@ -349,9 +361,10 @@ pub fn run_undo(
         + match ask {
             UndoAsk::Recover => RECEIPT_WAIT,
             UndoAsk::Keep(_) => Duration::from_millis(300),
+            UndoAsk::Preview => PREVIEW_WAIT,
             _ => budget,
         };
-    let mut reported = matches!(ask, UndoAsk::Receipt(_));
+    let mut reported = matches!(ask, UndoAsk::Receipt(_) | UndoAsk::Preview);
     let mut answered = false;
     while Instant::now() < end {
         c.poll_user().map_err(Dropped)?;
@@ -364,6 +377,9 @@ pub fn run_undo(
                 (reported, answered) = (true, true);
                 end = Instant::now() + RECEIPT_WAIT;
             }
+            Some(BrainEvent::Receipt(_)) if ask == UndoAsk::Preview => return Ok(()),
+            // Thinking about an answer is not the brain being slow.
+            Some(BrainEvent::ConfirmRequest(_)) => end += ASK_WAIT,
             Some(BrainEvent::Receipt(_)) if reported => {
                 answered = true;
                 // The demo's last sentence comes right behind it.
@@ -416,7 +432,6 @@ pub fn run_with_ui(
     cfg.owner_token = hooks.owner_token.clone().or_else(|| owner::from_env(&a.brain));
     let verified = cfg.owner_token.is_some();
     cfg.mode = a.mode;
-    cfg.hide_password_managers = !a.show_password_managers;
     if let Some(name) = &a.private {
         // Select once. Capture still checks the bound instance on every frame.
         let display = if picks_private_display(cfg.platform.as_deref()) {

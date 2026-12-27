@@ -3,6 +3,7 @@
 //! keys are in the OS credential store.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
@@ -26,6 +27,8 @@ pub struct Settings {
     pub default_mode: String,
     /// Talk shortcut, "ctrl+space".
     pub talk_shortcut: String,
+    /// Shows what the last task changed, to undo it. "" = off.
+    pub undo_shortcut: String,
     /// Spoken replies (off: answers are written on screen).
     pub voice_on: bool,
     pub voice_rate: f64,
@@ -45,6 +48,14 @@ pub struct Settings {
     /// "Allow Drive mode": Drive uses the real pointer and keyboard. Off by
     /// default; only the user's explicit action in Settings turns it on.
     pub drive_consent: bool,
+    /// Apps the user added to the ones Open PA never touches, by the name in
+    /// the app list. Password managers and Open PA itself are always on it.
+    pub never_touch: Vec<String>,
+    /// Ask GitHub once a day whether there is a new version. Off until the
+    /// user turns it on; it only shows the page's address.
+    pub tell_new_version: bool,
+    /// The new version the user already put away with Later.
+    pub version_seen: String,
 }
 
 impl Default for Settings {
@@ -57,6 +68,7 @@ impl Default for Settings {
             model: String::new(),
             default_mode: "dry-run".into(),
             talk_shortcut: "ctrl+space".into(),
+            undo_shortcut: crate::hotkey::DEFAULT_UNDO.into(),
             voice_on: false,
             voice_rate: 0.5,
             stt: String::new(),
@@ -67,6 +79,9 @@ impl Default for Settings {
             private_app: String::new(),
             mic_device: String::new(),
             drive_consent: false,
+            never_touch: Vec::new(),
+            tell_new_version: false,
+            version_seen: String::new(),
         }
     }
 }
@@ -116,6 +131,9 @@ impl Settings {
         if crate::hotkey::Shortcut::parse(&self.talk_shortcut).is_none() {
             return Err("unknown talk shortcut".into());
         }
+        if let Some(why) = crate::hotkey::undo_problem(&self.undo_shortcut, &self.talk_shortcut) {
+            return Err(why.into());
+        }
         self.voice_rate = self.voice_rate.clamp(0.1, 1.0);
         let stt_ok = self.stt.is_empty()
             || self.stt == models::WHISPER_LOCAL
@@ -131,6 +149,17 @@ impl Settings {
         }
         if self.private_app.chars().count() > 100 || self.private_app.chars().any(char::is_control) {
             return Err("bad app name".into());
+        }
+        if !self.version_seen.is_empty() && crate::brain_cli::version_numbers(&self.version_seen).is_none() {
+            self.version_seen.clear();
+        }
+        if self.never_touch.len() > 100
+            || self
+                .never_touch
+                .iter()
+                .any(|a| a.trim().is_empty() || a.chars().count() > 100 || a.chars().any(char::is_control))
+        {
+            return Err("bad name in the list of apps never touched".into());
         }
         if !["demo", "agent", "share", "permissions", "voice", "practice", "done"]
             .contains(&self.onboarding_step.as_str())
@@ -168,6 +197,9 @@ impl Settings {
 pub struct SettingsStore {
     path: Option<PathBuf>,
     value: Arc<Mutex<Settings>>,
+    /// The saved list of apps never touched can't be read: every app counts
+    /// as listed, and the file is left as it is, until `start_new_list`.
+    unread: Arc<AtomicBool>,
 }
 
 impl SettingsStore {
@@ -176,38 +208,92 @@ impl SettingsStore {
         SettingsStore {
             path: None,
             value: Arc::default(),
+            unread: Arc::default(),
         }
     }
 
-    /// `dir/settings.json`; a missing or unreadable file gives the defaults.
+    /// `dir/settings.json`; a missing file gives the defaults. So does a
+    /// damaged one, but no app leaves the list for that: when it can't be
+    /// told which apps are on it, it is `unread`.
     pub fn open(dir: &Path) -> Self {
         let path = dir.join("settings.json");
-        let mut s: Settings = std::fs::read_to_string(&path)
-            .ok()
-            .and_then(|t| serde_json::from_str(&t).ok())
-            .unwrap_or_default();
-        if s.validate().is_err() {
-            s = Settings::default();
-        }
+        let saved = match std::fs::read(&path) {
+            Ok(bytes) => serde_json::from_slice::<serde_json::Value>(&bytes)
+                .ok()
+                .filter(serde_json::Value::is_object),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(serde_json::json!({})),
+            Err(_) => None,
+        };
+        let whole = saved.clone().and_then(|v| serde_json::from_value::<Settings>(v).ok());
+        let whole = whole.and_then(|mut s| {
+            // The one an update brings must not cost the user the other settings.
+            if crate::hotkey::undo_problem(&s.undo_shortcut, &s.talk_shortcut).is_some() {
+                s.undo_shortcut.clear();
+            }
+            s.validate().is_ok().then_some(s)
+        });
+        let s = whole.or_else(|| {
+            let list = match saved.as_ref()?.as_object()?.get("never_touch") {
+                Some(list) => serde_json::from_value(list.clone()).ok()?,
+                None => Vec::new(),
+            };
+            let mut kept = Settings {
+                never_touch: list,
+                ..Settings::default()
+            };
+            kept.validate().is_ok().then_some(kept)
+        });
+        let unread = s.is_none();
+        let s = s.unwrap_or_default();
+        openpa_client_core::privacy::set_never_touch(&s.never_touch);
+        openpa_client_core::privacy::set_never_touch_unread(unread);
         SettingsStore {
             path: Some(path),
             value: Arc::new(Mutex::new(s)),
+            unread: Arc::new(AtomicBool::new(unread)),
         }
+    }
+
+    /// The list of apps never touched can't be read.
+    pub fn list_unread(&self) -> bool {
+        self.unread.load(Ordering::SeqCst)
+    }
+
+    /// The user starts a new list. The file that can't be read is kept under
+    /// another name; the settings in use are saved again.
+    pub fn start_new_list(&self) -> Result<(), String> {
+        if !self.list_unread() {
+            return Ok(());
+        }
+        if let Some(path) = &self.path {
+            let aside = (1..)
+                .map(|n| path.with_file_name(format!("settings-unread-{n}.json")))
+                .find(|p| !p.exists())
+                .expect("a free name");
+            std::fs::rename(path, aside).map_err(|e| format!("cannot put the old settings aside: {e}"))?;
+        }
+        self.unread.store(false, Ordering::SeqCst);
+        openpa_client_core::privacy::set_never_touch_unread(false);
+        self.update(|s| s.never_touch.clear()).map(|_| ())
     }
 
     pub fn get(&self) -> Settings {
         self.value.lock().unwrap().clone()
     }
 
-    /// Change and save. A change that does not validate is refused and nothing is written.
+    /// Change and save. A change that does not validate is refused and nothing
+    /// is written. While the list is unread a change counts, but isn't saved.
     pub fn update(&self, f: impl FnOnce(&mut Settings)) -> Result<Settings, String> {
         let mut guard = self.value.lock().unwrap();
         let mut next = guard.clone();
         f(&mut next);
         next.validate()?;
-        if let Some(path) = &self.path {
+        if let Some(path) = &self.path
+            && !self.list_unread()
+        {
             write_private(path, &serde_json::to_vec_pretty(&next).map_err(|e| e.to_string())?)?;
         }
+        openpa_client_core::privacy::set_never_touch(&next.never_touch);
         *guard = next.clone();
         Ok(next)
     }
@@ -251,6 +337,7 @@ mod tests {
         assert!(!s.voice_on, "spoken replies are off until turned on");
         assert!(!s.onboarded && s.auto_start_brain && !s.launch_at_login);
         assert!(!s.drive_consent, "Drive is off until the user allows it");
+        assert!(!s.tell_new_version, "GitHub is not asked until the user says yes");
         assert_eq!(s.talk_shortcut, "ctrl+space");
     }
 
@@ -280,6 +367,18 @@ mod tests {
     }
 
     #[test]
+    fn the_new_undo_shortcut_never_costs_the_user_their_settings() {
+        let d = dir("undo-key");
+        std::fs::create_dir_all(&d).unwrap();
+        let old = r#"{"talk_shortcut": "ctrl+alt+shift+backspace", "consent_given": true}"#;
+        std::fs::write(d.join("settings.json"), old).unwrap();
+        let s = SettingsStore::open(&d).get();
+        assert_eq!((s.undo_shortcut.as_str(), s.consent_given), ("", true));
+        assert_eq!(s.talk_shortcut, "ctrl+alt+shift+backspace");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
     fn a_bad_change_is_refused_and_not_written() {
         let d = dir("bad");
         let store = SettingsStore::open(&d);
@@ -289,6 +388,8 @@ mod tests {
             |s| s.stt_language = "--x".into(),
             |s| s.mic_device = "mic\nname".into(),
             |s| s.talk_shortcut = "banana".into(),
+            |s| s.undo_shortcut = "shift+a".into(),
+            |s| s.talk_shortcut = s.undo_shortcut.clone(),
             |s| s.default_mode = "drive".into(),
         ] {
             assert!(store.update(f).is_err());

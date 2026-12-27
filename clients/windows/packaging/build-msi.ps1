@@ -17,6 +17,9 @@
      minor version (the embeddable one has no pip).
   4. WiX Toolset 5 (pinned) builds out\OpenPA-<version>-x64.msi.
 
+  This .msi is not published: a release carries only the Windows app's
+  OpenPA-Setup-x64.exe (clients\app\packaging\build-windows.ps1).
+
   It builds a file. It does not sign, upload or publish anything. It prints
   the shipped executables, DLLs and .pyd files that are not signed (the
   client and some dependency wheels); Smart App Control judges those by

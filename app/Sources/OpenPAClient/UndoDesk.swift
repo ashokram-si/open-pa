@@ -117,26 +117,34 @@ final class UndoDesk<Node: UndoNode>: UndoDesking {
             // A launch that timed out can still finish: not "nothing happened".
             let posted = out.via != "none" || out.postedAt != nil || out.error == "open_timeout"
             let r = reader.after(c, id: id, ok: out.ok, posted: posted, via: out.via, typed: typed, insertion: { i in self.lock.withLock { self.captures[id]?.insertion = i } }, stopped: stopped)
-            if let who = r.launched { lock.withLock { launched[id] = who } }
+            lock.withLock {
+                if let who = r.launched { launched[id] = who }
+                captures[id]?.told = r.outcome.after
+            }
             DispatchQueue.main.async { reply(r.outcome) }
         }
     }
 
     func restore(_ r: UndoRestore, reply: @escaping (UndoRestored) -> Void) {
         // Found by the target: the restore has an id of its own.
-        let (gate, who, node, insertion) = lock.withLock { () -> (UndoGate, ProcessIdentity?, Node?, UndoInsertion?) in
-            let mine = order.reversed().first { captures[$0]?.prepared.target == r.target }
-            // Two steps in one text have one target: the one that found this old value.
-            let step = order.reversed().first {
-                captures[$0]?.prepared.target == r.target && captures[$0]?.insertion?.ours != nil && captures[$0]?.before == r.value
-            }
-            return (self.gate, order.reversed().lazy.compactMap { [self] id in
-                captures[id]?.prepared.target == r.target ? launched[id] : nil
-            }.first, mine.flatMap { captures[$0]?.node }, step.flatMap { captures[$0]?.insertion })
+        let (gate, who, saved) = lock.withLock { () -> (UndoGate, ProcessIdentity?, [Reader.Capture]) in
+            let ids = order.reversed().filter { captures[$0]?.prepared.target == r.target }
+            return (self.gate, ids.lazy.compactMap { [self] in launched[$0] }.first, ids.compactMap { captures[$0] })
         }
         queue.async { [self] in
+            // The step meant: it found this old value and left this new one.
+            let steps = saved.filter { !$0.undone && $0.before == r.value && $0.told != nil && $0.told == r.expect }
+            let likely = steps.isEmpty ? saved : steps
+            // Two windows can look the same and hold the same text. Nothing
+            // says which one is meant, so neither is touched.
+            let live = likely.compactMap(\.node).filter { $0.undoInfo() != nil }
+            let twins = live.dropFirst().contains { !$0.undoSame(live[0]) }
             let out = gate.stopped ? UndoRestored(id: r.id, outcome: "failed")
-                : reader.restore(r, launched: who, known: node, insertion: insertion, gate: gate)
+                : twins ? UndoRestored(id: r.id, outcome: "failed", now: reader.read(live[0], likely[0].kind))
+                : reader.restore(r, launched: who, known: live.first, insertion: steps.lazy.compactMap(\.insertion).first { $0.ours != nil }, gate: gate)
+            if out.outcome == "undone", r.expect != r.value {
+                lock.withLock { for s in steps { captures[s.id]?.undone = true } }
+            }
             DispatchQueue.main.async { reply(out) }
         }
     }
@@ -269,7 +277,8 @@ extension UndoApps where Node == AXNode {
                  running: { executor.runningPID($0) },
                  nameAt: { URL(fileURLWithPath: $0).deletingPathExtension().lastPathComponent },
                  bundleAt: { Bundle(path: $0)?.bundleIdentifier ?? "" },
-                 quit: { NSRunningApplication(processIdentifier: $0)?.terminate() ?? false })
+                 quit: { NSRunningApplication(processIdentifier: $0)?.terminate() ?? false },
+                 neverTouched: { executor.neverTouched($0) })
     }
 }
 
@@ -285,7 +294,7 @@ extension UndoDesk where Node == AXNode {
     static func subject(_ c: Command, element: AXNode?, point: CGPoint?, executor: Executor) -> Reader.Subject {
         switch c {
         case .type, .press:
-            guard let pid = executor.undoPID(at: nil) else { return .keys({ nil }) }
+            guard let pid = executor.undoPID(at: nil), !executor.neverTouched(pid) else { return .keys({ nil }) }
             let last = executor.lastFocused.flatMap { $0.pid == pid ? $0 : nil }
             // Background types into the last field it focused when the app reports no text field.
             let fallback = executor.mode == .background ? last : nil
@@ -297,7 +306,7 @@ extension UndoDesk where Node == AXNode {
         case .pressElement: return .press({ element?.undoOwn })
         case .typeElement: return .field({ element?.undoOwn })
         case .click(_, _, .left, 1):
-            guard let p = point, let pid = executor.undoPID(at: p) else { return .press({ nil }) }
+            guard let p = point, let pid = executor.undoPID(at: p), !executor.neverTouched(pid) else { return .press({ nil }) }
             return .press({
                 let app = AXNode.application(pid: pid)
                 AXUIElementSetMessagingTimeout(app.element, 0.1)

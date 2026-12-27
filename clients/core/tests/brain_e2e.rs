@@ -650,13 +650,45 @@ mod undo {
         tree: &Rc<RefCell<Vec<AxNode>>>,
         ask: UndoAsk,
     ) -> (Result<(), UndoError>, Events) {
+        ask_answered(b, token, tree, ask, None)
+    }
+
+    /// `yes`: the user's answer to each question; None: nobody can answer.
+    fn ask_answered(
+        b: &FakeBrain,
+        token: &str,
+        tree: &Rc<RefCell<Vec<AxNode>>>,
+        ask: UndoAsk,
+        yes: Option<bool>,
+    ) -> (Result<(), UndoError>, Events) {
         let events = Events::default();
+        let (seen, mut told) = (events.clone(), 0);
+        let answers = yes.map(|approved| {
+            Box::new(move || {
+                let events = seen.borrow();
+                let new = events.iter().skip(told).filter_map(|e| match e {
+                    UiEvent::Confirm { confirm_id, .. } => Some(ConfirmAnswer {
+                        confirm_id: confirm_id.clone(),
+                        approved,
+                        by: By::Click,
+                    }),
+                    _ => None,
+                });
+                let new = new.collect();
+                told = events.len();
+                new
+            }) as _
+        });
         let out = run_undo(
             "openpa-test/0.1",
             &b.url,
             again(tree).0,
             hooks(token),
-            observe(&events),
+            UiHooks {
+                observer: Some(observe(&events)),
+                answers,
+                ..Default::default()
+            },
             ask,
             Duration::from_secs(20),
         );
@@ -710,6 +742,47 @@ mod undo {
         assert!(r.lines.iter().all(|l| l.state == LineState::Undone), "{r:?}");
         let (out, events) = ask(&b, &token, &tree, UndoAsk::Receipt(r.task.clone()));
         assert_eq!((out, receipt(&events)), (Ok(()), r));
+    }
+
+    /// The undo shortcut: it only shows, the yes undoes, and an old change is
+    /// asked about once more. Nobody to answer is a no.
+    #[test]
+    fn the_undo_shortcut_shows_first_and_asks_about_an_old_change() {
+        let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let (data, token) = (folder("shortcut"), owner::random_hex().unwrap());
+        let script = Some("clients/core/tests/undo_task.txt");
+        let Some(b) = start_brain_in(&data.0, Some(&token), script) else {
+            return;
+        };
+        let tree = Rc::default();
+        form(&tree);
+        let before = values(&tree);
+        let (out, _) = ask(&b, &token, &tree, UndoAsk::Preview);
+        assert!(
+            matches!(&out, Err(UndoError::Refused(why)) if why.contains("nothing to undo")),
+            "{out:?}"
+        );
+        let (out, _) = task(&b, &token, &tree, "fill in Hi Ana");
+        assert_eq!(out, Ok(()));
+        let changed = values(&tree);
+        for _ in 0..3 {
+            let (out, events) = ask(&b, &token, &tree, UndoAsk::Preview);
+            assert_eq!((out, receipt(&events).can_undo), (Ok(()), 2));
+            assert_eq!(values(&tree), changed, "the shortcut undoes nothing");
+        }
+        drop(b);
+        std::fs::write(data.0.join("all-changes-are-old"), "").unwrap();
+        let b = start_brain_in(&data.0, Some(&token), script).unwrap();
+        let (_, events) = ask(&b, &token, &tree, UndoAsk::Preview);
+        let shown = receipt(&events).task;
+        for no in [None, Some(false)] {
+            let (out, events) = ask_answered(&b, &token, &tree, UndoAsk::Asked(shown.clone()), no);
+            assert_eq!(out, Err(UndoError::Refused("Nothing was undone.".into())), "{events:?}");
+            assert_eq!(values(&tree), changed);
+        }
+        let (out, events) = ask_answered(&b, &token, &tree, UndoAsk::Asked(shown), Some(true));
+        assert_eq!(out, Ok(()), "{events:?}");
+        assert_eq!((report(&events).undone, values(&tree)), (2, before));
     }
 
     #[test]

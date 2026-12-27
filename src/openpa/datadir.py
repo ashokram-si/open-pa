@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .app_notes import FILE_NAME as NOTES_FILE
+from .new_version import FILE_NAME as VERSION_FILE
 
 TASKS_FILE = "tasks.sqlite"
 UNDO_FILE = "undo.sqlite"
@@ -162,6 +163,9 @@ def stores(data_dir: str | Path) -> list[Store]:
     undo = folder / UNDO_FILE
     if undo.exists():
         out.append(Store(UNDO_FILE, "undo history and receipts (30 days)", _tree_size(undo)))
+    version = folder / VERSION_FILE
+    if version.exists():
+        out.append(Store(VERSION_FILE, "when GitHub was last asked for a new version", _tree_size(version)))
     catalog = folder / CATALOG_DIR
     if catalog.is_dir():
         lists = len(list(catalog.glob("*.json")))

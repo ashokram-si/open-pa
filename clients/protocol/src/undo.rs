@@ -269,6 +269,17 @@ pub struct Receipt {
     pub started: f64,
     pub lines: Vec<ReceiptLine>,
     pub can_undo: u32,
+    /// The receipt as a text to save. None: an older brain.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<ReceiptFile>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct ReceiptFile {
+    pub name: String,
+    pub text: String,
+    /// "text": the user's words or names on the screen. "files": file names.
+    pub holds: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

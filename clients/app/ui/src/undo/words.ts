@@ -104,6 +104,49 @@ export function problem(m: ReceiptsModel): string | null {
   return t('undo.problem.' + m.problem.code)
 }
 
+/** Changes that stay whatever the answer to the undo shortcut is. */
+export function staying(r: Receipt): string | null {
+  const n = r.lines.filter((l) => ['fixed', 'unclear'].includes(mark(l))).length
+  if (n === 0 || r.can_undo === 0) return null
+  return n === 1 ? t('undo.ask.stays.one') : format('undo.ask.stays.many', { n })
+}
+
+export function age(started: number, now = Date.now() / 1000): string {
+  const m = Math.floor(Math.max(0, now - started) / 60)
+  if (m < 1) return t('undo.age.now')
+  if (m < 60) return m === 1 ? t('undo.age.minute') : format('undo.age.minutes', { n: m })
+  const h = Math.floor(m / 60)
+  if (h < 48) return h === 1 ? t('undo.age.hour') : format('undo.age.hours', { n: h })
+  return format('undo.age.days', { n: Math.floor(h / 24) })
+}
+
+export const askTitle = (r: Receipt): string => t(r.can_undo > 0 ? 'undo.ask.title' : 'undo.ask.final')
+
+/** How to undo later: the words that are heard best, and the keys. */
+export const hint = (keys: string | null): string =>
+  format(keys ? 'undo.hint.keys' : 'undo.hint', { phrase: t('undo.phrase'), keys: keys ?? '' })
+
+/** "undo that" -> "Undo that?", with the keys that show what it would undo. */
+export function question(text: string, keys: string | null = null): string {
+  const asked = `${text.charAt(0).toUpperCase()}${text.slice(1)}?`
+  return keys ? format('heard.ask_keys', { question: asked, keys }) : asked
+}
+
+/** What a key does while the card asks. Anything typed closes it: the user
+ *  was writing somewhere else. */
+export function askKey(e: Pick<KeyboardEvent, 'key' | 'repeat' | 'ctrlKey' | 'altKey' | 'metaKey' | 'shiftKey'>, tabbed: boolean): 'undo' | 'close' | 'pass' | 'nothing' {
+  const held = e.ctrlKey || e.altKey || e.metaKey
+  if (['Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'CapsLock'].includes(e.key)) return 'nothing'
+  if (e.key === 'Escape') return 'close'
+  if (e.key === 'Enter' || (e.key === ' ' && tabbed)) {
+    if (e.repeat || held || e.shiftKey) return 'nothing'
+    return tabbed ? 'pass' : 'undo' // after Tab it presses the button Tab went to
+  }
+  if (e.key === 'Tab') return 'pass'
+  // Still down from the shortcut itself, whose other keys came up first.
+  return held || e.repeat ? 'nothing' : 'close'
+}
+
 /** What a screen reader hears when the card changes. */
 export function announce(m: ReceiptsModel): string {
   const p = problem(m)
@@ -113,6 +156,7 @@ export function announce(m: ReceiptsModel): string {
   const cut = m.interrupted[0]
   if (cut) return `${t('undo.cut.title')}. ${cut.request}`
   if (!m.receipt) return ''
+  if (m.asking === 'shown') return `${askTitle(m.receipt)} ${m.receipt.request}. ${m.receipt.can_undo > 0 ? t('undo.ask.keys') : ''}`.trim()
   const can = m.receipt.can_undo > 0 ? ' ' + format('undo.can', { n: m.receipt.can_undo }) : ''
   return `${t('receipt.title')}. ${changes(m.receipt.lines.length)}.${can}`
 }

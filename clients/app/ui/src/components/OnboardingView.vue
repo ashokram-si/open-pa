@@ -25,6 +25,11 @@ const emit = defineEmits<{ settings: [SettingsView]; finished: [] }>()
 const STEPS: OnboardingStepName[] = ['demo', 'agent', 'share', 'permissions', 'voice', 'practice', 'done']
 const flow = ref<OnboardingView | null>(null)
 const perms = ref<PermissionRow[]>([])
+const undoLine = computed(() =>
+  props.view.undo_hotkey.state === 'global' && props.view.undo_display
+    ? format('onb.done.undo.keys', { keys: props.view.undo_display })
+    : t('onb.done.undo'),
+)
 const practice = ref<TaskInfo | null>(null)
 const practiceError = ref('')
 let stopTasks: (() => void) | undefined
@@ -147,7 +152,7 @@ onBeforeUnmount(() => {
       <h2>{{ t('onb.voice.title') }}</h2>
       <p class="muted">{{ t('onb.voice.sub') }}</p>
       <p>
-        {{ view.hotkey.state === 'global' ? format('talk.hint.global', { key: view.talk_display }) : format('talk.failed', { detail: view.hotkey.detail }) }}
+        {{ view.hotkey.state === 'failed' ? format('talk.failed', { detail: view.hotkey.detail }) : format('talk.hint.global', { key: view.talk_display }) }}
       </p>
       <p class="muted">{{ voiceStays(view.voice_local, ai) ? t('stt.local.note') : t('stt.cloud.note') }}</p>
     </div>
@@ -166,6 +171,7 @@ onBeforeUnmount(() => {
     <div v-else data-testid="page-done">
       <h2>{{ t('onb.done.title') }}</h2>
       <p>{{ t('onb.done.sub') }}</p>
+      <p data-testid="onb-undo">{{ undoLine }}</p>
     </div>
 
     <p v-if="step === 'share' && !flow.can_continue" class="muted">{{ t('onb.locked') }}</p>

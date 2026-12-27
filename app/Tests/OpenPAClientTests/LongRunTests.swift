@@ -47,8 +47,8 @@ import Testing
         try await steps(200)
         let lists = Self.lists(s)
         // The memory is the whole process's, and other suites run beside this
-        // one. A leak grows in every round, a neighbour does not: the round
-        // that grew least counts.
+        // one: they add to it or free it in some rounds. A leak grows in all of
+        // them, so the middle one counts. It is exact when this test runs alone.
         var grown: [Double] = []
         for _ in 0..<5 {
             let before = Self.memoryMB()
@@ -57,7 +57,7 @@ import Testing
         }
         let then = Self.lists(s)
         print("5 rounds of 1000 steps, simulated: grown by \(grown) MB, lists \(then)")
-        #expect((grown.min() ?? .infinity) < 3)
+        #expect(grown.sorted()[2] < 3)
         for (name, n) in then where n > 0 { #expect(n <= max(lists[name] ?? 0, 256), "\(name) keeps growing") }
         s.close()
     }
