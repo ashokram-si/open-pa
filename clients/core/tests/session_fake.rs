@@ -800,6 +800,21 @@ fn takeover_fires_while_a_batch_runs_and_the_rest_never_runs() {
     );
 }
 
+/// freefall 2178: nothing is posted, so there is nothing to take over.
+#[test]
+fn the_user_never_interrupts_a_dry_run() {
+    let (mut c, mut brain, h) = session(Mode::DryRun, false);
+    c.capture_once().unwrap();
+    while !brain.idle() {}
+    c.set_user_monitor(monitor(vec![vec![], vec![CLICK], vec![CLICK]]));
+    let dry = |id: &str, line: &str| json!({"cmd_id": id, "line": line, "frame_seq": 1, "mode": "dry-run"});
+    let r = command(&mut brain, &mut c, json!([dry("c1", "press a"), dry("c2", "press b")]));
+    assert!(r.iter().all(|r| r["ok"] == json!(true)), "{r:?}");
+    assert!(h.posted.borrow().is_empty());
+    c.set_user_monitor(monitor(vec![vec![esc(2.0), esc(2.2)]]));
+    assert_eq!(c.poll_user().unwrap(), Decision::KillAll);
+}
+
 #[test]
 fn escape_twice_mid_batch_stops_before_the_next_command_in_any_mode() {
     // Background: takeover is off, Esc twice still stops the batch at once.
