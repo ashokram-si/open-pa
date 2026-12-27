@@ -23,6 +23,7 @@ from .journal import (
 )
 
 CONFLICT, NOT_POSSIBLE = "conflict", "not_possible"
+LAST_IS_FINAL = 'The last change can\'t be undone. Say "undo everything" to undo what came before it.'
 
 
 @dataclass
@@ -76,7 +77,7 @@ class UndoEngine:
         return self.handlers.get(action.kind.split(".", 1)[0])
 
     async def undo_last(self) -> Report | None:
-        """Undo the newest action that can be undone."""
+        """Undo the newest change, or say that it can't be undone."""
         task = self.journal.last_task()
         return await self._undo(task, 1) if task else None
 
@@ -99,8 +100,13 @@ class UndoEngine:
                 break
             handler = self._handler(action)
             if action.klass != UNDOABLE or handler is None:
-                if limit is None:
-                    report.rows.append(RowResult(action.id, action.kind, NOT_POSSIBLE, "This can't be undone."))
+                if limit is not None:
+                    # "Undo that" is about the newest change. Undoing an older
+                    # one instead would surprise the user.
+                    report.rows.append(RowResult(action.id, action.kind, NOT_POSSIBLE, LAST_IS_FINAL))
+                    report.stopped = True
+                    break
+                report.rows.append(RowResult(action.id, action.kind, NOT_POSSIBLE, "This can't be undone."))
                 continue
             row = await self._undo_one(action, handler)
             report.rows.append(row)
