@@ -249,6 +249,8 @@ What was tried on the dev set:
 | Asking when the words only sound like a command, or the other recognizer heard one | most of those commands become one press of Return | yes |
 | Asking about words to type that are less than 0.5 sure | "Type": 5 wrong texts become 2 on macOS for 1 right one asked about; on Parakeet 6 become 5 for 6. "Please type" on Parakeet: 8 become 7 for 8 | yes |
 
+The confidence is not steady: macOS gave the same file 0.54 to 0.64 in 24 tries. So a right "Type hello world" is sometimes asked about.
+
 "Type out hello world" typed the word "out" too, 68 of 104 times on Parakeet. It goes to the model now.
 
 The rule was fixed (commit acb3337), then scored once. "One click": the question already has the right command. After the first look the scorer, not the rule, was corrected: it had counted "10 minutes" for "ten minutes" and the capital in "Maria" as wrong, before and after alike.
