@@ -816,6 +816,14 @@ _OPENPA_AGENT = re.compile(
         \s+(?:run|serve|connect|mcp)\b""",
     re.I | re.X,
 )
+# The launchers the pattern above does not read: `py -3.12-64`, pythonw, a
+# quoted folder with a space, dashed options, and openpa.cmd (Freefall PR 2355).
+_AGENT_LAUNCHER = re.compile(
+    r"""(?<![^\s"'`;&|(])(?:"[^"\r\n]*[\\/]|'[^'\r\n]*[\\/]|(?:[^\s"'`;&|\\/]*+[\\/])*+)"""
+    r"""(?:pythonw?[\d.]*|pyw?)(?:\.exe)?["']?(?:\s+-(?!m\s)[\w.-]++)*+\s+(?=-m\s+openpa)""",
+    re.I,
+)
+_AGENT_SCRIPT = re.compile(r"""(?<=openpa)\.(?:cmd|bat)(?=["']?\s)""", re.I)
 _COMMAND_LEAD = frozenset(" \t'\"(`")  # skipped back over before a command start (with any \s)
 _COMMAND_END = re.compile(rf"[;&|`){_BREAKS}]")
 # Separators inside quotes (a task text "open Notes (or Pages); then") do not
@@ -854,7 +862,8 @@ def starts_openpa_agent(text: str) -> str | None:
     """'deny' when the text runs an Open PA agent with its checks off,
     'confirm' when it runs one at all, else None."""
     found = None
-    for t in dict.fromkeys(_CONTINUATION.sub("", v) for v in (text, normalize_for_deny(text))):
+    launched = _AGENT_SCRIPT.sub("", _AGENT_LAUNCHER.sub("python ", text))
+    for t in dict.fromkeys(_CONTINUATION.sub("", v) for v in (text, normalize_for_deny(text), launched)):
         masked = _QUOTED.sub(lambda q: re.sub(r"[;&|`)]", " ", q.group()), t)
         for m in _OPENPA_AGENT.finditer(t):
             end = _COMMAND_END.search(masked, m.end())
@@ -1669,7 +1678,16 @@ SINGLE_LINE_ROLES = {"AXTextField", "AXSearchField", "AXComboBox", "field", "com
 # fields): Safari's and Firefox's identifiers, the Chromium browsers' name,
 # and Firefox's placeholder. Compared lowercase.
 ADDRESS_BAR_IDS = frozenset({"web_browser_address_and_search_field", "urlbar-input"})
-ADDRESS_BAR_NAMES = frozenset({"address and search bar", "search or enter address"})
+# Chrome's own name in French, German and Spanish too (Freefall PR 2686).
+ADDRESS_BAR_NAMES = frozenset(
+    {
+        "address and search bar",
+        "search or enter address",
+        "barre d'adresse et de recherche",
+        "adress- und suchleiste",
+        "barra de direcciones y de búsqueda",
+    }
+)
 # Safari's name for its address bar, as the Mac client's focus report gives it
 # (the report has the name, not the identifier). Only typed one-line text and
 # its own Return (submits_one_line) read it as an address bar: a separate
@@ -1727,7 +1745,7 @@ def search_or_address_field(el: dict) -> bool:
     ident = el.get("id")
     if isinstance(ident, str) and ident.strip().lower() in ADDRESS_BAR_IDS:
         return True
-    return any(n.lower() in ADDRESS_BAR_NAMES for n in element_names(el))
+    return any(n.lower().replace("\u2019", "'") in ADDRESS_BAR_NAMES for n in element_names(el))
 
 
 # Document and editor apps (macOS bundle ids, lowercase), where Return in a
@@ -2945,7 +2963,11 @@ class SafetyGate:
             if t is None:
                 continue
             bare = more_shell.plain_unix(t)
-            if more_shell.unix_denies(t) or more_shell.unix_denies(bare) or (bare != t and DENY_TEXT.search(bare)):
+            if (
+                more_shell.unix_denies(t)
+                or more_shell.unix_denies(bare)
+                or (bare != t and (DENY_TEXT.search(bare) or runs_downloaded_file(bare)))
+            ):
                 return True
         if self.platform != "windows":
             return False

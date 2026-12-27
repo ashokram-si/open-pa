@@ -26,6 +26,33 @@ _EMPTY = re.compile(r"\$[@*]|\$\{[@*]\}|``")
 _QUOTED_PAREN = re.compile(r"""(['"])[()]\1""")
 _INNER_SUBSTITUTION = re.compile(r"\$\([^()\r\n`]*+\)")
 
+# Other programs that fetch a URL, and other shells, named as the patterns in
+# gate.py know them (Freefall PR 1863).
+_OTHER_FETCH = re.compile(r"(?<![\w.-])(?:wget2|curlie|xhs?|https?|aria2c)(?=\s)", re.I | re.A)
+_OTHER_SHELL = re.compile(
+    r"((?:^|[|;&(]|\bxargs|\bsudo|\benv|\bexec|\bnohup)\s*(?:[^\s|;&()<>`'\"/]*+/)*+)"
+    r"(?:r?bash|r?ksh|oksh|lksh|pdksh|osh|ysh|hush|xonsh|elvish|nu|nushell)(?=\s|$|[;&|)])",
+    re.I | re.M | re.A,
+)
+# An interpreter's options that carry a value hid that it reads its program
+# from stdin: `| python3 -X utf8`, `| node --max-old-space-size=100`,
+# `| osascript -l JavaScript` (Freefall PRs 1854 and 1859).
+_INTERPRETER = re.compile(
+    r"\b(?:(pythonw?[\d.]*|pyw?)|(perl[\d.]*|ruby)|(node(?:js)?)|(php[\d.]*)|(osascript))(?:\.exe)?(?=\s)", re.I | re.A
+)
+_LONG_VALUE = r"\s+--(?!eval|print|command)[\w-]+=[^\s;&|()]+"
+_VALUE_OPTIONS = tuple(
+    re.compile(rf"(?:{_LONG_VALUE}|{own})", re.I | re.A)
+    for own in (
+        r"\s+-(?:[wx]\s+|\d[\d.]*(?:-\d+)?(?=\s|$))(?:(?<=\s)[^\s;&|()-][^\s;&|()]*)?",
+        r"\s+-(?-i:[IrE])\s+[^\s;&|()-][^\s;&|()]*",
+        r"\s+(?:-r|--(?:require|import|loader))\s+[^\s;&|()-][^\s;&|()]*",
+        r"\s+-[dcz]\s+[^\s;&|()-][^\s;&|()]*",
+        r"\s+-l\s+[^\s;&|()-][^\s;&|()]*",
+    )
+)
+_FLAG = re.compile(r"\s+--?(?![cemrp](?:\s|$))[\w.-]+(?=\s|$|[;&|)])", re.I | re.A)
+
 _AT = r"(?:^|[;&|(`\s/])"
 UNIX_DENY = re.compile(
     # dd reads its options in any order.
@@ -57,6 +84,7 @@ _PATHLIKE = r"\s+['\"]?(?:-\w|[a-z]:|\.{0,2}[\\/]|\$|%|hk[a-z]+:)"
 WINDOWS_DENY = re.compile(
     rf"{_WIN_AT}(?:"
     r"spps(?:\.exe)?\s"
+    r"|cipher(?:\.exe)?\s+/w"
     r"|kill(?:\.exe)?\s+(?:-(?:id|name|inputobject|force|f)\b|\d+\s*(?:$|[;&|)'\"\r\n]))"
     r"|remove-itemproperty\b"
     rf"|(?:rp|clc|cli){_PATHLIKE}"
@@ -96,11 +124,33 @@ _QUOTED_EXE = re.compile(r"""(["'])(?:[^"'\r\n]*[\\/])([\w-]+(?:\.exe|\.com)?)\1
 _DOUBLE_DASH = re.compile(r"(?<=\s)--(?=[a-z])", re.I)
 
 
+def _bare_interpreters(text: str) -> str:
+    """`text` with each interpreter's valued options left out, so what comes
+    next (nothing, `-`, or a script file) is seen."""
+    out: list[str] = []
+    at = 0
+    for m in _INTERPRETER.finditer(text):
+        if m.start() < at:
+            continue
+        name = "python3" if m[1] else m[0].lower().removesuffix(".exe")
+        out += [text[at : m.start()], name]
+        at = m.end()
+        valued = _VALUE_OPTIONS[(m.lastindex or 1) - 1]
+        while option := valued.match(text, at) or _FLAG.match(text, at):
+            if valued.match(text, at) is None:
+                out.append(option[0])
+            at = option.end()
+    return "".join([*out, text[at:]])
+
+
 def plain_unix(text: str) -> str:
     """`text` without what expands to nothing: `$@`, an empty substitution,
     and an inner $(...) that fetches nothing, which hid what follows it from
     a pattern that stops at the first closing bracket."""
     out = _QUOTED_PAREN.sub("", _EMPTY.sub("", text))
+    fetched = _OTHER_FETCH.sub("curl", out)
+    if _FETCH.search(fetched):
+        out = _bare_interpreters(_OTHER_SHELL.sub(r"\1sh", fetched))
     for _ in range(4):
         new = _INNER_SUBSTITUTION.sub(lambda m: m[0] if _FETCH.search(m[0]) else "", out)
         if new == out:
