@@ -6,6 +6,7 @@ import OpenPACore
 /// `openpa-client connect`: the full client stack without the menu-bar UI.
 enum Connect {
     static var session: ClientSession?
+    static var lockWatch: LockWatch?
     static var overlay: OverlayController?
 
     static func run(_ args: Args) {
@@ -117,6 +118,12 @@ enum Connect {
             log("cmd \(c.cmd_id) \(out.ok ? "ok" : "FAIL") \(c.line)  via=\(out.via)\(out.error.map { " error=\($0)" } ?? "") \(obs)")
         }
         session = s
+        // No Continue here: a locked screen stops the task.
+        s.startsAway = { LockWatch.isAway() }
+        lockWatch = LockWatch { away in
+            s.setAway(away)
+            if away { s.userStop() }
+        }
         s.start()
         if let once = args.options["once"].flatMap(Double.init) {
             DispatchQueue.main.asyncAfter(deadline: .now() + once) {

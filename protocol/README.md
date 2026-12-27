@@ -98,6 +98,24 @@ The Mac default is Control+Shift+Command+Z.
 also when speech to text is sure: it writes an undo for other sentences too.
 Only a click or a key answers. Words that were typed or edited do not ask.
 
+## The locked screen
+
+Any client that can tell sends `screen.lock {locked}` when the screen is locked
+or another user takes over, and when the user is back.
+
+| Message | Direction | When |
+|---|---|---|
+| `screen.lock` | client to brain | `locked: true` at once, also right after `session.created` when the screen is already locked. |
+| `task.hold` | brain to client | `locked`, then `paused` when the user is back (show Continue and Stop), then `none`. |
+| `task.continue` | client to brain | The user pressed Continue. Only then does the task go on, with a picture sent after it. |
+
+While locked the client sends no picture, sound, element list or answer. It
+answers a command with an error that starts with `held:`, which means nothing
+ran. The brain asks no question, takes none as answered (open ones are asked
+again later) and starts nothing; other events get the error `screen_locked`.
+Stop, the receipt and the result of a step already sent still go through. A
+client with no Continue button stops the task instead.
+
 Three rules a client must keep: never send a password field's value, label or
 length; never press, type or force anything to restore beyond the one named
 control; and say `unknown` when it can't tell if an action happened, because
