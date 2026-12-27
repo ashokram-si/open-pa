@@ -23,9 +23,9 @@ def _mac_brain(monkeypatch):
 def test_inspect_numbers_crops_after_the_actual_screen_frames(screens):
     brain, _ = guide_brain(["inspect 96 64 80 70\ninspect 4 5 10 8\n", 'say "OK"\n'])
     brain.cfg.frames_per_turn = 3
-    frame = brain.ring.newest()
-    for i in range(1, screens):
-        brain.ring.push(Frame(frame.jpeg, frame.width, frame.height, 0.1 + i))
+    first = brain.ring.newest()
+    for i in range(1, screens):  # each its own picture: the same one is sent once
+        brain.ring.push(Frame(frame(color=(9 * i, 0, 0))[13:], first.width, first.height, 0.1 + i))
     asyncio.run(brain.run("Explain the fields"))
 
     call = brain.provider.calls[1]
@@ -71,7 +71,7 @@ def test_unreadable_reply_retries_with_zooms_only_on_the_same_frame(change_on_ca
     brain, _ = guide_brain([])
     brain.cfg.frames_per_turn = 2
     first = brain.ring.newest()
-    brain.ring.push(Frame(first.jpeg, first.width, first.height, first.t + 1))
+    brain.ring.push(Frame(frame(color="gray")[13:], first.width, first.height, first.t + 1))
     requests = []
 
     async def stream(messages, *, images, **kwargs):
