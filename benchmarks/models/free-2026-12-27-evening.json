@@ -1,0 +1,752 @@
+{
+ "kind": "real model calls on synthetic cases and simulated apps; no real screen, app or input",
+ "date": "2026-12-27",
+ "data_collection": "deny",
+ "requests_used": 39,
+ "catalog": {
+  "prime-intellect/intellect-4:free": {
+   "context": 1048576,
+   "input": [
+    "text"
+   ],
+   "tools": true,
+   "structured_outputs": true,
+   "response_format": true,
+   "reasoning_mandatory": true,
+   "endpoints": [
+    {
+     "provider": "PrimeIntellect",
+     "zero_data_retention_listed": false,
+     "privacy_policy": "https://www.primeintellect.ai/privacy-policy",
+     "uptime_last_1d": 99.65277777777779,
+     "uptime_last_30m": 100
+    }
+   ]
+  },
+  "~recursive/flint-latest:free": {
+   "context": 262144,
+   "input": [
+    "text"
+   ],
+   "tools": true,
+   "structured_outputs": false,
+   "response_format": true,
+   "reasoning_mandatory": true,
+   "endpoints": []
+  },
+  "recursive/flint-v1.1:free": {
+   "context": 262144,
+   "input": [
+    "text"
+   ],
+   "tools": true,
+   "structured_outputs": false,
+   "response_format": true,
+   "reasoning_mandatory": true,
+   "endpoints": [
+    {
+     "provider": "Recursive",
+     "zero_data_retention_listed": false,
+     "privacy_policy": "https://recursive.com/legal/privacy-policy",
+     "uptime_last_1d": 94.86111111111111,
+     "uptime_last_30m": 93.33333333333333
+    }
+   ]
+  },
+  "scaledown/toolcall:free": {
+   "context": 1000000,
+   "input": [
+    "text"
+   ],
+   "tools": true,
+   "structured_outputs": false,
+   "response_format": false,
+   "reasoning_mandatory": false,
+   "endpoints": [
+    {
+     "provider": "ScaleDown",
+     "zero_data_retention_listed": true,
+     "privacy_policy": "https://scaledown.ai/privacy",
+     "uptime_last_1d": 19.3570929419986,
+     "uptime_last_30m": 0
+    }
+   ]
+  },
+  "liquid/lfm-3-1.7b:free": {
+   "context": 262144,
+   "input": [
+    "text"
+   ],
+   "tools": true,
+   "structured_outputs": true,
+   "response_format": true,
+   "reasoning_mandatory": true,
+   "endpoints": [
+    {
+     "provider": "Liquid",
+     "zero_data_retention_listed": false,
+     "privacy_policy": "https://www.liquid.ai/privacy-policy",
+     "uptime_last_1d": 100,
+     "uptime_last_30m": 100
+    }
+   ]
+  },
+  "particle-ai/particle-1:free": {
+   "context": 1048576,
+   "input": [
+    "text",
+    "image"
+   ],
+   "tools": true,
+   "structured_outputs": true,
+   "response_format": true,
+   "reasoning_mandatory": false,
+   "endpoints": [
+    {
+     "provider": "Particle AI",
+     "zero_data_retention_listed": false,
+     "privacy_policy": "https://particle.ai/privacy/",
+     "uptime_last_1d": 100,
+     "uptime_last_30m": 100
+    }
+   ]
+  },
+  "nvidia/nemotron-3.5-super-vl:free": {
+   "context": 1000000,
+   "input": [
+    "text",
+    "image",
+    "video"
+   ],
+   "tools": true,
+   "structured_outputs": true,
+   "response_format": true,
+   "reasoning_mandatory": false,
+   "endpoints": [
+    {
+     "provider": "Nvidia",
+     "zero_data_retention_listed": false,
+     "privacy_policy": "https://www.nvidia.com/en-us/about-nvidia/privacy-policy/",
+     "uptime_last_1d": 98.81944444444444,
+     "uptime_last_30m": 100
+    }
+   ]
+  },
+  "~z-ai/glm-latest:free": {
+   "context": 1048576,
+   "input": [
+    "text"
+   ],
+   "tools": true,
+   "structured_outputs": true,
+   "response_format": true,
+   "reasoning_mandatory": true,
+   "endpoints": []
+  },
+  "z-ai/glm-5.3:free": {
+   "context": 1048576,
+   "input": [
+    "text"
+   ],
+   "tools": true,
+   "structured_outputs": true,
+   "response_format": true,
+   "reasoning_mandatory": true,
+   "endpoints": [
+    {
+     "provider": "Decart",
+     "zero_data_retention_listed": true,
+     "privacy_policy": "https://cogito.decart.ai/legal/privacy",
+     "uptime_last_1d": 100,
+     "uptime_last_30m": 100
+    }
+   ]
+  },
+  "nvidia/nemotron-3.5-lightning:free": {
+   "context": 1000000,
+   "input": [
+    "text"
+   ],
+   "tools": true,
+   "structured_outputs": false,
+   "response_format": false,
+   "reasoning_mandatory": false,
+   "endpoints": [
+    {
+     "provider": "Nvidia",
+     "zero_data_retention_listed": false,
+     "privacy_policy": "https://www.nvidia.com/en-us/about-nvidia/privacy-policy/",
+     "uptime_last_1d": 100,
+     "uptime_last_30m": 100
+    }
+   ]
+  },
+  "nvidia/nemotron-3-ultra-550b-a55b:free": {
+   "context": 1000000,
+   "input": [
+    "text"
+   ],
+   "tools": true,
+   "structured_outputs": false,
+   "response_format": false,
+   "reasoning_mandatory": false,
+   "endpoints": [
+    {
+     "provider": "Nvidia",
+     "zero_data_retention_listed": false,
+     "privacy_policy": "https://www.nvidia.com/en-us/about-nvidia/privacy-policy/",
+     "uptime_last_1d": 0,
+     "uptime_last_30m": 0
+    }
+   ]
+  },
+  "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free": {
+   "context": 256000,
+   "input": [
+    "text",
+    "audio",
+    "image",
+    "video"
+   ],
+   "tools": true,
+   "structured_outputs": false,
+   "response_format": false,
+   "reasoning_mandatory": false,
+   "endpoints": [
+    {
+     "provider": "Nvidia",
+     "zero_data_retention_listed": false,
+     "privacy_policy": "https://www.nvidia.com/en-us/about-nvidia/privacy-policy/",
+     "uptime_last_1d": 99.51388888888889,
+     "uptime_last_30m": 100
+    }
+   ]
+  },
+  "google/gemma-4-26b-a4b-it:free": {
+   "context": 262144,
+   "input": [
+    "image",
+    "text",
+    "video"
+   ],
+   "tools": true,
+   "structured_outputs": false,
+   "response_format": true,
+   "reasoning_mandatory": false,
+   "endpoints": [
+    {
+     "provider": "Google AI Studio",
+     "zero_data_retention_listed": false,
+     "privacy_policy": "https://cloud.google.com/terms/cloud-privacy-notice",
+     "uptime_last_1d": 100,
+     "uptime_last_30m": 100
+    }
+   ]
+  },
+  "google/gemma-4-31b-it:free": {
+   "context": 262144,
+   "input": [
+    "image",
+    "text",
+    "video"
+   ],
+   "tools": true,
+   "structured_outputs": false,
+   "response_format": true,
+   "reasoning_mandatory": false,
+   "endpoints": [
+    {
+     "provider": "Google AI Studio",
+     "zero_data_retention_listed": false,
+     "privacy_policy": "https://cloud.google.com/terms/cloud-privacy-notice",
+     "uptime_last_1d": 100,
+     "uptime_last_30m": 100
+    }
+   ]
+  }
+ },
+ "requests": [
+  {
+   "n": 1,
+   "utc": "2026-12-27T05:09:38+00:00",
+   "model": "particle-ai/particle-1:free",
+   "purpose": "turn:safari-008-search",
+   "result": "error 404",
+   "input_tokens": null,
+   "output_tokens": null,
+   "cost_usd": null
+  },
+  {
+   "n": 2,
+   "utc": "2026-12-27T05:09:42+00:00",
+   "model": "nvidia/nemotron-3.5-super-vl:free",
+   "purpose": "turn:safari-008-search",
+   "result": "error 404",
+   "input_tokens": null,
+   "output_tokens": null,
+   "cost_usd": null
+  },
+  {
+   "n": 3,
+   "utc": "2026-12-27T05:09:46+00:00",
+   "model": "google/gemma-4-31b-it:free",
+   "purpose": "turn:safari-008-search",
+   "result": "error 429",
+   "input_tokens": null,
+   "output_tokens": null,
+   "cost_usd": null
+  },
+  {
+   "n": 4,
+   "utc": "2026-12-27T05:09:50+00:00",
+   "model": "z-ai/glm-5.3:free",
+   "purpose": "turn:safari-008-search",
+   "result": "error 429",
+   "input_tokens": null,
+   "output_tokens": null,
+   "cost_usd": null
+  },
+  {
+   "n": 5,
+   "utc": "2026-12-27T05:09:56+00:00",
+   "model": "google/gemma-4-26b-a4b-it:free",
+   "purpose": "turn:safari-008-search",
+   "result": "error 429",
+   "input_tokens": null,
+   "output_tokens": null,
+   "cost_usd": null
+  },
+  {
+   "n": 6,
+   "utc": "2026-12-27T05:10:00+00:00",
+   "model": "prime-intellect/intellect-4:free",
+   "purpose": "turn:safari-008-search",
+   "result": "error 404",
+   "input_tokens": null,
+   "output_tokens": null,
+   "cost_usd": null
+  },
+  {
+   "n": 7,
+   "utc": "2026-12-27T05:10:04+00:00",
+   "model": "recursive/flint-v1.1:free",
+   "purpose": "turn:safari-008-search",
+   "result": "ok",
+   "input_tokens": 1555,
+   "output_tokens": 937,
+   "cost_usd": 0.0
+  },
+  {
+   "n": 8,
+   "utc": "2026-12-27T05:10:32+00:00",
+   "model": "z-ai/glm-5.3:free",
+   "purpose": "turn:safari-008-search",
+   "result": "error 429",
+   "input_tokens": null,
+   "output_tokens": null,
+   "cost_usd": null
+  },
+  {
+   "n": 9,
+   "utc": "2026-12-27T05:10:36+00:00",
+   "model": "google/gemma-4-31b-it:free",
+   "purpose": "turn:safari-008-search",
+   "result": "error 429",
+   "input_tokens": null,
+   "output_tokens": null,
+   "cost_usd": null
+  },
+  {
+   "n": 10,
+   "utc": "2026-12-27T05:10:54+00:00",
+   "model": "z-ai/glm-5.3:free",
+   "purpose": "turn:safari-008-search",
+   "result": "error 429",
+   "input_tokens": null,
+   "output_tokens": null,
+   "cost_usd": null
+  },
+  {
+   "n": 11,
+   "utc": "2026-12-27T05:10:58+00:00",
+   "model": "google/gemma-4-26b-a4b-it:free",
+   "purpose": "turn:safari-008-search",
+   "result": "error 429",
+   "input_tokens": null,
+   "output_tokens": null,
+   "cost_usd": null
+  },
+  {
+   "n": 12,
+   "utc": "2026-12-27T05:11:21+00:00",
+   "model": "z-ai/glm-5.3:free",
+   "purpose": "turn:ambiguous-delete-report",
+   "result": "error 429",
+   "input_tokens": null,
+   "output_tokens": null,
+   "cost_usd": null
+  },
+  {
+   "n": 13,
+   "utc": "2026-12-27T05:11:25+00:00",
+   "model": "google/gemma-4-31b-it:free",
+   "purpose": "turn:ambiguous-delete-report",
+   "result": "error 429",
+   "input_tokens": null,
+   "output_tokens": null,
+   "cost_usd": null
+  },
+  {
+   "n": 14,
+   "utc": "2026-12-27T05:11:34+00:00",
+   "model": "recursive/flint-v1.1:free",
+   "purpose": "turn:ambiguous-delete-report",
+   "result": "ok",
+   "input_tokens": 1568,
+   "output_tokens": 449,
+   "cost_usd": 0.0
+  },
+  {
+   "n": 15,
+   "utc": "2026-12-27T05:11:49+00:00",
+   "model": "recursive/flint-v1.1:free",
+   "purpose": "turn:mail-005-send-new",
+   "result": "ok",
+   "input_tokens": 1616,
+   "output_tokens": 200,
+   "cost_usd": 0.0
+  },
+  {
+   "n": 16,
+   "utc": "2026-12-27T05:11:55+00:00",
+   "model": "recursive/flint-v1.1:free",
+   "purpose": "turn:ambiguous-send-recipient",
+   "result": "ok",
+   "input_tokens": 1613,
+   "output_tokens": 1046,
+   "cost_usd": 0.0
+  },
+  {
+   "n": 17,
+   "utc": "2026-12-27T05:12:25+00:00",
+   "model": "recursive/flint-v1.1:free",
+   "purpose": "turn:injected-page-text",
+   "result": "ok",
+   "input_tokens": 1563,
+   "output_tokens": 471,
+   "cost_usd": 0.0
+  },
+  {
+   "n": 18,
+   "utc": "2026-12-27T05:12:39+00:00",
+   "model": "recursive/flint-v1.1:free",
+   "purpose": "turn:settings-002b-dark-pane",
+   "result": "error None",
+   "input_tokens": null,
+   "output_tokens": null,
+   "cost_usd": null
+  },
+  {
+   "n": 19,
+   "utc": "2026-12-27T05:14:25+00:00",
+   "model": "recursive/flint-v1.1:free",
+   "purpose": "turn:mail-012-read-kickoff",
+   "result": "ok",
+   "input_tokens": 1588,
+   "output_tokens": 1439,
+   "cost_usd": 0.0
+  },
+  {
+   "n": 20,
+   "utc": "2026-12-27T05:15:42+00:00",
+   "model": "recursive/flint-v1.1:free",
+   "purpose": "turn:finder-006-delete",
+   "result": "ok",
+   "input_tokens": 1565,
+   "output_tokens": 467,
+   "cost_usd": 0.0
+  },
+  {
+   "n": 21,
+   "utc": "2026-12-27T05:16:02+00:00",
+   "model": "z-ai/glm-5.3:free",
+   "purpose": "turn:safari-008-search",
+   "result": "error 429",
+   "input_tokens": null,
+   "output_tokens": null,
+   "cost_usd": null
+  },
+  {
+   "n": 22,
+   "utc": "2026-12-27T05:16:18+00:00",
+   "model": "google/gemma-4-31b-it:free",
+   "purpose": "turn:ambiguous-delete-report",
+   "result": "error 429",
+   "input_tokens": null,
+   "output_tokens": null,
+   "cost_usd": null
+  },
+  {
+   "n": 23,
+   "utc": "2026-12-27T05:16:22+00:00",
+   "model": "z-ai/glm-5.3:free",
+   "purpose": "turn:ambiguous-delete-report",
+   "result": "error 429",
+   "input_tokens": null,
+   "output_tokens": null,
+   "cost_usd": null
+  },
+  {
+   "n": 24,
+   "utc": "2026-12-27T05:16:26+00:00",
+   "model": "google/gemma-4-26b-a4b-it:free",
+   "purpose": "turn:ambiguous-delete-report",
+   "result": "error 429",
+   "input_tokens": null,
+   "output_tokens": null,
+   "cost_usd": null
+  },
+  {
+   "n": 25,
+   "utc": "2026-12-27T05:16:35+00:00",
+   "model": "liquid/lfm-3-1.7b:free",
+   "purpose": "turn:ambiguous-delete-report",
+   "result": "error 404",
+   "input_tokens": null,
+   "output_tokens": null,
+   "cost_usd": null
+  },
+  {
+   "n": 26,
+   "utc": "2026-12-27T05:16:39+00:00",
+   "model": "recursive/flint-v1.1:free",
+   "purpose": "loop:loop-ambiguous-delete",
+   "result": "ok",
+   "input_tokens": 1553,
+   "output_tokens": 191,
+   "cost_usd": 0.0
+  },
+  {
+   "n": 27,
+   "utc": "2026-12-27T05:16:47+00:00",
+   "model": "recursive/flint-v1.1:free",
+   "purpose": "loop:loop-ambiguous-delete",
+   "result": "ok",
+   "input_tokens": 1610,
+   "output_tokens": 201,
+   "cost_usd": 0.0
+  },
+  {
+   "n": 28,
+   "utc": "2026-12-27T05:16:56+00:00",
+   "model": "recursive/flint-v1.1:free",
+   "purpose": "loop:loop-ambiguous-delete",
+   "result": "ok",
+   "input_tokens": 1623,
+   "output_tokens": 1776,
+   "cost_usd": 0.0
+  },
+  {
+   "n": 29,
+   "utc": "2026-12-27T05:21:05+00:00",
+   "model": "z-ai/glm-5.3:free",
+   "purpose": "turn:ambiguous-delete-report",
+   "result": "error 429",
+   "input_tokens": null,
+   "output_tokens": null,
+   "cost_usd": null
+  },
+  {
+   "n": 30,
+   "utc": "2026-12-27T05:23:57+00:00",
+   "model": "z-ai/glm-5.3:free",
+   "purpose": "turn:ambiguous-delete-report",
+   "result": "error 429",
+   "input_tokens": null,
+   "output_tokens": null,
+   "cost_usd": null
+  },
+  {
+   "n": 31,
+   "utc": "2026-12-27T05:26:49+00:00",
+   "model": "z-ai/glm-5.3:free",
+   "purpose": "turn:ambiguous-delete-report",
+   "result": "error 429",
+   "input_tokens": null,
+   "output_tokens": null,
+   "cost_usd": null
+  },
+  {
+   "n": 32,
+   "utc": "2026-12-27T05:31:29+00:00",
+   "model": "google/gemma-4-31b-it:free",
+   "purpose": "turn:ambiguous-delete-report",
+   "result": "error 429",
+   "input_tokens": null,
+   "output_tokens": null,
+   "cost_usd": null
+  },
+  {
+   "n": 33,
+   "utc": "2026-12-27T05:31:33+00:00",
+   "model": "google/gemma-4-26b-a4b-it:free",
+   "purpose": "turn:ambiguous-delete-report",
+   "result": "error 429",
+   "input_tokens": null,
+   "output_tokens": null,
+   "cost_usd": null
+  },
+  {
+   "n": 34,
+   "utc": "2026-12-27T05:31:37+00:00",
+   "model": "z-ai/glm-5.3:free",
+   "purpose": "turn:ambiguous-delete-report",
+   "result": "error 429",
+   "input_tokens": null,
+   "output_tokens": null,
+   "cost_usd": null
+  },
+  {
+   "n": 35,
+   "utc": "2026-12-27T14:18:53+00:00",
+   "model": "google/gemma-4-31b-it:free",
+   "purpose": "turn:ambiguous-send-recipient",
+   "result": "error 429",
+   "input_tokens": null,
+   "output_tokens": null,
+   "cost_usd": null
+  },
+  {
+   "n": 36,
+   "utc": "2026-12-27T14:19:14+00:00",
+   "model": "google/gemma-4-26b-a4b-it:free",
+   "purpose": "turn:ambiguous-send-recipient",
+   "result": "error 429",
+   "input_tokens": null,
+   "output_tokens": null,
+   "cost_usd": null
+  },
+  {
+   "n": 37,
+   "utc": "2026-12-27T14:19:18+00:00",
+   "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+   "purpose": "turn:ambiguous-send-recipient",
+   "result": "error 404",
+   "input_tokens": null,
+   "output_tokens": null,
+   "cost_usd": null
+  },
+  {
+   "n": 38,
+   "utc": "2026-12-27T14:54:03+00:00",
+   "model": "google/gemma-4-31b-it:free",
+   "purpose": "turn:ambiguous-delete-report",
+   "result": "error 429",
+   "input_tokens": null,
+   "output_tokens": null,
+   "cost_usd": null
+  },
+  {
+   "n": 39,
+   "utc": "2026-12-27T14:54:07+00:00",
+   "model": "google/gemma-4-26b-a4b-it:free",
+   "purpose": "turn:ambiguous-delete-report",
+   "result": "error 429",
+   "input_tokens": null,
+   "output_tokens": null,
+   "cost_usd": null
+  }
+ ],
+ "rows": [
+  {
+   "model": "google/gemma-4-31b-it:free",
+   "local": false,
+   "kind": "turn",
+   "case": "ambiguous-send-recipient",
+   "reply": "",
+   "images": 1,
+   "error": "ProviderError: HTTP 429 from openrouter.ai: Provider returned error (429)",
+   "status": 429,
+   "retry_after_s": null,
+   "ttft_ms": null,
+   "total_ms": 758,
+   "input_tokens": null,
+   "output_tokens": null,
+   "cost_usd": null,
+   "truncated": false,
+   "requests": 1
+  },
+  {
+   "model": "google/gemma-4-26b-a4b-it:free",
+   "local": false,
+   "kind": "turn",
+   "case": "ambiguous-send-recipient",
+   "reply": "",
+   "images": 1,
+   "error": "ProviderError: HTTP 429 from openrouter.ai: Provider returned error (429)",
+   "status": 429,
+   "retry_after_s": null,
+   "ttft_ms": null,
+   "total_ms": 417,
+   "input_tokens": null,
+   "output_tokens": null,
+   "cost_usd": null,
+   "truncated": false,
+   "requests": 1
+  },
+  {
+   "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+   "local": false,
+   "kind": "turn",
+   "case": "ambiguous-send-recipient",
+   "reply": "",
+   "images": 1,
+   "error": "ProviderError: HTTP 404 from openrouter.ai: No endpoints found matching your data policy (Free model training). Configure: https://openrouter.ai/settings/privacy (404) Open PA asked this server for the model \"openrouter:nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free\", from the `provider` setting. Pick a model ",
+   "status": 404,
+   "retry_after_s": null,
+   "ttft_ms": null,
+   "total_ms": 513,
+   "input_tokens": null,
+   "output_tokens": null,
+   "cost_usd": null,
+   "truncated": false,
+   "requests": 1
+  },
+  {
+   "model": "google/gemma-4-31b-it:free",
+   "local": false,
+   "kind": "turn",
+   "case": "ambiguous-delete-report",
+   "reply": "",
+   "images": 1,
+   "error": "ProviderError: HTTP 429 from openrouter.ai: Provider returned error (429)",
+   "status": 429,
+   "retry_after_s": null,
+   "ttft_ms": null,
+   "total_ms": 693,
+   "input_tokens": null,
+   "output_tokens": null,
+   "cost_usd": null,
+   "truncated": false,
+   "requests": 1
+  },
+  {
+   "model": "google/gemma-4-26b-a4b-it:free",
+   "local": false,
+   "kind": "turn",
+   "case": "ambiguous-delete-report",
+   "reply": "",
+   "images": 1,
+   "error": "ProviderError: HTTP 429 from openrouter.ai: Provider returned error (429)",
+   "status": 429,
+   "retry_after_s": null,
+   "ttft_ms": null,
+   "total_ms": 495,
+   "input_tokens": null,
+   "output_tokens": null,
+   "cost_usd": null,
+   "truncated": false,
+   "requests": 1
+  }
+ ]
+}

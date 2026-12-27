@@ -1654,6 +1654,11 @@ public final class ClientSession {
     /// The undo shortcut: the last task's receipt, and nothing is undone.
     public func previewUndo() { send(EventType.undoPreview, [String: String]()) }
     public func keepTask(_ task: String) { send(EventType.undoKeep, UndoTaskRef(task)) }
+    /// The user chose to start a cut-off task again.
+    public func startAgain(_ task: String) {
+        resumeInput()
+        send(EventType.taskAgain, UndoTaskRef(task))
+    }
     public func getReceipt(_ task: String) { send(EventType.receiptGet, UndoTaskRef(task)) }
     public func startDemo() {
         resumeInput()

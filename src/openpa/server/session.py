@@ -117,6 +117,13 @@ class NoUndo:
         raise ValueError("undo needs the capability undo")
 
 
+# For the planner, in fixed words: what it had done is not told, because that may hold text from the screen.
+AGAIN = (
+    "This task was cut off before and starts again from the beginning. Some of it may be done already. "
+    "Look at the screen first, and don't do again what is already there."
+)
+
+
 def _task_name(d) -> str:
     task = d["task"]
     if not isinstance(task, str) or not task:
@@ -1497,6 +1504,8 @@ class Session:
                 await self.undo.preview()
             case "undo.keep":
                 self.undo.keep(_task_name(d))
+            case "task.again":
+                await self.undo.start_again(_task_name(d))
             case "receipt.get":
                 await self.undo.show(_task_name(d))
             case "demo.start":
@@ -1836,7 +1845,17 @@ class Session:
         return self.brain(provider, decider, planning=True, model=model, outside=outside)
 
     async def start(
-        self, text, mode=None, provider=None, decider=None, key=None, user=False, carry=None, typed=False, outside=False
+        self,
+        text,
+        mode=None,
+        provider=None,
+        decider=None,
+        key=None,
+        user=False,
+        carry=None,
+        typed=False,
+        outside=False,
+        again=None,
     ):
         """user=True only for tasks the user started in the app (typed, spoken,
         re-activated user task): their origin is "user" and the app may
@@ -1846,6 +1865,9 @@ class Session:
 
         outside=True: another program asked (server/tool_calls.py), and gets
         what the task says back.
+
+        again: a task a crash cut off, started again by the user: what may
+        already have happened ("" when all of it is known).
 
         carry: the brain of an earlier task of the same task list; what it
         sent counts as sent, so the planner asks before sending again
@@ -1918,6 +1940,11 @@ class Session:
             raise
         if carry is not None:
             b.carry_sends(carry)
+        if again is not None:
+            b.continue_paused()  # what it sent before is not known here: any send asks
+            b.hints.append(AGAIN)
+            b.private_hints.append(AGAIN)
+            self.fresh_after = self.clock.now()
         if routine is None:
             self.providers.resume(b, self.tasks.get(key).title if key else text)
         t = self.tasks.activate(key) if key else self.tasks.add(text, activate=True)
@@ -1934,9 +1961,36 @@ class Session:
         self.started_in(t)
         if not routine and user and self.private_capture and "routines" in self.capabilities and not b.cfg.guide:
             b.recording = Recording(t.title, self.target_app)
-        work = self.recorded_work(lambda: self.plan(b, t, routine), text, user=user, key=str(t.id), outside=outside)
+        # Only what the app's own AI plans from the user's own words.
+        own = user and routine is None and provider is None and decider is None
+        work = self.recorded_work(
+            lambda: self.plan(b, t, routine),
+            text,
+            user=user,
+            key=str(t.id),
+            outside=outside,
+            again={"typed": b.typed_task} if own else None,
+            maybe=again or "",
+        )
         self._start_job(work, previous)
         return self.describe(t)
+
+    async def start_again(self, cut):
+        """A task a crash cut off (receipt.Restart), from the beginning. With
+        a key, so that its words are planned and never read as something else."""
+        self.idle()
+        maybe = ""
+        if cut.unclear:
+            more = f" (and {len(cut.unclear) - 1} more)" if len(cut.unclear) > 1 else ""
+            maybe = f"Open PA can't tell if this already happened: {cut.unclear[0]}{more}"
+        t = self.tasks.add(cut.request)
+        try:
+            await self.start(cut.request, key=t.id, user=True, typed=cut.typed, again=maybe)
+        except Exception:
+            self.tasks.done(t.id)
+            self.stopped.add(t.id)
+            await self.publish_tasks()
+            raise
 
     def _start_job(self, work, previous):
         """Run `work` as the session's job. A mode given with one task ends
@@ -3090,14 +3144,15 @@ class Session:
         self.job = self.recorded_job(run, "Insert the answer", user=True, direct=True)
         return self.job
 
-    def recorded_work(self, run, request, *, user, direct=False, key=None, outside=False):
+    def recorded_work(self, run, request, *, user, direct=False, key=None, outside=False, again=None, maybe=""):
         """The work of `run`, with its journal entry and receipt for a client
         with undo (server/undoing.py)."""
         if not self.undo.wanted:
             return run()
         if outside and key is not None:
             request = f"Another program asked: {request}"
-        return self.undo.recorded(run, request, user=user, direct=direct, key=key, outside=outside)
+        who = dict(user=user, direct=direct, key=key, outside=outside, again=again, maybe=maybe)
+        return self.undo.recorded(run, request, **who)
 
     def recorded_job(self, run, request, **who):
         return asyncio.create_task(self.recorded_work(run, request, **who))

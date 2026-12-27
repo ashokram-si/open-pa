@@ -20,6 +20,7 @@ private func receipt(_ task: String = "t1", _ lines: [ReceiptLine]? = nil, provi
 private final class Calls {
     var undo: [String?] = []
     var keep: [String] = []
+    var again: [String] = []
     var demo = 0, stop = 0, shown = 0, hidden = 0
     var said: [String] = []
     var late: [() -> Void] = []
@@ -29,6 +30,7 @@ private func model(undo: Bool = true) -> (ReceiptModel, Calls) {
     let m = ReceiptModel(), c = Calls()
     m.sendUndo = { c.undo.append($0) }
     m.sendKeep = { c.keep.append($0) }
+    m.sendAgain = { c.again.append($0) }
     m.sendDemo = { c.demo += 1 }
     m.sendStop = { c.stop += 1 }
     m.show = { c.shown += 1 }
@@ -177,6 +179,45 @@ private let mixed = UndoReport(task: "t1", undone: 1, stopped: true, rows: [
         #expect(m.interrupted.isEmpty)
     }
 
+    @Test func aCutOffTaskStartsAgainOnlyByAClickAndOnce() {
+        let (m, c) = model()
+        var a = receipt("a", [line("x"), line("Typed 3 characters into Title in Notes", "unclear")])
+        m.received(interrupted: [a])
+        m.startAgain()  // the brain didn't offer it
+        #expect(!m.canStartAgain && c.again.isEmpty && ReceiptModel.mayHaveHappened(a) == nil)
+        a.again = true
+        m.received(interrupted: [a, receipt("b")])
+        #expect(m.canStartAgain && c.again.isEmpty)  // never by itself
+        #expect(ReceiptModel.mayHaveHappened(a) == "Please check first: we can't tell if this happened: Typed 3 characters into Title in Notes. If you start again, Open PA asks before every change.")
+        m.startAgain()
+        m.startAgain()
+        m.undoInterrupted()
+        m.keepInterrupted()
+        #expect(c.again == ["a"] && c.undo.isEmpty && c.keep.isEmpty && c.hidden == 1)
+        m.received(interrupted: [receipt("b")])
+        #expect(m.interrupted.map(\.task) == ["b"] && !m.canStartAgain)
+        m.received(interrupted: [])
+        #expect(m.interrupted.isEmpty && c.hidden == 2)
+    }
+
+    @Test func aStartThatIsRefusedOrNeverAnsweredKeepsTheQuestion() {
+        let (m, c) = model()
+        var a = receipt("a")
+        a.again = true
+        m.received(interrupted: [a])
+        m.startAgain()
+        m.failed("This task ran in Notes. Bring Notes to the front, then choose Start again.")
+        #expect(m.canStartAgain && m.problem?.contains("Notes") == true)
+        m.startAgain()
+        c.late[0]()  // the first one's clock is over
+        #expect(!m.canStartAgain && m.problem == nil)
+        c.late[1]()
+        #expect(m.canStartAgain && m.problem?.hasPrefix("No answer came back.") == true)
+        m.startAgain()
+        m.disconnected()
+        #expect(m.interrupted.isEmpty && !m.canStartAgain)
+    }
+
     @Test func anUndoThatNeverAnswersEnds() {
         let (m, c) = model()
         m.received(receipt())
@@ -313,6 +354,11 @@ private let mixed = UndoReport(task: "t1", undone: 1, stopped: true, rows: [
             .padding(16).frame(width: 332).paperSheet())))
         add("receipt-problem") { $0.received(receipt()); $0.undoLast(); $0.stop() }
         add("interrupted") { $0.received(interrupted: [receipt(outcome: "interrupted"), receipt("b")]) }
+        add("interrupted-again") { m in
+            var r = receipt("a", [line("Set Wrap lines in TextEdit"), line("Typed 3 characters into Title in Notes", "unclear")], outcome: "interrupted")
+            r.again = true
+            m.received(interrupted: [r, receipt("b")])
+        }
         add("demo-running") { $0.startDemo() }
         let asks: [(String, BuddyModel.ConfirmAsk, String?)] = [
             ("confirm-final", .init(action: "Press \"Send\"", target: "Send in Mail", content: "Hi Ana, the invoice is attached. See you on Monday.",

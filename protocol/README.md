@@ -81,10 +81,22 @@ none of them, and works as before. The design is in `docs/architecture.md`.
 | `undo.request` | client to brain | `last`, or a whole `task`. A running task stops first. With `ask_old`, a change more than an hour old is asked about first. |
 | `undo.restore` / `undo.restored` | brain asks | Put `value` back only if the target is the same and its value equals `expect`. With `expect` equal to `value` it is only a check: write nothing. |
 | `undo.report`, `receipt.show` | brain to client | The end of every undo; the end of every task. |
-| `undo.recover` | brain to client | After `session.created`, when a task was cut off. Answer with `undo.request` or `undo.keep`. |
+| `undo.recover` | brain to client | After `session.created`, when a task was cut off. Answer with `undo.request`, `undo.keep` or `task.again`. |
+| `task.again` | client to brain | The user chose "Start again" on a cut-off task that has `again: true`. Answered with `undo.recover` and the tasks that are left (maybe none), or with `error` code `undo` and why; then the offer stays. |
 | `receipt.get` | client to brain | Show a task's receipt again. |
 | `undo.preview` | client to brain | The undo shortcut: show what the last task changed. Answered with `receipt.show`, or `error` code `undo` when there is nothing. Changes nothing. |
 | `demo.start` | client to brain | The demo: a sample folder, no AI, no network. |
+
+**Start again.** Send `task.again` only for the user's own click, never by
+itself. The brain keeps what it needs; the client sends only the task's name.
+It starts from the beginning with the user's own words, never with the lines of
+the receipt (they may hold text from the screen), after a fresh picture. It is
+refused in another mode or app than before, while something else runs and while
+the screen is locked. Not offered: a task of another program, a routine or one
+short command, a request that held a secret, and a task from an older brain.
+Every earlier yes is gone. When a line is `unclear`, say so before the button:
+then every change of the new run asks first, also with confirmations off. A
+message is never sent again without a question.
 
 **The undo shortcut.** One key combination, from any app, never undoes
 anything by itself. It sends `undo.preview` and shows that receipt with the

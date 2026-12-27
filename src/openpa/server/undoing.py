@@ -26,6 +26,7 @@ from ..commands import element_name
 from ..audio.stt import AudioTooLong, MissingSTTKey, SpeechOff
 from ..config import DEFAULT_BASE_URLS, Config, split_spec
 from ..providers._http import unless_sent
+from ..redact import error_text
 from ..safety import egress, which
 from ..safety.acting import AgentActing, acting
 from ..safety.gate import AX_FOCUS_FAILED, SECURE_FIELD, Verdict, describe_command, typed_key
@@ -250,6 +251,9 @@ class SessionUndo:
         self._saving: set[asyncio.Task] = set()
         self.helped: list[tuple[str, str, int]] = []  # asked for Live since its last action
         self.observed = 0  # pictures another program (MCP) got since the last task
+        self.cut: dict[str, receipt.Restart] = {}  # cut-off tasks the user may start again
+        self.maybe = ""  # for a task started again: what may already have happened
+        self._cut_off: list[receipt.Receipt] = []
         self.confirm_by: dict[str, str] = {}  # how each open question was answered
 
     # -- the session
@@ -277,8 +281,48 @@ class SessionUndo:
         async with self.service.turn:
             cut = await self.engine().recover(skip=lambda task: task in self.service.active)
         shown = [r for r in (receipt.build(self.journal, task) for task in cut) if r.lines]
+        for r in shown:
+            if (restart := receipt.restart(self.journal, r.task)) is not None:
+                self.cut[r.task], r.again = restart, True
+        self._cut_off = shown
         if shown:
             await self.s.emit("undo.recover", tasks=[r.as_dict() for r in shown])
+
+    async def start_again(self, task: str) -> None:
+        """The user's click on "Start again": the same words, from the
+        beginning. Never by itself, never for another program's task."""
+        s, r = self.s, self.cut.get(task)
+        if r is None:
+            why = "This task can't be started again. Ask for it in your own words."
+        elif r.mode != s.mode:
+            why = f"This task ran in {r.mode.capitalize()} mode. Switch to it, then choose Start again."
+        elif s.turn_busy():
+            why = "Another task is running. Wait for it or stop it, then choose Start again."
+        elif self._in_front() != r.app:
+            why = f"This task ran in {r.app}. Bring {r.app} to the front, then choose Start again."
+        else:
+            del self.cut[task]  # before anything is awaited: two clicks start it once
+            try:
+                await s.start_again(r)
+            except Exception as exc:  # no key, no picture yet: the offer stays, and the card says why
+                self.cut[task] = r
+                await s.emit("error", code="undo", message=f"It could not start: {error_text(exc)}"[:300])
+                return
+            with suppress(Exception):
+                self.engine().keep(task)
+            self._answered(task)
+            await s.emit("undo.recover", tasks=[x.as_dict() for x in self._cut_off])
+            return
+        await s.emit("error", code="undo", message=why)
+
+    def _answered(self, task: str) -> None:
+        """Undone, kept or started again: it isn't offered any more."""
+        self.cut.pop(task, None)
+        self._cut_off = [x for x in self._cut_off if x.task != task]
+
+    def _in_front(self) -> str | None:
+        front = self.s.target_app or self.s.state.get("frontmost_app")
+        return front if isinstance(front, str) and front.casefold() not in OURS else None
 
     def label(self, spec: str) -> str:
         from .dispatch import VENDOR_NAMES
@@ -456,12 +500,16 @@ class SessionUndo:
         show=True,
         live=None,
         outside=False,
+        again=None,
+        maybe="",
     ):
         """Run one task (`run()` is its coroutine) with its own journal entry
         and receipt. `user`: the words are the user's own. Anything else (a
         model's or another program's request) names nothing for the limits.
         `live`: the Live provider that heard the user and wrote the lines.
-        `outside`: another program wrote them, maybe with an AI of its own."""
+        `outside`: another program wrote them, maybe with an AI of its own.
+        `again`: the user's own planned task, which may be started again after
+        a crash. `maybe`: this is one, and that may already have happened."""
         if not self.wanted:
             return await run()
         await asyncio.to_thread(self.service.open)  # opened long ago; drops what is too old
@@ -489,12 +537,15 @@ class SessionUndo:
             else:
                 self.left(self.label(live), 0, "live sessions")
         self.approvals.cancel_all()
-        front = s.target_app or s.state.get("frontmost_app")
-        front = front if isinstance(front, str) and front.casefold() not in OURS else None
+        front = self._in_front()
         self._start_apps = {front.casefold()} if front else set()
         self.request, self.told_which = "" if outside else request, set()
         self.boundary = Boundary.from_request(request if user else "", front_app=front)
         record = None
+        restart = (
+            {**again, "mode": s.mode, "app": front} if again is not None and front and user and not outside else None
+        )
+        self.maybe = maybe
         self.service.active.add(self.key)
         outcome = "failed"
         try:
@@ -502,7 +553,7 @@ class SessionUndo:
                 with suppress(Exception):  # a full disk: every change asks (prepare)
                     # Nothing is known yet: a crash must not leave "nothing was sent" behind.
                     record = await asyncio.to_thread(
-                        TaskRecord, self.journal, self.key, request, receipt.NOT_KNOWN, local=False
+                        TaskRecord, self.journal, self.key, request, receipt.NOT_KNOWN, local=False, restart=restart
                     )
             result = await run()
             outcome = self._outcome(key)
@@ -513,7 +564,7 @@ class SessionUndo:
         finally:
             sent, self.sent = self.sent, None
             name, self.key = self.key, None
-            self.direct = False
+            self.direct, self.maybe = False, ""
             self.approvals.cancel_all()
             self.service.active.discard(name)
             if record is not None:
@@ -844,6 +895,8 @@ class SessionUndo:
 
     def reasons(self, line: Line) -> list[str]:
         why = [sentence for _, _, sentence in line.outside] + [line.which] * bool(line.which)
+        if self.maybe and line.klass != j.NO_EFFECT:
+            why.append(self.maybe)
         if line.klass == j.FINAL or (line.klass == j.UNSURE and (line.strange or not self.direct)):
             why.append(line.why)
         return why
@@ -1151,6 +1204,7 @@ class SessionUndo:
                 return HELD
             return "There is nothing of mine to undo."
         rows = [{k: v for k, v in r.__dict__.items() if v is not None and v != ""} for r in report.rows]
+        self._answered(report.task)
         await s.emit("undo.report", task=report.task, undone=report.undone, stopped=report.stopped, rows=rows)
         await self.show(report.task)
         return self.said(report)
@@ -1241,5 +1295,6 @@ class SessionUndo:
                     await s.emit("say", text=undone_words(detail))
 
     def keep(self, task: str) -> None:
+        self._answered(task)
         if self.journal is not None:
             self.engine().keep(task)
