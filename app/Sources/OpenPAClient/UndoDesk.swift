@@ -30,6 +30,11 @@ final class UndoDesk<Node: UndoNode>: UndoDesking {
     let queue = DispatchQueue(label: "openpa.undo", qos: .userInitiated)
     /// The contract's 300 ms, less the time a reply needs to leave.
     var deadline = 0.28
+    /// Runs the block after that many seconds, off the main thread. Tests put
+    /// their own here, so they need no real wait.
+    var timer: (Double, @escaping () -> Void) -> Void = {
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + $0, execute: $1)
+    }
 
     private let lock = NSLock()
     private var captures: [String: Reader.Capture] = [:]
@@ -58,7 +63,7 @@ final class UndoDesk<Node: UndoNode>: UndoDesking {
         let gate = lock.withLock { self.gate }
         let end = reader.now() + deadline
         func answer(_ p: UndoPrepared) { DispatchQueue.main.async { reply(p) } }
-        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + deadline) {
+        timer(deadline) {
             if once.take() { answer(UndoPrepared(id: id, restorable: false, reason: "timeout")) }
         }
         prepareOn.async { [self] in
