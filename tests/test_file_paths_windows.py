@@ -220,3 +220,33 @@ def test_the_brain_asks_nothing_and_touches_nothing_there(monkeypatch, tmp_path,
         assert "another computer" in str(a.planner.seen)
 
     go(monkeypatch, tmp_path, body)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        r"\\%USERNAME%.files.example.com\x",
+        r"\\%username%.files.example.com",
+        r"\\server\share",
+        r"\\server",
+        r"\\server@80\x",
+        r"\\?\UNC\server\share",
+        r"see \\server\share for it",
+    ],
+)
+def test_typing_a_network_name_asks(text):
+    """Typed in File Explorer or the Run box, Windows fills in %USERNAME% and
+    signs in to that computer (OPA-sec-60)."""
+    assert [kind for kind, _, _ in Boundary.from_request("write hello in the note").news(text)] == ["site"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [r"C:\Users\me\a.txt", r'"C:\\Users\\me"', r"^\\d+\\s\\w$", r"a & b \\ \hline", r"\frac{a}{b} \\[2pt]", "// x"],
+)
+def test_other_backslashes_do_not_ask(text):
+    assert not Boundary.from_request("write hello in the note").news(text)
+
+
+def test_a_network_name_the_user_said_is_fine():
+    assert not Boundary.from_request(r"type \\server\share in the box").news(r"\\server\share")

@@ -30,6 +30,8 @@ SITE = re.compile(
     r"|(?<![\w@.-])(?:[\w-]+\.)+(?:xn--[\w-]+|[^\W\d_]{2,63})(?::\d+)?(?:[/?#\\][^\s<>\"')]*)?(?![\w-])",
     re.I,
 )
+# \\server\share, also with a variable Windows fills in (\\%USERNAME%.x\y).
+NETWORK_NAME = re.compile(r"(?<![\w:\\])\\\\(?:[?.]\\UNC\\)?([\w.$()-]{2,}|[\w.$()-]*%[\w.$()%-]+)(?=[\\@]|\s*$)", re.I)
 # Names people say for an app in place of its full name.
 MAKERS = ("google ", "microsoft ", "adobe ", "apple ", "mozilla ")
 APP_WORDS = {
@@ -104,7 +106,8 @@ def sites(text: str) -> list[str]:
 
 def links(text: str) -> list[str]:
     """The same, each with what follows it."""
-    out = []
+    out = NETWORK_NAME.findall(text)
+    text = NETWORK_NAME.sub(" ", text)
     for found in SITE.findall(EMAIL.sub(" ", text)):
         host = _host(found)
         end = host.rsplit(".", 1)[-1]
