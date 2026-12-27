@@ -1240,6 +1240,7 @@ def test_a_model_the_plan_does_not_offer_reads_plainly_and_says_what_to_do(model
         "Codex error: The 'gpt-6.1-terra' model is not supported when using Codex with a ChatGPT account."
     )
     assert '{"type"' not in text and hint in text
+    assert "codex update" in text
 
 
 def test_codex_error_keeps_plain_messages_and_cut_json():

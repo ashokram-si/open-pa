@@ -153,6 +153,21 @@ public final class BuddyModel: ObservableObject {
     }
 
     public var followPointer = true
+
+    /// Not following: nothing is on screen until there is something to show.
+    /// A cursor that is always there is in the way.
+    public var bodyShown: Bool {
+        followPointer || state != .idle || bubble != nil || flight != nil || tracePath != nil
+            || holdUntil.map { Self.now < $0 } ?? false
+    }
+
+    /// It comes back beside the pointer, not where it was last seen.
+    private func comeBack() {
+        guard !followPointer, !bodyShown else { return }
+        let p = Displays.pointer
+        pose.tip = CGPoint(x: p.x + Theme.Buddy.restOffset.width, y: p.y + Theme.Buddy.restOffset.height)
+        velocity = .zero
+    }
     /// Global frame of the visible pill (for click routing), set by the view.
     public var pillRect: CGRect?
     /// Global frame of the Stop button on the shown label pill or capsule.
@@ -239,6 +254,7 @@ public final class BuddyModel: ObservableObject {
 
     public func set(state s: BuddyState, text: String? = nil) {
         let changed = s != state
+        if changed { comeBack() }
         holdWidth = Self.holdWidth(entering: s, from: state, shown: changed && !labelText.isEmpty ? shownRect?.width : nil,
                                    held: holdWidth)
         if changed, visible, s == .paused, Self.acts(state) {
@@ -268,6 +284,7 @@ public final class BuddyModel: ObservableObject {
     public func showError(_ text: String) { set(state: .error, text: CompanionNotice.fit(text)) }
 
     public func say(_ text: String, at now: Double = BuddyModel.now) {
+        comeBack()
         bubble = Bubble(text: text, style: .say, start: continued(text, at: now) ?? now)
     }
 
@@ -275,6 +292,7 @@ public final class BuddyModel: ObservableObject {
     /// type-on going on from where it is as more words (and then the complete
     /// line, `say`) arrive.
     public func sayPartial(_ text: String, at now: Double = BuddyModel.now) {
+        comeBack()
         bubble = Bubble(text: text, style: .say, start: continued(text, at: now) ?? now, partial: true)
     }
 

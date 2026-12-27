@@ -210,6 +210,12 @@ struct AIRouteDetail: View {
                     .obControl("Check Codex again", hint: "Asks the Codex app whether you are signed in")
             }
             ChatGPTSignInControls(state: state)
+            if state.chatgptSignIn.usable, route.accepted {
+                Button(ai.checking.contains("codex") ? "Trying" : "Try it") { ai.check("codex") }
+                    .buttonStyle(SecondaryButton()).disabled(ai.checking.contains("codex"))
+                    .obControl("Try ChatGPT", hint: "Sends one short question to ChatGPT, without your screen, to see that your plan has the model")
+                if let c = ai.checked["codex"] { note(c.message, good: c.status == "ok") }
+            }
             Text("Codex runs with files, commands and web access turned off. Open PA never reads its sign-in.")
                 .font(T.callout).foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true)
         }

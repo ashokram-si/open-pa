@@ -38,6 +38,7 @@ If an address of your own stands in front of a company, the receipt says "throug
 | `api.github.com` | Is there a new version. **Off until you say yes.** Then one request a day at most, for the public list of releases. It doesn't say who you are or which version you have. You get a link, nothing is downloaded | The app, if you turned it on in Settings |
 | `github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com` | Installing updates by itself. **Off in this version: nothing is asked** | Nobody |
 | ChatGPT, through the Codex program | Is it signed in, and a new sign-in | You open the AI settings or press Sign in |
+| ChatGPT, through the Codex program | One short question, "Reply with: ok", nothing from the screen. It counts toward your plan | You allowed ChatGPT and press Try it |
 
 Speech recorded early, before a task begins, is on the receipt of the task it starts. If no task starts there is no receipt.
 
