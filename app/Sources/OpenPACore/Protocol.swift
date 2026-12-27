@@ -859,13 +859,11 @@ public enum OpenPA {
     /// listen-only tap can tell agent input from user input. Same as the Python core.
     public static let eventTag: Int64 = 0x05C7_D1FE
     public static let defaultBrainURL = "ws://127.0.0.1:8765/v1/session"
-    /// Open PA speaks back: spoken replies and Live's voice. Off in v0.4.0:
-    /// answers are written on screen only. With it off the client never
-    /// claims voice.out, never asks Live for its voice, and makes no speaker
-    /// (no SystemSpeech, OpenAISpeech or VoicePlayer).
-    public static let voiceOutput = false
+    /// Live's own voice is off: it is the hosted model's audio, and the app
+    /// speaks with this Mac's voices only (`SystemSpeech`). Live answers in text.
+    public static let liveVoiceOutput = false
     /// `focus.bundle`: every `ax_focus` names the app it was read in.
-    public static let capabilities = ["ax.query", "ax.elements", "live", "focus.bundle"] + (voiceOutput ? ["voice.out"] : [])
+    public static let capabilities = ["ax.query", "ax.elements", "live", "focus.bundle"] + (liveVoiceOutput ? ["voice.out"] : [])
     /// Instant commands that need no model or key (src/openpa/instant.py).
     public static let instantExamples = ["scroll down", "next tab", "zoom in", "open Safari", "again"]
 }

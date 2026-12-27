@@ -282,14 +282,13 @@ import Testing
     @Test func voiceOnlyNeedsTheBrainsWordAndNothingElseGoingOut() {
         let stt = "openai:gpt-4o-mini-transcribe"
         func only(_ names: [String] = ["OpenAI"], stt: String? = stt, screenLocal: Bool? = true,
-                  live: Bool = false, cloudReplies: Bool = false) -> Bool {
-            Disclosure.onlyVoiceLeaves(recipients: names, stt: stt, screenLocal: screenLocal, live: live, cloudReplies: cloudReplies)
+                  live: Bool = false) -> Bool {
+            Disclosure.onlyVoiceLeaves(recipients: names, stt: stt, screenLocal: screenLocal, live: live)
         }
         #expect(only())
         #expect(!only(screenLocal: nil), "an older brain does not say")
         #expect(!only(screenLocal: false), "a hosted planner, safety check or pointer")
         #expect(!only(live: true), "Live streams the screen")
-        #expect(!only(cloudReplies: true), "the cloud voice gets the reply text")
         #expect(!only(["Anthropic", "OpenAI"]), "the app's settings name another company")
         #expect(!only([], stt: nil) && !only([], stt: "off"), "nothing leaves: the all-local sentence")
         #expect(!only([], stt: "whisper-local"))
