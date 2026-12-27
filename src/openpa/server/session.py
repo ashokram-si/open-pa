@@ -1109,7 +1109,8 @@ class Session:
         if spec is None:
             return []
         try:
-            text = await asyncio.wait_for(make_stt(spec, self.cfg).transcribe(pcm, 24000), SECOND_OPINION_S)
+            async with asyncio.timeout(SECOND_OPINION_S):
+                text = await make_stt(spec, self.cfg).transcribe(pcm, 24000)
         except Exception as exc:
             log(f"push to talk: no second opinion from {spec} ({type(exc).__name__})")
             text = ""
