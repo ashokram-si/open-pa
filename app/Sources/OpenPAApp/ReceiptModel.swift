@@ -46,6 +46,8 @@ final class ReceiptModel: ObservableObject {
     func received(_ r: Receipt) {
         // A task that changed nothing needs no card, unless it is the one shown.
         guard !r.lines.isEmpty || r.task == receipt?.task else { return }
+        // A cut-off task that was partly undone: its card shows what is left.
+        if let i = interrupted.firstIndex(where: { $0.task == r.task }) { interrupted[i] = r }
         let sameTask = r.task == receipt?.task
         receipt = r
         if working == .demo { end() }
@@ -88,10 +90,11 @@ final class ReceiptModel: ObservableObject {
     // MARK: Buttons
 
     var canUndo: Bool { available && working == nil && (receipt?.can_undo ?? 0) > 0 }
+    var canUndoLast: Bool { canUndo && receipt.flatMap(Self.lastBlocked) == nil }
     var canStartDemo: Bool { available && working == nil }
 
     func undoLast() {
-        guard canUndo else { return }
+        guard canUndoLast else { return }
         begin(.last)
         sendUndo(nil)
     }
@@ -178,8 +181,19 @@ final class ReceiptModel: ObservableObject {
 
     static func spoken(_ l: ReceiptLine) -> String { "\(l.text). \(words(mark(l)))\(l.approved ? ". You said yes to this" : "")" }
 
-    /// The red stamp: something was undone, and nothing is left that could be.
-    static func isStamped(_ r: Receipt) -> Bool { r.can_undo == 0 && r.lines.contains { $0.state == "undone" } }
+    /// The red stamp: every change that was made is undone. Anything kept,
+    /// final or unclear is still there, so then there is no stamp.
+    static func isStamped(_ r: Receipt) -> Bool {
+        let made = r.lines.filter { $0.state != "not done" }
+        return !made.isEmpty && made.allSatisfy { $0.state == "undone" }
+    }
+
+    /// Why "Undo last" can't be used while older changes still can: it is
+    /// about the newest change and never undoes an older one instead.
+    static func lastBlocked(_ r: Receipt) -> String? {
+        guard r.can_undo > 0, let newest = r.lines.last(where: { !["undone", "not done"].contains($0.state) }), !newest.can_undo else { return nil }
+        return newest.state == "unclear" ? "We can't tell if the last change happened." : "The last change can't be undone."
+    }
 
     static func ending(_ r: Receipt) -> String? {
         switch r.outcome {
@@ -206,29 +220,49 @@ final class ReceiptModel: ObservableObject {
     }
 
     static func headline(_ r: UndoReport) -> String {
-        if r.rows.isEmpty, r.undone == 0 { return "There was nothing to undo." }
-        if r.rows.contains(where: { $0.outcome == "conflict" }) {
-            return r.undone == 0 ? "Not undone. It changed since." : "\(count(r.undone, "change")) undone, one was not."
+        func n(_ outcome: String) -> Int { r.rows.filter { $0.outcome == outcome }.count }
+        let left = n("conflict"), unsure = n("unknown"), final = n("not_possible")
+        if left + unsure + final == 0 {
+            if r.stopped { return (r.undone > 0 ? "\(count(r.undone, "change")) undone. " : "") + "Not everything went back." }
+            return r.undone == 0 ? "There was nothing to undo." : "\(count(r.undone, "change")) undone."
         }
-        if r.stopped { return r.undone == 0 ? "We can't tell if this was undone." : "\(count(r.undone, "change")) undone. One is not sure." }
-        if r.undone == 0 { return "This can't be undone." }
-        let left = r.rows.filter { $0.outcome == "not_possible" }.count
-        return "\(count(r.undone, "change")) undone." + (left > 0 ? " \(left) can't be undone." : "")
+        if r.undone == 0, left == 0 {
+            if final == 0 { return unsure == 1 ? "We can't tell if this was undone." : "We can't tell if these were undone." }
+            // "Undo last" stops there; "Undo everything" does not.
+            if unsure == 0 { return r.stopped ? "The last change can't be undone." : final == 1 ? "This can't be undone." : "None of this can be undone." }
+        }
+        var out = [r.undone == 0 ? "Nothing was undone." : "\(count(r.undone, "change")) undone."]
+        if left > 0 { out.append("\(left) left as \(left == 1 ? "it is" : "they are").") }
+        if unsure > 0 { out.append("\(unsure) not sure.") }
+        if final > 0 { out.append("\(final) can't be undone.") }
+        return out.joined(separator: " ")
     }
 
-    /// Both versions of something that changed since: what Open PA left, and what is there now.
-    struct Conflict: Equatable {
+    /// Something that was left as it is, and why. With both versions when it
+    /// changed since: what Open PA left, and what is there now.
+    struct Kept: Equatable {
         var why: String
-        var ours: String
+        var ours: String?
         /// Nil when it is gone.
         var now: String?
+        var times = 1
     }
 
-    static func conflicts(_ r: UndoReport) -> [Conflict] {
-        r.rows.filter { $0.outcome == "conflict" }.map {
-            let app = $0.kind == "ui.open" || $0.kind == "app"
-            return Conflict(why: $0.reason ?? "It changed since.", ours: shown($0.ours, app: app), now: $0.now == nil || $0.now == .null ? nil : shown($0.now, app: app))
+    static func kept(_ r: UndoReport) -> [Kept] {
+        var out: [Kept] = []
+        for row in r.rows where ["conflict", "unknown"].contains(row.outcome) {
+            let app = row.kind == "ui.open" || row.kind == "app"
+            func version(_ v: JSONValue?) -> String? { v == nil || v == .null ? nil : shown(v, app: app) }
+            let why = row.reason.flatMap { $0.isEmpty ? nil : $0 } ?? (row.outcome == "conflict" ? "It changed since." : "We can't tell if this was undone.")
+            let k = Kept(why: why, ours: version(row.ours), now: version(row.now))
+            // The same reason again, with nothing to compare, is said once.
+            if k.ours == nil, k.now == nil, let i = out.firstIndex(where: { $0.why == k.why && $0.ours == nil && $0.now == nil }) {
+                out[i].times += 1
+            } else {
+                out.append(k)
+            }
         }
+        return out
     }
 
     static func shown(_ v: JSONValue?, app: Bool = false) -> String {

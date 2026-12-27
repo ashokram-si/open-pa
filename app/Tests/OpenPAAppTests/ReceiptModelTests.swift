@@ -13,8 +13,8 @@ private func line(_ text: String, _ state: String = "done", undo: Bool = true, y
 private func receipt(_ task: String = "t1", _ lines: [ReceiptLine]? = nil, provider: String = "Gemini", local: Bool = false,
                      sent: [String: Int]? = ["screenshots": 2, "requests": 1], outcome: String = "finished", ask: String = "Put the invoice in the right folder") -> Receipt {
     Receipt(task: task, request: ask, outcome: outcome, provider: provider, local: local, sent: sent, started: 1_790_000_000,
-            lines: lines ?? [line("Typed 6 characters into Title in Notes"), line("Set Wrap lines in TextEdit"),
-                             line("Pressed Send in Mail", undo: false, yes: true)])
+            lines: lines ?? [line("Typed 6 characters into Title in Notes"), line("Pressed Send in Mail", undo: false, yes: true),
+                             line("Set Wrap lines in TextEdit")])
 }
 
 private final class Calls {
@@ -42,6 +42,14 @@ private func model(undo: Bool = true) -> (ReceiptModel, Calls) {
 private let conflict = UndoReport(task: "t1", undone: 1, stopped: true, rows: [
     UndoReportRow(action: "b", kind: "ui.press", outcome: "undone"),
     UndoReportRow(action: "a", kind: "ui.type", outcome: "conflict", reason: "Title changed since.", ours: "Invoice March", now: "Invoice April, final"),
+])
+
+private let mixed = UndoReport(task: "t1", undone: 1, stopped: true, rows: [
+    UndoReportRow(action: "e", kind: "ui.press", outcome: "undone"),
+    UndoReportRow(action: "d", kind: "ui.type", outcome: "conflict", reason: "Title changed since.", ours: "Invoice March", now: "Invoice April, final"),
+    UndoReportRow(action: "c", kind: "ui.type", outcome: "conflict", reason: "A newer change to the same thing was kept, so this was kept too."),
+    UndoReportRow(action: "b", kind: "ui.type", outcome: "conflict", reason: "A newer change to the same thing was kept, so this was kept too."),
+    UndoReportRow(action: "a", kind: "ui.press", outcome: "unknown", reason: "We can't tell if this happened."),
 ])
 
 @Suite struct ReceiptModelTests {
@@ -81,12 +89,12 @@ private let conflict = UndoReport(task: "t1", undone: 1, stopped: true, rows: [
     }
 
     @Test func aConflictShowsBothVersions() {
-        #expect(ReceiptModel.headline(conflict) == "1 change undone, one was not.")
-        #expect(ReceiptModel.conflicts(conflict) == [.init(why: "Title changed since.", ours: "Invoice March", now: "Invoice April, final")])
+        #expect(ReceiptModel.headline(conflict) == "1 change undone. 1 left as it is.")
+        #expect(ReceiptModel.kept(conflict) == [.init(why: "Title changed since.", ours: "Invoice March", now: "Invoice April, final")])
         let box = UndoReport(task: "t", undone: 0, stopped: true, rows: [UndoReportRow(action: "a", kind: "ui.press", outcome: "conflict", ours: true, now: false)])
-        #expect(ReceiptModel.conflicts(box) == [.init(why: "It changed since.", ours: "On", now: "Off")])
+        #expect(ReceiptModel.kept(box) == [.init(why: "It changed since.", ours: "On", now: "Off")])
         let app = UndoReport(task: "t", undone: 0, stopped: true, rows: [UndoReportRow(action: "a", kind: "ui.open", outcome: "conflict", ours: true, now: "")])
-        #expect(ReceiptModel.conflicts(app)[0].ours == "Open" && ReceiptModel.conflicts(app)[0].now == "(empty)")
+        #expect(ReceiptModel.kept(app)[0].ours == "Open" && ReceiptModel.kept(app)[0].now == "(empty)")
     }
 
     @Test func everyEndOfAnUndoIsSaidPlainly() {
@@ -98,13 +106,55 @@ private let conflict = UndoReport(task: "t1", undone: 1, stopped: true, rows: [
         #expect(say(2, ["undone", "undone", "not_possible"]) == "2 changes undone. 1 can't be undone.")
         #expect(say(0, ["not_possible"]) == "This can't be undone.")
         #expect(say(0, stopped: true, ["unknown"]) == "We can't tell if this was undone.")
-        #expect(say(0, stopped: true, ["conflict"]) == "Not undone. It changed since.")
+        #expect(say(0, stopped: true, ["conflict"]) == "Nothing was undone. 1 left as it is.")
+        #expect(say(3, ["undone", "undone", "undone"]) == "3 changes undone.")
+        // "Undo everything" goes on past what it must leave.
+        #expect(say(2, stopped: true, ["undone", "conflict", "conflict", "undone"]) == "2 changes undone. 2 left as they are.")
+        #expect(say(1, stopped: true, ["not_possible", "unknown", "conflict", "undone"])
+            == "1 change undone. 1 left as it is. 1 not sure. 1 can't be undone.")
+        #expect(say(0, ["not_possible", "not_possible"]) == "None of this can be undone.")
+        #expect(say(0, stopped: true, ["not_possible"]) == "The last change can't be undone.")  // "Undo last"
+        #expect(say(9, stopped: true, []) == "9 changes undone. Not everything went back.")  // the demo lists no rows
+    }
+
+    @Test func everythingThatWasKeptSaysWhy() {
+        let too = "A newer change to the same thing was kept, so this was kept too."
+        #expect(ReceiptModel.kept(mixed) == [
+            .init(why: "Title changed since.", ours: "Invoice March", now: "Invoice April, final"),
+            .init(why: too, times: 2),
+            .init(why: "We can't tell if this happened."),
+        ])
+    }
+
+    @Test func undoLastIsOffWhenTheNewestChangeIsFinal() {
+        let (m, c) = model()
+        m.received(receipt("t", [line("a"), line("Pressed Send in Mail", undo: false), line("b", "not done"), line("c", "undone")]))
+        #expect(ReceiptModel.lastBlocked(m.receipt!) == "The last change can't be undone.")
+        #expect(m.canUndo && !m.canUndoLast)
+        m.undoLast()
+        #expect(c.undo.isEmpty)
+        m.undoEverything()
+        #expect(c.undo == ["t"])
+        #expect(ReceiptModel.lastBlocked(receipt("t", [line("a"), line("b", "unclear")])) == "We can't tell if the last change happened.")
+        #expect(ReceiptModel.lastBlocked(receipt("t", [line("a", undo: false), line("b")])) == nil)
+        #expect(ReceiptModel.lastBlocked(receipt("t", [line("a", undo: false)])) == nil)  // no buttons at all
+    }
+
+    @Test func aPartlyUndoneCutOffTaskShowsWhatIsLeft() {
+        let (m, _) = model()
+        m.received(interrupted: [receipt("a", [line("x"), line("y")])])
+        m.undoInterrupted()
+        m.received(UndoReport(task: "a", undone: 1, stopped: true, rows: conflict.rows))
+        m.received(receipt("a", [line("x"), line("y", "undone")]))
+        #expect(m.interrupted.first?.lines.last?.state == "undone")
     }
 
     @Test func theStampComesWhenNothingIsLeftToUndo() {
         #expect(!ReceiptModel.isStamped(receipt()))
         #expect(!ReceiptModel.isStamped(receipt("t", [line("a"), line("b", "undone")])))
-        #expect(ReceiptModel.isStamped(receipt("t", [line("a", undo: false), line("b", "undone")])))
+        #expect(ReceiptModel.isStamped(receipt("t", [line("a", "not done"), line("b", "undone")])))
+        #expect(!ReceiptModel.isStamped(receipt("t", [line("a", undo: false), line("b", "undone")])))
+        #expect(!ReceiptModel.isStamped(receipt("t", [line("a", "unclear"), line("b", "undone")])))
         #expect(!ReceiptModel.isStamped(receipt("t", [line("a", undo: false)])))
     }
 
@@ -176,7 +226,7 @@ private let conflict = UndoReport(task: "t1", undone: 1, stopped: true, rows: [
     @Test func somethingThatIsGoneShowsOnlyWhatOpenPAWrote() {
         let r = UndoReport(task: "t", undone: 0, stopped: true, rows: [
             UndoReportRow(action: "a", kind: "ui.type", outcome: "conflict", reason: "Title isn't there any more.", ours: "Hi")])
-        #expect(ReceiptModel.conflicts(r) == [.init(why: "Title isn't there any more.", ours: "Hi", now: nil)])
+        #expect(ReceiptModel.kept(r) == [.init(why: "Title isn't there any more.", ours: "Hi", now: nil)])
     }
 
     @Test func aTaskThatChangedNothingShowsNoCard() {
@@ -193,8 +243,11 @@ private let conflict = UndoReport(task: "t1", undone: 1, stopped: true, rows: [
         func menu(_ m: ReceiptModel) -> [NSMenuItem] { UndoMenu.items(m, target: nil, showReceipt: sel, undoLast: sel, undoEverything: sel, demo: sel) }
         #expect(menu(model(undo: false).0).isEmpty)
         let (m, _) = model()
-        #expect(menu(m).prefix(4).map(\.isEnabled) == [false, false, false, true])
-        m.received(receipt())
+        #expect(menu(m).prefix(2).map(\.isEnabled) == [false, true])  // nothing to undo: no undo items
+        m.received(receipt("t0", [line("a"), line("Pressed Send in Mail", undo: false)]))
+        #expect(menu(m).prefix(2).map(\.isEnabled) == [false, true] && menu(m)[0].title == "Undo last (The last change can't be undone.)")
+        m.received(receipt("t2", [line("a")]))
+        #expect(menu(m)[0].title == "Undo last")
         #expect(menu(m).prefix(4).map(\.title) == ["Undo last", "Undo everything", "Show receipt", "Try undo with sample files"])
         #expect(menu(m).prefix(4).map(\.isEnabled) == [true, true, true, true])
         m.undoLast()
@@ -218,6 +271,7 @@ private let conflict = UndoReport(task: "t1", undone: 1, stopped: true, rows: [
             cards.append((name, AnyView(ReceiptStack(model: m, close: {}))))
         }
         add("receipt") { $0.received(receipt()) }
+        add("receipt-last-final") { $0.received(receipt("t", [line("Typed 6 characters into Title in Notes"), line("Pressed Send in Mail", undo: false, yes: true)])) }
         add("receipt-undoing") { $0.received(receipt()); $0.undoEverything() }
         add("receipt-undone") {
             $0.received(receipt("t", [line("Typed 6 characters into Title in Notes", "undone"), line("Set Wrap lines in TextEdit", "undone")]))
@@ -233,6 +287,16 @@ private let conflict = UndoReport(task: "t1", undone: 1, stopped: true, rows: [
                                 provider: "Ollama", local: true, outcome: "stopped"))
         }
         add("receipt-long") { $0.received(receipt("t", (1...15).map { line("Renamed Photo \($0).jpg to Porto \($0).jpg") })) }
+        add("receipt-kept") { m in
+            m.received(receipt("t1", (1...5).map { line("Typed \($0) characters into Title in Notes", $0 == 5 ? "undone" : "done") }))
+            m.undoEverything()
+            m.received(mixed)
+        }
+        add("receipt-final") {
+            $0.received(receipt("t", [line("Set Wrap lines in TextEdit", undo: false), line("Pressed Send in Mail", undo: false)]))
+        }
+        cards.append(("receipt-long-open", AnyView(ReceiptLines(lines: (1...15).map { line("Renamed Photo \($0).jpg to Porto \($0).jpg") }, open: true)
+            .padding(16).frame(width: 332).paperSheet())))
         add("receipt-problem") { $0.received(receipt()); $0.undoLast(); $0.stop() }
         add("interrupted") { $0.received(interrupted: [receipt(outcome: "interrupted"), receipt("b")]) }
         add("demo-running") { $0.startDemo() }

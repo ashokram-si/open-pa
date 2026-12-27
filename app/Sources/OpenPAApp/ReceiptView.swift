@@ -48,7 +48,7 @@ struct ReceiptCard: View {
                 Text(r.request).font(T.headline).fixedSize(horizontal: false, vertical: true)
                 if let end = ReceiptModel.ending(r) { Text(end).font(T.callout).foregroundStyle(Paper.ink2) }
                 PaperRule()
-                ReceiptLines(lines: r.lines)
+                ReceiptLines(lines: r.lines).id(r.task)
                 PaperRule()
                 Facts(receipt: r)
             }
@@ -68,11 +68,16 @@ struct ReceiptCard: View {
         if model.working != nil {
             Working(model: model)
         } else if let r = model.receipt, r.can_undo > 0 {
-            HStack(spacing: 8) {
-                Button("Undo last") { model.undoLast() }.buttonStyle(PaperButton(strong: true))
-                Button("Undo everything") { model.undoEverything() }.buttonStyle(PaperButton())
+            let blocked = ReceiptModel.lastBlocked(r)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    Button("Undo last") { model.undoLast() }.buttonStyle(PaperButton(strong: blocked == nil))
+                        .disabled(!model.canUndoLast).accessibilityHint(blocked ?? "")
+                    Button("Undo everything") { model.undoEverything() }.buttonStyle(PaperButton(strong: blocked != nil))
+                        .disabled(!model.canUndo)
+                }
+                if let blocked { Text(blocked).font(T.callout).foregroundStyle(Paper.ink2) }
             }
-            .disabled(!model.canUndo)
         } else if let r = model.receipt, ReceiptModel.isStamped(r) {
             Stamp().frame(maxWidth: .infinity, alignment: .trailing).padding(.vertical, 6).padding(.trailing, 18)  // its own row: it never covers words
         }
@@ -92,7 +97,7 @@ struct InterruptedCard: View {
                 .accessibilityAddTraits(.isHeader)
             Text(receipt.request).font(T.headline).fixedSize(horizontal: false, vertical: true)
             PaperRule()
-            ReceiptLines(lines: receipt.lines)
+            ReceiptLines(lines: receipt.lines).id(receipt.task)
             PaperRule()
             UndoResult(model: model)
             if model.working != nil {
@@ -119,20 +124,28 @@ struct InterruptedCard: View {
 
 struct ReceiptLines: View {
     let lines: [ReceiptLine]
-    /// Up to this many are shown at once; more scroll.
-    static let fits = 7
+    @ViewState var open = false
+    /// Up to this many are shown at once: the newest, which "Undo last" is
+    /// about. A button opens the rest.
+    static let fits = 6
 
     var body: some View {
         if lines.isEmpty {
             Text("Nothing was changed.").font(T.body)
-        } else if lines.count > Self.fits {
-            ScrollView { all.padding(.trailing, 10) }.frame(height: 260)
+        } else if lines.count <= Self.fits + 1 {  // no button to hide a single line
+            list(lines)
+        } else if open {
+            FadingScroll(height: 280) { list(lines).padding(.trailing, 10) }
         } else {
-            all
+            VStack(alignment: .leading, spacing: 9) {
+                Button("Show \(lines.count - Self.fits) more, from before these") { open = true }
+                    .buttonStyle(.plain).font(T.callout.weight(.semibold)).underline()
+                list(Array(lines.suffix(Self.fits)))
+            }
         }
     }
 
-    private var all: some View {
+    private func list(_ lines: [ReceiptLine]) -> some View {
         VStack(alignment: .leading, spacing: 9) {
             ForEach(Array(lines.enumerated()), id: \.offset) { _, l in row(l) }
         }
@@ -184,7 +197,8 @@ private struct Working: View {
     }
 }
 
-/// How the undo went. On a conflict: both versions, and that the user's stays.
+/// How the undo went: what was left as it is and why, with both versions
+/// when it changed since.
 private struct UndoResult: View {
     @ObservedObject var model: ReceiptModel
     var body: some View {
@@ -194,16 +208,23 @@ private struct UndoResult: View {
         if let r = model.report {
             VStack(alignment: .leading, spacing: 8) {
                 Text(ReceiptModel.headline(r)).font(T.headline).fixedSize(horizontal: false, vertical: true)
-                ForEach(Array(ReceiptModel.conflicts(r).enumerated()), id: \.offset) { _, c in conflict(c) }
+                let kept = ReceiptModel.kept(r)
+                if kept.count > 2 { FadingScroll(height: 200) { boxes(kept).padding(.trailing, 10) } } else { boxes(kept) }
             }
         }
     }
 
-    private func conflict(_ c: ReceiptModel.Conflict) -> some View {
+    private func boxes(_ kept: [ReceiptModel.Kept]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(kept.enumerated()), id: \.offset) { _, k in box(k) }
+        }
+    }
+
+    private func box(_ k: ReceiptModel.Kept) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(c.why).font(T.callout).fixedSize(horizontal: false, vertical: true)
-            if let now = c.now { version("There now (kept)", now) }
-            version("From Open PA", c.ours)
+            Text(k.times > 1 ? "\(k.why) (\(k.times) changes)" : k.why).font(T.callout).fixedSize(horizontal: false, vertical: true)
+            if let now = k.now { version("There now (kept)", now) }
+            if let ours = k.ours { version("From Open PA", ours) }
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -331,8 +352,11 @@ enum UndoMenu {
         }
         var out: [NSMenuItem] = []
         if let w = m.working { out.append(item(ReceiptModel.progress(w), showReceipt, false)) }
-        out += [item("Undo last", undoLast, m.canUndo), item("Undo everything", undoEverything, m.canUndo),
-                item("Show receipt", showReceipt, ReceiptStack.hasCard(m)),
+        if let r = m.receipt, r.can_undo > 0 {
+            let title = ReceiptModel.lastBlocked(r).map { "Undo last (\($0))" } ?? "Undo last"
+            out += [item(title, undoLast, m.canUndoLast), item("Undo everything", undoEverything, m.canUndo)]
+        }
+        out += [item("Show receipt", showReceipt, ReceiptStack.hasCard(m)),
                 item("Try undo with sample files", demo, m.canStartDemo), .separator()]
         return out
     }

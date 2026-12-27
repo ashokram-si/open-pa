@@ -48,6 +48,28 @@ public struct PaperRule: View {
     }
 }
 
+/// Scrolling text that fades out at the bottom, so it never looks complete
+/// when it isn't. The last line can still be scrolled clear of the fade.
+public struct FadingScroll<Content: View>: View {
+    let height: CGFloat
+    let content: Content
+    static var fade: CGFloat { 26 }
+
+    public init(height: CGFloat, @ViewBuilder content: () -> Content) {
+        self.height = height
+        self.content = content()
+    }
+
+    public var body: some View {
+        ScrollView { content.padding(.bottom, Self.fade) }
+            .frame(height: height)
+            .mask(VStack(spacing: 0) {
+                Color.black
+                LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: Self.fade)
+            })
+    }
+}
+
 /// A button printed on the paper. `strong`: the one to press, in yellow.
 public struct PaperButton: ButtonStyle {
     public var strong: Bool
@@ -145,7 +167,7 @@ public struct ConfirmCard: View {
         HStack(alignment: Self.scrolls(text) ? .top : .firstTextBaseline, spacing: 10) {
             Text(name).font(Theme.Typography.callout).foregroundStyle(Theme.Paper.ink2).frame(width: 44, alignment: .leading)
             if Self.scrolls(text) {
-                ScrollView { words(text) }.frame(height: 110)
+                FadingScroll(height: 118) { words(text) }
             } else {
                 words(text)
             }
