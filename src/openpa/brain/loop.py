@@ -552,8 +552,8 @@ EXACT_COMBOS = {
 # cmd+control+shift+3 (copy to the clipboard) is cmd+shift+3 too.
 SCREENSHOT_COMBOS = {
     "macos": [{"cmd", "shift", k} for k in ("3", "4", "5")],
-    "windows": [{"cmd", "shift", "s"}, {"cmd", "g"}, {"cmd", "option", "r"}],
-    "linux": [],
+    "windows": [{"cmd", "shift", "s"}, {"cmd", "g"}, {"cmd", "option", "r"}, {"printscreen"}],
+    "linux": [{"printscreen"}],
 }
 
 

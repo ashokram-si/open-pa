@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import Foundation
 import Testing
@@ -220,6 +221,41 @@ import Testing
         let refused = never.execute(.press(keys: ["7"]), mapping: nil)
         #expect(!refused.ok && refused.error == "no_target_app" && never.postedCount == 0)
     }
+
+    /// Volume and music keys belong to the system: never sent to one app, in
+    /// any mode, and as the event macOS acts on (OPA-ai-46).
+    @Test func volumeAndMusicKeysGoToTheSystem() throws {
+        for mode in [InputMode.background, .drive] {
+            let poster = RecordingPoster()
+            let e = Executor(mode: mode, targetApp: "FixtureApp", poster: poster)
+            for key in Keys.systemKeys.keys {
+                poster.clear()
+                let out = e.execute(line("press \(key)"), mapping: nil)
+                #expect(out.ok && out.via == "system-key", "\(mode) \(key)")
+                #expect(poster.log.map(\.0.kind) == [.keyDown, .keyUp] && poster.log.allSatisfy { $0.1 == .system })
+            }
+        }
+        let up = try #require(CGEventPoster.systemKeyEvent("volumeup", down: true).flatMap(NSEvent.init(cgEvent:)))
+        #expect(up.type == .systemDefined && up.subtype.rawValue == 8 && up.data1 == 0x0A00)
+        let next = try #require(CGEventPoster.systemKeyEvent("nexttrack", down: false).flatMap(NSEvent.init(cgEvent:)))
+        #expect(next.data1 == (17 << 16) | 0x0B00)
+        #expect(CGEventPoster.systemKeyEvent("a", down: true) == nil)
+    }
+
+    /// Cmd+Shift+3 saves a picture of the whole screen: sent where the whole
+    /// screen is shared, never while one app is.
+    @Test func aScreenshotNeedsTheWholeScreenShared() {
+        #expect(Executor.isSystemKeyPress(["cmd", "shift", "3"], wholeScreen: true))
+        #expect(!Executor.isSystemKeyPress(["cmd", "shift", "3"], wholeScreen: false))
+        for keys in [["cmd", "volumeup"], ["3"], ["cmd", "shift", "4"], ["return"]] {
+            #expect(!Executor.isSystemKeyPress(keys, wholeScreen: true), "\(keys)")
+        }
+        let poster = RecordingPoster()
+        let e = Executor(mode: .background, poster: poster)
+        #expect(e.execute(line("press cmd+shift+3"), mapping: nil).via == "system-key" && poster.log.allSatisfy { $0.1 == .system })
+    }
+
+    func line(_ text: String) -> Command { CommandParser.parse(text)?.command ?? .wait(ms: 0) }
 
     /// Demo parity: "take a screenshot of just the board, now paste that under
     /// the poem". `copy X Y W H` puts the picture the brain cut from the frame

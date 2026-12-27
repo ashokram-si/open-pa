@@ -91,6 +91,12 @@ KEY_CODES: dict[str, int] = {
     "volumeup": 72,
     "volumedown": 73,
     "mute": 74,
+    # Not keyboard codes on a Mac: 256 + the system key number (NX_KEYTYPE_*),
+    # which the app posts as a system event (EventPoster.swift).
+    "playpause": 272,
+    "nexttrack": 273,
+    "previoustrack": 274,
+    "printscreen": 105,  # F13, what a PC keyboard's Print Screen is on a Mac
     # modifiers
     "cmd": 55,
     "shift": 56,

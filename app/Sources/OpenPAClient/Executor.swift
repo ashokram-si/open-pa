@@ -313,6 +313,11 @@ public final class Executor {
         if sessionChords.contains(set) { return sessionChordRefused }
         return appOnly && appOnlyChords.contains(set) ? appOnlyChordRefused : nil
     }
+    /// One volume or music key alone, or Cmd+Shift+3 where the whole screen is shared.
+    static func isSystemKeyPress(_ keys: [String], wholeScreen: Bool) -> Bool {
+        let set = chordKeys(keys)
+        return (set.count == 1 && Keys.systemKeys[set.first!] != nil) || (wholeScreen && set == ["cmd", "shift", "3"])
+    }
     static func isSessionChord(_ keys: [String]) -> Bool { sessionChords.contains(chordKeys(keys)) }
     /// Keys go only to the shared app: Private Drive and Background.
     var keysStayInApp: Bool { mode == .background || (mode == .drive && targetApp != nil && restrictClicksToTarget) }
@@ -415,7 +420,8 @@ public final class Executor {
         // to the shared app, no system shortcut either. Text typed while cmd or
         // control is held would be shortcuts too.
         if mode != .dryRun && mode != .guide {
-            if case .press(let keys) = cmd, let why = Self.refusedChord(held.keys + keys, appOnly: keysStayInApp) {
+            if case .press(let keys) = cmd, !Self.isSystemKeyPress(held.keys + keys, wholeScreen: targetApp == nil),
+               let why = Self.refusedChord(held.keys + keys, appOnly: keysStayInApp) {
                 return ExecOutcome(ok: false, error: why, via: "none")
             }
             if case .type = cmd, shortcutModifierHeld {
@@ -458,6 +464,18 @@ public final class Executor {
             if pressed {
                 return ExecOutcome(ok: true, via: "ax", postedAt: clock.now(), observed: item.summary, cursor: cursor)
             }
+        }
+        // Volume and music keys, and a picture of a shared screen, belong to the
+        // system and not to an app: sent there in Background too.
+        if mode == .drive || mode == .background, case .press(let keys) = cmd,
+           Self.isSystemKeyPress(held.keys + keys, wholeScreen: targetApp == nil) {
+            held = planHeld
+            do {
+                for e in planned { try poster.post(e, to: .system); postedCount += 1 }
+            } catch {
+                return ExecOutcome(ok: false, error: "\(error)", via: "none")
+            }
+            return ExecOutcome(ok: true, via: "system-key", postedAt: clock.now(), planned: planned, cursor: cursor)
         }
         switch mode {
         case .guide:

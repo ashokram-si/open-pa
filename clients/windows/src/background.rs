@@ -83,6 +83,24 @@ const MODIFIER_NAMES: [&str; 15] = [
     "fn",
 ];
 
+/// Volume and music keys only: Windows acts on them, whatever window is in
+/// front, and they move no focus, so they are sent as system input.
+pub fn only_system_keys(events: &[PlannedEvent]) -> bool {
+    const KEYS: &[&str] = &[
+        "volumeup",
+        "volumedown",
+        "mute",
+        "playpause",
+        "nexttrack",
+        "previoustrack",
+    ];
+    !events.is_empty()
+        && events.iter().all(|e| match e {
+            PlannedEvent::KeyDown { key } | PlannedEvent::KeyUp { key } => KEYS.contains(&key.as_str()),
+            _ => false,
+        })
+}
+
 /// The messages for planned events. Mouse events need a point first (every
 /// planned click starts with a move); modifier keys are refused.
 pub fn messages(events: &[PlannedEvent]) -> Result<Vec<Msg>, String> {
@@ -321,6 +339,17 @@ pub fn verify_typed(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn volume_and_music_keys_go_to_the_system_and_nothing_else_does() {
+        let down = |key: &str| PlannedEvent::KeyDown { key: key.into() };
+        let up = |key: &str| PlannedEvent::KeyUp { key: key.into() };
+        assert!(only_system_keys(&[down("volumeup"), up("volumeup")]));
+        assert!(only_system_keys(&[down("playpause"), up("playpause")]));
+        assert!(!only_system_keys(&[]));
+        assert!(!only_system_keys(&[down("return"), up("return")]));
+        assert!(!only_system_keys(&[down("cmd"), down("volumeup")]));
+    }
 
     #[test]
     fn a_click_is_down_and_up_at_the_planned_point() {
