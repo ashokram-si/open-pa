@@ -121,7 +121,7 @@ final class SpeechModels: ObservableObject {
         var ok = false
         if started {
             var buffer = Data()
-            while let d = PipeRead.wait(out.fileHandleForReading) {  // not availableData: it raises on EAGAIN (#591)
+            _ = ToolRun.follow(p, [out]) { _, d in
                 buffer.append(d)
                 while let nl = buffer.firstIndex(of: 10) {
                     let text = String(decoding: buffer[..<nl], as: UTF8.self)
@@ -129,7 +129,6 @@ final class SpeechModels: ObservableObject {
                     onMain { line(text) }
                 }
             }
-            p.waitUntilExit()
             ok = p.terminationStatus == 0
         }
         onMain { [weak self] in
