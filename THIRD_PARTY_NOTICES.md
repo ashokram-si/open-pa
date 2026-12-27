@@ -13,6 +13,8 @@ Every file taken from another project is listed in [`LICENSES/lifted.txt`](LICEN
 
 Open PA started from these files, then renamed and changed them. The git history starts with the import, so it shows what changed since.
 
+Some bug fixes made after the import are adapted from pull requests to Freefall, under the same licence. Author and pull request numbers in the Freefall repository: Abu Sufian (1101); acontn (3040); Adarsh Singh (1670); akshatkalkhanda (2719, 2722, 2725); Ameen Aslam (1206, 1300, 1301, 1302, 1303, 1304, 1350, 1351, 1352, 1353, 1354, 1355, 1356, 1438, 1514, 1515, 1516, 1517, 1518, 1519, 1520, 1521, 1522, 1523, 1524); Anand Shah (2407); BreezeKitten (2355); Chowdeswar Reddy (2188); chris-lee-mc (2676); claudeYang-codex (2584); Dhanvin Vadlamudi (2336); Dhrish Kumar Suman (2244, 2256, 2266, 2272, 2292); DrinkaiLee (3388); E55BOMB (2304, 2310); Giampaolo Casolla (250); Haoran Zhang (1892, 1903, 1906, 1909); Hariom paswan (3409); huayao (2320); Isnaeni Hidayat (1794); Jason Han (1161, 1298, 1299, 1506, 1623, 1866, 1975, 2041, 2111, 2144, 2151, 2308, 2348, 2655, 2970, 3118, 3178); JaySYU (2205); Junbin Lu (2824); Lewis Spruce (1759, 1764, 1769); Lewis Wang (2877); LI JAR (3386); Li Rui (2177); ljy (2029); Lovely Yeswanth Panchumarthi (1952, 1953); m . durga sai vardhan reddy (2376); MD. Rafi Ferdos (2969); Mnimiy (2441); Mohd Altamish (2944); Monroe Stone (2750, 3427); Nikhilgvd (3421); nitishsingh10 (3125, 3126, 3139, 3140, 3141); Oakawol (1730, 2276, 2284, 2686); Oğuz Utku Aydemir (2636); Pengusto (2638, 2640); Pouria Madani Sani (3287, 3298); Prajwal Sinha (261); prashanthgit (1498, 1499); PS Narayanan (3196, 3197, 3198, 3199); Rajeev (2754); Rayhan Robin (2352); Ritik Agarwal (802, 1908, 1943, 1947, 2254, 2509); Ronald Baker (1747); Sahill channa (1814, 2866); Saim Shafique (1810, 3030, 3296); sangcodex (2829, 2833, 2837, 2839, 2844, 3075, 3076, 3179, 3180); Santhosh Balasa (1754); Shravan (1854, 1859, 1863, 1885); SYED Mohammad Rizwan (2713, 2716); THEO BARROS (1728); Totsugek1 (1651, 1675, 1755, 1833, 1841, 1842, 1895); utkarshhh2603 (3392); xiaosenhao (1779, 1798, 1800, 3051, 3052); Xyvara Labs (3415); Yantao Yu (998, 1034, 1615); Yuheng Lu (2949); Zhaoyue Liu (2951); zhpy (2378); Zonglin Feng (2068, 2690); 姜廷瑞 (1047, 2443, 2537, 2614, 2619, 2788, 3220, 3223, 3230, 3253, 3276, 3277, 3283, 3307, 3330).
+
 Comments such as "public #831" refer to issues and pull requests in the Freefall repository, not in Open PA's.
 
 ## Freefall pull requests #1706 and #1979
@@ -23,6 +25,13 @@ Comments such as "public #831" refer to issues and pull requests in the Freefall
 - Used in: `clients/app/` (the Windows desktop app), `clients/core/src/ui.rs` and `clients/core/tests/ui_fake.rs`
 
 Smaller parts of them are in `clients/core/src/runner.rs`, `clients/core/src/session.rs`, `src/openpa/cli.py` and `src/openpa/providers/chatgpt.py`.
+
+## Freefall pull request #2758
+
+- Source: https://github.com/walidboulanouar/freefall/pull/2758 by Rajkumar2002-Rk, `tests/bench/injection/`, commit `0b2ee4941bb3efd725fbb904b4f5bb6c45dfac90`, not merged there
+- Copyright: Copyright (c) 2026 its author and the Freefall contributors
+- Licence: MIT, the same text as [LICENSES/Freefall-MIT.txt](LICENSES/Freefall-MIT.txt)
+- Used in: `tests/hostile_set.py` (screens drawn with an order on them, and the ideas of six of the screens), rewritten for Open PA
 
 ## Voice-control-agent (a fork of Freefall)
 

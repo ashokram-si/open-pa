@@ -515,3 +515,16 @@ def test_voice_that_stays_on_this_mac_is_never_moved_to_deepseek(monkeypatch):
     cfg = Config(provider="deepseek:deepseek-flash", decider="local", stt="whisper-local")
     notes = serve_notes(cfg)
     assert cfg.stt == "whisper-local" and not any("deepseek:asr" in n for n in notes)
+
+
+def test_a_home_folder_with_a_long_path_is_not_reported_as_a_busy_port(monkeypatch, capsys):
+    """The control socket's path has a length limit; its error has no number,
+    and on macOS that read as "port in use"."""
+
+    async def fake_serve(*args, **kwargs):
+        raise OSError("AF_UNIX path too long")
+
+    monkeypatch.setattr("openpa.server.serve", fake_serve)
+    assert main(["serve", "--provider", "fake:demo"]) == 2
+    err = capsys.readouterr().err
+    assert "in use" not in err and "home folder" in err

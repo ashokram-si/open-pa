@@ -15,6 +15,10 @@ pub struct Frame {
     /// The process the pixels came from: Some(binding) for a Private-mode
     /// frame built only from that process's windows, None for full screen.
     pub owner: Option<TargetBinding>,
+    /// When the newest pixels in it were drawn, for a system that hands over
+    /// a frame some time after it was drawn. None: they are what the screen
+    /// shows at the grab (also when nothing changed since the last one).
+    pub drawn: Option<std::time::Instant>,
 }
 
 pub trait Capture {

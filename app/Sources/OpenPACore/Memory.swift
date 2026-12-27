@@ -42,9 +42,20 @@ public final class MemoryStore {
         contents = load()
     }
 
-    public func load() -> Contents {
-        guard let d = try? Data(contentsOf: url) else { return Contents() }
-        return (try? JSONDecoder.memory.decode(Contents.self, from: d)) ?? Contents()
+    public func load() -> Contents { Self.read(url) ?? Contents() }
+
+    /// nil: there is a file, and this version cannot read it.
+    private static func read(_ url: URL) -> Contents? {
+        guard FileManager.default.fileExists(atPath: url.path) else { return Contents() }
+        guard let d = try? Data(contentsOf: url), let c = try? JSONDecoder.memory.decode(Contents.self, from: d),
+              c.version <= Contents().version else { return nil }
+        return c
+    }
+
+    /// Copies of files this version could not read, beside memory.json.
+    private var keptCopies: [URL] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        return names.filter { $0.hasPrefix("memory.json.kept") }.map(directory.appendingPathComponent)
     }
 
     /// Record a task the user asked for, plus the preference it states, if any.
@@ -61,8 +72,12 @@ public final class MemoryStore {
         try? save()
     }
 
+    /// Something is on disk, also when this version cannot read it.
+    public var hasFile: Bool { FileManager.default.fileExists(atPath: url.path) || !keptCopies.isEmpty }
+
     public func clear() throws {
         contents = Contents()
+        for copy in keptCopies { try FileManager.default.removeItem(at: copy) }
         if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
     }
 
@@ -76,6 +91,12 @@ public final class MemoryStore {
         let owner = (attrs[.ownerAccountID] as? NSNumber)?.uint32Value
         let mode = (attrs[.posixPermissions] as? NSNumber)?.intValue ?? 0
         guard owner == getuid(), mode & 0o022 == 0 else { throw MemoryError.folderNotPrivate }
+        if Self.read(url) == nil {
+            // A newer Open PA or a broken disk wrote it: keep it, do not replace it (freefall 3378).
+            let copy = directory.appendingPathComponent("memory.json.kept-\(UUID().uuidString.prefix(8))")
+            try fm.moveItem(at: url, to: copy)
+            try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: copy.path)
+        }
         let data = try JSONEncoder.memory.encode(contents)
         let tmp = directory.appendingPathComponent(".memory.json.tmp")
         try? fm.removeItem(at: tmp)

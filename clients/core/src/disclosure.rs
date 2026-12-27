@@ -48,7 +48,7 @@ fn company(vendor: &str) -> Option<&'static str> {
         "openai" | "openai-responses" | "openai-realtime" | "realtime" | "openai-decisions" | "decisions"
         | "chatgpt" | "codex" => "OpenAI",
         "anthropic" | "claude" => "Anthropic",
-        "gemini" | "google" | "gemini-live" | "gemini-computer-use" => "Google",
+        "gemini" | "google" | "gemini-live" | "gemini-duplex" | "gemini-decision" | "gemini-computer-use" => "Google",
         "deepseek" => "DeepSeek",
         "dashscope" | "qwen" | "qwen-omni" => "Alibaba Cloud",
         "vercel" => "Vercel",
@@ -146,6 +146,18 @@ pub fn recipient(spec: &str, base_url: &dyn Fn(&str) -> Option<String>) -> Optio
     }
 }
 
+/// The self-hosted server of `spec` when no address for it is known here.
+fn unplaced(spec: &str, base_url: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+    let (vendor, rest) = spec.trim().split_once(':').unwrap_or((spec.trim(), ""));
+    let vendor = vendor.trim().to_ascii_lowercase();
+    if vendor == "structured" {
+        return unplaced(rest, base_url);
+    }
+    let label = self_hosted(&vendor)?;
+    let known = base_url(&vendor).is_some_and(|u| !u.trim().is_empty());
+    (!known).then(|| format!("the {label} server set in the brain's config"))
+}
+
 /// The brain itself, when `brain_url` is not on this computer: the screen
 /// goes to that machine before any model sees it.
 pub fn brain_recipient(brain_url: &str) -> Option<String> {
@@ -191,6 +203,14 @@ fn recipients_with_jobs(
             None => "an unknown service".to_string(),
             Some(spec) => match spec.and_then(|s| recipient(s, base_url)) {
                 Some(name) => name,
+                // The address is only in the brain's config, and the brain
+                // says something on screen leaves its computer.
+                None if job != "speech-to-text" && created.screen_local == Some(false) => {
+                    match spec.and_then(|s| unplaced(s, base_url)) {
+                        Some(name) => name,
+                        None => continue,
+                    }
+                }
                 None => continue,
             },
         };
@@ -251,6 +271,7 @@ mod tests {
             decider: Some(decider.into()),
             stt: Some(stt.into()),
             voice_local: Some(voice_local),
+            screen_local: Some(self::recipient(provider, &none).is_none() && self::recipient(decider, &none).is_none()),
             owner_proof: None,
         }
     }
@@ -268,6 +289,27 @@ mod tests {
             "hosted services the brain sends screen, text or audio to: Anthropic (planner); \
              OpenAI (safety check, speech-to-text)"
         );
+    }
+
+    /// freefall 1778.
+    #[test]
+    fn every_gemini_service_is_google() {
+        for spec in ["gemini-decision:gemini-decision-2", "gemini-duplex:x", "gemini-live"] {
+            assert_eq!(recipient(spec, &none).as_deref(), Some("Google"), "{spec}");
+        }
+    }
+
+    /// freefall 2286: the address is only in the brain's config, and the brain
+    /// says the screen leaves this computer.
+    #[test]
+    fn a_server_the_brain_places_elsewhere_is_named() {
+        let mut c = created("ollama:qwen2.5vl:7b", "local", "off", false);
+        assert!(recipients(&c, &none).is_empty());
+        c.screen_local = Some(false);
+        assert_eq!(recipients(&c, &none), ["the Ollama server set in the brain's config"]);
+        c.decider = Some("openai:gpt-6-luna".into());
+        c.provider = Some("lmstudio:m".into());
+        assert_eq!(recipients(&c, &none).len(), 2);
     }
 
     #[test]

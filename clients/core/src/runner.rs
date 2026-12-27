@@ -14,6 +14,7 @@
 //! captured or touched. Without `--fake` the OS backends are used once they
 //! exist. A headless client denies every confirmation.
 
+use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 use crate::backend::Backends;
@@ -586,9 +587,21 @@ fn result_line(r: &crate::protocol::CommandResult) -> String {
     let planned_only =
         r.ok && r.observed.as_ref().and_then(|o| o.get("via")).and_then(|v| v.as_str()) == Some("dry-run");
     let note = if planned_only {
-        DRY_RUN_NOTE
+        // Typed text is in the plan as a length only (PlannedEvent).
+        let steps: Vec<&str> = r
+            .observed
+            .as_ref()
+            .and_then(|o| o.get("planned"))
+            .and_then(|p| p.as_array())
+            .map(|p| p.iter().filter_map(|step| step.as_str()).collect())
+            .unwrap_or_default();
+        if steps.is_empty() {
+            DRY_RUN_NOTE.to_string()
+        } else {
+            format!("planned: {}; {DRY_RUN_NOTE}", steps.join(", "))
+        }
     } else {
-        r.error.as_deref().unwrap_or_default()
+        r.error.clone().unwrap_or_default()
     };
     format!("{} ok={} {}", r.cmd_id, r.ok, note)
 }
@@ -642,6 +655,10 @@ fn wait_for_task<T: Transport>(
     // Allow one repaint at the 4 fps cadence of the Swift and Python clients.
     const REPAINT: Duration = Duration::from_millis(250);
     const PERIOD: Duration = Duration::from_secs(1);
+    // The brain names every task of the user's request, active and queued,
+    // before the first one ends. Tasks the model added are not waited for.
+    let mut open = HashSet::new();
+    let mut stopped = false;
     let mut response: Option<Duration> = None;
     let mut regular = PERIOD;
     let mut last_frame = Duration::ZERO;
@@ -701,11 +718,29 @@ fn wait_for_task<T: Transport>(
         match event {
             // Cut short or unsure: nothing runs, so no task will end.
             Some(BrainEvent::Heard(_)) if c.unheard => return Err("task stopped".into()),
-            Some(BrainEvent::TaskUpdated(t)) => match t.state.as_str() {
-                "done" => return Ok(()),
-                "stopped" => return Err("task stopped".into()),
-                _ => {}
-            },
+            // Only a brain older than task lists sends no origin.
+            Some(BrainEvent::TaskUpdated(t)) if t.origin.as_deref().is_none_or(|o| o == "user") => {
+                let id = t.task_id.to_string();
+                match t.state.as_str() {
+                    "active" | "queued" => {
+                        open.insert(id);
+                    }
+                    // Any other end is a later note of a task that ended before.
+                    "done" | "stopped" if open.is_empty() || open.remove(&id) => {
+                        // `done "Two invoices need review"`: often the only answer.
+                        if let Some(note) = t.notes.last().map(|n| n.trim()).filter(|n| !n.is_empty())
+                            && !c.said.iter().any(|s| s.trim() == note)
+                        {
+                            c.said.push(note.to_string());
+                        }
+                        stopped |= t.state == "stopped";
+                        if open.is_empty() {
+                            return if stopped { Err("task stopped".into()) } else { Ok(()) };
+                        }
+                    }
+                    _ => {}
+                }
+            }
             // A spoken "stop" before any task exists has no task.updated to end on.
             Some(BrainEvent::Label(l)) if c.has_audio_source() && l.label == "Paused" => {
                 return Err("task stopped".into());
@@ -1393,7 +1428,7 @@ mod tests {
         };
         assert_eq!(
             result_line(&result(true, Some("dry-run"), None)),
-            format!("c_1 ok=true {DRY_RUN_NOTE}")
+            format!("c_1 ok=true planned: unicode 11 chars; {DRY_RUN_NOTE}")
         );
         assert!(DRY_RUN_NOTE.starts_with("dry run: nothing was typed"));
         // Posted input, a no-op line and a refusal keep their lines.
@@ -1756,6 +1791,80 @@ mod tests {
             (a.text.as_deref(), a.private.as_deref()),
             (Some("Open Notepad"), Some("notepad"))
         );
+    }
+
+    /// freefall 3217: the client left after the first task of a list.
+    #[test]
+    fn a_task_list_is_waited_for_to_its_end() {
+        use crate::protocol::{encode, ev};
+        use crate::transport::mem_pair;
+        use serde_json::json;
+
+        let run = |updates: &[(&str, &str, &str)]| {
+            let (transport, mut brain) = mem_pair();
+            let mut c = Client::new(ClientConfig::new("test"), transport, fakes::backends(None).0);
+            for (i, (id, state, origin)) in updates.iter().enumerate() {
+                let task = json!({"task_id": id, "state": state, "title": "t", "origin": origin});
+                brain
+                    .send_text(encode(ev::TASK_UPDATED, Some("s_1"), 1.0, i as u64 + 1, &task))
+                    .unwrap();
+            }
+            drop(brain);
+            let mut clock = (0..).map(Duration::from_millis);
+            wait_for_task(&mut c, Duration::from_millis(100), || clock.next().unwrap())
+        };
+        let list = |first, second| {
+            [
+                ("a", "active", "user"),
+                ("b", "queued", "user"),
+                ("a", first, "user"),
+                ("model", "queued", "model"), // never waited for
+                ("other", "stopped", "model"),
+                ("a", first, "user"), // a later note of a
+                ("b", "active", "user"),
+                ("b", second, "user"),
+            ]
+        };
+        assert_eq!(run(&list("done", "done")), Ok(()));
+        assert_eq!(run(&list("done", "done")[..3]), Err("brain closed the session".into()));
+        assert_eq!(run(&list("stopped", "done")), Err("task stopped".into()));
+        assert_eq!(run(&list("done", "stopped")), Err("task stopped".into()));
+        assert_eq!(run(&[("a", "done", "user")]), Ok(()));
+    }
+
+    /// freefall 3250: `done "Two invoices need review"` was the whole answer.
+    #[test]
+    fn the_last_note_of_a_task_is_shown_once() {
+        use crate::protocol::{encode, ev};
+        use crate::transport::mem_pair;
+        use serde_json::json;
+
+        let said = |say: Option<&str>, notes: &[&str], origin: &str| {
+            let (transport, mut brain) = mem_pair();
+            let mut c = Client::new(ClientConfig::new("test"), transport, fakes::backends(None).0);
+            let mut send = |kind, id, data| brain.send_text(encode(kind, Some("s_1"), 1.0, id, &data)).unwrap();
+            if let Some(text) = say {
+                send(ev::SAY, 1, json!({"text": text}));
+            }
+            send(
+                ev::TASK_UPDATED,
+                2,
+                json!({"task_id": 9, "state": "active", "title": "t", "origin": "user"}),
+            );
+            let end = json!({"task_id": 9, "state": "done", "title": "t", "origin": origin, "notes": notes});
+            send(ev::TASK_UPDATED, 3, end);
+            drop(brain);
+            let mut clock = (0..).map(Duration::from_millis);
+            let _ = wait_for_task(&mut c, Duration::from_millis(100), || clock.next().unwrap());
+            c.said.clone()
+        };
+        assert_eq!(
+            said(None, &["first", "Two invoices need review"], "user"),
+            ["Two invoices need review"]
+        );
+        assert_eq!(said(Some("Done."), &["Done."], "user"), ["Done."]);
+        assert!(said(None, &["  "], "user").is_empty() && said(None, &[], "user").is_empty());
+        assert!(said(None, &["by the model"], "model").is_empty());
     }
 
     #[test]

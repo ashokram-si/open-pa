@@ -7,6 +7,7 @@ import re
 
 # Codes for the languages the docs and the app offer. Any ISO 639-1 code works.
 LANGUAGES = {
+    "my": "Burmese",
     "en": "English",
     "es": "Spanish",
     "fr": "French",
@@ -43,4 +44,5 @@ def normalize_language(code: str | None) -> str:
 
 def language_name(code: str | None) -> str:
     base = normalize_language(code)
-    return LANGUAGES.get(base, base)
+    # A bare "my" or "is" reads as an English word in a prompt.
+    return LANGUAGES.get(base) or (f"the language with the code '{base}'" if base else "")

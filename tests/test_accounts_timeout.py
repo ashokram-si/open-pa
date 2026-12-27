@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import os
 import subprocess
 import sys
@@ -37,11 +38,12 @@ def test_run_status_kills_the_process_when_killpg_is_missing(monkeypatch):
     class FakeProc:
         pid = 12345
         returncode = 1
+        stdout = io.BytesIO()
 
-        def communicate(self, timeout=None):
+        def wait(self, timeout=None):
             if not killed:
                 raise subprocess.TimeoutExpired("probe", timeout)
-            return b"", None
+            return 1
 
         def kill(self):
             killed.append(True)

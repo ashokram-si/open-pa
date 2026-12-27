@@ -42,6 +42,7 @@ from .open_links import instant_link, link_error
 from .wake import NAME
 
 REPEAT_WINDOW_S = 15.0
+LINE_PX = 40
 NOTCH_PX = 120  # one scroll notch: 3 lines of 40 px in screenshot space
 DEFAULT_NOTCHES = 3
 MAX_NOTCHES = 30
@@ -64,20 +65,24 @@ _POLITE = re.compile(rf"^(?:please\s+|(?:hey\s+)?{NAME}[,\s]+|can you\s+|could y
 # For trailing words (also app, folder and key below), match only the last
 # separator and strip the rest. On a miss, \s+ retries at every space in a run.
 _PLEASE_SUFFIX = re.compile(r"\splease[.!]*$", re.I)
+# With re.I alone a dotless i counts as an i, and other letters likewise.
+_ASCII_I = re.I | re.A
 _SCROLL = re.compile(
-    r"^scroll\s+(up|down)(?:\s+(?:by\s+)?(\d{1,3})(?:\s+(?:times|notches|steps|lines))?|\s+(a\s+(?:little\s+)?bit|a\s+little|a\s+lot|more))?$",
-    re.I,
+    r"^scroll\s+(up|down)(?:\s+(?:by\s+)?(\d{1,3})(?:\s+(?:times|notches|steps|(?P<lines>lines?)))?|\s+(a\s+(?:little\s+)?bit|a\s+little|a\s+lot|more))?$",
+    _ASCII_I,
 )
 _NUM = {"a": 1, "one": 1, "1": 1, "two": 2, "three": 3, "four": 4, "five": 5}
 _PAGE_SCROLL = re.compile(
     r"^(?:scroll|go|move)\s+(up|down)\s+(?:by\s+)?"
     r"(?:(half)\s+(?:a\s+|of\s+a\s+)?|(a|one|two|three|four|five|\d{1,2})\s+(?:full\s+|whole\s+|entire\s+)?)"
     r"(?:page|screen)s?$",
-    re.I,
+    _ASCII_I,
 )
-_PAGE_KEY = re.compile(r"^page\s+(up|down)$", re.I)
-_ANOTHER_PAGE = re.compile(r"^(?:another|one\s+more|next)\s+(?:full\s+)?(?:page|screen)$|^another(?:\s+one)?$", re.I)
-_TAB = re.compile(r"^(?:(?:go|switch)\s+to\s+)?(?:the\s+)?(next|previous|prev)\s+tab$", re.I)
+_PAGE_KEY = re.compile(r"^page\s+(up|down)$", _ASCII_I)
+_ANOTHER_PAGE = re.compile(
+    r"^(?:another|one\s+more|next)\s+(?:full\s+)?(?:page|screen)$|^another(?:\s+one)?$", _ASCII_I
+)
+_TAB = re.compile(r"^(?:(?:go|switch)\s+to\s+)?(?:the\s+)?(next|previous|prev)\s+tab$", _ASCII_I)
 _SWITCH = re.compile(r"^switch\s+to\s+(.+)$", re.I)
 # "switch to <these>" is not an app: it stays with the model. Any other name
 # no app or folder has goes to the planner too (Session.switch_fallback).
@@ -87,8 +92,8 @@ _NOT_AN_APP = frozenset(
     | {"incognito", "fullscreen", "full", "split", "dark", "light", "english", "language", "keyboard", "layout"}
     | {"drive", "background", "guide", "private", "dry-run", "it", "this", "that", "them", "him", "her"}
 )
-_ZOOM = re.compile(r"^zoom\s+(in|out)$", re.I)
-_CLICK = re.compile(r"^(?:(double|right)[\s-]+)?click(?:\s+(?:here|there|it|that))?$", re.I)
+_ZOOM = re.compile(r"^zoom\s+(in|out)$", _ASCII_I)
+_CLICK = re.compile(r"^(?:(double|right)[\s-]+)?click(?:\s+(?:here|there|it|that))?$", _ASCII_I)
 # Common app shortcuts, English and Spanish, by exact phrasing only: anything
 # longer ("find Jev on this page", "go back to the inbox") goes to the model.
 # Each is one key chord, so nothing is typed and no text field is involved.
@@ -107,7 +112,9 @@ _SHORTCUT_PHRASES = {
     "new_tab": r"(?:open\s+)?(?:a\s+)?new\s+tab|(?:abr[ea]\s+)?(?:una\s+)?nueva\s+pesta[nñ]a",
     "undo": r"undo(?:\s+(?:that|it|this))?|deshac(?:er|e)(?:\s+eso)?",
 }
-_SHORTCUT = re.compile("^(?:" + "|".join(f"(?P<{name}>{rx})" for name, rx in _SHORTCUT_PHRASES.items()) + ")$", re.I)
+_SHORTCUT = re.compile(
+    "^(?:" + "|".join(f"(?P<{name}>{rx})" for name, rx in _SHORTCUT_PHRASES.items()) + ")$", _ASCII_I
+)
 # These keys mean something else outside a browser: cmd+r is Run in Xcode and
 # Reply in Mail, cmd+[ outdents in code editors, cmd+t opens the Fonts panel
 # in Mail, cmd+f finds in the source, not on a page. They run locally only
@@ -199,7 +206,7 @@ def _quoted(s: str) -> str | None:
     s = s.strip()
     if len(s) >= 2 and s[0] == s[-1] and s[0] in "\"'“":
         return s[1:-1]
-    if len(s) >= 2 and s[0] == "“" and s[-1] == "”":
+    if len(s) >= 2 and s[0] + s[-1] in ("“”", "‘’", '“"', "‘'"):  # match() writes some of them plain
         return s[1:-1]
     return None
 
@@ -297,7 +304,7 @@ def match(
     s = request.replace("’", "'").rstrip(" .!").strip()
     if not s:
         return None
-    low = s.lower()
+    low = re.sub(r"\s", " ", s.lower())  # the patterns take only plain spaces
     # Split the verb on any whitespace run, not just a literal space: pasted
     # or dictated text may carry a tab or nonbreaking space after the verb
     # ("press\tcmd+t"), which must not send the command to the model (#422).
@@ -362,8 +369,10 @@ def match(
             notches = int(m.group(2))
             if not 1 <= notches <= MAX_NOTCHES:
                 return None
-        elif m.group(3):
-            word = m.group(3)
+            if m["lines"]:
+                return Intent("scroll", dy=sign * notches * LINE_PX)
+        elif m.group(4):
+            word = m.group(4)
             notches = 8 if "lot" in word else DEFAULT_NOTCHES if word == "more" else 1
         return Intent("scroll", dy=sign * notches * NOTCH_PX)
 
@@ -406,7 +415,14 @@ def match(
         words = chord.replace("+", " ").split()
         if not words or len(words) > 5:
             return None
-        keys = parse_combo("+".join(words))
+        combo = "+".join(words)
+        if chord.endswith("++"):
+            # The last + is the key itself. Word breaks count before it too:
+            # "ctrl+f 4++" is not F4.
+            if not all(part.strip() for part in chord[:-2].split("+")):
+                return None
+            combo += "++"
+        keys = parse_combo(combo)
         if keys is None:
             return None
         return Intent("press", keys=tuple(keys))
@@ -457,7 +473,7 @@ def plan(intent: Intent, width: int, height: int, pointer: tuple[int, int] | Non
     if k == "repeat":
         return [f"scroll {x} {y} {_scaled(intent.dx, intent.scale)} {_scaled(intent.dy, intent.scale)}"]
     if k == "press":
-        return ["press " + "+".join(intent.keys)]
+        return ["press " + ("plus" if intent.keys == ("+",) else "+".join(intent.keys))]
     if k == "type":
         return ["type " + quote(intent.text)]
     if k == "open":

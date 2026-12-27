@@ -9,7 +9,7 @@
 //!
 //! OS-neutral: the tests stand a shell script in for the brain's Python.
 
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -37,8 +37,8 @@ pub fn bundled_python(exe: &Path) -> Option<PathBuf> {
 }
 
 /// The brain command `openpa-brain.cmd` runs, on `addr`.
-/// `token`: the owner token the brain proves to this client.
-pub fn command(python: &Path, addr: SocketAddr, token: &str) -> Command {
+/// `StartedBrain::start` gives it the owner token.
+pub fn command(python: &Path, addr: SocketAddr) -> Command {
     let mut cmd = Command::new(python);
     // -I: isolated, so user site-packages, PYTHONPATH and PYTHONUSERBASE
     // cannot load code into the brain (as openpa-brain.cmd).
@@ -54,9 +54,11 @@ pub fn command(python: &Path, addr: SocketAddr, token: &str) -> Command {
         // The brain exits when its stdin closes: when this client exits,
         // even if it crashes, so no brain outlives the run.
         .env("OPENPA_EXIT_WITH_APP", "1")
-        // A brain given an owner token serves only the app holding it.
-        // The brain reads it once and removes it from its environment.
-        .env(owner::TOKEN_ENV, token);
+        // A brain given an owner token serves only the app holding it. It is
+        // the first line on stdin: other programs of this user can read a
+        // process's environment (freefall 2275).
+        .arg("--owner-token-stdin")
+        .env_remove(owner::TOKEN_ENV);
     cmd
 }
 
@@ -77,8 +79,9 @@ pub struct StartedBrain {
 
 impl StartedBrain {
     /// Start `cmd` and wait up to `wait` for it to listen at `addr`. The
-    /// error says why it did not, with what the brain printed.
-    pub fn start(mut cmd: Command, addr: SocketAddr, wait: Duration) -> Result<Self, String> {
+    /// error says why it did not, with what the brain printed. `token` is the
+    /// owner token the brain proves to this client; its stdin stays open.
+    pub fn start(mut cmd: Command, addr: SocketAddr, wait: Duration, token: Option<&str>) -> Result<Self, String> {
         let mut child = cmd
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -90,6 +93,10 @@ impl StartedBrain {
                     cmd.get_program().to_string_lossy()
                 )
             })?;
+        if let (Some(t), Some(stdin)) = (token, child.stdin.as_mut()) {
+            // A brain that is gone already is reported below, with its reason.
+            let _ = stdin.write_all(format!("{t}\n").as_bytes());
+        }
         let output = Arc::new(Mutex::new(Vec::new()));
         let mut readers = Vec::new();
         if let Some(out) = child.stdout.take() {
@@ -310,7 +317,7 @@ pub fn ensure_with(url: &str, exe: &Path, wait: Duration, launcher: Option<Strin
             }
             eprintln!("Starting the bundled brain on {addr}. It stops when this run ends.");
             let token = owner::random_hex()?;
-            let started = StartedBrain::start(command(&python, addr, &token), addr, wait)?;
+            let started = StartedBrain::start(command(&python, addr), addr, wait, Some(&token))?;
             Ok(Ensured {
                 started: Some(started),
                 url: owner::url(addr),
@@ -352,7 +359,7 @@ mod tests {
     #[test]
     fn the_command_is_openpa_brain_cmd_on_the_clients_port() {
         let addr: SocketAddr = "127.0.0.1:8799".parse().unwrap();
-        let cmd = command(Path::new("python.exe"), addr, &"a".repeat(64));
+        let cmd = command(Path::new("python.exe"), addr);
         let args: Vec<_> = cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
         assert_eq!(
             args,
@@ -366,13 +373,13 @@ mod tests {
                 "127.0.0.1",
                 "--port",
                 "8799",
-                "--only-named-hosted"
+                "--only-named-hosted",
+                "--owner-token-stdin"
             ]
         );
         let envs: Vec<_> = cmd.get_envs().collect();
         assert!(envs.contains(&("OPENPA_EXIT_WITH_APP".as_ref(), Some("1".as_ref()))));
-        let token = "a".repeat(64);
-        assert!(envs.contains(&("OPENPA_OWNER_TOKEN".as_ref(), Some(token.as_ref()))));
+        assert!(envs.contains(&("OPENPA_OWNER_TOKEN".as_ref(), None)));
     }
 
     #[test]
@@ -412,7 +419,7 @@ mod tests {
 
     #[test]
     fn a_missing_brain_program_says_so() {
-        let err = StartedBrain::start(Command::new("openpa-no-such-python"), free_addr(), START_WAIT)
+        let err = StartedBrain::start(Command::new("openpa-no-such-python"), free_addr(), START_WAIT, None)
             .err()
             .unwrap();
         assert!(
@@ -433,7 +440,7 @@ mod tests {
     fn a_brain_that_exits_at_once_reports_its_own_output() {
         let cmd = sh("echo 'brain python: test'; echo 'ModuleNotFoundError: No module named openpa' >&2; exit 3");
         let addr = free_addr();
-        let err = StartedBrain::start(cmd, addr, START_WAIT).err().unwrap();
+        let err = StartedBrain::start(cmd, addr, START_WAIT, None).err().unwrap();
         assert!(
             err.starts_with(&format!("the brain exited (exit code 3) before it listened on {addr}.")),
             "{err}"
@@ -449,7 +456,7 @@ mod tests {
     #[test]
     fn a_silent_brain_that_never_listens_is_stopped() {
         let start = Instant::now();
-        let err = StartedBrain::start(sh("exec sleep 30"), free_addr(), Duration::from_millis(500))
+        let err = StartedBrain::start(sh("exec sleep 30"), free_addr(), Duration::from_millis(500), None)
             .err()
             .unwrap();
         assert!(err.contains("did not listen"), "{err}");
@@ -468,11 +475,30 @@ mod tests {
              s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind((\"127.0.0.1\", {})); s.listen(); time.sleep(60)'",
             addr.port()
         );
-        let mut brain = StartedBrain::start(sh(&script), addr, Duration::from_secs(20)).unwrap();
+        let mut brain = StartedBrain::start(sh(&script), addr, Duration::from_secs(20), None).unwrap();
         assert_eq!(brain.notes(), ["note: model x needs KEY, which is not set"]);
         assert!(brain.exited().is_none(), "still running");
         drop(brain);
         assert!(!listening(addr), "the brain stopped with the run");
+    }
+
+    /// freefall 2275: the token is the first line on stdin, and the pipe stays
+    /// open after it, since its end tells the brain that this program is gone.
+    #[cfg(unix)]
+    #[test]
+    fn the_brain_reads_its_owner_token_from_stdin() {
+        let addr = free_addr();
+        let script = format!(
+            "exec python3 -c 'import socket, sys; print(\"note: got\", sys.stdin.readline().strip(), flush=True); \
+             s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); \
+             s.bind((\"127.0.0.1\", {})); s.listen(); sys.stdin.read()'",
+            addr.port()
+        );
+        let token = "a".repeat(64);
+        let mut brain = StartedBrain::start(sh(&script), addr, Duration::from_secs(20), Some(&token)).unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(brain.exited().is_none(), "its stdin was closed");
+        assert!(brain.notes().contains(&format!("note: got {token}")));
     }
 
     /// A stand-in brain that listens and leaves a child holding its output
@@ -507,7 +533,7 @@ mod tests {
         // the pipes to close never finishes quitting.
         let addr = free_addr();
         let (cmd, pidfile) = with_a_leftover_child(addr);
-        let brain = StartedBrain::start(cmd, addr, Duration::from_secs(20)).unwrap();
+        let brain = StartedBrain::start(cmd, addr, Duration::from_secs(20), None).unwrap();
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             drop(brain);
@@ -526,7 +552,7 @@ mod tests {
     fn stopping_says_when_a_process_the_brain_started_still_holds_its_output() {
         let addr = free_addr();
         let (cmd, pidfile) = with_a_leftover_child(addr);
-        let mut brain = StartedBrain::start(cmd, addr, Duration::from_secs(20)).unwrap();
+        let mut brain = StartedBrain::start(cmd, addr, Duration::from_secs(20), None).unwrap();
         let why = brain.stop_within(Duration::from_secs(2));
         kill_leftover(&pidfile);
         let why = why.expect("a process still held the brain's output open, so stopping had something to say");
@@ -545,7 +571,7 @@ mod tests {
              time.sleep(1); print(\"error: boom\", file=sys.stderr); sys.exit(4)'",
             addr.port()
         );
-        let mut brain = StartedBrain::start(sh(&script), addr, Duration::from_secs(20)).unwrap();
+        let mut brain = StartedBrain::start(sh(&script), addr, Duration::from_secs(20), None).unwrap();
         let deadline = Instant::now() + Duration::from_secs(20);
         let why = loop {
             if let Some(why) = brain.exited() {

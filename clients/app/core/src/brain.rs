@@ -8,7 +8,7 @@
 //! written to its arguments, to a file or to a log, and the brain's own output
 //! kept for error messages is not the environment.
 
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -61,13 +61,7 @@ pub fn find_python(exe: &Path, resource_dir: Option<&Path>, get: &dyn Fn(&str) -
 
 /// The brain command on `addr`, with `env` as its provider keys and `extra`
 /// validated arguments (provider, speech model; see `Settings::brain_args`).
-pub fn command(
-    python: &Path,
-    addr: SocketAddr,
-    env: &[(String, Secret)],
-    extra: &[String],
-    owner: Option<&OwnerToken>,
-) -> Command {
+pub fn command(python: &Path, addr: SocketAddr, env: &[(String, Secret)], extra: &[String]) -> Command {
     let mut cmd = Command::new(python);
     // -I: isolated, so user site-packages and PYTHONPATH cannot load code into the brain.
     cmd.args(["-I", "-B", "-m", "openpa.cli", "serve", "--host"])
@@ -83,12 +77,11 @@ pub fn command(
         // sets none of them.
         .env("OPENPA_EXIT_WITH_APP", "1");
     crate::quiet(&mut cmd);
-    // The brain this app starts serves this app only, and the proof of this
-    // token is what lets it honour the user's Drive consent. Environment only.
-    match owner {
-        Some(t) => cmd.env(TOKEN_ENV, t.expose()),
-        None => cmd.env_remove(TOKEN_ENV),
-    };
+    // The brain this app starts serves this app only, and the proof of its
+    // token is what lets it honour the user's Drive consent. `start` writes it
+    // to stdin: other programs of this user can read a process's environment
+    // (freefall 2275).
+    cmd.arg("--owner-token-stdin").env_remove(TOKEN_ENV);
     for k in crate::keys::inherited() {
         cmd.env_remove(k);
     }
@@ -113,7 +106,13 @@ pub struct StartedBrain {
 }
 
 impl StartedBrain {
-    pub fn start(mut cmd: Command, addr: SocketAddr, wait: Duration) -> Result<Self, String> {
+    /// `token` is the owner token of this brain; its stdin stays open.
+    pub fn start(
+        mut cmd: Command,
+        addr: SocketAddr,
+        wait: Duration,
+        token: Option<&OwnerToken>,
+    ) -> Result<Self, String> {
         let mut child = cmd
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -121,6 +120,10 @@ impl StartedBrain {
             .spawn()
             // The program path only: never the environment.
             .map_err(|e| format!("cannot start the brain ({}): {e}", cmd.get_program().to_string_lossy()))?;
+        if let (Some(t), Some(stdin)) = (token, child.stdin.as_mut()) {
+            // A brain that is gone already is reported below, with its reason.
+            let _ = stdin.write_all(format!("{}\n", t.expose()).as_bytes());
+        }
         let output = Arc::new(Mutex::new(Vec::new()));
         let mut readers = Vec::new();
         if let Some(out) = child.stdout.take() {
@@ -361,7 +364,7 @@ impl BrainManager {
             Ok(t) => t,
             Err(e) => return self.down(&e),
         };
-        match StartedBrain::start(command(python, self.addr, &env, extra, Some(&token)), self.addr, wait) {
+        match StartedBrain::start(command(python, self.addr, &env, extra), self.addr, wait, Some(&token)) {
             Ok(b) => {
                 self.started = Some(b);
                 self.owner = Some(token);
@@ -459,7 +462,7 @@ mod tests {
     fn the_command_is_loopback_isolated_and_carries_keys_only_as_env() {
         let addr: SocketAddr = "127.0.0.1:8799".parse().unwrap();
         let env = vec![("OPENAI_API_KEY".to_string(), Secret::new("<KEY>"))];
-        let cmd = command(Path::new("python"), addr, &env, &[], None);
+        let cmd = command(Path::new("python"), addr, &env, &[]);
         let args: Vec<_> = cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
         assert_eq!(
             args,
@@ -473,7 +476,8 @@ mod tests {
                 "127.0.0.1",
                 "--port",
                 "8799",
-                "--only-named-hosted"
+                "--only-named-hosted",
+                "--owner-token-stdin"
             ]
         );
         assert!(!args.iter().any(|a| a.contains("<KEY>")), "no key in arguments");
@@ -494,18 +498,7 @@ mod tests {
         }
         assert!(
             envs.contains(&("OPENPA_OWNER_TOKEN".as_ref(), None)),
-            "no token unless this app owns the brain"
-        );
-        let t = OwnerToken::from_string("<TOKEN>");
-        let cmd = command(Path::new("python"), addr, &env, &[], Some(&t));
-        let args: Vec<_> = cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
-        assert!(
-            !args.iter().any(|a| a.contains("TOKEN")),
-            "the token is never an argument"
-        );
-        assert!(
-            cmd.get_envs()
-                .any(|e| e == ("OPENPA_OWNER_TOKEN".as_ref(), Some("<TOKEN>".as_ref())))
+            "the token is never in the environment"
         );
     }
 
@@ -588,8 +581,8 @@ mod tests {
     #[test]
     fn a_missing_program_names_only_the_program() {
         let env = vec![("OPENAI_API_KEY".to_string(), Secret::new("<KEY>"))];
-        let cmd = command(Path::new("openpa-no-such-python"), free_addr(), &env, &[], None);
-        let err = StartedBrain::start(cmd, free_addr(), START_WAIT).err().unwrap();
+        let cmd = command(Path::new("openpa-no-such-python"), free_addr(), &env, &[]);
+        let err = StartedBrain::start(cmd, free_addr(), START_WAIT, None).err().unwrap();
         assert!(
             err.starts_with("cannot start the brain (openpa-no-such-python):"),
             "{err}"
@@ -608,7 +601,7 @@ mod tests {
     #[test]
     fn a_brain_that_exits_at_once_reports_its_output() {
         let addr = free_addr();
-        let err = StartedBrain::start(sh("echo oops >&2; exit 3"), addr, START_WAIT)
+        let err = StartedBrain::start(sh("echo oops >&2; exit 3"), addr, START_WAIT, None)
             .err()
             .unwrap();
         assert!(
@@ -639,7 +632,7 @@ mod tests {
     #[test]
     fn a_silent_brain_is_stopped_after_the_wait() {
         let t = Instant::now();
-        let err = StartedBrain::start(sh("exec sleep 30"), free_addr(), Duration::from_millis(400))
+        let err = StartedBrain::start(sh("exec sleep 30"), free_addr(), Duration::from_millis(400), None)
             .err()
             .unwrap();
         assert!(
@@ -647,6 +640,25 @@ mod tests {
             "{err}"
         );
         assert!(t.elapsed() < Duration::from_secs(10));
+    }
+
+    /// freefall 2275: the token is the first line on stdin, and the pipe stays
+    /// open after it, since its end tells the brain that this program is gone.
+    #[cfg(unix)]
+    #[test]
+    fn the_brain_reads_its_owner_token_from_stdin() {
+        let addr = free_addr();
+        let script = format!(
+            "exec python3 -c 'import socket, sys; print(\"note: got\", sys.stdin.readline().strip(), flush=True); \
+             s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); \
+             s.bind((\"127.0.0.1\", {})); s.listen(); sys.stdin.read()'",
+            addr.port()
+        );
+        let token = OwnerToken::from_string(&"a".repeat(64));
+        let mut brain = StartedBrain::start(sh(&script), addr, Duration::from_secs(20), Some(&token)).unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(brain.exited().is_none(), "its stdin was closed");
+        assert!(brain.printed().contains(&format!("note: got {}", token.expose())));
     }
 
     #[cfg(unix)]
@@ -662,8 +674,13 @@ mod tests {
     #[test]
     fn a_started_brain_is_reported_and_stopped_on_shutdown() {
         let addr = free_addr();
-        let mut b =
-            StartedBrain::start(listener_script(addr, "time.sleep(60)"), addr, Duration::from_secs(20)).unwrap();
+        let mut b = StartedBrain::start(
+            listener_script(addr, "time.sleep(60)"),
+            addr,
+            Duration::from_secs(20),
+            None,
+        )
+        .unwrap();
         assert!(b.exited().is_none());
         drop(b);
         assert!(!listening(addr));
@@ -680,6 +697,7 @@ mod tests {
             ),
             addr,
             Duration::from_secs(20),
+            None,
         )
         .unwrap();
         let deadline = Instant::now() + Duration::from_secs(20);

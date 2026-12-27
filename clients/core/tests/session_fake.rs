@@ -168,6 +168,31 @@ fn frames_say_they_were_captured_after_the_inputs_before_them() {
     let captured = brain.expect("media.frame.meta")["captured"].as_f64().unwrap();
     assert!(at < captured && captured <= ts, "{at} < {captured} <= {ts}");
 }
+
+#[test]
+fn a_frame_drawn_before_the_click_and_grabbed_after_it_does_not_show_the_click() {
+    // Windows hands over the newest frame it drew. One drawn just before the
+    // click and first read after it is not what the click did (freefall 1733).
+    let (mut c, mut brain, h) = session(Mode::DryRun, false);
+    assert!(c.capture_once().unwrap());
+    brain.expect("media");
+    brain.expect("media.frame.meta");
+    let drawn = std::time::Instant::now();
+    std::thread::sleep(Duration::from_millis(2));
+    let click = json!([{"cmd_id": "c1", "line": "click 640 360", "frame_seq": 1, "mode": "dry-run"}]);
+    let at = command(&mut brain, &mut c, click)[0]["at"].as_f64().unwrap();
+    *h.drawn.borrow_mut() = Some(drawn);
+    assert!(c.capture_once().unwrap());
+    brain.expect("media");
+    let captured = brain.expect("media.frame.meta")["captured"].as_f64().unwrap();
+    assert!(captured < at, "{captured} < {at}");
+    // Nothing new was drawn since: the next one is the screen after the click.
+    *h.drawn.borrow_mut() = None;
+    assert!(c.capture_once().unwrap());
+    brain.expect("media");
+    let captured = brain.expect("media.frame.meta")["captured"].as_f64().unwrap();
+    assert!(captured > at, "{captured} > {at}");
+}
 #[test]
 fn keyboard_and_text_commands_do_not_require_a_frame_mapping() {
     let (mut c, mut brain, h) = session(Mode::DryRun, false);
@@ -800,6 +825,21 @@ fn takeover_fires_while_a_batch_runs_and_the_rest_never_runs() {
     );
 }
 
+/// freefall 2178: nothing is posted, so there is nothing to take over.
+#[test]
+fn the_user_never_interrupts_a_dry_run() {
+    let (mut c, mut brain, h) = session(Mode::DryRun, false);
+    c.capture_once().unwrap();
+    while !brain.idle() {}
+    c.set_user_monitor(monitor(vec![vec![], vec![CLICK], vec![CLICK]]));
+    let dry = |id: &str, line: &str| json!({"cmd_id": id, "line": line, "frame_seq": 1, "mode": "dry-run"});
+    let r = command(&mut brain, &mut c, json!([dry("c1", "press a"), dry("c2", "press b")]));
+    assert!(r.iter().all(|r| r["ok"] == json!(true)), "{r:?}");
+    assert!(h.posted.borrow().is_empty());
+    c.set_user_monitor(monitor(vec![vec![esc(2.0), esc(2.2)]]));
+    assert_eq!(c.poll_user().unwrap(), Decision::KillAll);
+}
+
 #[test]
 fn escape_twice_mid_batch_stops_before_the_next_command_in_any_mode() {
     // Background: takeover is off, Esc twice still stops the batch at once.
@@ -1395,10 +1435,27 @@ fn dry_run_types_nothing_so_it_is_never_refused() {
     assert!(h.posted.borrow().is_empty());
 }
 
+/// freefall 2921: a slow local model answers many frames later, and every
+/// click it asked for was refused.
+#[test]
+fn a_click_on_a_frame_from_minutes_ago_still_has_its_mapping() {
+    let (mut c, mut brain, _h) = session(Mode::DryRun, true);
+    for _ in 0..300 {
+        assert!(c.capture_once().unwrap());
+        while !brain.idle() {}
+    }
+    let r = command(
+        &mut brain,
+        &mut c,
+        json!([{"cmd_id": "c1", "line": "click 1 1", "frame_seq": 1, "mode": "dry-run"}]),
+    );
+    assert_eq!(r[0]["ok"], json!(true), "{r:?}");
+}
+
 /// Capture until frame 1 has left the client's frame history, draining what
 /// each capture sends, so a line that names frame 1 names an expired frame.
 fn expire_frame_one(c: &mut Client<MemTransport>, brain: &mut Brain) {
-    for _ in 0..16 {
+    for _ in 0..1024 {
         assert!(c.capture_once().unwrap());
         while !brain.idle() {}
     }
@@ -1670,4 +1727,29 @@ fn a_client_without_a_ui_refuses_ink_and_says_so() {
     );
     assert_eq!(r[0]["error"], json!("bad_command: this client cannot draw"));
     assert_eq!(r[1]["observed"]["via"], json!("noop"));
+}
+
+#[test]
+fn a_task_that_ended_on_a_question_does_not_look_done() {
+    // freefall 3442: the companion showed success while a question was open.
+    use openpa_client_core::ui::{CompanionState, UiEvent};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    let (mut c, mut brain, _h) = session(Mode::DryRun, false);
+    let state = Rc::new(RefCell::new(CompanionState::Thinking));
+    let sink = state.clone();
+    c.set_observer(Box::new(move |e: UiEvent| {
+        let next = sink.borrow().next(&e);
+        *sink.borrow_mut() = next;
+    }));
+    for (outcome, done) in [(Some("needs_input"), false), (Some("completed"), true), (None, true)] {
+        *state.borrow_mut() = CompanionState::Thinking;
+        let mut data = json!({"task_id": 1, "state": "done", "title": "Draft", "notes": ["Which folder?"]});
+        if let Some(o) = outcome {
+            data["outcome"] = json!(o);
+        }
+        brain.say("task.updated", data);
+        c.pump(T).unwrap();
+        assert_eq!(*state.borrow() == CompanionState::Done, done, "{outcome:?}");
+    }
 }

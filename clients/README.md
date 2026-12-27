@@ -67,8 +67,10 @@ accepted yet asks again, as the Mac app's disclosure does. `--fake` runs send
 the fixture frame and do not ask.
 
 Owner proof: a launcher that starts the brain (`openpa.cmd`, the
-Windows client's own start) gives it a fresh 32-byte token in
-`OPENPA_OWNER_TOKEN`, and the client the same token with
+Windows client's own start) gives it a fresh 32-byte token: the client on the
+brain's stdin (`serve --owner-token-stdin`), `openpa.cmd` in
+`OPENPA_OWNER_TOKEN`, which other programs of the same user can read
+(freefall 2275). `openpa.cmd` gives the client the same token with
 `OPENPA_OWNER_BRAIN` naming that brain's URL. The client proves the token
 with HMAC-SHA256 over a fresh nonce in `session.create` and stops with "brain
 not verified" before any frame unless the brain proves it back in

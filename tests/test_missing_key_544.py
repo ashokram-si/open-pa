@@ -51,7 +51,7 @@ def test_spoken_request_without_key_says_no_key_not_speech_failure(monkeypatch):
     _clear_keys(monkeypatch)
 
     async def run():
-        cfg = Config(provider="anthropic:claude-haiku-5-5", decider="local", stt="fake:open the Downloads folder")
+        cfg = Config(provider="anthropic:claude-haiku-5-5", decider="local", stt="fake:show the Downloads folder")
         async with _session(cfg, "dry-run") as (ws, s):
             await s.listen(SPEECH)
             err = await _next_error(ws)

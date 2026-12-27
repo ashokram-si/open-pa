@@ -37,6 +37,7 @@ written inside it never run.
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from typing import Any, Union
 
@@ -47,6 +48,12 @@ from .typed_text import remember as remember_typed
 
 # Every drawing verb (draw.py); the `ink ` prefix takes any of them.
 INK_VERBS = draw.DRAW_VERBS
+# Characters that type as Return: line feed and carriage return, Enter
+# (U+0003), the other line breaks Python splits lines on (vertical tab, form
+# feed, file/group/record separators, next line) and the Unicode line and
+# paragraph separators. The safety gate reads the same set.
+LINE_BREAKS = frozenset("\n\r\x03\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029")
+LINE_BREAK_REASON = "line break in the command; write one command per line"
 VERBS = {
     "move",
     "click",
@@ -192,11 +199,23 @@ def element_text(cmd: "Command") -> str:
     return element_describe(el) if el else ""
 
 
+def visible_controls(text: str) -> str:
+    """`text` with every line break and invisible control or format mark
+    written out (`\\r`, `\\u2028`), so none can redraw a question the user
+    reads or add a line to a prompt."""
+    return "".join(
+        ch.encode("unicode_escape").decode("ascii")
+        if ch in LINE_BREAKS or unicodedata.category(ch) in ("Cc", "Cf")
+        else ch
+        for ch in text
+    )
+
+
 def describe_command(cmd: "Command") -> str:
     """The line plus what an element id stands for, for the confirmation pill
-    and logs: `press #12 (button "Send")`."""
+    and logs: `press #12 (button "Send")`. Control characters are visible."""
     what = element_text(cmd)
-    return f"{cmd.raw} ({what})" if what else cmd.raw
+    return visible_controls(f"{cmd.raw} ({what})" if what else cmd.raw)
 
 
 @dataclass
@@ -228,7 +247,10 @@ Parsed = Union[Command, Rejected]
 
 _PREFIX = re.compile(r"^\s*(?:[-*•>]+\s*|\d+[.)]\s+|`+)?")
 _NUM = r"-?\d+(?:\.\d+)?"
-_SMART = str.maketrans({"“": '"', "”": '"', "„": '"', "‘": "'", "’": "'"})
+_SMART = {"“": '"', "”": '"', "„": '"', "‘": "'", "’": "'"}
+# Lines that hold no text to type or say, or (open) a name or a link: a curly
+# quote there is a slip, and every one is read as a straight one.
+_PLAIN_QUOTE_VERBS = frozenset("move click double drag scroll press hold release wait inspect copy focus open".split())
 
 
 def _unquote(text: str) -> str:
@@ -265,8 +287,47 @@ def _unterminated_quote(text: str) -> bool:
     return True
 
 
+def _straight_delimiters(line: str) -> str:
+    """The curly quotes around a line's text become straight ones; the rest
+    stays as written, so `type "It’s „gut“"` types the curly quotes. The text
+    opens at the line's first quote, when that starts a word, and closes at
+    the last quote of the same kind. A lone curly opening quote still opens a
+    text (a cut-off line stays refused), and an escaped curly quote is an
+    escaped straight one."""
+    word = re.match(r"[A-Za-z_]+", _PREFIX.sub("", line.strip(), count=1))
+    verb = word.group(0).lower() if word else ""
+    if VERB_ALIASES.get(verb, verb) in _PLAIN_QUOTE_VERBS:
+        return line.translate(str.maketrans(_SMART))
+    out, kinds, escaped = list(line), [_SMART.get(ch, ch) for ch in line], False
+    for i, ch in enumerate(line):
+        if escaped and ch in _SMART:
+            out[i] = kinds[i]
+        escaped = ch == "\\" and not escaped
+    first = next((i for i, k in enumerate(kinds) if k in ("'", '"')), None)
+    if first is None:
+        return "".join(out)
+    before = _PREFIX.sub("", line[:first], count=1)  # `type“x”` and `type #3“x”` open a text too
+    if (
+        before
+        and not before[-1].isspace()
+        and before[-1] not in ":(,"
+        and not re.fullmatch(r"[A-Za-z_]+(?:\s*#\d+)?", before)
+    ):
+        return "".join(out)
+    last = max(i for i, k in enumerate(kinds) if k == kinds[first])
+    if last > first:
+        out[first] = out[last] = kinds[first]
+    elif line[first] in "“„‘":
+        out[first] = kinds[first]
+    return "".join(out)
+
+
 def _clean(line: str) -> str:
-    s = line.translate(_SMART).strip()
+    return _strip_line(_straight_delimiters(line))
+
+
+def _strip_line(line: str) -> str:
+    s = line.strip()
     s = _PREFIX.sub("", s, count=1)
     s = s.rstrip("`").strip()
     # click(10, 20) / click 10,20 -> click 10 20
@@ -362,10 +423,38 @@ def _element_line(verb: str, verb_raw: str, verb_word: str, rest: str, raw: str,
     return Command(kind, args, line, index, source=raw if raw != line else None)
 
 
+ONE_PER_LINE = "write one command per line"
+
+
+def _text_after_quote(text: str) -> bool:
+    """`"hello" press enter`: a quote that opens, closes and then goes on. A
+    quote closed only at the end (`'it's fine'`) is one text."""
+    s = text.strip()
+    return bool(s) and s[0] in "\"'" and not _unterminated_quote(s) and s[-1] != s[0]
+
+
+def _unquoted_line_break(text: str) -> bool:
+    """A line break outside quotes: what follows is not part of this command."""
+    quote_char, escaped = "", False
+    for ch in text:
+        if quote_char:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == quote_char:
+                quote_char = ""
+        elif ch in "\"'":
+            quote_char = ch
+        elif ch in LINE_BREAKS:
+            return True
+    return False
+
+
 # File commands, run by the brain itself (server/file_commands.py), never by
 # the client. Only for a planner that was told about them (`files=True`).
 FILE_VERBS = {"file.mkdir", "file.move", "file.rename", "file.copy", "file.trash", "file.tidy"}
-_FILE_LINE = re.compile(r"(?:file\s+)?(mkdir|move|rename|copy|trash|tidy)\s+([\"'].*)$", re.I)
+_FILE_LINE = re.compile(r"(?:file\s+)?(mkdir|move|rename|copy|trash|tidy)\s+([\"'“”„‘’].*)$", re.I)
 _FILE_PATH = re.compile(r"(?:~?/|[A-Za-z]:[\\/])[^\x00-\x1f]*$")
 _FILE_USE = {
     "mkdir": 'mkdir "~/Folder/New name"',
@@ -380,8 +469,10 @@ _FILE_USE = {
 def parse_file_line(line: str, index: int = 0) -> Parsed | None:
     """A file command, or None when the line is something else. Its paths are
     always quoted, so `move 10 20` and `copy 0 0 50 50` stay screen commands.
-    Only `\\"` is an escape: a Windows path is full of backslashes."""
-    s = _clean(line)
+    Only `\\"` is an escape: a Windows path is full of backslashes. A curly
+    quote inside a path is part of the name, as `Don’t.txt` is another file
+    than `Don't.txt`: one closes a path only where the word ends."""
+    s = _strip_line(line)
     m = _FILE_LINE.match(s)
     if m is None:
         return None
@@ -391,11 +482,16 @@ def parse_file_line(line: str, index: int = 0) -> Parsed | None:
         return Rejected(s, f"{reason}. Write {_FILE_USE[verb]}", index)
 
     parts = []
-    while rest[:1] in ('"', "'"):
-        quote_, i, out = rest[0], 1, []
-        while i < len(rest) and rest[i] != quote_:
-            if rest[i] == "\\" and rest[i + 1 : i + 2] == quote_:
+    while (kind := _SMART.get(rest[:1], rest[:1])) in ("'", '"'):
+        i, out = 1, []
+        straight = rest[0] == kind and re.search(rf"(?<!\\){kind}", rest[1:])
+        while i < len(rest):
+            if rest[i] == "\\" and rest[i + 1 : i + 2] == kind:
                 i += 1
+            elif straight and rest[i] == kind:
+                break
+            elif not straight and _SMART.get(rest[i], rest[i]) == kind and not rest[i + 1 : i + 2].strip():
+                break
             out.append(rest[i])
             i += 1
         if i >= len(rest):
@@ -432,6 +528,9 @@ def parse_line(
     s = _clean(line)
     if not s or s.startswith("#") or s.startswith("//"):
         return None
+    word = re.match(r"[A-Za-z_]+", s)
+    if word and VERB_ALIASES.get(word[0].lower(), word[0].lower()) in VERBS and _unquoted_line_break(s):
+        return Rejected(raw=s, reason=LINE_BREAK_REASON, index=index)
     m = re.match(r"([A-Za-z_]+)\b(.*)$", s)
     if not m:
         return None
@@ -447,6 +546,14 @@ def parse_line(
 
     def bad(reason: str) -> Rejected:
         return Rejected(raw=raw, reason=reason, index=index)
+
+    def extra(more: list[str]) -> Rejected | None:
+        """The line goes on after a complete command. Running only the first
+        part would show the whole line as done. "Press Enter to submit" is
+        prose; a line with numbers is a command."""
+        if verb in {"press", "hold", "release"} and m.group(1)[0].isupper():
+            return None
+        return bad(f"unexpected {' '.join(more)!r} after the command; {ONE_PER_LINE}")
 
     def in_bounds(x: int, y: int) -> bool:
         if width is None or height is None:
@@ -488,6 +595,8 @@ def parse_line(
             rest = rest[1:].strip()
         if _unterminated_quote(rest):
             return bad("unterminated quoted string")
+        if _text_after_quote(rest):
+            return bad(f"text after the closing quote; {ONE_PER_LINE}")
         text = _unquote(rest)
         if verb in {"type"} and not text:
             return bad("type needs text")
@@ -504,12 +613,16 @@ def parse_line(
             remember_typed(text)  # written down only as its length (typed_text.py)
         return Command(verb, {"text": text}, raw, index)
 
+    if verb != "task" and any(ch in LINE_BREAKS for ch in rest):
+        return bad(LINE_BREAK_REASON)  # nor inside quotes: this command takes no text
     tokens = [t for t in re.split(r"[\s,]+", rest) if t]
 
     if verb in {"move", "double"}:
         xy = _nums(tokens, 2)
         if xy is None:
             return bad(f"{verb} needs X Y") if tokens and re.match(_NUM, tokens[0]) else None
+        if tokens[2:]:
+            return extra(tokens[2:])
         if not in_bounds(*xy):
             return bad(f"point {xy[0]},{xy[1]} outside screenshot")
         return Command(verb, {"x": xy[0], "y": xy[1]}, raw, index)
@@ -522,12 +635,14 @@ def parse_line(
             return bad(f"point {xy[0]},{xy[1]} outside screenshot")
         button = "right" if verb_raw in {"rightclick", "right_click"} else "left"
         count = 1
-        for t in tokens[2:]:
+        for i, t in enumerate(tokens[2:], 2):
             tl = t.lower()
             if tl in {"left", "right", "middle"}:
                 button = tl
             elif re.fullmatch(r"x[1-3]", tl):
                 count = int(tl[1:])
+            elif VERB_ALIASES.get(tl, tl) in VERBS:
+                return extra(tokens[i:])
             else:
                 return bad(f"unknown click option {t!r}")
         if not 1 <= count <= 3:
@@ -538,6 +653,8 @@ def parse_line(
         v = _nums(tokens, 4)
         if v is None:
             return bad("drag needs X1 Y1 X2 Y2")
+        if tokens[4:]:
+            return extra(tokens[4:])
         if not (in_bounds(v[0], v[1]) and in_bounds(v[2], v[3])):
             return bad("drag point outside screenshot")
         return Command("drag", {"x1": v[0], "y1": v[1], "x2": v[2], "y2": v[3]}, raw, index)
@@ -546,6 +663,8 @@ def parse_line(
         v = _nums(tokens, 4)
         if v is None:
             return bad("scroll needs X Y DX DY")
+        if tokens[4:]:
+            return extra(tokens[4:])
         if not in_bounds(v[0], v[1]):
             return bad("scroll point outside screenshot")
         return Command("scroll", {"x": v[0], "y": v[1], "dx": v[2], "dy": v[3]}, raw, index)
@@ -554,6 +673,8 @@ def parse_line(
         v = _nums(tokens, 4)
         if v is None:
             return bad("inspect needs X Y W H")
+        if tokens[4:]:
+            return extra(tokens[4:])
         if v[2] <= 0 or v[3] <= 0:
             return bad("inspect needs positive W H")
         return Command("inspect", {"x": v[0], "y": v[1], "w": v[2], "h": v[3]}, raw, index)
@@ -562,6 +683,8 @@ def parse_line(
         v = _nums(tokens, 4)
         if v is None:
             return bad("copy needs X Y W H")
+        if tokens[4:]:
+            return extra(tokens[4:])
         if v[2] < MIN_COPY_PX or v[3] < MIN_COPY_PX:
             return bad(f"copy needs W and H of at least {MIN_COPY_PX}")
         if not in_bounds(v[0], v[1]):
@@ -574,6 +697,8 @@ def parse_line(
         combo = parse_combo(rest.replace(" ", "")) if "+" in rest else parse_combo(tokens[0])
         if combo is None:
             return bad(f"unknown key in {rest!r}")
+        if "+" not in rest and tokens[1:]:
+            return extra(tokens[1:])
         return Command("press", {"keys": combo}, raw, index)
 
     if verb in {"hold", "release"}:
@@ -585,8 +710,12 @@ def parse_line(
             button = tokens[1].lower() if len(tokens) > 1 else "left"
             if button not in {"left", "right", "middle"}:
                 return bad(f"unknown mouse button {tokens[1]!r}")
+            if tokens[2:]:
+                return extra(tokens[2:])
             return Command(verb, {"key": "mouse", "button": button, "modifier": False}, raw, index)
         key = normalize_key(tokens[0])
+        if tokens[1:] and (key is not None or tokens[0].lower() == "all"):
+            return extra(tokens[1:])
         if key is None:
             if verb == "release" and tokens[0].lower() == "all":
                 return Command("release", {"key": "all"}, raw, index)
@@ -597,6 +726,8 @@ def parse_line(
         v = _nums(tokens, 1)
         if v is None:
             return bad("wait needs MS")
+        if tokens[1:] and [t.lower() for t in tokens[1:]] != ["ms"]:
+            return extra(tokens[1:])
         if not 0 <= v[0] <= MAX_WAIT_MS:
             return bad(f"wait must be 0-{MAX_WAIT_MS} ms")
         return Command("wait", {"ms": v[0]}, raw, index)
@@ -607,6 +738,8 @@ def parse_line(
         if sub == "add":
             if _unterminated_quote(tail):
                 return bad("unterminated quoted string")
+            if _text_after_quote(tail):
+                return bad(f"text after the closing quote; {ONE_PER_LINE}")
             text = _unquote(tail)
             if not text:
                 return bad("task add needs text")

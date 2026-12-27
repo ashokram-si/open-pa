@@ -32,6 +32,8 @@ pub struct FakeCapture {
     pub opens_during_grab: Rc<RefCell<Vec<[f64; 4]>>>,
     /// What each grab blacked out (`CapturePlan::hidden_after_grab`).
     pub hidden: Rc<RefCell<Vec<Vec<[f64; 4]>>>>,
+    /// `Frame::drawn` of the frames grabbed while it is set.
+    pub drawn: Rc<RefCell<Option<std::time::Instant>>>,
 }
 
 impl FakeCapture {
@@ -52,6 +54,7 @@ impl FakeCapture {
             plans: Rc::default(),
             opens_during_grab: Rc::default(),
             hidden: Rc::default(),
+            drawn: Rc::default(),
         }
     }
 }
@@ -99,6 +102,7 @@ impl Capture for FakeCapture {
             width: FIXTURE_SIZE[0],
             height: FIXTURE_SIZE[1],
             owner,
+            drawn: *self.drawn.borrow(),
         })
     }
 }
@@ -400,6 +404,7 @@ pub struct FakeHandles {
     pub password_manager_targets: Rc<RefCell<Vec<Option<u32>>>>,
     pub plans: Rc<RefCell<Vec<CapturePlan>>>,
     pub opens_during_grab: Rc<RefCell<Vec<[f64; 4]>>>,
+    pub drawn: Rc<RefCell<Option<std::time::Instant>>>,
     pub hidden: Rc<RefCell<Vec<Vec<[f64; 4]>>>>,
 }
 
@@ -438,6 +443,7 @@ pub fn backends(target: Option<TargetBinding>) -> (Backends, FakeHandles) {
         password_manager_targets: capture.password_manager_targets.clone(),
         plans: capture.plans.clone(),
         opens_during_grab: capture.opens_during_grab.clone(),
+        drawn: capture.drawn.clone(),
         hidden: capture.hidden.clone(),
     };
     (

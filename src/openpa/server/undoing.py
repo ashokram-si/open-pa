@@ -26,12 +26,12 @@ from ..commands import element_name
 from ..config import split_spec
 from ..safety import egress
 from ..safety.acting import AgentActing, acting
-from ..safety.gate import AX_FOCUS_FAILED, SECURE_FIELD, Verdict, describe_command
+from ..safety.gate import AX_FOCUS_FAILED, SECURE_FIELD, Verdict, describe_command, typed_key
 from ..undo import Journal, UndoEngine, receipt
 from ..undo import journal as j
 from ..undo.approval import Approvals, fingerprint
-from ..undo.boundary import Boundary
-from ..undo.classify import MOVE_KEYS, TEXT_ROLES, Facts, _role, classify, needs_hand, stricter, unread
+from ..undo.boundary import Boundary, where
+from ..undo.classify import MOUSE, MOVE_KEYS, ORDER, TEXT_ROLES, Facts, _role, classify, needs_hand, stricter, unread
 from ..undo.engine import NOT_POSSIBLE, Conflict
 from ..undo.files import FileActions
 from ..undo.journal import is_busy
@@ -41,12 +41,14 @@ log = logging.getLogger("openpa.undo")
 
 CAPABILITY = "undo"
 # Verbs that reach the client and can change something.
-CHANGES = {"click", "double", "drag", "type", "press", "hold", "open", "copy", "el_press", "el_type"}
+CHANGES = {"click", "double", "drag", "type", "press", "hold", "open", "copy", "el_press", "el_type", "release"}
 PREPARE_S = 0.3  # no answer by then: the old value counts as not saved
 RESTORE_S = 8.0  # an app may take a few seconds to quit
 MAX_VALUE = 100_000
 OLD_S = 3600  # a spoken "undo" of something older asks first
 HIDDEN = "(hidden)"
+HIDDEN_TO = "It sends something secret to {}, which you didn't mention."
+HIDDEN_NAME = "It holds something secret, and names something you didn't mention."
 OURS = ("open pa", "openpa")
 CANT = "this can't be undone"
 UNSURE = "I can't tell if this can be undone"
@@ -177,6 +179,7 @@ class SessionUndo:
         self.boundary = Boundary()
         self.direct = False  # the user's own words are the command itself
         self.now: Line | None = None
+        self._at: tuple[int, int] | None = None  # where the pointer is, when that is known
         self.orig = None  # the planner's own Command object behind `now`
         self.late: dict[str, None] = {}  # rows left unknown by a stop: a late result may still say
         self._classes: dict[int, tuple[Any, asyncio.Future]] = {}
@@ -442,7 +445,8 @@ class SessionUndo:
     async def prepare(self, brain, cmd, frame) -> None:
         """Read the old value, fix the class and write the intent down."""
         self.now = None
-        if not self.on or cmd.verb not in CHANGES:
+        stays = self._stays(brain, cmd)
+        if not self.on or cmd.verb not in CHANGES or stays:
             self._tell(cmd, self.orig)
             return
         line = Line(cmd, self.s.cmd_id)
@@ -455,7 +459,7 @@ class SessionUndo:
             line.item = item if isinstance(item, dict) else None
             if line.item is not None and not quiet:
                 line.seen = await self.look(line.id, line.item)
-            self._classify(line, args, quiet)
+            self._classify(line, args, quiet, brain.gate.held_keys())
             self._limits(line)
             self._journal(line)
             line.print_ = self._print(line)
@@ -463,13 +467,32 @@ class SessionUndo:
         finally:
             self._tell(cmd, self.orig)
 
+    def _stays(self, brain, cmd) -> bool:
+        """Follow the pointer. True for a release that drops nothing: no
+        button is down, or it went down on this same spot, and the yes to
+        that covers it."""
+        a = cmd.args
+        if cmd.verb == "release":
+            down = brain._held_at
+            if a.get("key") not in MOUSE or (down is None and not brain.gate.mouse_held()):
+                return True
+            return down is not None and down == self._at
+        if "x2" in a:
+            self._at = (a["x2"], a["y2"])
+        elif "x" in a and cmd.verb in ("move", "click", "double", "scroll"):
+            self._at = (a["x"], a["y"])
+        elif cmd.verb.startswith("el_"):
+            self._at = None
+        return False
+
     @staticmethod
     def _args(cmd, gate) -> dict:
         """The line's arguments with what is held down counted in: `press q`
         under a held cmd is cmd+q."""
-        held = gate.held_keys()
-        if cmd.verb == "press" and held:
-            return {"keys": [*cmd.args["keys"], *held]}
+        if cmd.verb == "press":  # a right-hand Cmd is Cmd
+            return {"keys": sorted(gate.keys_down(cmd))}
+        if cmd.verb == "hold" and cmd.args.get("key") not in MOUSE:
+            return {**cmd.args, "keys": sorted(gate.keys_down(cmd))}
         if cmd.verb == "type" and gate.chords():
             return {}  # not text: each letter is a shortcut
         if cmd.verb == "open":
@@ -490,12 +513,14 @@ class SessionUndo:
         captured = bool(seen.get("restorable") and seen.get("target") and seen.get("before") is not None)
         return Facts(**facts, captured=captured), facts
 
-    def _classify(self, line: Line, args: dict, quiet: bool) -> None:
+    def _classify(self, line: Line, args: dict, quiet: bool, held=()) -> None:
         cmd = line.cmd
         facts, raw = self._facts(line)
         el = cmd.args.get("element")
         if cmd.verb == "type" and not args:
-            line.klass = j.UNSURE
+            # Each letter is a shortcut, such as the D of cmd+shift+d.
+            pressed = [{"keys": [typed_key(ch), *held]} for ch in dict.fromkeys(cmd.args["text"])]
+            line.klass = max((stricter(j.UNSURE, classify("press", k, facts)) for k in pressed), key=ORDER.index)
         elif quiet and not facts.password:
             line.klass, line.why = j.NO_EFFECT, ""
         else:
@@ -515,7 +540,7 @@ class SessionUndo:
         line.hand = needs_hand(line.klass, cmd.verb, args, facts)
         if line.hand and line.klass == j.UNSURE:
             line.why = NOT_KNOWN_BUTTON
-            line.strange = unread(facts.label)
+            line.strange = cmd.verb not in ("drag", "hold", "release") and unread(facts.label)
         if cmd.verb in ("type", "el_type", "open"):
             line.content = cmd.args.get("text", "")
             line.secret = facts.password or self.service_secret(line.content)
@@ -544,13 +569,15 @@ class SessionUndo:
                 name = Path(text).name if "/" in text else text
                 if name.casefold() not in self._start_apps and (why := b.app(name)):
                     found.append(("app", name, why))
-        elif text and not line.secret:
+        elif text:
             found += b.news(text)
             before = seen.get("before")
             if cmd.verb == "type" and isinstance(before, str) and before:
                 # An address split over two lines is still that address.
                 old = {v for _, v, _ in b.news(before)}
                 found += [n for n in b.news(before + text) if n[1] not in old]
+        if line.secret:  # say where it goes, not what it is
+            found = [(k, v, HIDDEN_TO.format(where(v)) if k in ("site", "sent") else HIDDEN_NAME) for k, v, _ in found]
         app = (seen.get("target") or {}).get("app") or ""
         if not self._start_apps and app and app.casefold() not in OURS:
             self._start_apps = {app.casefold()}  # our own window hid it when the task started

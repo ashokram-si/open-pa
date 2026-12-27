@@ -393,8 +393,10 @@ MAX_EARLY_WAITS = 2
 
 def may_end_early(after) -> bool:
     """A `wait MS` line may end before MS: every line after it is known
-    (`after` is None while the reply still streams) and in EARLY_END_OK."""
-    return bool(after) and all(getattr(c, "verb", None) in EARLY_END_OK for c in after)
+    (`after` is None while the reply still streams) and in EARLY_END_OK.
+    Waits at the end of a turn run in full: the next plan needs the screen."""
+    verbs = [getattr(c, "verb", None) for c in after or ()]
+    return any(v != "wait" for v in verbs) and all(v in EARLY_END_OK for v in verbs)
 
 
 def wait_questions() -> list:

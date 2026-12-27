@@ -112,9 +112,12 @@ class App:
         return {**self.target(name, "AXApplication", name), "window": "", "label": "", "path": "", "pid": pid,
                 "started": started, "identifier": f"/Applications/{name}.app"}  # fmt: skip
 
+    def parsed(self, cmd):
+        return parse_line(cmd["line"], width=128, height=96)
+
     def on(self, cmd):
         """(facts, target, before) for a line."""
-        c = parse_line(cmd["line"], width=128, height=96)
+        c = self.parsed(cmd)
         assert isinstance(c, Command), cmd
         base = dict(role="AXTextField", label=self.focus, password=False, rich=False, search=False, editor=False)
         if c.verb == "open":
@@ -133,7 +136,7 @@ class App:
 
     def run(self, c):
         """Do it, and say what is there now."""
-        cmd = parse_line(c["line"], width=128, height=96)
+        cmd = self.parsed(c)
         if cmd.verb == "type":
             self.fields[self.focus] = self.fields.get(self.focus, "") + cmd.args["text"]
             return self.fields[self.focus]
@@ -165,7 +168,7 @@ class App:
             r["error"] = error
         if c.get("journal_id"):
             r["undo"] = dict(id=c["journal_id"], outcome=outcome, **({} if after is None else {"after": after}))
-            cmd = parse_line(c["line"], width=128, height=96)
+            cmd = self.parsed(c)
             if cmd.verb == "open" and outcome == "done" and after is True:
                 r["undo"]["target"] = self.opened or self.place(cmd.args["text"])
         await self.send("computer.command.results", results=[r])
@@ -246,12 +249,12 @@ def make_hub(monkeypatch, data_dir, risk=0.0):
 
 
 @asynccontextmanager
-async def app(monkeypatch, data_dir, hub=None, risk=0.0, setup=None, **create):
+async def app(monkeypatch, data_dir, hub=None, risk=0.0, setup=None, kind=App, **create):
     hub = hub or make_hub(monkeypatch, data_dir, risk)
     create = {"mode": "background", "capabilities": ["undo"], "platform": "macos", **create}
     with socket_dir() as tmp:
         async with ws_connection(hub.websocket, tmp + "/ws") as ws:
-            a = App(ws, None, hub)
+            a = kind(ws, None, hub)
             if setup:
                 setup(a)
             listening = asyncio.create_task(a.listen())

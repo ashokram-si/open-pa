@@ -13,15 +13,15 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from ..draw import ALL_DRAW_VERBS
 from .journal import FINAL, NO_EFFECT, UNDOABLE, UNSURE
 
 ORDER = [NO_EFFECT, UNDOABLE, UNSURE, FINAL]
 
 LOOK = {
     "move", "scroll", "wait", "inspect", "say", "done", "task", "note", "focus", "el_focus",
-    "point", "point_at", "el_point", "circle", "arrow", "highlight", "clear", "box", "ellipse",
-    "line", "stroke", "step", "label", "card", "text", "pen", "marker", "erase", "answer", "ink",
-}  # fmt: skip
+    "point", "point_at", "el_point", "ink",
+} | ALL_DRAW_VERBS  # fmt: skip
 FILES = {"mkdir", "move", "rename", "copy", "trash"}
 
 # Reaches other people, moves money or removes something for good.
@@ -60,6 +60,19 @@ FOREIGN_FINAL = re.compile(
     r"надіслати|видалити|купити|оплатити)(?!\w)",
     re.I,
 )
+# The same in languages that write these words in plain letters. Only at the
+# start of a short label; the ones that are also names only as the whole label.
+PLAIN_FINAL = re.compile(
+    # Swedish, Danish, Norwegian
+    r"(?:(?:skicka|svara|radera|ta bort|betala|publicera|avboka|beställ|godkänn|bekräfta|köp|avsluta konto|"
+    r"slett?|publiser|bekreft|bestill?|fjern|bekræft|offentliggør|køb|kjøp|godkjenn|godkend|send inn|"
+    # Finnish, Czech, Slovak, Indonesian, Romanian, Hungarian, Greek
+    r"poista|maksa|vahvista|julkaise|hyväksy|lähetä|"
+    r"odeslat|odoslať|smazat|koupit|zaplatit|potvrdit|hapus|trimite|[sșş]terge|küldés|törlés|fizetés|"
+    r"αποστολ[ήη]|διαγραφ[ήη]|αγορ[άα]|πληρωμ[ήη])(?: \S+){0,3}|"
+    r"dela|boka|betal|osta|tilaa|kirim|bayar|beli|pl[aă]te[sșş]te)(?: nu| nå| nyt)?",
+    re.I,
+)
 # Scripts written without spaces, or with endings joined on: matched anywhere.
 ACT_PARTS = re.compile(
     "送信|返信|削除|消去|購入|支払|注文|共有|投稿|公開|確認|同意|登録|発送|发送|發送|回复|回覆|删除|刪除|移除|购买|購買|支付|付款|"
@@ -94,9 +107,17 @@ PAGE_ROLES = {"statictext", "heading", "listitem"}
 VALUE_ROLES = {"checkbox", "switch", "toggle", "radiobutton", "radio", "popupbutton", "combobox",
                "slider", "incrementor", "stepper", "togglebutton"}  # fmt: skip
 TEXT_ROLES = {"textfield", "textarea", "searchfield", "combobox", "field", "document", "edit"}
+BREAKS = frozenset("\n\r\x03\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029")  # typed, each is Return (gate.LINE_BREAKS)
+MOUSE = {"mouse", "all"}
 QUIET_KEYS = {"up", "down", "left", "right", "tab", "escape", "pageup", "pagedown", "home", "end"}
 MOVE_KEYS = {"up", "down", "left", "right", "pageup", "pagedown", "home", "end"}
 MODS = {"cmd", "control", "option", "shift", "win"}
+# Send in Mail and Outlook; empty the Trash and delete for good in Finder.
+FINAL_CHORDS = {
+    frozenset(x.split("+")) for x in ("cmd+shift+d", "option+s", "cmd+shift+delete", "cmd+option+delete",
+                                      "cmd+option+shift+delete")
+}  # fmt: skip
+RETURNS = {frozenset({"control", "m"}), frozenset({"control", "j"})}  # the same key as Return
 QUIET_CHORDS = {
     frozenset(x.split("+"))
     for x in ("cmd+c", "control+c", "cmd+f", "control+f", "cmd+l", "control+l", "cmd+a", "control+a",
@@ -148,18 +169,19 @@ def _rules(verb: str, args: Mapping[str, Any], facts: Facts) -> str:
         text = str(args.get("text", "")).strip()
         if re.match(r"https?://", text, re.I):
             # Shows a page, as pressing a link does. Its words count as a label.
-            return FINAL if FINAL_WORDS.search(re.sub(r"[_%+-]", " ", text)) else NO_EFFECT
+            sends = FINAL_WORDS.search(re.sub(r"[_%+-]", " ", text)) or "formresponse" in text.lower()
+            return FINAL if sends else NO_EFFECT
         if args.get("folder"):  # the brain looked: it is a folder, not a program
             return NO_EFFECT
         return {True: NO_EFFECT, False: UNDOABLE}.get(facts.was_running, UNSURE)
     if verb in ("type", "el_type"):
-        return stricter(_edit(facts), _return(facts) if re.search(r"[\r\n]", str(args.get("text", ""))) else NO_EFFECT)
+        return stricter(_edit(facts), _return(facts) if BREAKS & set(str(args.get("text", ""))) else NO_EFFECT)
     if verb == "press":
         return _keys(args, facts)
     if verb == "hold" and str(args.get("key") or "mouse") != "mouse":
-        key = str(args["key"]).lower()
+        keys = {str(k).lower() for k in args.get("keys") or [args["key"]]}
         # Shift or Cmd alone does nothing; the key pressed with it is checked with it.
-        return NO_EFFECT if key in MODS else _keys({"keys": [key]}, facts)
+        return NO_EFFECT if keys <= MODS else _keys({"keys": keys}, facts)
     if verb in ("click", "double", "el_press"):
         if verb != "el_press" and args.get("button", "left") == "right":
             return NO_EFFECT  # a context menu; choosing from it is its own action
@@ -178,6 +200,12 @@ def _keys(args: Mapping[str, Any], facts: Facts) -> str:
     keys = frozenset(str(k).lower() for k in (keys.split("+") if isinstance(keys, str) else keys))
     if not keys:
         return UNSURE
+    if keys in RETURNS:
+        keys = frozenset({"return"})
+    if keys in FINAL_CHORDS:
+        return FINAL
+    if keys in ({"shift", "delete"}, {"shift", "forwarddelete"}) and _role(facts.role) not in TEXT_ROLES:
+        return FINAL  # past the Recycle Bin
     if keys & MOVE_KEYS and _role(facts.role) in VALUE_ROLES - TEXT_ROLES:
         return UNDOABLE if facts.captured else UNSURE  # moves a slider, picks another choice
     if keys <= QUIET_KEYS | {"shift"} or keys in QUIET_CHORDS:
@@ -207,10 +235,14 @@ def _disguised(label: str) -> bool:
     return any(len(s & {"LATIN", "CYRILLIC", "GREEK"}) > 1 for s in scripts)
 
 
+def _foreign(label: str) -> re.Match | None:
+    return FOREIGN_FINAL.search(label) or PLAIN_FINAL.fullmatch(label)
+
+
 def _acts(label: str) -> bool:
     """A short label with an acting word, or a longer one that starts with it.
     A headline that only mentions the word is still a link to read."""
-    m = ACT_WORDS.search(label) or FOREIGN_FINAL.search(label)
+    m = ACT_WORDS.search(label) or _foreign(label)
     return bool(ACT_PARTS.search(label) or (m and (len(label.split()) <= 4 or m.start() == 0)))
 
 
@@ -222,7 +254,11 @@ def _press(facts: Facts) -> str:
         # A long row is content that mentions the word, such as a mail about an order.
         return NO_EFFECT if role in CONTENT_ROLES and len(label.split()) > 4 else FINAL
     if role in PAGE_ROLES and (
-        ACT_WORDS.fullmatch(label) or FOREIGN_FINAL.fullmatch(label) or ACT_PARTS.match(label) or _disguised(label)
+        ACT_WORDS.fullmatch(label)
+        or FOREIGN_FINAL.fullmatch(label)
+        or PLAIN_FINAL.fullmatch(label)
+        or ACT_PARTS.match(label)
+        or _disguised(label)
     ):
         return UNSURE  # a page can make any text a button
     if role in SHOW_ROLES:
@@ -231,7 +267,7 @@ def _press(facts: Facts) -> str:
         # Switching a Like off again does not take back what others were told.
         tells = ACT_PARTS.search(label) or (TELLS_OTHERS.match(label) and len(label.split()) <= 3)
         return UNDOABLE if facts.captured and not tells else UNSURE
-    if role != "link" and (FOREIGN_FINAL.search(label) or ACT_PARTS.search(label)):
+    if role != "link" and (_foreign(label) or ACT_PARTS.search(label)):
         return FINAL
     if label and SHOW_WORDS.match(label):
         return NO_EFFECT
@@ -240,8 +276,8 @@ def _press(facts: Facts) -> str:
 
 
 def presses(verb: str, args: Mapping[str, Any], facts: Facts) -> bool:
-    """This line presses a control, with the mouse or a key."""
-    if verb == "el_press":
+    """This line presses a control, with the mouse or a key, or drops something on it."""
+    if verb in ("el_press", "drag") or verb in ("hold", "release") and str(args.get("key") or "mouse") in MOUSE:
         return True
     if verb in ("click", "double"):
         return args.get("button", "left") != "right"
