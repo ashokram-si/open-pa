@@ -510,6 +510,32 @@ def app_selection(run=_run_quiet) -> tuple[str | None, bool | None]:
     return name, (None if k is None else k.returncode == 0)
 
 
+def direct_note(cfg: Config) -> str:
+    """A hosted planner named directly, not through the user's AI list."""
+    from .providers.routed import is_routes
+    from .safety import egress
+
+    if is_routes(cfg.provider) or egress.is_local("provider", cfg.provider, cfg):
+        return ""
+    return (
+        f"you named {cfg.provider} directly, so your AI list's permission and daily limits do not apply: "
+        "each request goes to it. Use --provider routes: to use the list"
+    )
+
+
+def ai_list_report(cfg: Config) -> list[str]:
+    """The AI list the app and `routes:` use: which are on, and allowed or not."""
+    from . import route_settings
+
+    try:
+        ledger = route_settings.open_ledger(cfg)
+        built = route_settings.build(route_settings.open_settings(cfg), cfg)
+    except (OSError, ValueError):
+        return ["The AI list could not be read."]
+    rows = [f"{b.route.label} ({'allowed' if ledger.accepted(b.route) else 'not allowed yet'})" for b in built]
+    return ["AI list (Settings > Models in the app, routes: here): " + (", ".join(rows) or "nothing is turned on")]
+
+
 def selected_key_report(cfg: Config, app_provider: str | None, app_key_saved: bool | None) -> list[str]:
     """Plain words: the selected model, and whether its key is available. Never a key value."""
     lines = []
@@ -928,7 +954,7 @@ def cmd_doctor(args) -> int:
     print()
     print_report(f"Configured: provider={cfg.provider} decider={cfg.decider} stt={cfg.stt}", rest="  ")
     selection = (None, None) if sys.platform == "win32" else app_selection()
-    for line in selected_key_report(cfg, *selection):
+    for line in [*selected_key_report(cfg, *selection), *ai_list_report(cfg)]:
         print_report(line, rest="  ")
     brain_up = _port_open("127.0.0.1", 8765)
     if sys.platform == "win32":
@@ -1034,8 +1060,9 @@ async def _run_async(args, cfg: Config) -> int:
 
     cfg = session_config(cfg)
     provider = get_provider(cfg.provider, cfg)
-    for note in cfg.kept_local:
-        out(f"note: {note}")
+    for note in [*cfg.kept_local, direct_note(cfg)]:
+        if note:
+            out(f"note: {note}")
     decider_spec = cfg.decider
     if not _vendor_has_key(cfg, decider_spec):
         out(f"decider {decider_spec}: key missing, using offline 'local' decider")
@@ -2185,8 +2212,9 @@ def cmd_serve(args):
     print(interpreter_line(), flush=True)
     if cfg.provider_note:
         print(f"note: {cfg.provider_note}", flush=True)
-    for note in serve_notes(cfg):
-        print(f"note: {note}", flush=True)
+    for note in [*serve_notes(cfg), direct_note(cfg)]:
+        if note:
+            print(f"note: {note}", flush=True)
     if os.environ.get("OPENPA_EXIT_WITH_APP") == "1":
         exit_with_app()
     from .audio import local_speech
