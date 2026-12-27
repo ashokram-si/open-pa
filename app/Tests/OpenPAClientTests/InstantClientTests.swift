@@ -242,6 +242,22 @@ import Testing
         #expect(CGEventPoster.systemKeyEvent("a", down: true) == nil)
     }
 
+    /// The real poster, with nothing sent: ordinary keys are ordinary key
+    /// events to the app, both down and up (OPA-ai-55).
+    @Test func ordinaryKeysStayOrdinaryKeys() throws {
+        let poster = CGEventPoster()
+        var sent: [(CGEventType, PostTarget)] = []
+        poster.sink = { sent.append(($0.type, $1)) }
+        for key in ["return", "a", "delete", "left", "f5"] {
+            sent = []
+            for kind in [OSEvent.Kind.keyDown, .keyUp] { try poster.post(OSEvent(kind, key: key), to: .process(1)) }
+            #expect(sent.map(\.0) == [.keyDown, .keyUp] && sent.allSatisfy { $0.1 == .process(1) }, "\(key)")
+        }
+        sent = []
+        for kind in [OSEvent.Kind.keyDown, .keyUp] { try poster.post(OSEvent(kind, key: "volumeup"), to: .process(1)) }
+        #expect(sent.count == 2 && sent.allSatisfy { $0.1 == .system && $0.0.rawValue == 14 })
+    }
+
     /// Cmd+Shift+3 saves a picture of the whole screen: sent where the whole
     /// screen is shared, never while one app is.
     @Test func aScreenshotNeedsTheWholeScreenShared() {

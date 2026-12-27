@@ -98,7 +98,11 @@ public final class CGEventPoster: EventPoster {
         }
     }
 
+    /// Tests put their own here, so no key or click leaves them.
+    var sink: ((CGEvent, PostTarget) -> Void)?
+
     func deliver(_ ev: CGEvent, _ target: PostTarget) {
+        if let sink { return sink(ev, target) }
         switch target {
         case .system: ev.post(tap: .cghidEventTap)
         case .process(let pid): ev.postToPid(pid)
@@ -159,14 +163,16 @@ public final class CGEventPoster: EventPoster {
             tag(ev, flags: e.flags)
             deliver(ev, target)
             lastPoint[target] = point
-        case .keyDown, .keyUp where e.key.flatMap { Keys.systemKeys[$0] } != nil:
-            // Never to one process: the system acts on these, not an app.
-            guard let ev = Self.systemKeyEvent(e.key!, down: e.kind == .keyDown) else {
-                throw PostError.createFailed(e.kind.rawValue)
-            }
-            ev.setIntegerValueField(.eventSourceUserData, value: OpenPA.eventTag)
-            deliver(ev, .system)
         case .keyDown, .keyUp:
+            if let key = e.key, Keys.systemKeys[key] != nil {
+                // Never to one process: the system acts on these, not an app.
+                guard let ev = Self.systemKeyEvent(key, down: e.kind == .keyDown) else {
+                    throw PostError.createFailed(e.kind.rawValue)
+                }
+                ev.setIntegerValueField(.eventSourceUserData, value: OpenPA.eventTag)
+                deliver(ev, .system)
+                return
+            }
             // Character keys follow the user's layout (AZERTY code 0 is "q").
             guard let key = e.key, let stroke = downStrokes[key] ?? KeyboardLayout.shared.resolveStroke(key),
                 let ev = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(stroke.code), keyDown: e.kind == .keyDown)
