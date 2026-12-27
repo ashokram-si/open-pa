@@ -222,6 +222,13 @@ describe('PillApp approval card', () => {
     expect(w.get('[data-action="now"]').text()).toBe('Do it')
   })
 
+  it('shows the new name of a file, the tidy plan and why it asks', async () => {
+    const renamed = (await open({ action: 'rename a file. It is outside the folders you named', target: 'tax.pdf in Documents, to zzz.pdf', content: '' })).w
+    for (const part of ['zzz.pdf', 'outside the folders you named']) expect(renamed.get('[data-testid="approval"]').text()).toContain(part)
+    const plan = 'Move 4 files in Downloads: 2 to Pictures, 1 to Documents, 1 to Music.'
+    expect((await open({ action: 'tidy', target: 'Downloads', content: plan })).w.get('.exact.typed').text()).toBe(plan)
+  })
+
   it('keeps line breaks only in the words to type', async () => {
     const { w } = await open()
     expect(w.findAll('.exact').map((x) => x.classes().includes('typed'))).toEqual([false, false, true])

@@ -78,6 +78,11 @@ fn start_brain_in(data: &std::path::Path, token: Option<&str>, script: Option<&s
             .args(["--provider", "fake:scripted"])
             .env("OPENPA_FAKE_SCRIPT_FILE", root.join(script));
     }
+    // A test that changes files has a home folder of its own.
+    let home = data.join("home");
+    if let Ok(home) = home.canonicalize() {
+        command.env("HOME", &home).env("USERPROFILE", &home);
+    }
     let mut child = command
         .arg("--data-dir")
         .arg(data)
@@ -502,7 +507,7 @@ mod undo {
     use openpa_client_core::owner;
     use openpa_client_core::protocol::undo::{ActionClass, By, LineState, Receipt, UndoReport};
     use openpa_client_core::runner::{RunHooks, UiHooks, UndoAsk, UndoError, parse_args, run_undo, run_with_ui};
-    use openpa_client_core::ui::{ConfirmAnswer, UiEvent};
+    use openpa_client_core::ui::{ConfirmAnswer, Exact, UiEvent};
 
     type Events = Rc<RefCell<Vec<UiEvent>>>;
 
@@ -780,6 +785,68 @@ mod undo {
             "{lines:?}"
         );
         assert!(lines.iter().all(|l| !l.can_undo && !l.text.contains('\n')), "{lines:?}");
+    }
+
+    /// The card of one task over files in a home folder of its own, each
+    /// question answered with a click. Also the folder, to look what happened.
+    fn file_card(name: &str, script: &str, text: &str) -> Option<(Exact, Folder)> {
+        let (data, token) = (folder(name), owner::random_hex().unwrap());
+        let old = std::time::SystemTime::now() - Duration::from_secs(9999);
+        for file in [
+            "Documents/tax.pdf",
+            "Downloads/a.pdf",
+            "Downloads/b.jpg",
+            "Downloads/c.jpg",
+            "Downloads/song.mp3",
+        ] {
+            let path = data.0.join("home").join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, file).unwrap();
+            // A file that is still being written is left alone.
+            let f = std::fs::File::options().write(true).open(&path).unwrap();
+            f.set_modified(old).unwrap();
+        }
+        let b = start_brain_in(&data.0, Some(&token), Some(script))?;
+        let tree = Rc::default();
+        form(&tree);
+        let (_, events) = task(&b, &token, &tree, text);
+        let card = events.borrow().iter().find_map(|e| match e {
+            UiEvent::Confirm { exact, .. } => exact.clone(),
+            _ => None,
+        });
+        Some((
+            card.unwrap_or_else(|| panic!("never asked: {:?}", events.borrow())),
+            data,
+        ))
+    }
+
+    #[test]
+    fn the_card_shows_the_new_name_and_why_it_asks() {
+        let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let script = "clients/core/tests/undo_rename.txt";
+        let Some((card, data)) = file_card("rename", script, "Sort my Downloads folder") else {
+            return;
+        };
+        let shown = format!("{} | {} | {}", card.action, card.target, card.content);
+        for part in ["tax.pdf", "zzz.pdf", "outside the folders you named"] {
+            assert!(shown.contains(part), "{part}: {card:?}");
+        }
+        assert!(card.target.contains("zzz.pdf"), "{card:?}");
+        assert!(data.0.join("home/Documents/zzz.pdf").exists());
+    }
+
+    #[test]
+    fn the_card_shows_the_whole_tidy_plan() {
+        let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let script = "clients/core/tests/undo_tidy.txt";
+        let Some((card, data)) = file_card("tidy", script, "tidy my Downloads") else {
+            return;
+        };
+        assert!(
+            card.content.contains("Move 4 files in Downloads: 2 to Pictures"),
+            "{card:?}"
+        );
+        assert!(data.0.join("home/Downloads/Pictures/b.jpg").exists());
     }
 
     #[test]
