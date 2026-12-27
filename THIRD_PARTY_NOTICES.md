@@ -57,3 +57,5 @@ Freefall ported this part to Python and changed it. Open PA uses it only when a 
 ## Packages fetched at build time
 
 Python packages are pinned in `scripts/brain-lock.txt` and `scripts/brain-lock-windows.txt`, Rust crates in `clients/Cargo.lock` and `clients/app/shell/Cargo.lock`, and npm packages in `clients/app/ui/package-lock.json`. They are not copied into this repository. Each keeps its own licence.
+
+The Windows app ships their licence texts in `APP_LICENCES.txt`, which `scripts/app_licences.py` collects when the app is built. A few packages include no licence file; `LICENSES/no-text.txt` lists them, and the build adds the text of the licence each one names.
