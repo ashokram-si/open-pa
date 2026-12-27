@@ -58,7 +58,7 @@ def test_signed_in_signed_out_and_missing(home):
     fake(home, "claude", '[ "$1 $2" = "auth status" ] || exit 9; echo \'{"loggedIn": false}\'')
     # Only fakes under this home may be found: skip agy (a real one may be installed).
     found = detect(home, only("codex", "claude"))
-    assert found == {"codex": accounts.SIGNED_IN, "claude": accounts.SIGNED_OUT}
+    assert found == {"codex": accounts.SIGNED_IN, "claude": accounts.NOT_CHECKED}
 
 
 def test_missing_cli(home, monkeypatch):
@@ -70,40 +70,43 @@ def test_missing_cli(home, monkeypatch):
 def test_every_status_command(home, monkeypatch):
     monkeypatch.setattr(accounts.chatgpt, "_candidate_dirs", lambda h: [str(h / ".local/bin")])
     fake(home, "codex", 'echo "Logged in using an API key - sk-***"')
-    fake(
-        home,
-        "claude",
-        '[ "$1 $2" = "auth status" ] || exit 9; echo \'note\'; echo \'{"loggedIn": true, "subscriptionType": "max"}\'',
-    )
+    fake(home, "claude", "exit 0")
     fake(home, "agy", '[ "$1 $2" = "login --status" ] && exit 0; exit 1')
     found = detect(home)
-    assert found == {"codex": accounts.API_KEY_ONLY, "claude": accounts.SIGNED_IN, "antigravity": accounts.SIGNED_IN}
+    assert found == {"codex": accounts.API_KEY_ONLY, "claude": accounts.NOT_CHECKED, "antigravity": accounts.SIGNED_IN}
     lines = accounts.summary(found)
-    assert not any("max" in line or "sk-" in line for line in lines)  # only categories
+    assert not any("sk-" in line for line in lines)  # only categories
     assert "Anthropic API key" in lines[1]
 
 
 def test_a_hanging_cli_times_out_without_holding_up_the_others(home, monkeypatch):
     monkeypatch.setattr(accounts.chatgpt, "_candidate_dirs", lambda h: [str(h / ".local/bin")])
     fake(home, "codex", "exec sleep 30")
-    fake(home, "claude", "sleep 30 &\nwait")  # leaves a child holding the pipe
-    fake(home, "agy", "exit 0")
-    # Each probe has its own timeout. 4 s leaves the fast CLI room to start
-    # on a loaded machine (at 1 s, `exit 0` itself timed out under load),
-    # while the two hanging ones run past it either way.
+    fake(home, "agy", "sleep 30 &\nwait")  # leaves a child holding the pipe
     timeout = 4
     start = time.monotonic()
     found = detect(home, timeout=timeout)
     took = time.monotonic() - start
-    assert found == {"codex": accounts.TIMED_OUT, "claude": accounts.TIMED_OUT, "antigravity": accounts.SIGNED_IN}
+    assert found == {"codex": accounts.TIMED_OUT, "claude": accounts.MISSING, "antigravity": accounts.TIMED_OUT}
     # In turn, the two hanging probes alone would take 2 x timeout.
     assert took < 2 * timeout - 1, f"probes ran in turn or waited past the deadline: {took:.1f}s"
 
 
 def test_the_child_gets_no_keys(home):
-    fake(home, "claude", '[ -z "$ANTHROPIC_API_KEY$OPENAI_API_KEY" ] || exit 3; echo \'{"loggedIn": true}\'')
-    found = detect(home, only("claude"), ANTHROPIC_API_KEY="sk-test", OPENAI_API_KEY="sk-test")
-    assert found == {"claude": accounts.SIGNED_IN}
+    fake(home, "agy", '[ -z "$ANTHROPIC_API_KEY$OPENAI_API_KEY" ] || exit 3; exit 0')
+    found = detect(home, only("antigravity"), ANTHROPIC_API_KEY="sk-test", OPENAI_API_KEY="sk-test")
+    assert found == {"antigravity": accounts.SIGNED_IN}
+
+
+def test_the_claude_cli_is_found_but_never_started(home):
+    marker = home / "ran"
+    fake(home, "claude", f"touch {marker}; exit 0")
+    assert detect(home, only("claude")) == {"claude": accounts.NOT_CHECKED}
+    assert not marker.exists()
+    # And no other code starts it either.
+    src = Path(accounts.__file__).parent
+    for path in src.rglob("*.py"):
+        assert '"auth", "status"' not in path.read_text(encoding="utf-8"), path
 
 
 def test_an_untrusted_cli_is_never_run(home, monkeypatch):
@@ -123,11 +126,6 @@ def test_an_untrusted_cli_is_never_run(home, monkeypatch):
 
 
 def test_classify_keeps_a_category_only():
-    claude = by_id("claude").classify
-    assert claude(0, '{"loggedIn": true}') == accounts.SIGNED_IN
-    assert claude(0, "not json") == accounts.UNKNOWN
-    assert claude(0, '{"loggedIn": "yes"}') == accounts.UNKNOWN
-    assert claude(1, '{"loggedIn": true}') == accounts.SIGNED_OUT
     assert by_id("codex").classify(1, "Not logged in") == accounts.SIGNED_OUT
     assert by_id("antigravity").classify(2, "") == accounts.SIGNED_OUT
 
