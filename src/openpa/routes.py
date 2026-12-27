@@ -50,7 +50,7 @@ class Route:
     def leaves_computer(self) -> bool:
         return self.kind != LOCAL
 
-    def cost(self, tokens_in: int, tokens_out: int) -> float | None:
+    def cost(self, tokens_in: float, tokens_out: int) -> float | None:
         if self.kind != PAID:
             return 0.0
         if self.usd_in is None or self.usd_out is None:

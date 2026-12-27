@@ -38,6 +38,17 @@ def output_budget(model: str, max_tokens: int) -> int:
     return max(max_tokens, min(max_tokens + THINKING_HEADROOM, MAX_OUTPUT_CAP))
 
 
+CACHE = {"type": "ephemeral"}
+# Prices of cached input against plain input (docs: prompt caching, 5 minutes).
+# Some models read for less; the higher one keeps the daily limit honest.
+CACHE_WRITE, CACHE_READ = 1.25, 0.1
+USAGE = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+
+
+def _count(v: object) -> int | None:
+    return v if type(v) is int and v >= 0 else None
+
+
 def build_payload(model: str, messages: list[Message], images: Sequence[Frame], max_tokens: int) -> dict:
     system = "\n\n".join(m.content for m in messages if m.role == "system")
     convo: list[dict] = []
@@ -55,7 +66,11 @@ def build_payload(model: str, messages: list[Message], images: Sequence[Frame], 
         convo[-1]["content"] = blocks + convo[-1]["content"]
     payload = {"model": model, "max_tokens": output_budget(model, max_tokens), "messages": convo, "stream": True}
     if system:
-        payload["system"] = system
+        # The same rules start every request, so the server may keep them ready
+        # for the next turn (prompt caching, 5 minutes; a text that is too
+        # short is simply not kept). Never the task, the button list or the
+        # picture: those change every turn.
+        payload["system"] = [{"type": "text", "text": system, "cache_control": CACHE}]
     return payload
 
 
@@ -63,6 +78,7 @@ class AnthropicProvider:
     supports_images = True
     supports_audio_in = False
     on_request = None
+    input_markup = CACHE_WRITE  # what a first request may cost over the plain price
 
     def __init__(self, model: str, api_key: str | None, base_url: str):
         self.model = model
@@ -109,7 +125,10 @@ class AnthropicProvider:
                     yield text
             elif kind == "message_start":
                 usage = ev.get("message", {}).get("usage", {})
-                self.timing.input_tokens = usage.get("input_tokens")
+                plain, wrote, read = (_count(usage.get(k)) for k in USAGE)
+                if plain is not None:
+                    self.timing.input_tokens = plain + (wrote or 0) + (read or 0)
+                    self.timing.paid_input = plain + CACHE_WRITE * (wrote or 0) + CACHE_READ * (read or 0)
             elif kind == "message_delta":
                 self.timing.output_tokens = ev.get("usage", {}).get("output_tokens")
                 if (ev.get("delta") or {}).get("stop_reason") == "max_tokens":
