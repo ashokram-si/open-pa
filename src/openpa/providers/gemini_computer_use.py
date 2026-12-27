@@ -557,7 +557,7 @@ class GeminiComputerUseProvider:
                     not yielded
                     and not retried
                     and is_thinking_rejection(exc)
-                    and _drop_thinking_for_retry(payload, exc)
+                    and _drop_thinking_for_retry(payload, exc, max_tokens)
                 ):
                     retried = True
                     self.timing = StreamTiming()

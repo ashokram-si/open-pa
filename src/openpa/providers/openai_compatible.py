@@ -101,6 +101,7 @@ class OpenAICompatibleProvider:
         if not self.base_url:
             raise ProviderError(f"no base URL for {self.vendor}")
         self.timing = StreamTiming()
+        finished = False
         async for ev in sse_json(
             f"{self.base_url}/chat/completions",
             headers=self.headers(),
@@ -111,13 +112,18 @@ class OpenAICompatibleProvider:
         ):
             if "error" in ev:
                 err = ev["error"]
-                msg = err.get("message", "") if isinstance(err, dict) else str(err)
+                msg = (
+                    str(err.get("message") or err.get("code") or err.get("type") or err)
+                    if isinstance(err, dict)
+                    else str(err)
+                )
                 raise ProviderError(f"{self.vendor} error: {redact_provider_text(msg)[:200]}")
             for choice in ev.get("choices") or []:
                 text = (choice.get("delta") or {}).get("content")
                 if text:
                     self.timing.mark_token()
                     yield text
+                finished = finished or bool(choice.get("finish_reason"))
                 if choice.get("finish_reason") == "length":
                     self.timing.truncated = True
             usage = ev.get("usage")
@@ -127,6 +133,8 @@ class OpenAICompatibleProvider:
                 cost = usage.get("cost")
                 if isinstance(cost, (int, float)) and not isinstance(cost, bool) and cost >= 0:
                     self.timing.cost_usd = float(cost)
+        if not finished and not self.timing.saw_end:
+            self.timing.truncated = True  # the connection just ended: the last line may be half of one
         self.timing.mark_done()
 
 
@@ -142,12 +150,11 @@ def is_ollama(vendor: str, base_url: str) -> bool:
 
 
 def create(model: str, config, vendor: str = "openai-compatible") -> OpenAICompatibleProvider:
-    key_vendor = vendor if vendor in config.key_envs else "openai-compatible"
     base_url = config.base_url(vendor)
     think_off = is_ollama(vendor, base_url) and not config.ollama_think(model)
     return OpenAICompatibleProvider(
         model,
-        config.api_key(key_vendor),
+        config.api_key(vendor),  # never another server's key
         base_url,
         vendor=vendor,
         think_off=think_off,

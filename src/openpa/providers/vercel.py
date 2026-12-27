@@ -97,6 +97,7 @@ class VercelProvider(OpenAICompatibleProvider):
         if not self.base_url:
             raise ProviderError("no base URL for vercel")
         self.timing = StreamTiming()
+        finished = False
         calls: dict[int, dict[str, str]] = {}  # index -> {"name", "arguments"}
         async for ev in sse_json(
             f"{self.base_url}/chat/completions",
@@ -108,7 +109,11 @@ class VercelProvider(OpenAICompatibleProvider):
         ):
             if "error" in ev:
                 err = ev["error"]
-                msg = err.get("message", "") if isinstance(err, dict) else str(err)
+                msg = (
+                    str(err.get("message") or err.get("code") or err.get("type") or err)
+                    if isinstance(err, dict)
+                    else str(err)
+                )
                 raise ProviderError(f"vercel error: {redact_provider_text(msg)[:200]}")
             for choice in ev.get("choices") or []:
                 delta = choice.get("delta") or {}
@@ -117,16 +122,29 @@ class VercelProvider(OpenAICompatibleProvider):
                     self.timing.mark_token()
                     yield text
                 for tc in delta.get("tool_calls") or []:
-                    slot = calls.setdefault(int(tc.get("index", len(calls))), {"name": "", "arguments": ""})
                     fn = tc.get("function") or {}
+                    try:
+                        index = int(tc.get("index"))
+                    except (TypeError, ValueError):
+                        # No usable index: a part with a name opens a call, one
+                        # with only arguments continues the last call.
+                        last = max(calls, default=-1)
+                        index = last + 1 if fn.get("name") or not calls else last
+                    slot = calls.setdefault(index, {"name": "", "arguments": ""})
                     slot["name"] += fn.get("name") or ""
                     slot["arguments"] += fn.get("arguments") or ""
+                finished = finished or bool(choice.get("finish_reason"))
                 if choice.get("finish_reason") == "length":
                     self.timing.truncated = True
             usage = ev.get("usage")
             if usage:
                 self.timing.input_tokens = usage.get("prompt_tokens")
                 self.timing.output_tokens = usage.get("completion_tokens")
+        if not finished and not self.timing.saw_end:
+            # The connection just ended: neither the last line nor the calls
+            # collected so far are known to be whole.
+            self.timing.truncated = True
+            calls.clear()
         for _, call in sorted(calls.items()):
             if call["name"]:
                 self.timing.mark_token()

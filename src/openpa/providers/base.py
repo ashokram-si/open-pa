@@ -26,6 +26,7 @@ from __future__ import annotations
 import math
 import re
 import time
+from email.utils import parsedate_to_datetime
 from dataclasses import dataclass, field
 from typing import AsyncIterator, Protocol, Sequence, runtime_checkable
 
@@ -84,11 +85,16 @@ _HTTP_STATUS = re.compile(r"\bHTTP (\d{3})\b")
 
 
 def parse_retry_after(value: str | None) -> float | None:
-    """Retry-After in seconds (the delta form; an HTTP date is ignored)."""
+    """Retry-After in seconds, given as a delay or as a date still to come."""
+    raw = (value or "").strip()
     try:
-        s = float((value or "").strip())
+        s = float(raw)
     except ValueError:
-        return None
+        try:
+            s = parsedate_to_datetime(raw).timestamp() - time.time()
+        except (ValueError, TypeError, OverflowError, OSError):
+            return None
+        return s if s > 0 else None
     return s if s >= 0 and math.isfinite(s) else None
 
 
@@ -187,6 +193,8 @@ class StreamTiming:
     # The reply stopped at the output token limit (max_tokens): its last
     # line may be cut in the middle, so the loop does not run it.
     truncated: bool = False
+    # The server closed the stream with `data: [DONE]`.
+    saw_end: bool = False
 
     def mark_headers(self) -> None:
         if self.headers_at is None:

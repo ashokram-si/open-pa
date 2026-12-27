@@ -236,6 +236,8 @@ async def sse_json(
         pending: list[str] = []
         async for data in _sse_data(resp, lines):
             if data is DONE:
+                if timing:
+                    timing.saw_end = True
                 handed_off = True
                 finish_later(resp, lines)
                 return

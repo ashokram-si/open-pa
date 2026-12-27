@@ -603,11 +603,16 @@ ROUTING_VENDORS = frozenset({"openrouter", "vercel"})
 WRAPPING_VENDORS = {"structured": "structured", "jev": "jev", "typesafe": "jev"}
 
 
+# Two names of one service (providers VENDORS).
+VENDOR_ALIASES = {"claude": "anthropic", "google": "gemini"}
+
+
 def _service(spec: str) -> tuple[str, ...]:
     """Who receives the screen for `spec`: equal for two specs only when they
     reach the same company. A self-hosted server (ollama, lmstudio, vllm,
     openai-compatible) or a direct vendor (openai, anthropic) is its vendor."""
     vendor, rest = split_spec(spec)
+    vendor = VENDOR_ALIASES.get(vendor, vendor)
     if vendor in WRAPPING_VENDORS:
         inner = _service(rest) if ":" in rest else ()
         return (WRAPPING_VENDORS[vendor], *inner)

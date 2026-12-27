@@ -107,13 +107,18 @@ def build_payload(messages: list[Message], images: Sequence[Frame], max_tokens: 
     return payload
 
 
-def _drop_thinking_for_retry(payload: dict, exc: ProviderError) -> bool:
+def _drop_thinking_for_retry(payload: dict, exc: ProviderError, max_tokens: int) -> bool:
     """Retry a bad request once, reusing the frames encoded for this turn."""
     # Only the prefix comes from the HTTP status. The error body or an SSE
     # error on a successful response can also mention "HTTP 400".
     if not str(exc).startswith("HTTP 400 from "):
         return False
-    return payload["generationConfig"].pop("thinkingConfig", None) is not None
+    gen = payload["generationConfig"]
+    if gen.pop("thinkingConfig", None) is None:
+        return False
+    # Now the model thinks as much as it does by default, out of this budget.
+    gen["maxOutputTokens"] = output_budget(max_tokens, None)
+    return True
 
 
 class GeminiProvider:
@@ -148,7 +153,7 @@ class GeminiProvider:
         payload = build_payload(messages, images, max_tokens, self.thinking)
         retried = False
         while True:
-            yielded = False
+            yielded = finished = False
             try:
                 async for ev in sse_json(
                     url,
@@ -170,6 +175,7 @@ class GeminiProvider:
                                 if not yielded:
                                     yielded = not retried or not text.isspace()
                                 yield text
+                        finished = finished or bool(cand.get("finishReason"))
                         if cand.get("finishReason") == "MAX_TOKENS":
                             self.timing.truncated = True
                     usage = ev.get("usageMetadata")
@@ -183,7 +189,7 @@ class GeminiProvider:
                     not yielded
                     and not retried
                     and is_thinking_rejection(exc)
-                    and _drop_thinking_for_retry(payload, exc)
+                    and _drop_thinking_for_retry(payload, exc, max_tokens)
                 ):
                     retried = True
                     self.timing = StreamTiming()
@@ -191,6 +197,8 @@ class GeminiProvider:
                 raise
             # An empty or blocked reply yields nothing: the loop ends the turn
             # with "the planner returned no text" (public #1064, #1165).
+            if not finished:
+                self.timing.truncated = True  # the connection just ended: the last line may be half of one
             if retried and yielded:
                 self.thinking = None
             self.timing.mark_done()
