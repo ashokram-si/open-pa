@@ -4,6 +4,7 @@ import asyncio
 import base64
 import math
 import os
+import re
 import time
 import uuid
 from urllib.parse import urlsplit
@@ -156,11 +157,11 @@ def _reported_name(name: str) -> str:
 def refused_because(cmd: Command, reason: object) -> str:
     """Why a refused line stopped the task, for History, the log and the
     error (freefall 928): the line and the reason, never what it types."""
-    text = str(cmd.args.get("text") or "") if cmd.verb in ("type", "el_type") else ""
-    line = f"{cmd.raw.split(chr(34))[0].strip()} (text not shown)" if text else cmd.raw
-    why = str(reason or "").removeprefix("denied: ")
-    if text:
-        why = why.replace(text, "...")
+    line, why = cmd.raw, str(reason or "").removeprefix("denied: ")
+    if cmd.verb in ("type", "el_type"):
+        # Not from the line: the text can stand there with any quotes or none.
+        line = "type (text not shown)"
+        why = re.split("[\"'`\u201c\u2018]", why.replace(str(cmd.args.get("text") or "\0"), '"'))[0].strip()
     line, why = (redact(_clean_text(part) or "") for part in (line, why))
     return f"command failed or denied: {line[:100]}" + (f" ({why[:120]})" if why else "")
 

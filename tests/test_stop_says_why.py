@@ -5,6 +5,7 @@ after an earlier step had run. Real WebSocket frames, a fake planner."""
 import asyncio
 import json
 
+import pytest
 from brain_host import as_brain_host
 from test_background_recovery import planner
 from test_server import ack, client, send, until
@@ -52,3 +53,14 @@ def test_the_reason_never_holds_what_was_typed():
     )
     assert "hunter2" not in said and "\n" not in said and "stale_target" in said
     assert len(refused_because(parse_line("press cmd+q"), "x" * 900)) < 260
+
+
+@pytest.mark.parametrize(
+    "line", ["type hunter2 secret", "type 'hunter2 secret'", 'type "hunter2\\nsecret"', 'type(text="hunter2 secret")']
+)
+def test_no_way_of_writing_the_line_shows_what_was_typed(line):
+    cmd = parse_line(line)
+    assert "hunter2" in cmd.args["text"]
+    said = refused_because(cmd, "denied: types 'hunter2 secret' into a password field")
+    assert "hunter2" not in said and "secret" not in said
+    assert said.startswith("command failed or denied: type (text not shown) (types")
