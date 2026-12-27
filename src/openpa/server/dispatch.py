@@ -551,8 +551,10 @@ class WireSink(Executor):
         return result
 
 
+# Posted by the client with no effect it could see; it may have run after all.
+NO_EFFECT = frozenset({"type_no_effect", "click_no_effect"})
 # Client refusals the planner can work around. Nothing was posted for any of
-# them, so another turn is safe. A safety denial, a failed post or anything
+# them but NO_EFFECT, so another turn is safe. A safety denial, a failed post or anything
 # unknown still stops the task, and so does every refusal in Drive mode, where
 # the real pointer and keyboard are in play, but DRIVE_RECOVERABLE.
 # What a client's `observed.open` may say an `open` opened (docs/PROTOCOL.md).
@@ -576,6 +578,11 @@ RECOVERY_HINTS = {
     "does. Click it by its position, or type into it with type #N; for a password field, click it, then type "
     '(type "text", not type #N); if it really needs focus, say so with say and ask the user to switch to Drive '
     "mode.",
+    # Mac, Background mode: posted, and the app showed no effect (freefall 214, 1297).
+    "type_no_effect": "the app got the text but the field did not change, so it was most likely not typed. Look at "
+    "the new screenshot: if the text is there, go on; if not, click the field or use type #N, and do not type it twice.",
+    "click_no_effect": "the app got the click but the row is still not selected. Look at the new screenshot: use "
+    "press #N, a menu or the keyboard instead, or ask the user with say to switch to Drive mode.",
     # Windows, Background mode: refused before anything was sent to the app.
     "element_no_press": "that control has no press action, so nothing was pressed. Click it by its position, use "
     "another listed element that leads to the same place, or say so with say.",
@@ -1124,7 +1131,7 @@ class SessionBrain(Brain):
         """A line the Windows app refused for another window in front, after
         it may have sent part of it (a Return in a typed text can have gone
         out): a send in it counts as sent, so the next send there asks."""
-        if super()._may_have_sent(cmd, error):
+        if super()._may_have_sent(cmd, error) or error_code(error) in NO_EFFECT:
             return True
         return bool(covered(error, cmd, self.executor.s)) and in_parts(cmd)
 

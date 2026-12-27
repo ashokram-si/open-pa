@@ -64,6 +64,21 @@ import Testing
         #expect(!s.listening && mic.stops == 1)
     }
 
+    /// 1297: a refused step said "Clicked" in the history, and nothing of why.
+    @Test func aStepThatDidNotWorkKeepsItsReason() throws {
+        let s = state(Mic())
+        s.persistsHistory = false
+        s.brainSession = "s"
+        TaskBook.update(TaskUpdated(taskID: "1", state: "active", title: "open Display"), session: "s", mode: "background", in: &s.tasks)
+        let click = WireCommand(cmdID: "c1", line: "click 10 10", mode: "background")
+        s.commandDone(click, ExecOutcome(ok: false, error: Executor.clickNoEffect, via: "pid-events"))
+        s.commandDone(WireCommand(cmdID: "c2", line: "click 20 20", mode: "background"), ExecOutcome(ok: true, via: "ax-press"))
+        let steps = try #require(s.tasks.first?.steps)
+        #expect(steps.map(\.error) == [Executor.clickNoEffect, nil])
+        let read = try JSONDecoder().decode([Step].self, from: JSONEncoder().encode(steps))
+        #expect(read == steps)
+    }
+
     /// 3116: an open Settings pane kept saying that nothing was remembered.
     @Test func rememberingATaskTellsTheOpenSettings() {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("fftalk-\(UUID().uuidString)")
