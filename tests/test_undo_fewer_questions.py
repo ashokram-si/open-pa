@@ -64,3 +64,26 @@ def test_volume_music_and_a_screenshot_change_nothing_to_undo():
     for keys in (["cmd", "shift", "3"], ["cmd", "printscreen"]):
         assert classify("press", {"keys": keys}) == j.NO_EFFECT
     assert classify("press", {"keys": ["cmd", "volumeup"]}) == j.UNSURE
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Turn on dark mode",
+        "turn Bluetooth off",
+        "connect to the Wi-Fi",
+        "change my wallpaper",
+        "make the text size bigger",
+    ],
+)
+def test_naming_a_setting_names_the_settings_app(said):
+    """OPA-ai-49: these ask for System Settings without saying so."""
+    b = Boundary.from_request(said, front_app="Finder")
+    for app in ("System Settings", "System Preferences", "Settings"):
+        assert b.app(app) == "", app
+    assert b.app("Terminal") and b.app("Mail")
+
+
+@pytest.mark.parametrize("said", ["", "Write to Ana", "tidy my Downloads", "read this page about dark chocolate"])
+def test_other_requests_still_ask_before_settings_open(said):
+    assert Boundary.from_request(said, front_app="Safari").app("System Settings")
