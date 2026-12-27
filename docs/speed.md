@@ -29,7 +29,7 @@ The computer was busy during part of the run, so compare medians, and rerun both
 
 Two rules come before speed:
 
-- Open PA still checks whether an action worked. Freefall tried skipping that check and its test tasks scored 0 of 20.
+- Open PA still checks whether a task is really finished. Freefall tried a shortcut that sometimes skipped that check. It passed its usual test tasks, but failed one task in all 20 runs: it typed the search and stopped before pressing Search (`loop-split` in `benchmarks/latency/parts.json`).
 - Undo data is saved before the action, never after.
 
 No result is published here until it has been measured. Open PA's own numbers are not in yet.
