@@ -687,7 +687,8 @@ WINDOWS_DENY_LAUNCH = re.compile(
 # PowerShell command switch (also --command); after cmd's `for ... in (...)
 # do`, `if <test>`, `else` and `call`, each in cmd's own grammar so "if you
 # format it" in prose stays text; and the right side of a PowerShell
-# assignment. The program may be a quoted path with spaces.
+# assignment. The program may be a quoted path with spaces. The run of
+# brackets before it is bounded: a longer one is read from a later bracket.
 _WIN_QUOTED = r"""(?:"[^"\r\n]*+"|'[^'\r\n]*+'|[^\s"';&|()]++)"""
 _WIN_AFTER = rf"""(?:
             for\s++(?:/\w\s++(?:"[^"\r\n]*+"\s++|(?!%)[^\s%]++\s++)?+)*+%%?+\w\s++in\s*+\([^)\r\n]*+\)\s*+do\s++
@@ -706,7 +707,7 @@ _WIN_POSITION = rf"""(?:
               |(?>\b(?:powershell|pwsh)(?:\.exe)?["']?[^;&|\r\n]{{0,256}}?\s-{{1,2}}c(?:o\w*+)?(?=[\s"'])))\s*+["']?
             (?:@?{_WIN_AFTER})*+
           | (?:\b(?=for\s|if\s)|(?<=\))\s*+(?=else\s)){_WIN_AFTER}++
-        )[@(\s]*+(?:&\s*+)?+"""
+        )[@(\s]{{0,64}}+(?:&\s*+)?+"""
 # The folder of the program, quoted (then with spaces) or not; never a web
 # address. Bounded, so a long run without a slash stays cheap.
 _WIN_DRIVE = r"(?:[a-z]:|\$env:\w++)?"

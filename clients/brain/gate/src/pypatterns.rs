@@ -232,7 +232,7 @@ pub const WINDOWS_DENY_MORE: &str = r#"(?:
           | call\s++
           | start\s++(?:/\w++(?::\w++)?\s++|"[^"\r\n]*+"\s++(?=[^\s/]))*+
         )++
-        )[@(\s]*+(?:&\s*+)?+(?:["'](?:[a-z]:|\$env:\w++)?(?:[^"':\r\n\\/]{0,255}+[\\/]){1,24}|(?:[a-z]:|\$env:\w++)?(?:[^\s;&|(){}<>'":\\/]{0,255}+[\\/]){1,24})?["']?(?:
+        )[@(\s]{0,64}+(?:&\s*+)?+(?:["'](?:[a-z]:|\$env:\w++)?(?:[^"':\r\n\\/]{0,255}+[\\/]){1,24}|(?:[a-z]:|\$env:\w++)?(?:[^\s;&|(){}<>'":\\/]{0,255}+[\\/]){1,24})?["']?(?:
             (?:del|erase|rd|rmdir|deltree|diskpart|shutdown|taskkill|bcdedit|cipher\s++/w|
                remove-item|ri|rm|clear-disk|initialize-disk|format-volume|remove-partition|
                remove-volume|stop-computer|restart-computer|stop-process|invoke-expression|iex)

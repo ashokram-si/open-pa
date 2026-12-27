@@ -44,3 +44,10 @@ def test_defender_service_changes_ask_or_are_refused(text):
 @pytest.mark.parametrize("text", CASES["allow"])
 def test_harmless_commands_and_prose_pass(text):
     assert verdict(text) is None
+
+
+def test_a_long_run_of_brackets_hides_no_command():
+    # The run before a command is read at most 64 long from each bracket (OPA-win-9).
+    for n in (1, 63, 64, 65, 200, 1900):
+        assert verdict("(" * n + "Remove-Item C:\\x").action == "deny", n
+        assert verdict("; " + "( " * (n // 2 + 1) + "del C:\\x").action == "deny", n
