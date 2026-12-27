@@ -1210,7 +1210,18 @@ final class AppState: ObservableObject {
             // or a safety checker set outside the config file the app reads):
             // close before anything is sent, and ask with that company named.
             // Queued requests wait for the answer.
-            guard self.disclosureAccepted else {
+            if self.firstLook {
+                // Allowed before the consent only because the scripted Demo
+                // model and the offline checker send nothing anywhere.
+                let demo = [created.provider, created.decider].allSatisfy { spec in
+                    guard let spec, !spec.isEmpty else { return false }
+                    return Disclosure.recipient(spec: spec, baseURL: { self.brainBaseURL(vendor: $0) }) == nil
+                }
+                guard demo else {
+                    self.cancelFirstLook("The first look stopped: this brain would send data off this Mac.")
+                    return
+                }
+            } else if !self.disclosureAccepted {
                 s.close()
                 self.session = nil
                 self.status = .off
@@ -1229,7 +1240,7 @@ final class AppState: ObservableObject {
                 self.notify(.reconnected, state: .done)
             }
             // A reconnect keeps Live on, unless the voice now stays on this Mac.
-            if self.live && !self.voiceKeptLocal && !self.voiceStaysLocal {
+            if !self.firstLook && self.live && !self.voiceKeptLocal && !self.voiceStaysLocal {
                 self.liveRan = false
                 s.startLive(provider: LiveProviders.forApp(self.liveProvider))
             } else if self.live {
@@ -1548,6 +1559,11 @@ final class AppState: ObservableObject {
         session?.close()
         session = nil
         status = .off
+        brainReportsSpecs = []  // the Demo brain's answers are not the next one's
+        brainReportsDecider = nil
+        brainReportsSpeech = nil
+        brainReportsVoiceLocal = nil
+        brainReportsScreenLocal = nil
         // No Demo brain stays behind before the consent; after it, the next
         // connect restarts the brain with the chosen model anyway.
         if !disclosureAccepted && brainIsRunning() { stopOwnBrain {} }

@@ -176,3 +176,32 @@ private func firstRunState() -> (AppState, () -> [String]) {
     #expect(specs().isEmpty)
     #expect(s.firstLookState == .idle)
 }
+
+/// Freefall PR 1909: on a new Mac the demo session was closed as soon as the
+/// brain answered, because nothing is accepted yet, and the page kept waiting.
+@MainActor @Test(arguments: ["fake:demo", "openai:gpt-6-luna"]) func theFirstLookKeepsItsSessionOnlyWithTheDemoModel(planner: String) {
+    let (s, _) = firstRunState()
+    s.stopOwnBrain = { $0() }
+    var disclosures = 0
+    s.showDisclosure = { disclosures += 1 }
+    s.runFirstLook()
+    let session = ClientSession(config: SessionConfig())
+    s.wire(session)
+    s.session = session
+    s.status = .connecting
+    var created = SessionCreated(session: "s1")
+    created.provider = planner
+    created.decider = "local"
+    created.stt = "openai:gpt-4o-mini-transcribe"
+    session.events.connected(created)
+    if planner == "fake:demo" {
+        #expect(s.session === session && s.status == .connected && s.firstLook)
+        #expect(s.pendingText.isEmpty, "the demo request was sent")
+        #expect(disclosures == 0 && !s.needsDisclosure)
+        s.endFirstLook()
+        #expect(s.brainReportsSpecs.isEmpty, "the demo brain's answers do not outlive it")
+    } else {
+        #expect(s.session == nil && !s.firstLook, "any other brain gets nothing before the consent")
+        if case .failed = s.firstLookState {} else { Issue.record("the page must say why") }
+    }
+}
