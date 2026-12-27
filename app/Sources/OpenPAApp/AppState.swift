@@ -228,9 +228,20 @@ final class AppState: ObservableObject {
     @Published var neverTouch: [PasswordManagers.App] {
         didSet {
             PasswordManagers.others = neverTouch
-            PasswordManagers.save(neverTouch, defaults)
+            // A list that can't be read stays as it is until the user starts a new one.
+            if !neverTouchUnreadable { PasswordManagers.save(neverTouch, defaults) }
             captureChanged(oldValue != neverTouch)
         }
+    }
+    /// The saved list can't be read: nothing is done in any app, and the
+    /// picture is black, until the user starts a new list.
+    @Published private(set) var neverTouchUnreadable: Bool
+    func startNewNeverTouchList() {
+        PasswordManagers.reset(defaults)
+        PasswordManagers.list = .init()
+        neverTouchUnreadable = false
+        neverTouch = []
+        captureChanged(true)
     }
     /// Drawings (Settings > General): the model may draw on screen, sees its
     /// own drawings in the frames (on by default, so it can check them), and
@@ -717,8 +728,9 @@ final class AppState: ObservableObject {
         speed = d.object(forKey: "speed") as? Double ?? 0.5
         letModelSeeOpenPA = d.bool(forKey: "seeOpenPA")
         let listed = PasswordManagers.load(d)
-        PasswordManagers.others = listed
-        neverTouch = listed
+        PasswordManagers.list = listed
+        neverTouch = listed.apps
+        neverTouchUnreadable = listed.unreadable
         drawingOn = d.object(forKey: "drawingOn") as? Bool ?? true
         drawingsVisible = d.object(forKey: "drawingsVisible") as? Bool ?? true
         cursorSpeed = Theme.Buddy.Speed(rawValue: d.string(forKey: "cursorSpeed") ?? "") ?? .normal

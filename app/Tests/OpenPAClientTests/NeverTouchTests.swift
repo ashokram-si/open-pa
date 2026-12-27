@@ -89,6 +89,20 @@ import Testing
         #expect(e.execute(.open(target: "Fixture Notes"), mapping: nil).ok && opened == 1)
     }
 
+    @Test func nothingIsDoneAnywhereWhileTheListCannotBeRead() {
+        for mode in [InputMode.drive, .background] {
+            let (e, poster) = executor(mode)
+            e.listUnreadable = { true }
+            var opened = 0
+            e.performOpen = { _, _ in opened += 1; return nil }
+            for c in [Command.click(x: 100, y: 300, button: .left, count: 1), .type(text: "hello"), .press(keys: ["cmd", "c"]),
+                      .scroll(x: 100, y: 300, dx: 0, dy: 3), .open(target: "Notes")] {
+                #expect(e.execute(c, mapping: m, confirmed: true).error == "never_touch_unread", "\(mode) \(c)")
+            }
+            #expect(poster.log.isEmpty && opened == 0)
+        }
+    }
+
     @Test func undoLeavesAnAppThatIsOnTheListAlone() {
         var apps = UndoApps<AXNode>(root: { _ in nil }, identity: { _ in nil }, name: { _ in "" }, bundle: { _ in "b" },
                                     running: { _ in Self.vault }, nameAt: { _ in "" }, bundleAt: { _ in "" },

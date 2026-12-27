@@ -26,25 +26,39 @@ struct NeverTouchSection: View {
         Section(header: FormHeader("Apps Open PA never touches")) {
             Text(Self.explained).font(T.callout).foregroundStyle(P.ink2)
             Text(Self.always).font(T.callout).foregroundStyle(P.ink2)
-            ForEach(state.neverTouch, id: \.self) { app in
-                LabeledContent(app.name) {
-                    Button("Remove") { state.neverTouch.removeAll { $0 == app } }
-                        .accessibilityLabel("Remove \(app.name) from the list")
+            if state.neverTouchUnreadable {
+                Text(Self.unreadable).font(T.callout)
+                Button("Start a new list") {
+                    state.startNewNeverTouchList()
+                    running = Self.choices()
                 }
+            } else {
+                list
             }
-            Picker("App", selection: $chosen) {
-                Text("Choose a running app").tag("")
-                ForEach(running, id: \.self) { Text($0.name).tag($0.bundleID ?? $0.name) }
-            }
-            Button("Add to the list") {
-                guard let app = running.first(where: { ($0.bundleID ?? $0.name) == chosen }) else { return }
-                if !state.neverTouch.contains(app) { state.neverTouch.append(app) }
-                chosen = ""
-                running = Self.choices()
-            }
-            .disabled(chosen.isEmpty)
         }
         .onAppear { running = Self.choices() }
         .onChange(of: state.neverTouch) { _, _ in running = Self.choices() }
+    }
+
+    static let unreadable = "Your list of apps can't be read. Until you start a new one, Open PA does nothing in any app and its picture of your screen is black."
+
+    @ViewBuilder private var list: some View {
+        ForEach(state.neverTouch, id: \.self) { app in
+            LabeledContent(app.name) {
+                Button("Remove") { state.neverTouch.removeAll { $0 == app } }
+                    .accessibilityLabel("Remove \(app.name) from the list")
+            }
+        }
+        Picker("App", selection: $chosen) {
+            Text("Choose a running app").tag("")
+            ForEach(running, id: \.self) { Text($0.name).tag($0.bundleID ?? $0.name) }
+        }
+        Button("Add to the list") {
+            guard let app = running.first(where: { ($0.bundleID ?? $0.name) == chosen }) else { return }
+            if !state.neverTouch.contains(app) { state.neverTouch.append(app) }
+            chosen = ""
+            running = Self.choices()
+        }
+        .disabled(chosen.isEmpty)
     }
 }

@@ -176,9 +176,63 @@ import Testing
         let name = "openpa.test.\(UUID().uuidString)"
         let d = try #require(UserDefaults(suiteName: name))
         defer { d.removePersistentDomain(forName: name) }
-        #expect(PasswordManagers.load(d).isEmpty)
+        #expect(PasswordManagers.load(d) == .init())
         let apps = [PasswordManagers.App(name: "Fixture Bank", bundleID: nil)]
         PasswordManagers.save(apps, d)
-        #expect(PasswordManagers.load(d) == apps)
+        #expect(PasswordManagers.load(d) == .init(apps: apps))
+    }
+
+    static let bank = PasswordManagers.List(apps: [.init(name: "Fixture Bank", bundleID: "com.example.bank")])
+    static let panel = "com.apple.appkit.xpc.openAndSavePanelService"
+
+    @Test func aHelperOfAListedAppCounts() {
+        func hit(_ id: String, _ name: String) -> Bool { PasswordManagers.matches(bundleID: id, appName: name, title: nil, list: Self.bank) }
+        #expect(hit("com.example.Bank.helper", "Bank Helper"))
+        #expect(!hit("com.example.bankrupt", "Bankrupt") && !hit("com.example", "Example") && !hit("com.example.bank2.helper", "Other"))
+    }
+
+    /// macOS names the program that shows them "Open and Save Panel Service (App)".
+    @Test func theFileDialogOfAListedAppCounts() {
+        func hit(_ name: String, _ id: String = Self.panel) -> Bool { PasswordManagers.matches(bundleID: id, appName: name, title: "Open", list: Self.bank) }
+        #expect(hit("Open and Save Panel Service (Fixture Bank)") && hit("Open and Save Panel Service (Bitwarden)"))
+        #expect(!hit("Open and Save Panel Service (Notes)") && !hit("Open and Save Panel Service"))
+        #expect(!hit("Notes (Fixture Bank)", "com.example.notes"))
+        // Its name says nothing of use: it counts while such an app is in front.
+        #expect(PasswordManagers.isPart(path: nil, bundleID: Self.panel, list: Self.bank) { true })
+        #expect(!PasswordManagers.isPart(path: nil, bundleID: Self.panel, list: Self.bank) { false })
+        #expect(!PasswordManagers.isPart(path: nil, bundleID: "com.example.notes", list: Self.bank) { true })
+    }
+
+    @Test func aProgramInsideAListedAppCountsWhateverItIsCalled() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("openpa-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        // Renamed on disk: its own Info.plist still says which app it is.
+        let app = dir.appendingPathComponent("Renamed.app/Contents")
+        try FileManager.default.createDirectory(at: app, withIntermediateDirectories: true)
+        try PropertyListSerialization.data(fromPropertyList: ["CFBundleIdentifier": "com.example.bank", "CFBundleName": "B"], format: .xml, options: 0)
+            .write(to: app.appendingPathComponent("Info.plist"))
+        func inside(_ p: String) -> Bool { PasswordManagers.isInsideListed(dir.path + p, list: Self.bank) }
+        #expect(inside("/Renamed.app/Contents/Frameworks/Sync.app/Contents/MacOS/Sync"))
+        #expect(inside("/Fixture Bank.app/Contents/MacOS/x"))
+        #expect(!inside("/Sync.app/Contents/MacOS/Sync") && !inside("/Fixture Bank/x"))
+        let w: [String: Any] = [
+            kCGWindowOwnerPID as String: 77, kCGWindowOwnerName as String: "Sync", kCGWindowIsOnscreen as String: true,
+            kCGWindowBounds as String: CGRect(x: 1, y: 2, width: 30, height: 40).dictionaryRepresentation,
+        ]
+        #expect(PasswordManagers.rects([w], isPart: { $0 == 77 }) { _ in nil } == [CGRect(x: 1, y: 2, width: 30, height: 40)])
+    }
+
+    @Test func aListThatCannotBeReadIsNotAnEmptyOne() throws {
+        let name = "openpa.test.\(UUID().uuidString)"
+        let d = try #require(UserDefaults(suiteName: name))
+        defer { d.removePersistentDomain(forName: name) }
+        for broken in [Data("[{".utf8), "text", 5] as [Any] {
+            d.set(broken, forKey: PasswordManagers.othersKey)
+            let list = PasswordManagers.load(d)
+            #expect(list.unreadable && list.apps.isEmpty)
+            #expect(PasswordManagers.matches(bundleID: "com.example.any", appName: "Any", title: nil, list: list))
+        }
+        PasswordManagers.reset(d)
+        #expect(PasswordManagers.load(d) == .init() && d.object(forKey: PasswordManagers.unreadKey) as? Int == 5)
     }
 }

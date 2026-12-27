@@ -178,6 +178,7 @@ def test_refusals_in_a_row_are_capped(monkeypatch):
         ("background", "target_changed"),  # held input was released: not something to retry blindly
         ("background", "something new"),
         ("background", "never_touch"),  # the user's own list: no second way is looked for
+        ("background", "never_touch_unread"),  # that list can't be read
     ],
 )
 def test_everything_else_still_stops_the_task(monkeypatch, mode, error):
@@ -199,7 +200,9 @@ def test_everything_else_still_stops_the_task(monkeypatch, mode, error):
 
 def test_a_never_touch_refusal_is_said_in_words_and_changed_nothing():
     assert refused_because(parse_line('open "Bank"'), "never_touch").endswith(f"({NEVER_TOUCH})")
-    assert "never_touch" in REFUSED_FIRST
+    why = refused_because(parse_line('open "Bank"'), "never_touch_unread")
+    assert why.endswith("can't be read; start a new one in Settings, Privacy)")
+    assert {"never_touch", "never_touch_unread"} <= REFUSED_FIRST
 
 
 def test_recoverable_table_and_prompts():

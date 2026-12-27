@@ -756,7 +756,7 @@ impl WinInput {
                 })
             };
             keys::require_on_target(events, (cursor.x as f64, cursor.y as f64), &at, free(front))
-                .map_err(|_| openpa_client_core::privacy::NEVER_TOUCH.to_string())?;
+                .map_err(|_| openpa_client_core::privacy::never_touch_error().to_string())?;
         }
         let (screen, front_layout) = screen_and_layout();
         let layout = self.held_layout.for_batch(front_layout);

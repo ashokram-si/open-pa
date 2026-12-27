@@ -187,6 +187,8 @@ export interface SettingsView {
   stt_languages: string[]
   mic: string
   recording: boolean
+  /** The saved list of apps never touched can't be read; every app counts as listed. */
+  never_touch_unread: boolean
 }
 
 export type SpeechRuntime = { state: 'ready' | 'needs-runtime' | 'needs-vc-runtime' | 'blocked' | 'broken' | 'unavailable' }

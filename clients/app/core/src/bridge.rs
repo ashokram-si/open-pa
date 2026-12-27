@@ -585,7 +585,7 @@ impl Bridge {
             return Err(AppError::with("generic", "bad app name"));
         }
         if private.is_some_and(|p| openpa_client_core::privacy::is_never_touch(p, "")) {
-            return Err(AppError::new("never_touch"));
+            return Err(AppError::new(openpa_client_core::privacy::never_touch_error()));
         }
         let text = text.map(str::trim);
         if text.is_some_and(|t| t.chars().count() > MAX_TEXT) {

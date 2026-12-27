@@ -229,7 +229,7 @@ onBeforeUnmount(() => {
 
     <h2>{{ t('settings.privacy') }}</h2>
     <button type="button" @click="emit('share')">{{ t('privacy.disclosure') }}</button>
-    <NeverTouch :api="api" :apps="s.never_touch" @change="set({ never_touch: $event })" />
+    <NeverTouch :api="api" :apps="s.never_touch" :unread="view.never_touch_unread" @change="set({ never_touch: $event })" />
     <h3>{{ t('privacy.notes') }}</h3>
     <p class="muted">{{ t('privacy.notes.hint') }}</p>
     <ul v-if="notes && Object.keys(notes.apps).length" class="notes" data-testid="notes">

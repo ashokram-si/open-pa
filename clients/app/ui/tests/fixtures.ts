@@ -34,7 +34,7 @@ export const aiView = (routes = [
 export const view = (over: Partial<SettingsView> = {}, s: Partial<Settings> = {}): SettingsView => ({
   settings: settings(s), hotkey: { state: 'global' }, talk_display: 'Ctrl+Space', undo_hotkey: { state: 'global' }, undo_display: 'Ctrl+Alt+Shift+Backspace', default_undo: 'ctrl+alt+shift+backspace', drive_available: false,
   default_talk: 'ctrl+space', voice_local: false, speech_models: ['parakeet:v3', 'whisper:small'], speech_models_mb: [670, 250],
-  stt_languages: ['', 'en', 'nl'], mic: 'fake', recording: false, ...over,
+  stt_languages: ['', 'en', 'nl'], mic: 'fake', recording: false, never_touch_unread: false, ...over,
 })
 
 /** Every call the UI can make, as a mock; override what a test cares about. */
