@@ -852,6 +852,7 @@ class CommandSink(Protocol):
     def release_all(self) -> list[OSEvent]: ...
 
 
+TALK_VERBS = {"answer", "el_answer", "say"}  # lines that only tell the user something
 SAY_STREAM_GAP_S = 0.03  # at most one say.partial per this many seconds after the first
 
 
@@ -1090,6 +1091,9 @@ class Brain:
         # The lines still to run after the one dispatching now, when the whole
         # reply or batch is known; None while it is still streaming.
         self._lines_after: Callable[[], list[Command] | None] = lambda: None
+        # The verbs of the held turn once its whole reply is in, uncut and with
+        # no line refused; None before that.
+        self._held_reply: list[str] | None = None
         # What the act-or-wait questions asked with the overlapped step_done
         # said (_early_done): why the screen is not ready, or None.
         self._early_wait: str | None = None
@@ -3409,6 +3413,7 @@ class Brain:
         )
         queue: asyncio.Queue = asyncio.Queue()
         n_cmds = 0
+        verbs: list[str] = []
         unfinished = 0  # lines queued or dispatching: a streamed say waits for none
         watchers: list[asyncio.Task] = []
 
@@ -3492,6 +3497,7 @@ class Brain:
                     rejected = True
                     continue
                 n_cmds += 1
+                verbs.append(p.verb)
                 self._turn_commands = n_cmds  # a line went to the dispatcher: this turn is never planned again
                 t = ActionTiming(
                     turn=turn,
@@ -3614,6 +3620,8 @@ class Brain:
                     )
                 else:
                     handle(parser.flush(), self.clock.now(), line_start)
+                    if not rejected and not getattr(getattr(self.provider, "timing", None), "truncated", False):
+                        self._held_reply = verbs
             queue.put_nowait(None)
             await disp_task
         except (asyncio.CancelledError, Exception) as exc:
@@ -3710,6 +3718,12 @@ class Brain:
         """This turn said something and did nothing else: no action, no wait,
         no pointing or inspecting, no done."""
         return "say" in self._turn_verbs and self._turn_verbs <= {"say", "note", "task"}
+
+    def _held_reply_only_talks(self) -> bool:
+        """The held turn's reply is complete and only answers or asks the
+        user: a task found done still delivers it (freefall 2033)."""
+        verbs = set(self._held_reply or ())
+        return bool(verbs & TALK_VERBS) and verbs <= TALK_VERBS | {"done", "note"}
 
     def _opened_again(self, cmd: Command) -> float | None:
         """Seconds since this `open` line's address opened, when that open
@@ -5042,6 +5056,8 @@ class Brain:
             source, self._inspect_source = self._inspect_source, None
             zooms = self.extra_images
             self._step_start_t = self.clock.now()
+            self._held_reply = None
+            found_done: float | None = None  # the early check said done, and the held reply only talks
             turn_task = asyncio.create_task(self._turn(turn))
             if early is not None:
                 try:
@@ -5052,6 +5068,8 @@ class Brain:
                     raise
                 done = p is not None and p >= self.cfg.early_done_threshold
                 timed_out = self.clock.now() - start > self.cfg.max_seconds
+                if done and not self._stopping() and self._held_reply_only_talks():
+                    found_done, done, timed_out = p, False, False
                 if self.killswitch.stopped or done or timed_out:
                     # The turn's lines are still held: drop them unrun.
                     turn_task.cancel()
@@ -5071,7 +5089,7 @@ class Brain:
                         result.status = "timeout"  # the limit passed during the check
                     turn -= 1  # that planner turn was abandoned before it acted
                     break
-                if self._early_wait and early_waits < settle.MAX_EARLY_WAITS:
+                if found_done is None and self._early_wait and early_waits < settle.MAX_EARLY_WAITS:
                     # The frame this turn was planned on shows a page still
                     # loading, a sheet still opening or an agent still acting
                     # (asked with step_done above, at no extra wait). Its lines
@@ -5187,6 +5205,15 @@ class Brain:
             result.commands += n
             if self.killswitch.stopped:  # also when a line stopped it after the stream ended
                 result.status, result.summary = "stopped", self.killswitch.reason or "stopped"
+                break
+            if found_done is not None and not self.interrupted.is_set():
+                if self._asked() and re.search(r"[?？؟]", self.said[-1]):
+                    result.status, result.summary = "asked", self.said[-1]
+                    self._log("asked", turn=turn, said=self.said[-1])
+                    break
+                self._log("early_done", turn=turn, p=found_done, by=table_proof.decided_by(self))
+                result.status, result.verified_p = "done", found_done
+                result.summary = self._done_summary or (self.said[-1] if "say" in self._turn_verbs else "answered")
                 break
             if self.cfg.guide and self._showed and (self._done_summary is not None or not self._inspected):
                 # Answered (or nothing more to look at): the user acts next.
