@@ -1393,7 +1393,8 @@ async def _voice_start(args, cfg: Config, decider, brain, out):
 
     def on_intent(text: str) -> None:
         out(f"voice intent: {text!r}")
-        brain.task_from_partial = True
+        # A later request must not replace a task that was complete when it started.
+        brain.task_from_partial = not pipe.final_only
         if not first.done():
             first.set_result(text)
 
@@ -1408,6 +1409,7 @@ async def _voice_start(args, cfg: Config, decider, brain, out):
         on_intent=on_intent,
         on_final=on_final,
         early=early_enabled(cfg),
+        stt_language=getattr(cfg, "stt_language", ""),
     )
     source = wav_chunks(args.voice_file, realtime=True) if args.voice_file else mic_chunks()
     out(f"voice: {'file ' + args.voice_file if args.voice_file else 'microphone'} -> VAD -> {stt.name}")

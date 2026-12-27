@@ -6,6 +6,9 @@ audio so far every `partial_every_s`. When a partial is judged both complete
 and addressed to the agent with each probability >= `act_threshold`,
 `on_intent(partial)` fires. The final transcript is delivered later through
 `on_final` so the brain can correct course.
+
+With Chinese set as the spoken language nothing starts before the utterance
+ends: a pause can come before the words that take the request back.
 """
 
 from __future__ import annotations
@@ -20,9 +23,14 @@ from ..decide import base as dq
 from ..decide.base import Decider
 from ..decide.structured import number as decision_number
 from .early import EarlyTranscriber
+from .languages import normalize_language
 from .stt import STT
 from .utterance import clean_transcript
 from .vad import EnergyVAD
+
+# Mandarin pauses of up to 560 ms before a negation were measured (freefall 1017).
+LONG_PAUSE_LANGUAGES = {"zh", "yue"}
+LONG_PAUSE_MS = 650
 
 INTENT_COMPLETE = dq.Question(
     name="intent_complete",
@@ -82,12 +90,19 @@ class VoicePipeline:
     min_words_for_intent: int = 4
     # Transcribe the final in the VAD's hangover pause (audio/early.py).
     early: bool = False
+    # The language spoken (config `stt_language`), "" when not set.
+    stt_language: str = ""
     events: list[VoiceEvent] = field(default_factory=list)
     # Reasons of the final transcriptions that failed (stt_failure_reason).
     stt_failures: list[str] = field(default_factory=list)
     had_final_decision_failure: bool = field(default=False, init=False)
     on_intent: Callable[[str], Awaitable[None] | None] | None = None
     on_final: Callable[[str], Awaitable[None] | None] | None = None
+
+    @property
+    def final_only(self) -> bool:
+        """Whether `on_intent` gets whole utterances only, never a partial."""
+        return normalize_language(self.stt_language) in LONG_PAUSE_LANGUAGES
 
     async def _addressed(self, text: str, partial: bool = False) -> tuple[float | None, float]:
         """P(addressed to agent). For partials, batch `intent_complete` in the
@@ -128,6 +143,7 @@ class VoicePipeline:
         pending: asyncio.Task | None = None
         pending_fired = False
         accept_partials = False
+        final_only = self.final_only
         early: EarlyTranscriber | None = None
 
         async def partial(pcm: bytes, rate: int) -> None:
@@ -171,7 +187,7 @@ class VoicePipeline:
         try:
             async for pcm, rate in chunks:
                 if vad is None:
-                    vad = EnergyVAD(rate=rate)
+                    vad = EnergyVAD(rate=rate, **({"hangover_ms": LONG_PAUSE_MS} if final_only else {}))
                 # Copy the utterance so far only when we can submit it.
                 partial_due = (
                     accept_partials
@@ -186,7 +202,7 @@ class VoicePipeline:
                             # fan heard before the request is not taken for voice.
                             early = EarlyTranscriber(self.stt, rate, noise_db=vad.noise_db)
                         fed = True  # this chunk is the VAD's pre-roll, not the pause
-                        accept_partials = True
+                        accept_partials = not final_only
                         last_partial = time.monotonic()
                         self._fired = False
                     elif ev.kind == "speech":
