@@ -511,8 +511,9 @@ struct SettingsView: View {
                 state.clearMemory()
                 memoryContents = state.memory.load()
             }
-            .disabled(memoryContents.isEmpty)
+            .disabled(memoryContents.isEmpty && !state.memory.hasFile)
         }
+        .onReceive(state.objectWillChange) { _ in memoryContents = state.memory.contents }
         .onAppear { memoryContents = state.memory.load() }
     }
 

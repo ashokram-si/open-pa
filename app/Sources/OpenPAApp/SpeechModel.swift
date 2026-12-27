@@ -15,6 +15,8 @@ final class SpeechModels: ObservableObject {
     @Published private(set) var removalErrors: [String: String] = [:]  // why the last remove failed, by model
     @Published private(set) var statusError: String?
     private var process: Process?
+    /// Starts and stops the tool, in order.
+    private let launches = DispatchQueue(label: "openpa.speech-model")
     /// The brain's command line for `speech-model ...`; a fake tool in tests.
     var tool: ([String]) throws -> (executable: String, arguments: [String]) = {
         let c = try BrainProcess.tool($0)
@@ -77,7 +79,9 @@ final class SpeechModels: ObservableObject {
     }
 
     func cancel() {
-        process?.terminate()
+        // terminate() raises on a process that has not started yet
+        // (freefall 3430): this waits behind its start, off the main thread.
+        if let p = process { launches.async { if p.isRunning { p.terminate() } } }
         process = nil
         removing = nil
         flow.cancel()
@@ -101,25 +105,33 @@ final class SpeechModels: ObservableObject {
         func onMain(_ f: @escaping () -> Void) {
             DispatchQueue.main.async { [weak self] in if self?.process === p { f() } }
         }
-        DispatchQueue.global().async { [weak self] in
-            var ok = false
-            if (try? p.run()) != nil {
-                var buffer = Data()
-                while let d = PipeRead.wait(out.fileHandleForReading) {  // not availableData: it raises on EAGAIN (#591)
-                    buffer.append(d)
-                    while let nl = buffer.firstIndex(of: 10) {
-                        let text = String(decoding: buffer[..<nl], as: UTF8.self)
-                        buffer.removeSubrange(...nl)
-                        onMain { line(text) }
-                    }
+        launches.async { [weak self] in
+            let started = (try? p.run()) != nil
+            DispatchQueue.global().async {
+                self?.follow(p, out, started: started, onMain: onMain, line: line, end: end)
+            }
+        }
+    }
+
+    private func follow(_ p: Process, _ out: Pipe, started: Bool, onMain: (@escaping () -> Void) -> Void,
+                        line: @escaping (String) -> Void, end: @escaping (Bool) -> Void) {
+        var ok = false
+        if started {
+            var buffer = Data()
+            while let d = PipeRead.wait(out.fileHandleForReading) {  // not availableData: it raises on EAGAIN (#591)
+                buffer.append(d)
+                while let nl = buffer.firstIndex(of: 10) {
+                    let text = String(decoding: buffer[..<nl], as: UTF8.self)
+                    buffer.removeSubrange(...nl)
+                    onMain { line(text) }
                 }
-                p.waitUntilExit()
-                ok = p.terminationStatus == 0
             }
-            onMain {
-                self?.process = nil
-                end(ok)
-            }
+            p.waitUntilExit()
+            ok = p.terminationStatus == 0
+        }
+        onMain { [weak self] in
+            self?.process = nil
+            end(ok)
         }
     }
 }

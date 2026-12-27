@@ -354,7 +354,11 @@ public final class Executor {
 
     // MARK: - Target resolution
 
-    public func targetPID(at point: CGPoint?) -> pid_t? {
+    public func targetPID(at point: CGPoint?) -> pid_t? { targetPID(at: point, waitForLaunch: true) }
+
+    /// `waitForLaunch` false: asked on the main thread, which is where a
+    /// launch completes, so waiting there only froze the app (freefall 3444).
+    func targetPID(at point: CGPoint?, waitForLaunch: Bool) -> pid_t? {
         if let name = targetApp {
             return Apps.find(name)?.processIdentifier
         }
@@ -362,7 +366,7 @@ public final class Executor {
         if let path = launchingPath {
             // A Background `open` of an app still launching: its keys wait for
             // it, and never go to the app used before or the one in front.
-            guard let pid = waitRunning(path) else { return nil }
+            guard waitForLaunch, let pid = waitRunning(path) else { return nil }
             launchingPath = nil
             lastPID = pid
             return pid
@@ -1284,6 +1288,16 @@ public final class Executor {
     public var targetBrowser: () -> URL? = { nil }
     public var defaultHandler: (URL) -> URL? = { NSWorkspace.shared.urlForApplication(toOpen: $0) }
 
+    /// The app this task opened last; the session forgets it with the task.
+    /// A web page then opens there when it is a browser (freefall 3366).
+    public var openedApp: URL?
+    /// By bundle id: Safari's real path is not the one in Applications.
+    public var isBrowser: (URL, URL) -> Bool = { app, page in
+        guard let id = Bundle(url: app)?.bundleIdentifier?.lowercased() else { return false }
+        return NSWorkspace.shared.urlsForApplications(toOpen: page)
+            .contains { Bundle(url: $0)?.bundleIdentifier?.lowercased() == id }
+    }
+
     /// With a target app, `open` may only bring that app forward.
     func isTargetApp(_ path: String) -> Bool {
         guard let t = targetApp?.lowercased() else { return true }
@@ -1311,6 +1325,8 @@ public final class Executor {
                         return fail("off_target_app")
                     }
                     browser = app
+                } else if url.scheme?.lowercased() != "mailto", let opened = openedApp, isBrowser(opened, url) {
+                    browser = opened
                 }
                 target = .link(url: url, browser: browser)
             } else {
@@ -1339,6 +1355,11 @@ public final class Executor {
         let t = clock.now()
         let forward = mode == .drive || (mode == .background && activate && kind != "url" && kind != "draft")
         if let err = performOpen(target, forward) { return fail(err) }
+        switch target {
+        case .app(let path): openedApp = URL(fileURLWithPath: path)
+        case .folder: openedApp = nil
+        case .link: break
+        }
         // Background opens without bringing the app forward, so nothing says
         // where the next keys go: a `press cmd+l` straight after `open
         // "Safari"` came back as no_target_app, or went to the app used before.
@@ -1361,7 +1382,9 @@ public final class Executor {
                 }
             case .link(let url, let browser):
                 // A following key must not go to the app used before the link.
-                lastPID = (browser ?? defaultHandler(url)).flatMap { runningPID($0.path) }
+                let handler = (browser ?? defaultHandler(url))?.path
+                lastPID = handler.flatMap { runningPID($0) }
+                if lastPID == nil { launchingPath = handler }  // its keys wait for it (freefall 3238)
             case .folder: break
             }
         }
@@ -1420,7 +1443,7 @@ public final class Executor {
         let deadline = Date().addingTimeInterval(launchWait)
         while true {
             if let pid = runningPID(path) { return pid }
-            if Date() >= deadline { return nil }
+            if !(Date() < deadline) { return nil }
             usleep(50_000)
         }
     }

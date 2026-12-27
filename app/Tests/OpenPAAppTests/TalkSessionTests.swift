@@ -1,0 +1,77 @@
+import Foundation
+import OpenPAClient
+import OpenPACore
+import Testing
+@testable import OpenPAApp
+
+/// freefall 3436: the talk shortcut while connecting opened a second
+/// connection and the microphone, and a recording outlived its session.
+@MainActor @Suite(.serialized) struct TalkSessionTests {
+    private final class Mic: MicrophoneStreaming {
+        var onChunk: ((Data) -> Void)?
+        var onLevel: ((Double) -> Void)?
+        var deviceID: UInt32?
+        var starts = 0, stops = 0
+        func start() throws { starts += 1 }
+        func stop() { stops += 1 }
+    }
+
+    private func state(_ mic: Mic) -> AppState {
+        let suite = "io.github.ashokram-si.openpa.talk-session-tests"
+        KeychainStore.service = suite
+        let store = UserDefaults(suiteName: suite)!
+        store.removePersistentDomain(forName: suite)
+        let s = AppState(store: store, mic: mic)
+        s.keyIsSaved = { _ in false }
+        s.chatgptSignIn = .chatgpt
+        s.agentAccounts = [.codex: .signedIn, .claude: .missing, .antigravity: .missing]
+        s.speechModel = ""
+        s.provider = "OpenAI"
+        s.model = "gpt-6-luna"
+        s.captureMode = .screen
+        s.voiceOn = true
+        s.consent = Disclosure.Consent(accepted: Set(s.recipients(includeLive: true)))
+        s.startAudioWatch = { _ in { } }
+        s.readPermissions = { .init(screenRecording: true, accessibility: true, microphone: .allowed) }
+        s.recordReadiness = { _ in }
+        s.ensureBrain = { _, _ in }  // never starts a brain here
+        return s
+    }
+
+    @Test func talkWhileConnectingWaitsInsteadOfRecording() {
+        let mic = Mic()
+        let s = state(mic)
+        let opening = ClientSession(config: SessionConfig())
+        s.session = opening
+        s.status = .connecting
+        s.startListening()
+        #expect(mic.starts == 0 && !s.listening)
+        #expect(s.session === opening && s.status == .connecting)  // not connected twice
+        #expect(s.overlay.model.labelText.contains("onnecting"))
+    }
+
+    @Test func aRecordingEndsWithItsSession() {
+        let mic = Mic()
+        let s = state(mic)
+        s.session = ClientSession(config: SessionConfig())
+        s.status = .connected
+        s.startListening()
+        #expect(s.listening && mic.starts == 1)
+        s.session = nil
+        #expect(!s.listening && mic.stops == 1)
+        s.stopListening()  // the key comes up later: nothing more is sent
+        #expect(mic.stops == 1)
+    }
+
+    /// 3116: an open Settings pane kept saying that nothing was remembered.
+    @Test func rememberingATaskTellsTheOpenSettings() {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("fftalk-\(UUID().uuidString)")
+        let s = AppState(store: UserDefaults(suiteName: "io.github.ashokram-si.openpa.talk-session-tests")!,
+                         memory: MemoryStore(directory: dir), mic: Mic())
+        var told = 0
+        let watch = s.objectWillChange.sink { told += 1 }
+        s.remember(task: "open notes")
+        #expect(told > 0 && s.memory.contents.tasks.count == 1)
+        watch.cancel()
+    }
+}

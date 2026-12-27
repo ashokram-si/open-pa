@@ -529,7 +529,9 @@ final class AppState: ObservableObject {
     var quietSessions = false
     var pendingText: [PendingText] = []
     var forcedMode: InputMode?
-    var session: ClientSession?
+    var session: ClientSession? {
+        didSet { if session !== oldValue { discardTalk() } }
+    }
     let mic: any MicrophoneStreaming
     var audioSeq: UInt32 = 0
     /// Monotonic clock for the microphone arrival watchdog; replaced in tests.
@@ -1242,6 +1244,7 @@ final class AppState: ObservableObject {
             // Monitoring) would only fail again.
             let lost = self.status == .connected || self.reconnectAttempt > 0
             self.retireUnfinishedTasks()  // they cannot resume on a new connection
+            self.discardTalk()
             let why = BrainLaunch.scrub(reason, url: url)  // shown in the UI: never a token from the URL
             self.status = .unreachable(why)
             self.failPending(why)
@@ -1752,7 +1755,11 @@ final class AppState: ObservableObject {
             notify(CompanionNotice(short: problem.short, full: problem.full), state: .error)
             return
         }
-        if session == nil || status != .connected { connect() }
+        guard session != nil, status == .connected else {
+            if status != .connecting { connect() }
+            if status == .connecting { overlay.model.showError("Connecting. Talk again when it is ready.") }
+            return
+        }
         session?.resumeInput()
         mic.deviceID = chosenMicrophone
         session?.beginTalk()
@@ -1765,6 +1772,15 @@ final class AppState: ObservableObject {
             endAudioCapture()
             overlay.model.showError("Microphone unavailable")
         }
+    }
+
+    /// A held talk belongs to the session it began in (freefall 3436).
+    private func discardTalk() {
+        guard listening else { return }
+        mic.stop()
+        endAudioCapture()
+        listening = false
+        overlay.model.showError("The connection changed. Say it again.")
     }
 
     func stopListening() {
@@ -1875,6 +1891,7 @@ final class AppState: ObservableObject {
     func remember(task: String) {
         memory.record(task: task)
         sendMemory()
+        objectWillChange.send()  // an open Settings pane shows it now (freefall 3116)
     }
 
     /// The planner context for the brain: the memory when on, else "".
