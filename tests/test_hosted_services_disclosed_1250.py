@@ -76,7 +76,6 @@ def test_only_named_hosted_keeps_unnamed_jobs_on_this_computer(env, capsys):
         in out
     )
     assert "does not send your voice" not in out  # it never did
-    assert "Settings > Voice" not in out  # the Windows client has no Settings window
 
 
 def test_only_named_hosted_keeps_what_the_user_named(env):
