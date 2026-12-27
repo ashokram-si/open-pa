@@ -143,6 +143,15 @@ A custom language model with phrase counts could not be built (`SFSpeechError` 1
 
 "Now" is measured with every different transcript through the real server, each question answered with no.
 
+The price, on the same test recordings, just after a task (at other times it asks less):
+
+| **Test** | n | Shows the change and asks | Quiet "Undo that?" or text to fix | No question |
+|---|---|---|---|---|
+| Close sentences, Mac | 2774 | 62 | 863 | 1849 |
+| Close sentences, Parakeet v3 | 2774 | 15 | 212 | 2547 |
+| Real undo phrases, Mac | 304 | 101 | 126 | **77 missed** |
+| Real undo phrases, Parakeet v3 | 304 | 66 | 63 | **175 missed** |
+
 - **The hints were the main cause.** Dictation that expects "roll back the last task" wrote it for 55 of 105 "Roll back the last update of the app"; without the hint 0. "Rehearse the last task": 27, without 4.
 - **Agreement does not make it safe.** Without hints, dictation and `SpeechTranscriber` agreed on "Reverse the last task" in 22 of 210 cuts of "Reverse the last task list". Parakeet v3 and Whisper large-v3 Turbo, two models Open PA offers on Windows, agreed on a wrong undo in 126 of 5110 on dev and 20 of 2774 on test ("Undo everything | in the third column"). The sound is the phrase itself. Whisper was run from another build of the same model; Whisper Small and the other pairs are not measured.
 - **So a spoken undo always asks**, on every system, and names the change. The hinted words only lead to a question. When no other recognizer heard an undo it is the quiet one.
@@ -199,6 +208,6 @@ python benchmarks/speech/generate.py OUT          # needs numpy and the macOS vo
 cd app && swift build --product openpa-client
 ls OUT/*.wav | xargs .build/debug/openpa-client transcribe > results.jsonl
 python benchmarks/speech/evaluate.py OUT/set.json results.jsonl
-python benchmarks/speech/more_sets.py undo dev OUT2      # then transcribe the same way
+python benchmarks/speech/more_sets.py undo dev OUT2      # or close, task, ...; then transcribe the same way
 python benchmarks/speech/evaluate_more.py OUT2/set.json results2.jsonl
 ```
