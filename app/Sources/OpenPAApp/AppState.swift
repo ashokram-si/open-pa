@@ -1876,6 +1876,26 @@ final class AppState: ObservableObject {
         overlay.model.set(state: .listening, text: soundArrived ? nil : Self.openingMic)
     }
 
+    /// Nobody the user knows of is at a locked Mac, or at one another user
+    /// took over: the microphone closes, and Live stays off until it is
+    /// turned on again.
+    func watchLock(_ locks: NotificationCenter = DistributedNotificationCenter.default(),
+                   _ users: NotificationCenter = NSWorkspace.shared.notificationCenter) {
+        for (center, name) in [(locks, ClientSession.screenLocked), (users, NSWorkspace.sessionDidResignActiveNotification)] {
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    if self.listening { self.stopListening() }
+                    guard self.live else { return }
+                    self.setLive(false)
+                    self.overlay.model.showError(Self.liveLocked)
+                }
+            }
+        }
+    }
+
+    static let liveLocked = "Live is off: the Mac was locked"
+
     func endLive(notify: Bool) {
         guard live else { return }
         live = false

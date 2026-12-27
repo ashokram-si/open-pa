@@ -675,7 +675,7 @@ public final class ClientSession {
         ]
     }
 
-    static let screenLocked = Notification.Name("com.apple.screenIsLocked")
+    public static let screenLocked = Notification.Name("com.apple.screenIsLocked")
     static let screenUnlocked = Notification.Name("com.apple.screenIsUnlocked")
 
     /// The displays woke: a capture the system stopped, waiting or failed,

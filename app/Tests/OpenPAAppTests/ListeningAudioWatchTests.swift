@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import OpenPAClient
 import OpenPACore
@@ -197,6 +198,26 @@ private func watchState(_ mic: FakeMic) -> AppState {
     now += 5
     state.checkMicrophoneAudio()
     #expect(state.overlay.model.state == .idle, "ended Live never warns")
+}
+
+/// OPA-sec-79: behind the lock screen, or while another user is at the Mac.
+@MainActor @Test(arguments: [ClientSession.screenLocked, NSWorkspace.sessionDidResignActiveNotification])
+func lockingTheMacClosesTheMicrophone(_ name: Notification.Name) {
+    let mic = FakeMic()
+    let state = watchState(mic)
+    let center = NotificationCenter()
+    state.watchLock(center, center)
+
+    state.setLive(true)
+    #expect(state.live && mic.starts == 1)
+    center.post(name: name, object: nil)
+    #expect(!state.live && !state.wantsLive && mic.stops == 1)
+    #expect(state.overlay.model.labelText == AppState.liveLocked)
+
+    state.startListening()
+    #expect(state.listening && mic.starts == 2)
+    center.post(name: name, object: nil)
+    #expect(!state.listening && mic.stops == 2)
 }
 
 @MainActor @Test func modeChangeThatEndsLiveStopsTheWatch() {
