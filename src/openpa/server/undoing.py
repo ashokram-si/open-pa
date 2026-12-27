@@ -559,6 +559,8 @@ class SessionUndo:
             return {}
         content = HIDDEN if line.secret else line.content[:2000]
         action = {"type": "Type", "el_type": "Type", "open": "Open"}.get(cmd.verb) or describe_command(cmd)
+        # A card may show only these, so the reasons are part of the action.
+        action = ". ".join([action, *(w.rstrip(".") for w in self.reasons(line))])
         return dict(action_class=line.klass, action=action, target=line.where, content=content)
 
     async def approve(self, cmd_id: str, by: str | None) -> bool:

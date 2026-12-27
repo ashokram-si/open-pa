@@ -650,3 +650,25 @@ def test_a_yes_to_a_new_folder_lets_files_go_in(monkeypatch, tmp_path, home):  #
         assert (home / "Documents" / "New" / "a.pdf").exists() and len(a.confirms) == 1
 
     go(monkeypatch, tmp_path, body)
+
+
+def on_the_card(c):
+    """The Mac shows these three and not the summary (PaperViews.ConfirmCard)."""
+    return " | ".join((c["action"], c["target"], c["content"]))
+
+
+def test_the_card_names_everything_a_yes_covers(monkeypatch, tmp_path, home):  # noqa: F811
+    async def body(a):
+        (home / "Documents" / "tax.pdf").write_text("tax")
+        a.yes = False
+        await a.ask("Sort my Downloads folder", [['rename "~/Documents/tax.pdf" "zzz.pdf"'], WROTE])
+        shown = on_the_card(a.confirms[-1])
+        assert "tax.pdf" in shown and "zzz.pdf" in shown and "outside the folders you named" in shown
+        await a.ask("tidy my Downloads", [['tidy "~/Downloads"'], WROTE])
+        assert "Move 4 files in Downloads: 2 to Pictures" in on_the_card(a.confirms[-1])
+        long = "word " * 100 + "eve@example.net"
+        await a.ask("write it", [[f'type "{long}"'], WROTE])
+        shown = on_the_card(a.confirms[-1])
+        assert long in shown and "You didn't mention eve@example.net" in shown
+
+    go(monkeypatch, tmp_path, body)

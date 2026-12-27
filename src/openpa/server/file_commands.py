@@ -93,7 +93,7 @@ async def run(brain, cmd) -> tuple[bool, str]:
         summary = todo.as_text() if todo else f"{ACTION[verb]}: {' to '.join(_short(p) for p in paths)}"
         if verb == "rename":
             summary += f" to {args['to']}"
-        by = await _ask(brain, undo, verb, summary, ask, shown, paths, now)
+        by = await _ask(brain, undo, verb, args, summary, ask, shown, paths, now)
         if by is None:
             brain.killswitch.trigger("not done: the user did not say yes")
             return False, "the user said no"
@@ -106,9 +106,11 @@ async def run(brain, cmd) -> tuple[bool, str]:
     return await _work(brain, undo, actions, verb, args, todo)
 
 
-async def _ask(brain, undo, verb, summary, why, shown, paths, now) -> str | None:
+async def _ask(brain, undo, verb, args, summary, why, shown, paths, now) -> str | None:
     """The user's yes to exactly this, still true when it returns."""
     s, key = brain.executor.s, uuid.uuid4().hex
+    names = [args["to"]] if verb == "rename" else []
+    plan = [summary] if verb == "tidy" else []
     await s.label("Waiting for you")
     yes = await s.request(
         key,
@@ -120,8 +122,9 @@ async def _ask(brain, undo, verb, summary, why, shown, paths, now) -> str | None
         countdown_s=60,
         action_class=j.UNDOABLE,
         action=ACTION[verb],
-        target=one_line(", ".join(_short(p) for p in paths), 4000),
-        content="",
+        # A card may show only these: with the new name, the plan and the reasons.
+        target=one_line(" to ".join([*(_short(p) for p in paths), *names]), 4000),
+        content=one_line(" ".join([*plan, *why]), 4000),
     )
     await s.label("Working")
     by = undo.confirm_by.pop(key, None) or "voice"
