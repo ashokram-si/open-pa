@@ -317,6 +317,7 @@ def test_a_finished_tool_still_asks_for_the_next_reply():
 
         backend._ws = Mock(send=send)
         await backend.send_tool_result("c1", "act", {"ok": True})
+        await backend._reply_over()  # the API takes the next request only then (freefall 1634)
         await backend.send_tool_result("c2", "act", {"ok": False, "error": "denied"})
         assert sent == ["conversation.item.create", "response.create"] * 2
         sent.clear()

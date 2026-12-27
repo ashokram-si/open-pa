@@ -749,6 +749,7 @@ WINDOWS_REFUSALS = {
     "bad_command: element has no press action": "element_no_press",
     "bad_command: the field is read-only": "element_read_only",
     "bad_command: could not read the current field value": "element_read_only",
+    "bad_command: element takes no text": "element_read_only",
     "bad_command: no point for the click": "background_drag",
 }
 MAX_RECOVERIES = 2  # refusals in a row before the task stops
@@ -1487,6 +1488,13 @@ class SessionBrain(Brain):
             if self.client_focus() is not None or getattr(s, "sent_cmd_id", None) != sent:
                 break
         self._log("focus_wait", waited_s=round(time.monotonic() - t0, 3), fresh=self.client_focus() is not None)
+
+    async def await_typed_focus(self) -> None:
+        """Return right after typing into an address bar or a search field:
+        wait for the Mac client's settled report, up to FOCUS_SETTLED_S after
+        the typing. A short wait is less trouble than a question. Other
+        clients send no settled report, so they get the usual short wait."""
+        await self.await_focus(FOCUS_SETTLED_S if self.gate.platform == "macos" else FOCUS_WAIT_S)
 
     async def _start_cmd(self, cmd, frame):
         s = self.executor.s

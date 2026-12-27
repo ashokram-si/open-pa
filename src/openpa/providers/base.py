@@ -233,6 +233,8 @@ class StreamTiming:
     # Dollars the provider itself billed for this request (OpenRouter's
     # `usage.cost`); None when it does not say. Never estimated here.
     cost_usd: float | None = None
+    # The model sent its thinking (never kept or shown) but this many characters of it.
+    thought_chars: int = 0
     # The reply stopped at the output token limit (max_tokens): its last
     # line may be cut in the middle, so the loop does not run it.
     truncated: bool = False

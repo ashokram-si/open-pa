@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from contextlib import aclosing
 from typing import AsyncIterator, Sequence
 
 from ._http import sse_json
@@ -100,7 +101,7 @@ class AnthropicProvider:
         self.timing = StreamTiming()
         headers = {"x-api-key": self._key, "anthropic-version": API_VERSION, "content-type": "application/json"}
         payload = build_payload(self.model, messages, images, max_tokens)
-        async for ev in sse_json(
+        events = sse_json(
             f"{self.base_url}/messages",
             headers=headers,
             payload=payload,
@@ -109,36 +110,38 @@ class AnthropicProvider:
             model_spec=self.name,
             before=self.on_request,
             last=lambda ev: ev.get("type") == "message_stop",
-        ):
-            kind = ev.get("type")
-            if kind == "content_block_delta":
-                delta = ev.get("delta")
-                if not isinstance(delta, dict):
-                    raise ProviderError("Anthropic sent an invalid content block delta")
-                if delta.get("type") != "text_delta":
-                    continue
-                text = delta.get("text")
-                if not isinstance(text, str):
-                    raise ProviderError("Anthropic sent an invalid content block delta")
-                if text:
-                    self.timing.mark_token()
-                    yield text
-            elif kind == "message_start":
-                usage = ev.get("message", {}).get("usage", {})
-                plain, wrote, read = (_count(usage.get(k)) for k in USAGE)
-                if plain is not None:
-                    self.timing.input_tokens = plain + (wrote or 0) + (read or 0)
-                    self.timing.paid_input = plain + CACHE_WRITE * (wrote or 0) + CACHE_READ * (read or 0)
-            elif kind == "message_delta":
-                self.timing.output_tokens = ev.get("usage", {}).get("output_tokens")
-                if (ev.get("delta") or {}).get("stop_reason") == "max_tokens":
-                    self.timing.truncated = True
-            elif kind == "error":
-                name = str(ev.get("error", {}).get("type", "unknown"))
-                raise ProviderError(f"Anthropic error: {name}", status=STREAM_ERRORS.get(name))
-            elif kind == "message_stop":
-                self.timing.mark_done()
-                return
+        )
+        async with aclosing(events):
+            async for ev in events:
+                kind = ev.get("type")
+                if kind == "content_block_delta":
+                    delta = ev.get("delta")
+                    if not isinstance(delta, dict):
+                        raise ProviderError("Anthropic sent an invalid content block delta")
+                    if delta.get("type") != "text_delta":
+                        continue
+                    text = delta.get("text")
+                    if not isinstance(text, str):
+                        raise ProviderError("Anthropic sent an invalid content block delta")
+                    if text:
+                        self.timing.mark_token()
+                        yield text
+                elif kind == "message_start":
+                    usage = ev.get("message", {}).get("usage", {})
+                    plain, wrote, read = (_count(usage.get(k)) for k in USAGE)
+                    if plain is not None:
+                        self.timing.input_tokens = plain + (wrote or 0) + (read or 0)
+                        self.timing.paid_input = plain + CACHE_WRITE * (wrote or 0) + CACHE_READ * (read or 0)
+                elif kind == "message_delta":
+                    self.timing.output_tokens = ev.get("usage", {}).get("output_tokens")
+                    if (ev.get("delta") or {}).get("stop_reason") == "max_tokens":
+                        self.timing.truncated = True
+                elif kind == "error":
+                    name = str(ev.get("error", {}).get("type", "unknown"))
+                    raise ProviderError(f"Anthropic error: {name}", status=STREAM_ERRORS.get(name))
+                elif kind == "message_stop":
+                    self.timing.mark_done()
+                    return
         raise ProviderError("Anthropic stream ended before message_stop")
 
 

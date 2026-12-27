@@ -381,6 +381,7 @@ def check_serve_host(host: str | None, port: int | None = None, allow_remote: bo
             f"from another machine, or pass {ALLOW_REMOTE_FLAG} (or set {REMOTE_WS_ENV}=1 in the environment) "
             "on a network you trust"
         )
+    _check_host_name(host)
     if _all_interfaces(host):
         where = "every network interface of this machine"
     elif host_kind(host) == "lan":
@@ -391,6 +392,19 @@ def check_serve_host(host: str | None, port: int | None = None, allow_remote: bo
         f"{opt_in}: the brain is listening on {bind_address(host, port)}, {where}. "
         "It has no authentication: anyone who can reach that address can start sessions with your model keys"
     )
+
+
+def _check_host_name(host: str | None) -> None:
+    """An empty --host (an unset variable in a script) would listen on every
+    network, and a name with an impossible part fails later with a riddle."""
+    name = (host or "").strip()
+    if not name:
+        raise ValueError("--host is empty: name an address, or 0.0.0.0 for every network of this machine")
+    try:
+        ipaddress.ip_address(name.strip("[]").partition("%")[0])
+    except ValueError:
+        if any(not 1 <= len(part) <= 63 for part in name.removesuffix(".").split(".")):
+            raise ValueError(f"--host {name[:80]} is not a host name: each part has 1 to 63 characters") from None
 
 
 def _all_interfaces(host: str | None) -> bool:

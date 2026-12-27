@@ -214,6 +214,10 @@ public struct ConfirmPill: View {
         self.onCancel = onCancel
     }
 
+    /// Longer than this many characters: two rows of `textWidth`.
+    static let oneRow = 44
+    static let textWidth: CGFloat = 340
+
     public var body: some View {
         let secs = Int(remaining.rounded(.up))
         HStack(spacing: 8) {
@@ -225,7 +229,11 @@ public struct ConfirmPill: View {
                 Text("\(secs)").font(Theme.Typography.monoStrong).foregroundStyle(Theme.Palette.ink)
             }
             .frame(width: 22, height: 22)
-            Text(summary).font(Theme.Typography.label).foregroundStyle(Theme.Palette.ink).lineLimit(1)
+            // A longer line takes a second row: the overlay gives the pill 600 x 60.
+            Text(summary).font(Theme.Typography.label).foregroundStyle(Theme.Palette.ink)
+                .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                .frame(width: summary.count > Self.oneRow ? Self.textWidth : nil, alignment: .leading)
+                .help(summary)
             Text("in \(secs) s").font(Theme.Typography.callout.monospacedDigit()).foregroundStyle(Theme.Palette.ink2)
             Rectangle().fill(Theme.Palette.hairlineStrong).frame(width: 0.5, height: 18)
             Button("Cancel", action: onCancel)
@@ -239,7 +247,8 @@ public struct ConfirmPill: View {
         }
         .padding(.leading, 6)
         .padding(.trailing, 6)
-        .frame(height: 34)
+        .padding(.vertical, 4)
+        .frame(minHeight: 34)
         .floatingSurface(Capsule(), material: .ultraThinMaterial)
         .fixedSize()
         .accessibilityElement(children: .contain)

@@ -52,6 +52,12 @@ def listing(*lines: str) -> str:
     [
         ((), False, "local"),
         ((DEV,), False, "dev 0123456789ABCDEF0123456789ABCDEF01234567 Apple Development: Ada Lovelace (TEAM123456)"),
+        # One identity in two keychains is listed twice (freefall 3398).
+        (
+            (DEV, DEV.replace("1)", "2)", 1)),
+            False,
+            "dev 0123456789ABCDEF0123456789ABCDEF01234567 Apple Development: Ada Lovelace (TEAM123456)",
+        ),
         ((DEV, DEV2), False, "local"),  # two: no guessing which one is the user's
         ((DEVID,), False, "local"),  # a Developer ID is for releases (OPENPA_SIGN_ID), never picked by itself
         (

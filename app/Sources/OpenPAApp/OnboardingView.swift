@@ -41,6 +41,9 @@ struct OnboardingView: View {
     var finish: () -> Void
 
     static let size = CGSize(width: 720, height: 700)
+    /// Lower on a screen with less room: the middle scrolls, the buttons stay in view.
+    static func height(visible: CGFloat?) -> CGFloat { min(size.height, visible ?? size.height) }
+    static let permissionsNote = "You can turn these on later in Settings > Privacy. macOS may show Screen Recording as on here only after Open PA quits and opens again. Setup then comes back here."
     /// The practice stage's height (PracticeStage coordinates).
     static let practiceHeight: CGFloat = 168
 
@@ -67,7 +70,7 @@ struct OnboardingView: View {
                 .id(flow.step)
                 .transition(pageTransition)
         }
-        .frame(width: Self.size.width, height: Self.size.height)
+        .frame(width: Self.size.width, height: isStatic ? Self.size.height : Self.height(visible: NSScreen.main?.visibleFrame.height))
         .ignoresSafeArea()
         .onAppear {
             perms.poll()
@@ -452,7 +455,7 @@ struct OnboardingView: View {
             }
         }
         if !allNeededGranted {
-            Text("You can turn these on later in Settings > Privacy. If macOS asks to quit and reopen, setup comes back here.")
+            Text(Self.permissionsNote)
                 .font(.callout).foregroundStyle(OB.ink2).padding(.top, 12).fixedSize(horizontal: false, vertical: true)
         }
     }

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from contextlib import aclosing
 from typing import Any, AsyncIterator, Mapping, Sequence
 
 from ..redact import redact_provider_text
@@ -172,7 +173,7 @@ class GeminiProvider:
         while True:
             yielded = False
             try:
-                async for ev in sse_json(
+                events = sse_json(
                     url,
                     headers=headers,
                     payload=payload,
@@ -180,33 +181,35 @@ class GeminiProvider:
                     base_url=self.base_url,
                     model_spec=self.name,
                     before=self.on_request,
-                ):
-                    if "error" in ev:
-                        err = ev["error"]
-                        code = err.get("code") if isinstance(err, dict) else None
-                        raise ProviderError(
-                            f"Gemini error: {stream_error_text(err)}", status=code if type(code) is int else None
-                        )
-                    for cand in ev.get("candidates", []):
-                        for part in cand.get("content", {}).get("parts", []):
-                            text = part.get("text")
-                            if text and not part.get("thought"):
-                                self.timing.mark_token()
-                                # Any output rules out retrying the first request.
-                                # Only a nonblank reply confirms the fallback.
-                                if not yielded:
-                                    yielded = not retried or not text.isspace()
-                                yield text
-                        self.timing.ended = self.timing.ended or bool(cand.get("finishReason"))
-                        if cand.get("finishReason") == "MAX_TOKENS":
-                            self.timing.truncated = True
-                    usage = ev.get("usageMetadata")
-                    if usage:
-                        self.timing.input_tokens = usage.get("promptTokenCount")
-                        self.timing.output_tokens = usage.get("candidatesTokenCount")
-                        thought = usage.get("thoughtsTokenCount")
-                        if isinstance(thought, int) and thought > 0:  # billed as output, reported apart
-                            self.timing.output_tokens = (self.timing.output_tokens or 0) + thought
+                )
+                async with aclosing(events):
+                    async for ev in events:
+                        if "error" in ev:
+                            err = ev["error"]
+                            code = err.get("code") if isinstance(err, dict) else None
+                            raise ProviderError(
+                                f"Gemini error: {stream_error_text(err)}", status=code if type(code) is int else None
+                            )
+                        for cand in ev.get("candidates", []):
+                            for part in cand.get("content", {}).get("parts", []):
+                                text = part.get("text")
+                                if text and not part.get("thought"):
+                                    self.timing.mark_token()
+                                    # Any output rules out retrying the first request.
+                                    # Only a nonblank reply confirms the fallback.
+                                    if not yielded:
+                                        yielded = not retried or not text.isspace()
+                                    yield text
+                            self.timing.ended = self.timing.ended or bool(cand.get("finishReason"))
+                            if cand.get("finishReason") == "MAX_TOKENS":
+                                self.timing.truncated = True
+                        usage = ev.get("usageMetadata")
+                        if usage:
+                            self.timing.input_tokens = usage.get("promptTokenCount")
+                            self.timing.output_tokens = usage.get("candidatesTokenCount")
+                            thought = usage.get("thoughtsTokenCount")
+                            if isinstance(thought, int) and thought > 0:  # billed as output, reported apart
+                                self.timing.output_tokens = (self.timing.output_tokens or 0) + thought
             except ProviderError as exc:
                 # Some models reject a thinking setting with HTTP 400: drop it
                 # once and retry, reusing the frames encoded for this turn.

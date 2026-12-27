@@ -107,12 +107,18 @@ def test_an_unknown_id_is_an_error_never_another_task():
 # ------------------------------------------------ TaskStore.add ordering
 
 
+@pytest.fixture
+def store():
+    store = TaskStore()
+    yield store
+    store.close()
+
+
 def failing_id():
     raise PermissionError("the counter file is open in another process")
 
 
-def test_a_failed_id_leaves_the_active_task_and_database_unchanged():
-    store = TaskStore()
+def test_a_failed_id_leaves_the_active_task_and_database_unchanged(store):
     a = store.add("A", activate=True)
     store.next_id = failing_id
     with pytest.raises(PermissionError):
@@ -126,15 +132,13 @@ def test_a_failed_id_leaves_the_active_task_and_database_unchanged():
     assert store.get(a.id).status == "active"
 
 
-def test_adding_a_second_task_without_activating_leaves_the_first_alone():
-    store = TaskStore()
+def test_adding_a_second_task_without_activating_leaves_the_first_alone(store):
     a = store.add("A", activate=True)
     b = store.add("B")
     assert store.get(a.id).status == "active" and store.get(b.id).status == "queued"
 
 
-def test_activating_a_second_task_queues_the_first_in_one_step():
-    store = TaskStore()
+def test_activating_a_second_task_queues_the_first_in_one_step(store):
     a = store.add("A", activate=True)
     b = store.add("B", activate=True)
     assert store.get(a.id).status == "queued" and store.get(b.id).status == "active"

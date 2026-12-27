@@ -206,7 +206,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     func commandView(maximumHeight: CGFloat) -> PopoverView {
         PopoverView(state: state, openSettings: { [weak self] in self?.show("settings") },
-                    openHistory: { [weak self] in self?.show("history") }, openModels: { [weak self] in self?.showModels() },
+                    openHistory: { [weak self] in self?.showHistory() },
+                    openShortcuts: { [weak self] in self?.showShortcuts() }, openModels: { [weak self] in self?.showModels() },
                     maximumHeight: maximumHeight)
     }
 
@@ -469,6 +470,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     func showModels() {
         state.settingsPane = .models
         show("settings")
+    }
+
+    /// Settings, on the Shortcuts page (Change next to a shortcut conflict).
+    func showShortcuts() {
+        state.settingsPane = .shortcuts
+        show("settings")
+    }
+
+    /// History from the command box: every task, not the last search.
+    func showHistory() {
+        state.clearHistorySearch()
+        show("history")
     }
 
     /// The app menu's update item follows the update phase (title, progress, enabled).

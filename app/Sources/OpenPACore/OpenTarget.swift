@@ -3,8 +3,8 @@ import Foundation
 /// An app, plain folder, web link or mail draft.
 ///
 /// Pure: the file system is injected, so tests need no real apps. Paths
-/// resolve only to existing plain folders (never a file, a package or a
-/// program); names resolve to a well-known home folder ("downloads",
+/// resolve only to existing plain folders and to apps right inside an
+/// application folder (never another file, package or program); names resolve to a well-known home folder ("downloads",
 /// "desktop") or to `<name>.app` in the usual application folders,
 /// case-insensitively. The client opens folders in Finder and apps with
 /// NSWorkspace; nothing here launches anything.
@@ -27,7 +27,8 @@ public enum OpenTarget: Equatable, Sendable {
         guard text.count <= 200, !text.contains("\\"),
               let decoded = text.removingPercentEncoding,
               decoded.rangeOfCharacter(from: .controlCharacters) == nil,
-              let url = URL(string: text, encodingInvalidCharacters: false),
+              let url = URL(string: text, encodingInvalidCharacters: false)
+                  ?? asciiLink(text).flatMap({ URL(string: $0, encodingInvalidCharacters: false) }),
               let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
               parts.user == nil, parts.password == nil else { throw LinkError.invalid }
         if scheme == "mailto" {
@@ -40,6 +41,18 @@ public enum OpenTarget: Equatable, Sendable {
                   parts.port.map({ (1...65535).contains($0) }) ?? true else { throw LinkError.invalid }
         }
         return url
+    }
+
+    /// `text` with only its non-ASCII characters percent-encoded: Foundation's own
+    /// encoding would also change the escapes already there (%3A to %253A). Nil
+    /// for a host with other letters, which stays refused as before.
+    private static func asciiLink(_ text: String) -> String? {
+        let rest = text.range(of: "://").map { text[$0.upperBound...] } ?? text[...]
+        let host = rest.prefix { !"/?#".contains($0) }
+        guard host.utf8.allSatisfy({ $0 < 0x80 }) else { return nil }
+        return text.utf8.reduce(into: "") { out, byte in
+            out += byte < 0x80 ? String(UnicodeScalar(byte)) : String(format: "%%%02X", byte)
+        }
     }
 
     /// A path another computer answers: `//server/share`, or a folder of the
@@ -76,7 +89,13 @@ public enum OpenTarget: Equatable, Sendable {
             let raw = n.hasPrefix("~") ? home + n.dropFirst() : n
             guard !namesOtherComputer(raw) else { return nil }  // before anything looks at it
             let path = (raw as NSString).standardizingPath
-            return isFolder(path) ? .folder(path: path) : nil
+            if isFolder(path) { return .folder(path: path) }
+            // The full path of an app right inside an application folder opens it, as its name does.
+            let (dir, name) = ((path as NSString).deletingLastPathComponent, (path as NSString).lastPathComponent)
+            guard name.lowercased().hasSuffix(".app"),
+                  let apps = appDirectories(home: home).first(where: { $0.lowercased() == dir.lowercased() }),
+                  let hit = list(apps).first(where: { $0.lowercased() == name.lowercased() }) else { return nil }
+            return .app(path: apps + "/" + hit)
         }
         let low = n.lowercased()
         if let sub = folders[low] {

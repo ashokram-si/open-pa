@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import array
 import asyncio
+import io
 import os
 import wave
 from pathlib import Path
@@ -15,9 +16,26 @@ CHUNK_MS = 30
 MAX_MIC_BACKLOG_MS = 60_000
 
 
+# The longer header (WAVE_FORMAT_EXTENSIBLE) and how it says "plain PCM".
+_EXTENSIBLE = b"\xfe\xff"
+_PCM = bytes.fromhex("0100000000001000800000aa00389b71")
+
+
+def _open_wav(path: str | Path) -> wave.Wave_read:
+    """`wave.open`, also for the longer PCM header, which Python 3.11 does not know."""
+    try:
+        return wave.open(str(path), "rb")
+    except wave.Error:
+        data = Path(path).read_bytes()
+        at = data.find(b"fmt ", 12) + 8
+        if data[at : at + 2] != _EXTENSIBLE or data[at + 24 : at + 40] != _PCM:
+            raise
+        return wave.open(io.BytesIO(data[:at] + b"\1\0" + data[at + 2 :]), "rb")
+
+
 def read_wav(path: str | Path) -> tuple[bytes, int]:
     """Return (mono PCM16LE bytes, sample_rate). Reject incomplete frames before transcription."""
-    with wave.open(str(path), "rb") as w:
+    with _open_wav(path) as w:
         if w.getsampwidth() != 2:
             raise ValueError("only 16-bit PCM WAV is supported")
         rate = w.getframerate()

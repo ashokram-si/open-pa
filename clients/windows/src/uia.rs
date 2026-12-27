@@ -498,12 +498,18 @@ pub fn plan_act(e: &UiaElement, action: &AxAction, current: Option<&str>, backgr
 pub const READ_TIMEOUT_MS: u32 = 5_000;
 /// UIA_E_TIMEOUT: the app took the call and did not answer in time.
 const UIA_E_TIMEOUT: i32 = 0x8013_1505_u32 as i32;
+/// UIA_E_ELEMENTNOTAVAILABLE: the page or window replaced the element.
+const UIA_E_GONE: i32 = 0x8004_0201_u32 as i32;
 
 /// The error of an action that did not succeed. A press that opens a dialog is
 /// answered only when the dialog closes, so a timed-out one may have run: the
 /// brain (loop.py NO_ACKNOWLEDGEMENT) then looks again instead of repeating it.
+/// The same for an element that went away: a button can close its own window.
 pub fn act_error(act: &UiaAct, code: i32, message: &str) -> String {
-    if code == UIA_E_TIMEOUT && *act != UiaAct::Focus {
+    if code == UIA_E_GONE && *act == UiaAct::Focus {
+        return "stale_target".into(); // focus changes nothing: look again
+    }
+    if (code == UIA_E_TIMEOUT || code == UIA_E_GONE) && *act != UiaAct::Focus {
         return "sent_without_acknowledgement".into();
     }
     format!("uia: act: {message}")
@@ -521,6 +527,19 @@ mod tests {
         assert_eq!(act_error(&UiaAct::Invoke, timeout, "x"), "sent_without_acknowledgement");
         assert_eq!(act_error(&UiaAct::Focus, timeout, "x"), "uia: act: x");
         assert_eq!(act_error(&UiaAct::Invoke, -1, "x"), "uia: act: x");
+    }
+
+    /// freefall 2399: an element the page replaced ended the task.
+    #[test]
+    fn an_element_that_went_away_is_looked_for_again() {
+        let gone = 0x8004_0201_u32 as i32;
+        assert_eq!(act_error(&UiaAct::Focus, gone, "x"), "stale_target");
+        // A button can close its own window: the press may have run, so it is never repeated.
+        assert_eq!(act_error(&UiaAct::Invoke, gone, "x"), "sent_without_acknowledgement");
+        assert_eq!(
+            act_error(&UiaAct::SetValue("a".into()), gone, "x"),
+            "sent_without_acknowledgement"
+        );
     }
 
     #[test]
