@@ -206,7 +206,7 @@ def _quoted(s: str) -> str | None:
     s = s.strip()
     if len(s) >= 2 and s[0] == s[-1] and s[0] in "\"'“":
         return s[1:-1]
-    if len(s) >= 2 and s[0] == "“" and s[-1] == "”":
+    if len(s) >= 2 and s[0] + s[-1] in ("“”", "‘’", '“"', "‘'"):  # match() writes some of them plain
         return s[1:-1]
     return None
 

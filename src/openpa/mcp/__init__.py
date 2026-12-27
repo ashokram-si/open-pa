@@ -15,6 +15,7 @@ from mcp.types import ImageContent, TextContent
 from starlette.responses import Response
 from pydantic import BaseModel, Field
 
+from ..commands import MAX_ACT_LINES
 from ..config import load_config
 from ..server import Session, socket_path
 
@@ -201,6 +202,12 @@ def build(bridge=None, host="127.0.0.1", port=8766, *, http=False):
         """Run validated command lines in order through safety in the current mode. Coordinates are
         JPEG pixels. At most 12 lines per call (the shared act cap); a longer batch is refused
         whole and no line runs."""
+        # Checked before the bridge: a call can open a screen session here.
+        if not lines or len(lines) > MAX_ACT_LINES:
+            raise ValueError(f"openpa_act takes 1 to {MAX_ACT_LINES} lines per call; no line ran")
+        for number, line in enumerate(lines, 1):
+            if not line.strip() or len(line.splitlines()) != 1:
+                raise ValueError(f"openpa_act: line {number} must be one command on one line; no line ran")
         return await bridge.call("act", lines=lines)
 
     @m.tool()

@@ -35,6 +35,10 @@ def read_wav(path: str | Path) -> tuple[bytes, int]:
     samples = array.array("h")
     samples.frombytes(data)
     mono = array.array("h", (sum(samples[i : i + ch]) // ch for i in range(0, len(samples), ch)))
+    # Channels of opposite polarity cancel out: then take the loudest one.
+    energy = [sum(x * x for x in samples[c::ch]) for c in range(ch)]
+    if sum(x * x for x in mono) * ch * ch * 100 < max(energy, default=0):
+        mono = samples[energy.index(max(energy)) :: ch]
     return mono.tobytes(), rate
 
 

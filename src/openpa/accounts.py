@@ -125,6 +125,25 @@ def find(cli: AgentCLI, env: dict[str, str] | None = None, home: Path | None = N
     return None
 
 
+def _read_start(p: subprocess.Popen, timeout: float) -> bytes:
+    """The first LIMIT bytes; the rest is read and dropped, so the tool can end."""
+    out = bytearray()
+
+    def read():
+        with p.stdout:
+            while chunk := p.stdout.read(8192):
+                out.extend(chunk[: LIMIT - len(out)])
+
+    end = time.monotonic() + timeout
+    reader = threading.Thread(target=read, daemon=True)
+    reader.start()
+    p.wait(timeout=timeout)
+    reader.join(max(0.0, end - time.monotonic()))
+    if reader.is_alive():  # a child it left behind still holds the pipe
+        raise subprocess.TimeoutExpired(p.args, timeout)
+    return bytes(out)
+
+
 def run_status(argv: list[str], env: dict[str, str], cwd: str, timeout: float = TIMEOUT) -> tuple[int, str] | None:
     """(exit code, output) or None when it could not start or ran past `timeout`.
     The CLI runs in its own process group, so a child it left behind is stopped too."""
@@ -141,16 +160,16 @@ def run_status(argv: list[str], env: dict[str, str], cwd: str, timeout: float = 
     except OSError:
         return None
     try:
-        out, _ = p.communicate(timeout=timeout)
+        out = _read_start(p, timeout)
     except subprocess.TimeoutExpired:
         # Its process group, or on Windows its process tree (taskkill /T).
         chatgpt.kill_tree(p)
         try:
-            p.communicate(timeout=1)
+            p.wait(timeout=1)
         except subprocess.TimeoutExpired:
             pass
         return None
-    return p.returncode, out[:LIMIT].decode("utf-8", "replace")
+    return p.returncode, out.decode("utf-8", "replace")
 
 
 def check(cli: AgentCLI, env: dict[str, str] | None = None, home: Path | None = None, timeout: float = TIMEOUT) -> str:

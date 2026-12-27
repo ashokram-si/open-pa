@@ -248,11 +248,11 @@ def problem(spec: str) -> str | None:
     return None
 
 
-def downloaded(exclude: str = "") -> str | None:
+def downloaded(*exclude: str) -> str | None:
     """A speech model on this computer that can run now, other than `exclude`:
     push to talk's fallback when the configured speech-to-text cannot work."""
     for spec in MODELS:
-        if spec != exclude and problem(spec) is None:
+        if spec not in exclude and problem(spec) is None:
             return spec
     return None
 
@@ -454,17 +454,32 @@ class Model:
 
 
 _model: Model | None = None
+_model_files: tuple | None = None  # the files it was loaded from
 _lock = threading.Lock()  # one load, and one utterance at a time
 
 
+def _files_now(spec: str) -> tuple:
+    folder, state = model_dir(spec), []
+    for name in MODELS[spec].files:
+        try:
+            info = (folder / name).stat()
+            state.append((info.st_ino, info.st_size, info.st_mtime_ns))
+        except OSError:
+            state.append(None)
+    return tuple(state)
+
+
 def _run(spec: str, pcm: bytes | None, rate: int = RATE, language_hint: str = "") -> str:
-    global _model
+    global _model, _model_files
     with _lock:
-        if _model is None or _model.spec != spec:
+        files = _files_now(spec)
+        # Repaired, replaced or removed since it was loaded: not that one again.
+        if _model is None or _model.spec != spec or files != _model_files:
             if why := problem(spec):
                 raise LocalSpeechError(why)
             _model = None  # free the other one first
             _model = Model(spec)
+            _model_files = files
         return _model.transcribe(pcm, rate, language_hint) if pcm is not None else ""
 
 

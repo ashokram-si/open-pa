@@ -3,6 +3,7 @@
 import asyncio
 import json
 import math
+import re
 import struct
 import sys
 import time
@@ -404,6 +405,10 @@ SHUTDOWN_CLOSE_WAIT_S = 0.5
 MAX_TALK_S = 120
 
 
+# The key was let go too early: "Open", "open the".
+CUT_OPEN = re.compile(r"open(?: (?:a|an|the))?[ .!?…]*", re.I)
+
+
 class Session:
     def __init__(self, cfg, ws=None, task_ids=None, defer_task_path=False):
         # defer_task_path: the brain's WebSocket sessions (Hub), whose create
@@ -464,6 +469,7 @@ class Session:
         # (SessionBrain); a focus report older than that does not count.
         self.focus_moved_t = 0.0
         self.focus_moved_serial = 0
+        self.focus_moved_stale = False  # that line was refused as stale: nothing was posted
         self.held = set()
         # Text typed since the last Return, for the whole session: every task,
         # MCP act and Live act gets a fresh gate, and a command typed in one
@@ -959,16 +965,17 @@ class Session:
         except AudioTooLong:
             raise
         except Exception as exc:
-            spec = local_speech.downloaded(exclude=self.cfg.stt)
-            if spec is None:
-                raise
-            log(
-                f"push to talk: {self.cfg.stt} could not transcribe ({type(exc).__name__}); using {spec} on this computer"
-            )
-            try:
-                return await make_stt(spec, self.cfg).transcribe(pcm, 24000)
-            except Exception:
-                raise exc from None
+            tried = [self.cfg.stt]
+            while spec := local_speech.downloaded(*tried):
+                log(
+                    f"push to talk: {tried[-1]} could not transcribe ({type(exc).__name__}); "
+                    f"using {spec} on this computer"
+                )
+                try:
+                    return await make_stt(spec, self.cfg).transcribe(pcm, 24000)
+                except Exception:
+                    tried.append(spec)
+            raise exc from None
 
     async def heard(self, text: str) -> None:
         """A transcript the app made on device after this brain could not
@@ -994,6 +1001,9 @@ class Session:
             text = clean_transcript(text)
             if not text:
                 await self.emit("error", code="audio", message="No speech heard")
+                return
+            if CUT_OPEN.fullmatch(text.strip()):
+                await self.emit("error", code="audio", message="What would you like to open?")
                 return
             failure = "Speech recognized. Task did not start."
             if is_stop(text):
