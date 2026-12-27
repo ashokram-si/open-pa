@@ -7,7 +7,8 @@
 use std::path::PathBuf;
 
 use openpa_protocol::brain::*;
-use openpa_protocol::{BRAIN_TO_CLIENT, CLIENT_TO_BRAIN};
+use openpa_protocol::undo::*;
+use openpa_protocol::{BRAIN_TO_CLIENT, CLIENT_TO_BRAIN, ConfirmRequest};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
@@ -62,6 +63,10 @@ fn full(spec: &Value, schema: &Value) -> Value {
     if let Some(e) = s.get("enum").and_then(Value::as_array) {
         return e[0].clone();
     }
+    // A reference or null: the first branch that is not null.
+    if let Some(any) = s.get("anyOf").and_then(Value::as_array) {
+        return full(spec, any.iter().find(|a| a["type"] != "null").unwrap());
+    }
     let ty = match &s["type"] {
         Value::String(t) => t.clone(),
         Value::Array(ts) => ts
@@ -71,6 +76,8 @@ fn full(spec: &Value, schema: &Value) -> Value {
             .unwrap()
             .to_string(),
         _ if s.get("properties").is_some() => "object".into(),
+        // No type at all, only words about it: any value.
+        Value::Null if s.as_object().is_some_and(|o| o.keys().all(|k| k == "description")) => return json!("x"),
         other => panic!("no type in {s} ({other})"),
     };
     match ty.as_str() {
@@ -183,6 +190,13 @@ fn client_payloads_round_trip_with_every_field() {
     check::<RoutineStep>(&s, "RoutineStep");
     check::<AnswerInsert>(&s, "AnswerInsert");
     check::<DrawEvent>(&s, "DrawEvent");
+    check::<UndoTarget>(&s, "UndoTarget");
+    check::<UndoFacts>(&s, "UndoFacts");
+    check::<UndoOutcome>(&s, "UndoOutcome");
+    check::<UndoPrepared>(&s, "UndoPrepared");
+    check::<UndoRestored>(&s, "UndoRestored");
+    check::<UndoRequest>(&s, "UndoRequest");
+    check::<UndoTaskRef>(&s, "UndoTaskRef");
 }
 
 #[test]
@@ -194,6 +208,14 @@ fn brain_payloads_round_trip_with_every_field() {
     check::<LiveState>(&s, "LiveState");
     check::<LiveTranscript>(&s, "LiveTranscript");
     check::<LiveActivity>(&s, "LiveActivity");
+    check::<UndoRestore>(&s, "UndoRestore");
+    check::<UndoReportRow>(&s, "UndoReportRow");
+    check::<UndoReport>(&s, "UndoReport");
+    check::<ReceiptLine>(&s, "ReceiptLine");
+    check::<Receipt>(&s, "Receipt");
+    check::<ReceiptShow>(&s, "ReceiptShow");
+    check::<UndoRecover>(&s, "UndoRecover");
+    check::<ConfirmRequest>(&s, "ConfirmRequest");
 }
 
 #[test]
