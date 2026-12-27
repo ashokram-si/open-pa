@@ -13,6 +13,7 @@ from urllib.request import getproxies
 import httpx
 
 from ..config import _is_loopback
+from ..first_model import cannot_see
 from ..redact import redact_provider_text
 from .base import ProviderError, StreamTiming, parse_retry_after
 
@@ -286,6 +287,14 @@ def model_not_found_hint(model_spec: str) -> str:
     )
 
 
+# How Ollama, llama.cpp, vLLM and LM Studio refuse a picture.
+_NO_PICTURES = re.compile(
+    r"(?:does not|doesn't) support (?:multimodal|images?\b|vision)|not a multimodal model|"
+    r"image input is not supported|required for image input",
+    re.I,
+)
+
+
 async def sse_json(
     url: str,
     *,
@@ -316,6 +325,8 @@ async def sse_json(
             text = f"HTTP {resp.status_code} from {httpx.URL(url).host}: {_safe_error_text(body)}"
             if resp.status_code == 404 and model_spec:
                 text += model_not_found_hint(model_spec)
+            elif resp.status_code < 500 and _NO_PICTURES.search(text):
+                text = cannot_see(model_spec.partition(":")[2] or "This AI model")
             raise ProviderError(
                 text,
                 status=resp.status_code,

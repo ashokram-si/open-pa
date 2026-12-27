@@ -93,7 +93,7 @@ impl TaskInfo {
     /// The words only sounded like an undo. Most of the time they were not
     /// one, so nothing opens and the keyboard stays where it is.
     pub fn asks_quietly(&self) -> bool {
-        self.heard.as_ref().is_some_and(|h| h.heard.is_some())
+        self.heard.as_ref().is_some_and(SpeechHeard::asks_quietly)
     }
 }
 
@@ -957,7 +957,7 @@ impl Bridge {
                 observer.receipt_event(&e);
                 observer.shared.lock().unwrap().overlay.apply(&e);
                 if let UiEvent::Heard { heard } = &e
-                    && heard.heard.is_some()
+                    && heard.asks_quietly()
                 {
                     observer.ask_quietly(&heard.text);
                 }

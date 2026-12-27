@@ -54,6 +54,14 @@ VISION_HINTS = (
 TEXT_ONLY = re.compile(r"gemma3:(?:1b|270m)(?!\w)")
 
 
+def cannot_see(model: str) -> str:
+    """For the user, before or after a model without pictures is picked."""
+    return (
+        f"{model} can't see pictures, and Open PA works from a picture of your screen. "
+        "Pick a model that can see pictures, such as qwen3-vl."
+    )
+
+
 @lru_cache(maxsize=1)
 def picks() -> dict:
     """model_picks.json, or an empty set of picks when it cannot be read."""

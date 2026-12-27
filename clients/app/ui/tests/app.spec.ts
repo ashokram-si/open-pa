@@ -96,6 +96,31 @@ describe('App', () => {
     w.unmount()
   })
 
+  it('lists a few phrases to say when asked', async () => {
+    const { api } = fakeApi()
+    const w = mount(App, { props: { api } })
+    await flushPromises()
+    expect(w.find('[data-testid="say-list"]').exists()).toBe(false)
+    await w.get('[data-testid="say"]').trigger('click')
+    expect(w.get('[data-testid="say-list"]').text()).toContain('“Scroll down”')
+    expect(w.get('[data-testid="say"]').attributes('aria-expanded')).toBe('true')
+    await w.get('[data-testid="say"]').trigger('click')
+    expect(w.find('[data-testid="say-list"]').exists()).toBe(false)
+    w.unmount()
+  })
+
+  it('shows the heard words and puts the command they were meant to be in the box', async () => {
+    const { api, emitTask } = fakeApi()
+    const w = mount(App, { props: { api } })
+    await flushPromises()
+    emitTask({ id: 3, text: '', state: 'stopped', mode: 'dry-run', error: null, lines: [], heard: { text: 'type hello world', status: 'unsure', heard: 'Tight hello world' } } as TaskInfo)
+    await flushPromises()
+    expect(w.text()).toContain('Heard: “Tight hello world”')
+    expect((w.get('input[type="text"]').element as HTMLInputElement).value).toBe('type hello world')
+    expect(api.ask).not.toHaveBeenCalled()
+    w.unmount()
+  })
+
   it('shows what was heard and lets the user fix it while it runs', async () => {
     const { api, emitTask } = fakeApi()
     const w = mount(App, { props: { api } })

@@ -340,6 +340,7 @@ mod tests {
             started: 1.0,
             can_undo: lines.iter().filter(|l| l.can_undo).count() as u32,
             file: None,
+            again: None,
             lines,
         }
     }

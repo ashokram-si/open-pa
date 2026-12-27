@@ -6,7 +6,7 @@ import math
 
 import pytest
 
-from openpa.audio.heard import Control, UNSURE, clipped, control, judge, unfinished
+from openpa.audio.heard import Control, UNSURE, clipped, control, judge, likely_command, unfinished
 from openpa.config import Config
 from openpa.server.session import Session
 from openpa.undo import phrases
@@ -303,6 +303,47 @@ def test_an_unclear_undo_is_a_question_with_what_was_heard():
     started, emitted, _, _ = play([{"text": "I'll do that", "spoken": True, "confidence": 0.9}])
     assert started == []
     assert emitted == [("speech.heard", {"text": "undo that", "status": "unsure", "heard": "I'll do that"})]
+
+
+@pytest.mark.parametrize(
+    "said, also, meant",
+    [
+        ("Tight Good morning team.", [], "type Good morning team."),
+        ("Please tight hello world", [], "type hello world"),
+        ("Taxi tomorrow", ["Type see tomorrow."], "Type see tomorrow."),
+        ("Next time", [], "next tab"),
+        ("Please return", [], "press return"),
+        ("Presenter", [], "press enter"),
+        ("Press game", ["Press escape."], "Press escape."),
+    ],
+)
+def test_words_that_only_sound_like_a_command_are_a_question(said, also, meant):
+    started, emitted, _, _ = play([{"text": said, "spoken": True, "confidence": 0.9, "alternatives": also}])
+    assert started == []
+    assert emitted == [("speech.heard", {"text": meant, "status": "unsure", "heard": said})]
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Tie the two files together",
+        "Please return the book",
+        "Tight deadline on Friday",
+        "Todd is late today",
+        "Like this post",
+    ]
+    + ["Next time remind me", "Tidy up my desktop", "Hi good morning team", "Write hello world"],
+)
+def test_a_request_that_starts_like_a_command_stays_a_request(said):
+    assert likely_command(said) is None
+    assert play([{"text": said, "spoken": True, "confidence": 0.9}])[0] == [said]
+
+
+def test_words_to_type_must_be_heard_more_surely():
+    row = {"text": "Type pillow world", "spoken": True}
+    assert play([{**row, "confidence": 0.48}])[0] == []
+    assert play([{**row, "confidence": 0.52}])[0] == ["Type pillow world"]
+    assert play([{**row, "text": "Scroll down", "confidence": 0.48}])[0] == ["Scroll down"]
 
 
 def test_the_other_recognizer_makes_an_undo_sure():

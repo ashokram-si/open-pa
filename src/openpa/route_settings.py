@@ -129,9 +129,9 @@ class Settings:
             if route is not None:
                 row = self.rows.setdefault(route, {})
                 if "model" in clean and clean["model"] != row.get("model", KINDS[route].model):
-                    # Another model has another price.
-                    row.pop("usd_in", None)
-                    row.pop("usd_out", None)
+                    # Another model has another price, and may see pictures.
+                    for old in ("usd_in", "usd_out", "vision"):
+                        row.pop(old, None)
                 if "base_url" in clean and clean["base_url"] != row.get("base_url"):
                     row.pop("usd_in", None)
                     row.pop("usd_out", None)
@@ -255,6 +255,8 @@ def one(rid: str, row: Mapping[str, Any], config: Config) -> Built:
         else:
             usd_in = usd_out = None
     vision = row.get("vision", True) is not False and model not in TEXT_ONLY
+    if kind.vendor == "ollama" and first_model.TEXT_ONLY.search(model.lower()):
+        vision = False
     route = Route(
         rid,
         label,

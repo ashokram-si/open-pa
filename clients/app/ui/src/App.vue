@@ -66,6 +66,7 @@ const tail = computed(() => latest.value?.lines.slice(-6).join('\n') ?? '')
 const BARS = 28
 const scales = ref<number[]>(Array(BARS).fill(0.12))
 const silent = ref(false)
+const examples = ref(false)
 let poll: ReturnType<typeof setInterval> | null = null
 let frame = 0
 let target = 0
@@ -207,9 +208,12 @@ function watchSize() {
   observer.observe(card.value)
 }
 
-/** Puts the heard words in the box. Enter runs them, never this. */
-function editHeard(task: TaskInfo) {
-  text.value = task.heard!.heard ?? task.heard!.text
+/** Words that only sound like an undo: a quiet question, and the box stays as it is (as on the Mac). */
+const quiet = (task: TaskInfo) => !!task.heard?.heard && /^(undo|cancel)/.test(task.heard.text)
+
+/** Puts words in the box: by itself what was probably meant, on Edit the words as heard. Enter runs them, never this. */
+function editHeard(task: TaskInfo, words = task.heard!.heard ?? task.heard!.text) {
+  text.value = words
   fixing.value = task.id
   focusInput()
 }
@@ -240,9 +244,9 @@ function upsert(task: TaskInfo) {
   }
   if (task.state !== 'running') void props.api.aiView() // today's counts
   // Nothing ran: the words wait in the box, unless something is typed there.
-  if (task.state !== 'running' && task.heard && task.heard.status !== 'run' && !task.heard.heard && !text.value.trim()) {
+  if (task.state !== 'running' && task.heard && task.heard.status !== 'run' && !quiet(task) && !text.value.trim()) {
     page.value = 'home'
-    editHeard(task)
+    editHeard(task, task.heard.text)
   }
   // The backend let go of the microphone (60 s cap, or the task ended): so does the bar.
   if (listening.value && !live.value && latest.value?.id === task.id && task.state !== 'running') {
@@ -429,7 +433,12 @@ onBeforeUnmount(() => {
               {{ t('bar.undo') }}<span v-if="undoKeys" class="chip-k"> {{ undoKeys }}</span>
             </button>
             <button type="button" class="chip" data-nav="history" @click="page = 'history'">{{ t('nav.history') }}</button>
+            <button type="button" class="chip" data-testid="say" :aria-expanded="examples" @click="examples = !examples">{{ t('say.title') }}</button>
           </div>
+          <section v-if="examples && !listening" class="task" data-testid="say-list" :aria-label="t('say.title')">
+            <div v-for="n in 6" :key="n" class="row"><span>“{{ t('say.' + n) }}”</span> <small class="muted">{{ t('say.does.' + n) }}</small></div>
+            <small class="muted">{{ t('say.note') }}</small>
+          </section>
           <ScopePicker v-if="!listening" v-model:scope="scope" v-model:app="appName" :api="props.api" />
           <AiNext v-if="!listening" :api="props.api" :ai="ai" @open="page = 'settings'" />
           <p v-if="error" class="error" role="alert">
@@ -450,7 +459,7 @@ onBeforeUnmount(() => {
               {{ t('tasks.paused') }}
               <button type="button" class="chip" data-testid="continue-task" @click="props.api.continueTask(latest.id)">{{ t('tasks.continue') }}</button>
             </p>
-            <p v-if="waiting && latest.heard!.heard" role="status" data-testid="heard-ask">
+            <p v-if="waiting && quiet(latest)" role="status" data-testid="heard-ask">
               {{ format('heard.nothing_ran', { question: question(latest.heard!.text) }) }}
               <button v-if="asking" type="button" class="chip" data-testid="heard-yes" :disabled="submitting" @click="answerHeard(latest)">{{ t('heard.yes') }}</button>
             </p>

@@ -205,16 +205,21 @@ struct PopoverView: View {
     /// The talk shortcut, in words, right under the field (users asked for a
     /// shortcut that already existed), plus the instant commands.
     var talkHint: some View {
-        HStack(spacing: 6) {
-            Text("Hold").font(T.caption).foregroundStyle(P.ink2)
-            Keycap(text: state.companion.talk.display)
-            Text("to talk from any app").font(T.caption).foregroundStyle(P.ink2)
-            Spacer(minLength: 4)
-            Text("Instant: \u{201C}scroll down\u{201D}").font(T.caption).foregroundStyle(P.ink3).lineLimit(1)
-                .help("Instant commands need no model: " + OpenPA.instantExamples.joined(separator: ", "))
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                HStack(spacing: 6) {
+                    Text("Hold").font(T.caption).foregroundStyle(P.ink2)
+                    Keycap(text: state.companion.talk.display)
+                    Text("to talk from any app").font(T.caption).foregroundStyle(P.ink2)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Talk shortcut: hold \(state.companion.talk.words), from any app")
+                Spacer(minLength: 4)
+                Button("What can I say?") { state.showsExamples.toggle() }.buttonStyle(LinkButton())
+                    .accessibilityValue(state.showsExamples ? "Shown" : "Hidden")
+            }
+            if state.showsExamples { SayExamples() }
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Talk shortcut: hold \(state.companion.talk.words), from any app")
     }
 
     /// Under the talk hint: the shortcut was changed for this Mac, or the
@@ -447,6 +452,26 @@ struct ReceiptSection: View {
                 .frame(maxWidth: .infinity, alignment: .leading).padding(14)
                 .help("Open PA moves a few sample files it made itself, then puts them back. Your files are not touched and no AI is used.")
         }
+    }
+}
+
+/// A few phrases that work, and that anything else is fine too.
+struct SayExamples: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(OpenPA.sayExamples, id: \.say) { e in
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("\u{201C}\(e.say)\u{201D}").font(T.callout).foregroundStyle(P.ink)
+                    Spacer(minLength: 4)
+                    Text(e.does).font(T.caption).foregroundStyle(P.ink2)
+                }
+                .accessibilityElement(children: .combine)
+            }
+            Text("These need no AI. Anything else you ask goes to the AI you chose.")
+                .font(T.caption).foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(8)
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.field).fill(P.surfaceSunken))
     }
 }
 

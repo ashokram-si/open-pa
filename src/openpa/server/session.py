@@ -1225,6 +1225,9 @@ class Session:
                 return
             cut_off = clipped or (bool(pcm) and heard_text.clipped(pcm, 24000))
             status = heard_text.judge(text, confidence, cut_off, self.cfg.stt_language, also)
+            if status != "cut" and self.drive_open is None and (meant := heard_text.likely_command(text, also)):
+                await self.ask_heard(meant, "unsure", heard=text)
+                return
             if status != "run":
                 await self.ask_heard(text, status)
                 return

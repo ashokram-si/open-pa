@@ -161,6 +161,9 @@ describe('AiModels', () => {
     const { api, w } = await detail(route('ollama', { kind: 'local', leaves_computer: false, needs_key: false }), { checked })
     expect(api.aiCheck).not.toHaveBeenCalled()
     expect(w.text()).toContain("40 GB, too big for this computer's memory, can't see pictures")
+    // Said before it is picked, and it can't be picked.
+    expect(w.text()).toContain("a model that can't see pictures can't be used. Pick one that can, such as qwen3-vl.")
+    expect((w.get('input[name="ollama-model"]').element as HTMLInputElement).disabled).toBe(true)
     await w.get('[data-action="offer"]').trigger('click')
     expect(api.aiDownload).not.toHaveBeenCalled()
     await w.get('[data-action="download"]').trigger('click')

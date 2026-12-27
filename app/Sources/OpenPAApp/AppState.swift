@@ -645,6 +645,8 @@ final class AppState: ObservableObject {
     }
     /// What the last push to talk heard, shown in the command box.
     @Published var heard: SpeechHeard?
+    /// "What can I say?" is open in the command box.
+    @Published var showsExamples = false
     /// The text in the command box fixes what was heard.
     var correcting = false
     /// Ends "Undo that?" by itself. Replaceable in tests.
