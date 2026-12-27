@@ -17,7 +17,8 @@ from ..commands import quote
 from ..undo import journal as j
 from ..undo import tidy
 from ..undo.approval import fingerprint
-from ..undo.files import FileActions, Refused, identity
+from ..undo.files import ELSEWHERE, FileActions, Refused, identity
+from ..undo.osfile import elsewhere
 from ..undo.receipt import one_line
 
 ACTION = {
@@ -44,6 +45,8 @@ def _root(boundary, path: str, folder: bool) -> Path:
     p = Path(path).expanduser()
     real = Path(os.path.realpath(p))
     for f in boundary.folders:
+        if elsewhere(f):
+            continue
         top = Path(os.path.realpath(f))
         if real == top or real.is_relative_to(top):
             return top
@@ -67,6 +70,9 @@ async def run(brain, cmd) -> tuple[bool, str]:
     if undo.journal is None or undo.key is None:
         return False, "the undo history can't be saved now, so files are left alone. Tell the user with say"
     paths = _paths(verb, args)
+    # Before anything looks at them: a look is enough for Windows to sign in there.
+    if await asyncio.to_thread(lambda: any(map(elsewhere, paths))):
+        return False, ELSEWHERE
     outside = [(p, undo.boundary.folder(p)) for p in paths]
     ask = [why for _, why in outside if why]
     todo = None

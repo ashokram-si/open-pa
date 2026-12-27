@@ -455,7 +455,8 @@ def _unquoted_line_break(text: str) -> bool:
 # the client. Only for a planner that was told about them (`files=True`).
 FILE_VERBS = {"file.mkdir", "file.move", "file.rename", "file.copy", "file.trash", "file.tidy"}
 _FILE_LINE = re.compile(r"(?:file\s+)?(mkdir|move|rename|copy|trash|tidy)\s+([\"'“”„‘’].*)$", re.I)
-_FILE_PATH = re.compile(r"(?:~?/|[A-Za-z]:[\\/])[^\x00-\x1f]*$")
+# Never two slashes at the start: on Windows that is another computer.
+_FILE_PATH = re.compile(r"(?:~?/(?![\\/])|[A-Za-z]:[\\/])[^\x00-\x1f]*$")
 _FILE_USE = {
     "mkdir": 'mkdir "~/Folder/New name"',
     "move": 'move "~/Folder/a.pdf" "~/Folder/Sub/a.pdf"',
