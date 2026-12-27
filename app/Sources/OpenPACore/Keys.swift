@@ -30,6 +30,7 @@ public enum Keys {
         "alt": "option", "opt": "option", "⌥": "option",
         "ctrl": "control", "ctl": "control", "⌃": "control",
         "⇧": "shift",
+        "rightctrl": "rightcontrol", "rightalt": "rightoption", "rightwin": "rightcmd",
         "enter": "return", "ret": "return", "↩": "return",
         "esc": "escape",
         "backspace": "delete", "bksp": "delete", "del": "forwarddelete",

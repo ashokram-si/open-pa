@@ -101,13 +101,75 @@ import Testing
         if stop { s.userStop() }
         let release = try #require(r.release)
         release.resume(returning: "open safari")
-        try await Task.sleep(nanoseconds: 100_000_000)
-        #expect(sent.contains { $0.type == EventType.inputTextAppend } == !stop)
+        let started = { sent.contains { $0.type == EventType.inputTextAppend } }
+        if stop { try await Task.sleep(nanoseconds: 300_000_000) }
+        for _ in 0..<2000 where !stop && !started() { try await Task.sleep(nanoseconds: 5_000_000) }
+        #expect(started() == !stop)
     }
 
     /// 2274: a query's own app is ignored.
     @Test func aQueryNeverPicksTheApp() {
         #expect(ClientSession.axTarget(session: "Notes", query: "Mail") == "Notes")
         #expect(ClientSession.axTarget(session: nil, query: "Mail") == nil)
+    }
+}
+
+@MainActor @Suite struct UpstreamTargetFaultsTests {
+    private func session() -> (ClientSession, () -> [Envelope]) {
+        var cfg = SessionConfig()
+        cfg.mode = .dryRun
+        cfg.inputTap = false
+        cfg.captureEnabled = false
+        let s = ClientSession(config: cfg, overlay: OverlayController())
+        var sent: [Envelope] = []
+        s.connection.sentTap = { sent.append($0) }
+        return (s, { sent })
+    }
+
+    /// 1731: request B was refused as busy, A failed, and B was sent as A.
+    @Test func theFallbackNeverUsesAnotherRecording() {
+        let audio = ClientSession.TalkAudio()
+        audio.begin(keeping: true)
+        audio.keep(Data([1]))
+        audio.end()
+        audio.begin(keeping: true)
+        audio.keep(Data([2]))
+        #expect(audio.take().isEmpty, "B is still being spoken")
+        audio.end()
+        audio.refused()
+        #expect(audio.take().isEmpty, "B was refused, and A is gone")
+        audio.begin(keeping: true)
+        audio.keep(Data([3]))
+        audio.end()
+        #expect(audio.take() == Data([3]))
+    }
+
+    /// 2704: a phone mirrored on the Mac reports process -1.
+    @Test func anAppWithoutAProcessIsNeverATarget() {
+        #expect(!Apps.usable(-1) && !Apps.usable(0) && Apps.usable(501))
+    }
+
+    /// 2034: the brain kept "more controls exist" after the list was complete.
+    @Test func aTableIsSentAgainWhenItBecomesComplete() {
+        let (s, _) = session()
+        #expect(s.sameTable([], truncated: false, size: [10, 10]) == false, "nothing sent yet")
+        s.lastTable = (id: "t1", entries: [], size: [10, 10], truncated: true)
+        #expect(!s.sameTable([], truncated: false, size: [10, 10]))
+        #expect(s.sameTable([], truncated: true, size: [10, 10]))
+    }
+
+    /// 3418: 400 pixels of a 1000 pixel picture are 800 points of a 2000 point display.
+    @Test func scrollDistanceFollowsTheDisplay() throws {
+        var held = HeldState()
+        let m = Mapping(shotW: 1000, shotH: 500, display: DisplayGeometry(id: 1, x: 0, y: 0, widthPt: 2000, heightPt: 1000, scale: 1))
+        let e = try EventPlanner.plan(.scroll(x: 5, y: 5, dx: 40, dy: 400), mapping: m, held: &held)
+        #expect(e[1].dy == -20 && e[1].dx == -2)
+    }
+
+    /// 2161
+    @Test func theRightSideNamesOfTheBrainAreKnown() {
+        #expect(Keys.normalize("rightctrl") == "rightcontrol")
+        #expect(Keys.normalize("rightalt") == "rightoption")
+        #expect(Keys.normalize("rightwin") == "rightcmd")
     }
 }

@@ -772,8 +772,11 @@ public final class ClientSession {
                 if keeping, pcm.count + chunk.count <= SpeechFallback.maxBytes { pcm.append(chunk) }
             }
         }
-        /// The recording, emptied: used once.
-        func take() -> Data { lock.withLock { defer { pcm = Data() }; return pcm } }
+        /// The recording, emptied: used once. Nothing while one is being
+        /// spoken: an answer that comes now is about an earlier one.
+        func take() -> Data { lock.withLock { if keeping { return Data() }; defer { pcm = Data() }; return pcm } }
+        /// The brain refused the last recording, so a later failure is not about it.
+        func refused() { lock.withLock { if !keeping { pcm = Data() } } }
         var copy: Data { lock.withLock { pcm } }
     }
 
@@ -979,7 +982,7 @@ public final class ClientSession {
     // MARK: element tables (ax.elements)
 
     var tables = ElementTableStore<AXNode>()
-    var lastTable: (id: String, entries: [ElementEntry<AXNode>], size: [Int])?
+    var lastTable: (id: String, entries: [ElementEntry<AXNode>], size: [Int], truncated: Bool)?
     var readingElements = false
     var pendingElements: (seq: UInt32, mapping: Mapping)?
     public private(set) var elementReads: [Double] = []  // ms per table read, for logs and benches
@@ -1019,18 +1022,24 @@ public final class ClientSession {
         }
     }
 
+    /// The brain already has this list, complete or shortened the same way.
+    func sameTable(_ entries: [ElementEntry<AXNode>], truncated: Bool, size: [Int]) -> Bool {
+        guard let last = lastTable else { return false }
+        return last.size == size && last.truncated == truncated && ElementOrdering.sameTable(last.entries, entries)
+    }
+
     func publishTable(seq: UInt32, mapping: Mapping, entries: [ElementEntry<AXNode>], truncated: Bool) {
         guard connection.isOpen else { return }
         // This read's own menu items, for the open-menu stale check, also
         // when the table goes out as unchanged.
         recordFrameMenuItems(seq: seq, entries: entries)
         let size = [mapping.shotW, mapping.shotH]
-        if let last = lastTable, last.size == size, ElementOrdering.sameTable(last.entries, entries) {
+        if let last = lastTable, sameTable(entries, truncated: truncated, size: size) {
             send(EventType.axElements, AXElements(table: last.id, frameSeq: seq, frame: size, elements: nil, unchanged: true))
             return
         }
         let id = tables.add(entries)
-        lastTable = (id, entries, size)
+        lastTable = (id, entries, size, truncated)
         send(EventType.axElements, AXElements(table: id, frameSeq: seq, frame: size, elements: entries.map(\.info),
                                               truncated: truncated ? true : nil))
     }
@@ -1312,6 +1321,7 @@ public final class ClientSession {
             if let c = try? env.payload(ClockReport.self) { events.clock(c) }
         case EventType.error:
             if let e = try? env.payload(ErrorEvent.self) {
+                if e.code == "audio_busy" { talk.refused() }
                 if e.code == "audio", e.speech_fallback == true, config.onDeviceSpeech != nil {
                     let pcm = talk.take()
                     if !pcm.isEmpty {
