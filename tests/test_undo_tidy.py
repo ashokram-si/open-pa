@@ -169,3 +169,14 @@ def test_random_work_undoes_or_says_why(box):
                 assert all(r.reason for r in report.rows if r.outcome != "undone")
     assert clean > 500 and conflicts > 50
     log.verify()
+
+
+def test_skipped_files_are_never_called_tidy(tmp_path):
+    folder = tmp_path / "Inbox"
+    folder.mkdir()
+    assert tidy.plan(folder).as_text() == "Inbox is already tidy."
+    for n in ("a.pdf", "b.jpg"):
+        (folder / n).write_text("x")  # changed just now: maybe still being written
+    todo = tidy.plan(folder)
+    assert not todo.moves
+    assert todo.as_text() == "Nothing to move in Inbox right now. Left alone: 2 still in use."
