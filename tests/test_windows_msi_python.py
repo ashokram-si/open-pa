@@ -4,9 +4,9 @@ Public #810: on Windows 11 with Smart App Control (only signed or reputable
 code runs), the unsigned _asyncio.pyd and _overlapped.pyd of the
 python-build-standalone CPython were blocked, so the brain could not start.
 The build script now pins the python.org embed-amd64 zip by version and
-SHA-256, checks every python.org binary's Authenticode signature, and the CI
-msi job provides a host Python of the same minor version for pip.
-These checks read the files only; the MSI itself is built on Windows in CI.
+SHA-256, checks every python.org binary's Authenticode signature, and
+needs a host Python of the same minor version for pip.
+These checks read the files only; the MSI itself is built on Windows.
 """
 
 import re
@@ -18,19 +18,12 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = (ROOT / "clients/windows/packaging/build-msi.ps1").read_text(encoding="utf-8")
 LAUNCHER = (ROOT / "clients/windows/packaging/openpa-brain.cmd").read_text(encoding="utf-8")
-WORKFLOW = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
 
 
 def default(param: str) -> str:
     m = re.search(rf'\$({param}) = "([^"]+)"', SCRIPT)
     assert m, f"no default for -{param}"
     return m.group(2)
-
-
-def msi_job(text: str) -> str:
-    m = re.search(r"(?ms)^  msi:\n(.*?)(?=^  [\w-]+:\n|\Z)", text)
-    assert m, "no msi job"
-    return m.group(1)
 
 
 def test_the_bundled_python_is_the_pinned_python_org_embeddable_zip():
@@ -105,13 +98,10 @@ def test_the_brain_starts_isolated():
     assert '"%~dp0brain\\python\\python.exe" -I -B -m openpa.cli serve %*' in LAUNCHER
 
 
-def test_ci_builds_the_msi_with_a_host_python_of_the_same_minor():
-    minor = ".".join(default("PythonVersion").split(".")[:2])
-    assert "_PY_URL" not in WORKFLOW and "_PY_SHA256" not in WORKFLOW, "the URL and SHA-256 are in build-msi.ps1 only"
-    job = msi_job(WORKFLOW)
-    assert "actions/setup-python@" in job
-    assert f'python-version: "{minor}"' in job
-    assert "build-msi.ps1 -HostPython python" in job
+def test_the_build_needs_a_host_python_of_the_same_minor():
+    """pip runs in the host Python and picks wheels for its own version."""
+    at = SCRIPT.index("$HostMinor = ")
+    assert "$HostMinor -ne" in SCRIPT[at:] and SCRIPT.index("$HostMinor -ne") < SCRIPT.index("-m venv $BuildVenv")
 
 
 @pytest.fixture

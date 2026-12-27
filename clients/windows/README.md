@@ -94,8 +94,8 @@ make check-windows     # the real backends type-check for x86_64-pc-windows-msvc
 make test-clients      # plus the real brain: tests/brain_platform.rs checks ctrl is planned for this client
 ```
 
-`tests/e2e_windows.rs` runs on a real Windows desktop only (the
-`windows-latest` CI job sets `OPENPA_WINDOWS_E2E=1`): it starts the brain
+`tests/e2e_windows.rs` runs on a real Windows desktop only, when you set
+`OPENPA_WINDOWS_E2E=1`: it starts the brain
 with a scripted fake model and the fixture app (`src/bin/fixture.rs`: a Name
 field, a Password field holding a known secret, a button), binds to the
 fixture in Private mode, types into the field and presses the button through
@@ -104,12 +104,12 @@ appeared in any tree, every read and frame was the fixture's, a full-screen
 frame is a JPEG of the primary display, and the hooks turn the user's Esc
 twice into a stop while ignoring the agent's own tagged Esc.
 
-## Windows CI coverage
+## Checking it on Windows
 
-The [CI workflow](../../.github/workflows/ci.yml) runs Clippy and the Rust
-client tests on a Windows runner, then the desktop end-to-end tests against
-the fixture app: capture, UI Automation and the hooks. The separate `msi` job
-builds the installer, then installs, checks and removes it.
+Every check runs on your own PC; nothing runs on GitHub. `cargo test` covers
+the client, and `OPENPA_WINDOWS_E2E=1` adds the desktop tests against the
+fixture app: capture, UI Automation and the hooks. `packaging/check-msi.ps1`
+installs, checks and removes the built installer.
 
 Try the release on your own setup and report differences, especially for
 particular apps, Windows versions and display configurations.
@@ -191,20 +191,21 @@ and `openpa-windows` both work by name in a new terminal (public #1105).
   dry-run. `cmd.exe` runs both launchers, so no new program ships for them;
   the build writes them with CRLF line ends. Apps and features lists Open PA
   with links to the project and its issues, and removes it.
-- **Package check.** Before installing anything, the `msi` CI job and the
-  release job run `scripts/ci/check_msi.py tables` on the built MSI. It reads
+- **Package check.** The build ends by running
+  `scripts/ci/check_msi.py tables` on the MSI it made. It reads
   the MSI's own database and fails unless it ships `openpa.cmd`, both
   `openpa-brain.cmd` copies, the client, the brain's `python.exe` and
-  `LICENSE.txt`, the Start menu entry running `openpa.cmd`, the PATH entry,
+  the licence files, the Start menu entry running `openpa.cmd`, the PATH entry,
   the setup pages and the upgrade code. The v0.2.0 MSI had no launchers, no
   Start menu entry and no setup pages (public #1440, #1462). The same script
   runs locally with msitools: `python3 scripts/ci/check_msi.py tables <msi>`.
 - **No Visual C++ runtime needed.** The client links the C runtime in
   (`+crt-static`): a clean Windows has no Visual C++ runtime, and the
-  v0.2.0 client needed `VCRUNTIME140.dll`. The CI runners have that runtime,
+  v0.2.0 client needed `VCRUNTIME140.dll`. Most PCs have that runtime,
   so the build checks the client's imports (`check_msi.py imports`) instead.
-- **Install check.** The `msi` CI job and the release job run
-  `packaging/check-msi.ps1` on the runner after the build. It installs the
+- **Install check.** Run
+  `packaging/check-msi.ps1` as administrator on a throwaway Windows machine
+  after the build. It installs the
   MSI silently and checks the Apps and features entry (name, version,
   publisher, uninstall command), the Start menu entry and its target, the
   installed files, that the installed brain imports, and, with the PATH a
@@ -260,8 +261,8 @@ and `openpa-windows` both work by name in a new terminal (public #1105).
   and the build fails if any staged file still names the checkout, the stage
   folder or the cargo home.
 
-It builds a file; it does not sign, upload or publish. The `msi` CI job runs it
-on every pull request, with Python 3.13 as the host.
+It builds a file; it does not sign, upload or publish. It
+needs Python 3.13 as the host.
 
 ```
 pwsh clients/windows/packaging/build-msi.ps1 -HostPython python

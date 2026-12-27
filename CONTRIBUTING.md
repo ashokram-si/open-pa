@@ -30,8 +30,8 @@ py -3.12 -m venv .venv
 |---|---|---|
 | Python (`src/`, `tests/`) | `make test-brain` | `.\.venv\Scripts\python.exe -m pytest` |
 | Rust (`clients/`) | `make ci-rust` | `cargo +1.98.1 test --locked --manifest-path clients/Cargo.toml` |
-| Swift (`app/`) | `make ci-swift` | Checked on GitHub |
-| Workflows, dependencies | `make ci-security` | Checked on GitHub |
+| Swift (`app/`) | `make ci-swift` | Needs a Mac |
+| Dependencies | `make ci-security` | Needs a Mac |
 
 On a Mac, `make fmt` formats the code and `make ci` runs all of it. `make ci-rust` needs the pinned Rust once:
 
@@ -48,8 +48,8 @@ Tests must stay offline: fake model, made-up screens, no real keys, mouse or key
 1. Branch from `main`, keep to one topic, and open the pull request into `main`.
 2. Fill in the template: what changed, why, and how you checked it.
 3. **If AI helped, say so in the description**: which tool, and what it did. AI help is welcome. You are still responsible for every line, so read it before you send it.
-4. Wait for `ci-ok` to go green. It runs the tests on real Mac and Windows machines at GitHub and includes a Windows desktop test and an installer check.
+4. Run the checks yourself, `make ci` on a Mac or the commands above on Windows, and paste the result. Nothing runs on GitHub, so say which system you could not test on. A maintainer runs them again before merging.
 
 Changes to what the assistant may do without asking get the closest review. Explain what could go wrong, and add a test for it.
 
-By contributing, you agree that your work is licensed under [Apache 2.0](LICENSE). Code copied from another project needs its licence and a line in [NOTICE](NOTICE).
+By contributing, you agree that your work is licensed under [Apache 2.0](LICENSE). Code copied from another project needs its licence text in `LICENSES/`, a line in [`LICENSES/lifted.txt`](LICENSES/lifted.txt) and an entry in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

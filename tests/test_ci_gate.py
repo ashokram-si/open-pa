@@ -1,4 +1,4 @@
-"""The CI gate's own checks (scripts/ci/gate.py) and the Windows skip list (tests/conftest.py)."""
+"""The local gate's own checks (scripts/ci/gate.py) and the Windows skip list (tests/conftest.py)."""
 
 from __future__ import annotations
 
@@ -25,117 +25,26 @@ def gate():
     return mod
 
 
-GOOD = """\
-name: x
-on:
-  pull_request:
-permissions:
-  contents: read
-jobs:
-  a:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - run: echo ok
-"""
+def test_nothing_runs_on_github():
+    """Every check runs on our own machines (make ci). A workflow or Dependabot
+    file would start jobs on GitHub with the next push."""
+    assert not (ROOT / ".github" / "workflows").exists()
+    assert not [p.name for p in (ROOT / ".github").glob("dependabot.y*ml")]
 
 
-def problems_of(gate, tmp_path, text, name="w.yml"):
-    wf = tmp_path / ".github" / "workflows"
-    wf.mkdir(parents=True, exist_ok=True)
-    path = wf / name
-    path.write_text(text)
-    gate.ROOT = tmp_path
-    try:
-        return gate.workflow_problems(path)
-    finally:
-        gate.ROOT = ROOT
-
-
-def test_a_clean_workflow_passes(gate, tmp_path):
-    assert problems_of(gate, tmp_path, GOOD) == []
-
-
-@pytest.mark.parametrize(
-    "change, expected",
-    [
-        (("  pull_request:", "  pull_request_target:"), "pull_request_target"),
-        (("@3d3c42e5aac5ba805825da76410c181273ba90b1", "@v7"), "not pinned by full commit SHA"),
-        (("    timeout-minutes: 5\n", ""), "has no timeout-minutes"),
-        (("  contents: read", "  contents: write"), "top-level permissions must be read-only"),
-        (("permissions:\n  contents: read\n", ""), "no top-level permissions"),
-        (("    timeout-minutes: 5\n", "    timeout-minutes: 5\n    continue-on-error: true\n"), "continue-on-error"),
-    ],
-)
-def test_each_policy_rule_is_enforced(gate, tmp_path, change, expected):
-    problems = problems_of(gate, tmp_path, GOOD.replace(*change))
-    assert any(expected in p for p in problems), problems
-
-
-def test_local_actions_need_no_pin(gate, tmp_path):
-    assert (
-        problems_of(
-            gate,
-            tmp_path,
-            GOOD.replace("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", "./.github/actions/local"),
-        )
-        == []
-    )
-
-
-def test_the_repo_workflows_pass_the_policy(gate):
-    assert gate.workflows() == []
-
-
-CI = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-
-
-def ci_jobs() -> dict[str, str]:
-    parts = re.split(r"(?m)^  ([\w-]+):\n", CI.split("\njobs:\n", 1)[1])
-    return dict(zip(parts[1::2], parts[2::2]))
-
-
-def test_ci_ok_waits_for_every_other_job():
-    """Branch protection requires ci-ok alone: a job it does not wait for would gate nothing."""
-    jobs = ci_jobs()
-    needs = re.search(r"(?m)^    needs:\n((?:      - [\w-]+\n)+)", jobs["ci-ok"]).group(1)
-    assert sorted(re.findall(r"- ([\w-]+)", needs)) == sorted(set(jobs) - {"ci-ok"})
-    assert "    if: always()\n" in jobs["ci-ok"], "a skipped required check counts as passed"
-
-
-def test_every_shard_of_a_job_runs():
-    for name, job in ci_jobs().items():
-        if "matrix.shard" not in job:
-            continue
-        shards = [int(n) for n in re.search(r"shard: \[([\d, ]+)\]", job).group(1).split(",")]
-        assert shards == list(range(1, len(shards) + 1)), name
-        assert set(re.findall(r"\$\{\{ matrix\.shard \}\}/(\d+)", job)) == {str(len(shards))}, name
-
-
-def test_ci_uses_the_names_and_the_toolchain_of_this_tree():
-    env = dict(re.findall(r'(?m)^  ([A-Z_]+): "?([^"\n]+)"?$', CI.split("\njobs:\n", 1)[0]))
+def test_the_names_and_the_toolchain_agree():
     name = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["name"]
-    assert (env["CRATE_PREFIX"], env["ENV_PREFIX"]) == (name, name.upper())
     windows = tomllib.loads((ROOT / "clients" / "windows" / "Cargo.toml").read_text(encoding="utf-8"))
-    assert windows["package"]["name"] == f"{env['CRATE_PREFIX']}-windows"
+    assert windows["package"]["name"] == f"{name}-windows"
     build = (ROOT / "clients" / "windows" / "packaging" / "build-msi.ps1").read_text(encoding="utf-8")
-    assert re.search(rf'"{re.escape(env["PRODUCT"])}-\$Version-x64\.msi"', build)
-    e2e = (ROOT / "clients" / "windows" / "tests" / "e2e_windows.rs").read_text(encoding="utf-8")
-    # A renamed variable would make every desktop test return at once, and pass.
-    assert f'"{env["ENV_PREFIX"]}_WINDOWS_E2E"' in e2e
-    toolchain = re.search(r"(?m)^RUST_TOOLCHAIN := (\S+)$", (ROOT / "Makefile").read_text(encoding="utf-8"))
-    assert env["RUST_TOOLCHAIN"] == toolchain.group(1)
-
-
-def test_nothing_is_published_and_no_secret_is_read():
-    """There is no release workflow yet. The one that comes must first run
-    scripts/ci/release_files.py on the folder it uploads and refuse a tag that
-    is not pyproject.toml's version; test both here and drop this test."""
-    for path in sorted((ROOT / ".github" / "workflows").glob("*.y*ml")):
-        text = path.read_text(encoding="utf-8")
-        for banned in ("secrets.", "secrets[", "gh release", "id-token: write", "contents: write", "attest-"):
-            assert banned not in text, (path.name, banned)
+    assert '"OpenPA-$Version-x64.msi"' in build
+    # The desktop tests return at once, and pass, without this variable: the
+    # one the README tells people to set must be the one they read.
+    variable = f"{name.upper()}_WINDOWS_E2E"
+    for rel in ("clients/windows/tests/e2e_windows.rs", "clients/windows/README.md"):
+        assert variable in (ROOT / rel).read_text(encoding="utf-8"), rel
+    toolchain = re.search(r"(?m)^RUST_TOOLCHAIN := (\S+)$", (ROOT / "Makefile").read_text(encoding="utf-8")).group(1)
+    assert f"rustup toolchain install {toolchain} " in (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("count", [1, 3, 5])
@@ -258,12 +167,3 @@ def test_windows_skip_list_names_only_tests_that_exist():
         if name not in names:
             missing.append(node_id)
     assert missing == []
-
-
-@pytest.mark.parametrize("key", ["  a:  # the only job\n", "  a :\n"])
-def test_a_job_key_written_plainly_still_needs_a_timeout(gate, tmp_path, key):
-    """YAML lets a job key carry a comment or a space before the colon. The gate
-    must still see the job, or a missing timeout hides behind that spelling."""
-    text = GOOD.replace("  a:\n", key).replace("    timeout-minutes: 5\n", "")
-    problems = problems_of(gate, tmp_path, text)
-    assert any("job a has no timeout-minutes" in p for p in problems), problems
