@@ -18,6 +18,8 @@ public enum SaidSecret {
             #"\b((?:type|enter|use|write|fill in|put in) (?:in )?(?:my|the|this) \#(name),?\s+)"#
                 + #"(?!\[|(?:is|in|into|on|onto|for|to|at|from|with|here|there|and|again|now|please|when|if|field|box|manager|settings?|page|app)\b)"#
                 + #"[^\r\n]+?\#(end)"#,
+            // "Time my passcode 7139": the verb misheard, the number still a secret.
+            #"\b((?:my|me|the|this) (?!secret)\#(name)[\s,:]+)(?!\[)[0-9](?:[ ,.\-]{0,2}[0-9]){2,}"#,
             // A card number as recognizers write it: commas, words, a digit lost.
             #"\b(cards?\b(?:\s+number)?[\s,:]*(?:is\b[\s,:]*)?)\#(digit)(?:[ ,.\-]{0,2}\#(digit)){7,}"#,
         ]

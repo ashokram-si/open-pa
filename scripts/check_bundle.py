@@ -25,6 +25,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import dmg_brain as brain  # noqa: E402
+import no_network  # noqa: E402
 
 OLD_NAME = re.compile(r"freefall", re.I)
 # Credit to Freefall stays: its licence file, and the copyright line.
@@ -176,13 +177,10 @@ finally:
 
 def sandbox(app: Path, scratch: Path, home: str) -> str:
     """No network but this Mac, nothing of the home folder but the app itself."""
-
-    def q(p) -> str:
-        return '"' + str(p).replace("\\", "\\\\").replace('"', '\\"') + '"'
-
-    real = os.path.realpath
+    q, real = no_network.quoted, os.path.realpath
     return f"""(version 1)(allow default)
-(deny network*)(allow network* (local ip "localhost:*") (remote ip "localhost:*") (subpath {q(real(scratch))}))
+{no_network.RULES}
+(allow network* (subpath {q(real(scratch))}))
 (deny file-read* file-write* (subpath {q(real(home))}))
 (allow file-read* (subpath {q(real(app))}))
 (allow file-read-metadata)

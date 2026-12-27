@@ -85,6 +85,7 @@ def test_the_brain_check_shuts_out_the_home_folder_and_the_network(tmp_path):
     text = cb.sandbox(tmp_path / "A.app", tmp_path / "s", "/somewhere/jo")
     assert '(deny file-read* file-write* (subpath "/somewhere/jo"))' in text
     assert text.index("(deny network*)") < text.index('(remote ip "localhost:*")')
+    assert "allow network* (local ip" not in text  # that lets every connection out (OPA-voice-35)
     assert re.search(r"deny mach-lookup .*SecurityServer", text)  # the Keychain
 
 
