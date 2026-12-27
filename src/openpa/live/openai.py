@@ -14,6 +14,7 @@ import base64
 import json
 import ssl
 import time
+from collections import deque
 from typing import Any, AsyncIterator, Sequence
 from urllib.parse import urlencode
 
@@ -26,6 +27,23 @@ from ..providers.base import ProviderError
 from ..types import Frame, ToolSpec
 from .base import LiveEvent, Usage
 from .echo import PlaybackMatch
+
+
+def whole_reply(response: Any) -> str | None:
+    """The one text of a completed reply, None when it is unfinished or says
+    more than one thing (freefall 3241)."""
+    if not isinstance(response, dict) or response.get("status") != "completed":
+        return None
+    output = response.get("output")
+    texts = []
+    for item in output if isinstance(output, list) else []:
+        if not isinstance(item, dict) or item.get("type") != "message":
+            continue
+        content = item.get("content")
+        for part in content if isinstance(content, list) else []:
+            if isinstance(part, dict):
+                texts.append(part.get("transcript") or part.get("text"))
+    return texts[0] if len(texts) == 1 and isinstance(texts[0], str) and texts[0].strip() else None
 
 
 def usage_from(u: dict[str, Any]) -> Usage:
@@ -212,6 +230,7 @@ class OpenAIRealtimeBackend:
             await self._send({"type": "response.create"})
 
     async def events(self) -> AsyncIterator[LiveEvent]:
+        spoken: deque[str] = deque(maxlen=64)  # ids of the latest speeches, the newest last
         while True:
             try:
                 ev = json.loads(await self._ws.recv())
@@ -220,6 +239,11 @@ class OpenAIRealtimeBackend:
                 yield LiveEvent("closed")
                 return
             kind = ev.get("type", "")
+            item = ev.get("item_id")
+            if kind == "input_audio_buffer.speech_started" and isinstance(item, str) and item not in spoken:
+                spoken.append(item)
+            # The words of a speech before the newest one: judged, not shown (freefall 2524).
+            late = {"late": True} if item in spoken and item != spoken[-1] else {}
             if kind in ("response.output_text.delta", "response.output_audio_transcript.delta"):
                 yield LiveEvent("transcript_out", text=ev.get("delta", ""))
             elif kind == "response.output_audio.delta":
@@ -228,9 +252,9 @@ class OpenAIRealtimeBackend:
                     self._playback.append(audio, time.monotonic())
                 yield LiveEvent("audio_out", audio=audio)
             elif kind == "conversation.item.input_audio_transcription.delta":
-                yield LiveEvent("transcript_in", text=ev.get("delta", ""))
+                yield LiveEvent("transcript_in", text=ev.get("delta", ""), args=late)
             elif kind == "conversation.item.input_audio_transcription.completed":
-                yield LiveEvent("transcript_in", text=ev.get("transcript", ""), final=True, args=_item(ev))
+                yield LiveEvent("transcript_in", text=ev.get("transcript", ""), final=True, args={**_item(ev), **late})
             elif kind == "conversation.item.input_audio_transcription.failed":
                 # No transcript is coming for this speech: a call held for it is refused.
                 yield LiveEvent("transcript_failed", args=_item(ev))
@@ -258,7 +282,8 @@ class OpenAIRealtimeBackend:
                     yield LiveEvent("interrupted")
                 if resp.get("usage"):
                     yield LiveEvent("usage", usage=usage_from(resp["usage"]))
-                yield LiveEvent("turn_complete")
+                whole = whole_reply(resp)
+                yield LiveEvent("turn_complete", args={"whole": whole} if whole else {})
             elif kind == "error":
                 err = ev.get("error") or {}
                 yield LiveEvent("error", text=str(err.get("code") or err.get("message") or "error"))
