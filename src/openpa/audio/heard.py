@@ -43,7 +43,7 @@ _CERTAIN = (
 # Sounds like an undo, but is something people say: ask.
 _MAYBE_UNDO = re.compile(
     r"^(?:oh )?(?:i|i'll|i will|i knew|a new|a new lad|do|don't do|uh do|under|and|new) ?"
-    r"(?:do |it )?(?P<what>that|it|(?:the )?last(?: one)?|every ?thing)$"
+    r"(?:do |it ){0,2}(?P<what>that|it|(?:the )?last(?: one)?|every ?thing)$"
     r"|^(?:i'll |oh |i )do(?: it)?$|^i knew it$"
 )
 _MAYBE_CANCEL = re.compile(r"^(?:capsule|cancer|pencil|candle|cattle|cadle|castle|counsel|tensile)(?: that)?$")
@@ -65,6 +65,8 @@ def control(text: str, busy: bool = False) -> Control | None:
             return Control(phrase, True)
     if _MAYBE_CANCEL.match(said):
         return Control("cancel", busy)
+    if busy and re.match(r"^don't do (?:that|it)$", said):
+        return Control("cancel", True)  # said of what it is doing right now
     if m := _MAYBE_UNDO.match(said):
         what = m.group("what")
         if not what:
@@ -114,12 +116,16 @@ def clipped(pcm: bytes, rate: int) -> bool:
     return loud > -45.0 and last >= loud - CLIP_WITHIN_DB
 
 
+# All that was heard of a short command, never one by itself.
+_NOTHING_SAID = frozenset("i oh uh um ah eh hm hmm".split())
+
+
 def judge(text: str, confidence: float | None = None, cut_off: bool = False) -> str:
     """ "run", "cut" or "unsure" for a cleaned, non-empty transcript."""
     if is_stop(text):
         return "run"  # a stop is never questioned
     if unfinished(text) or cut_off:
         return "cut"
-    if confidence is not None and confidence < UNSURE:
+    if _norm(text) in _NOTHING_SAID or (confidence is not None and confidence < UNSURE):
         return "unsure"
     return "run"

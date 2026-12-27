@@ -6,7 +6,7 @@ import math
 
 import pytest
 
-from openpa.audio.heard import UNSURE, clipped, control, judge, unfinished
+from openpa.audio.heard import Control, UNSURE, clipped, control, judge, unfinished
 from openpa.config import Config
 from openpa.server.session import Session
 
@@ -40,7 +40,16 @@ def test_a_sound_alike_that_means_nothing_else_is_the_control_phrase(heard, mean
 
 
 @pytest.mark.parametrize(
-    "heard", ["I'll do that.", "Don't do that.", "I do it.", "I'll do everything", "I knew it.", "I do"]
+    "heard",
+    [
+        "I'll do that.",
+        "Don't do that.",
+        "I do it.",
+        "I'll do everything",
+        "I knew it.",
+        "I do",
+        "I'll do it the last one",
+    ],
 )
 def test_ordinary_english_that_sounds_like_undo_is_only_asked_about(heard):
     found = control(heard)
@@ -67,6 +76,7 @@ def test_a_longer_request_is_never_taken_for_a_control_phrase(said):
 
 
 def test_a_likely_cancel_stops_a_running_task_and_is_asked_about_otherwise():
+    assert control("Don't do that.", busy=True) == Control("cancel", True)
     assert control("Capsule.", busy=True).sure
     assert not control("Capsule.", busy=False).sure
 
@@ -90,6 +100,8 @@ def test_an_unsure_transcript_is_asked_about_but_a_stop_never_is():
     assert judge("Send it to Bob", UNSURE) == "run"
     assert judge("Send it to Bob", None) == "run"  # an engine that does not say
     assert judge("Stop.", 0.01, cut_off=True) == "run"
+    for sound in ("I", "Oh.", "Uh"):  # what is left of a short command
+        assert judge(sound, 0.9) == "unsure"
 
 
 def test_clipped_is_a_voice_still_loud_at_the_release():
