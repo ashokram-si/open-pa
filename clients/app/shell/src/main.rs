@@ -32,7 +32,7 @@ use openpa_app_core::mic;
 use openpa_app_core::onboarding::Flow;
 use openpa_app_core::os::AppEntry;
 use openpa_app_core::os::{BackendFactory, FakeFactory, OsFactory};
-use openpa_app_core::overlay::OverlayModel;
+use openpa_app_core::overlay::{OverlayModel, card_place};
 use openpa_app_core::receipts::{Blocked, ReceiptsModel};
 use openpa_app_core::settings::SettingsStore;
 use openpa_app_core::speech::{self, Voice};
@@ -409,14 +409,19 @@ fn fit_card(window: tauri::WebviewWindow, height: f64) {
         RECEIPT => (RECEIPT_WIDTH, false),
         _ => return,
     };
-    let height = height.clamp(80.0, 760.0);
-    let k = window.scale_factor().unwrap_or(1.0);
-    let (at, old) = (window.outer_position(), window.outer_size());
-    let _ = window.set_size(tauri::LogicalSize::new(width, height));
-    if up && let (Ok(at), Ok(old)) = (at, old) {
-        let y = at.y + old.height as i32 - (height * k) as i32;
-        let _ = window.set_position(tauri::PhysicalPosition::new(at.x, y));
-    }
+    let (Ok(at), Ok(old), Ok(Some(mon))) = (window.outer_position(), window.outer_size(), window.current_monitor()) else {
+        return;
+    };
+    let work = mon.work_area();
+    let (height, y) = card_place(
+        height,
+        mon.scale_factor(),
+        (work.position.y, work.size.height),
+        (at.y, at.y + old.height as i32),
+        up,
+    );
+    let _ = window.set_size(tauri::PhysicalSize::new((width * mon.scale_factor()) as u32, height));
+    let _ = window.set_position(tauri::PhysicalPosition::new(at.x, y));
 }
 
 /// Undo in the tray menu, as in the Mac app's menu.

@@ -26,6 +26,7 @@ watch(
     clearInterval(timer)
     armed.value = false
     if (!id || !confirm.value) return
+    window.scrollTo?.(0, 0) // a new question starts at its top
     const shown = Date.now()
     deadline = shown + confirm.value.countdown_s * 1000
     const tick = () => {

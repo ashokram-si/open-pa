@@ -152,6 +152,18 @@ impl OverlayModel {
     }
 }
 
+/// Where a card goes that asks for `height` (logical px): its height and top
+/// in physical px, never outside `area` (top and height of the screen without
+/// the taskbar). `up`: it grows up from `bottom`, else down from `top`. A card
+/// that is higher than the screen scrolls; its title and buttons stay visible.
+pub fn card_place(height: f64, scale: f64, area: (i32, u32), (top, bottom): (i32, i32), up: bool) -> (u32, i32) {
+    let height = height.max(80.0) * scale;
+    let height = (height as u32).min(area.1);
+    let end = area.0 + area.1 as i32 - height as i32;
+    let y = if up { bottom - height as i32 } else { top };
+    (height, y.clamp(area.0, end.max(area.0)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -165,6 +177,25 @@ mod tests {
                 label: None,
             },
         }
+    }
+
+    /// OPA-sec-56: the title and what is asked were above the screen while
+    /// the yes button was still on it.
+    #[test]
+    fn a_card_never_starts_above_the_screen() {
+        // 1920x1080 at 200 %, taskbar 96 px, the first card 60 px above the end.
+        let area = (0, 984);
+        for want in [80.0, 300.0, 540.0, 760.0, 4000.0, f64::NAN, f64::INFINITY] {
+            for up in [true, false] {
+                let (height, y) = card_place(want, 2.0, area, (560, 960), up);
+                assert!(y >= 0 && y + height as i32 <= 984, "{want} {up}: {y} {height}");
+            }
+        }
+        // It grows up from its bottom edge where there is room.
+        assert_eq!(card_place(300.0, 1.0, (0, 1040), (780, 980), true), (300, 680));
+        assert_eq!(card_place(300.0, 1.0, (0, 1040), (0, 200), false), (300, 0));
+        // A screen above or left of the first one has negative places.
+        assert_eq!(card_place(900.0, 1.0, (-800, 760), (-300, -100), true), (760, -800));
     }
 
     #[test]

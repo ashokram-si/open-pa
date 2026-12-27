@@ -1,5 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+// @ts-expect-error node's own types are not installed here
+import { readFileSync } from 'node:fs'
 import type { Api } from '../src/api'
 import HistoryView from '../src/components/HistoryView.vue'
 import { setLang } from '../src/i18n'
@@ -127,6 +129,15 @@ describe('the receipt', () => {
   it('is Dutch for a Dutch OS', async () => {
     const { w } = await open({ receipt: receipt() }, { boot: vi.fn(async () => ({ lang: 'nl' })) })
     expect(w.text()).toContain('Alles ongedaan maken')
+  })
+})
+
+// jsdom has no layout, so this only holds the rules in place (OPA-sec-56).
+describe('a question higher than the screen', () => {
+  it('keeps what it is about and its buttons in view while the rest scrolls', () => {
+    const css: string = readFileSync('src/style.css', 'utf8')
+    expect(css).toMatch(/\.pill-room h1, \.pill-room h2 \{ position: sticky; top: 0;/)
+    expect(css).toMatch(/\.pill-room \.row, \.pill-room \.buttons \{ position: sticky; bottom: 0;/)
   })
 })
 

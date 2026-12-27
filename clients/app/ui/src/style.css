@@ -162,6 +162,10 @@ body:has(.bar-ui) { background: transparent; }
 body:has(.paper-room), body:has(.pill-room) { background: transparent; }
 .paper-room, .pill-room { padding: 16px; box-sizing: border-box; }
 .pill-room:has(.pill) { padding: 0; display: flow-root; }
+/* A card higher than the screen scrolls. What it is about and its buttons stay. */
+.pill-room h1, .pill-room h2 { position: sticky; top: 0; z-index: 1; background: var(--sheet); }
+.pill-room .row, .pill-room .buttons { position: sticky; bottom: 0; z-index: 1; background: var(--sheet); }
+.pill h2, .pill .buttons { background: Canvas; }
 .paper { color-scheme: light; color: var(--ink); filter: drop-shadow(0 4px 6px rgb(0 0 0 / 0.3)); font-size: 13px; }
 .paper > div { background: var(--sheet); padding: 16px 16px 24px; display: flex; flex-direction: column; gap: 10px;
   mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / 12px 100%; }
