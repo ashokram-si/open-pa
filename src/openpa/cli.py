@@ -12,7 +12,7 @@ import socket
 import sys
 import textwrap
 import time
-from contextlib import aclosing, suppress
+from contextlib import aclosing, nullcontext, suppress
 from pathlib import Path
 from typing import TextIO
 
@@ -413,9 +413,13 @@ async def _local_servers(cfg: Config, transport=None) -> list[tuple[str, str]]:
     tag = selected_model.rsplit("/", 1)[-1].partition(":")[2].lower()
     local_ollama_model = selected_model if tag != "cloud" and not tag.endswith("-cloud") else ""
     # Loopback servers skip HTTP(S)_PROXY: a proxy cannot reach this Mac's localhost.
+    try:
+        remote = httpx.AsyncClient(timeout=0.5, transport=transport)
+    except (ValueError, ImportError):  # a proxy httpx cannot use (freefall 3132)
+        remote = None
     async with (
         httpx.AsyncClient(timeout=0.5, trust_env=False, transport=transport) as local_c,
-        httpx.AsyncClient(timeout=0.5, transport=transport) as remote_c,
+        remote or nullcontext() as remote_c,
     ):
         for vendor in ("ollama", "lmstudio", "vllm"):
             try:
@@ -425,6 +429,11 @@ async def _local_servers(cfg: Config, transport=None) -> list[tuple[str, str]]:
                 continue
             loopback = _is_loopback(url)
             c = local_c if loopback else remote_c
+            if c is None:
+                from .providers._http import PROXY_UNUSABLE
+
+                out.append((vendor, f"not checked ({url}): {PROXY_UNUSABLE}"))
+                continue
             model = local_ollama_model if loopback and vendor == selected_vendor == "ollama" else ""
             # A gateway that asks for a key (public #1283): the vendor's own key,
             # to that vendor's configured address only.

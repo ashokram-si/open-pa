@@ -129,14 +129,37 @@ def _network(e: BaseException) -> bool:
     # and a stream the server dropped part way. Imported here: the safety
     # gate imports this module, and the parity fixture generators import the
     # gate with the standard library only.
+    import ssl
+
     import httpx
 
+    if isinstance(e, ssl.SSLEOFError):  # the server dropped the stream inside TLS
+        return True
     return isinstance(e, (httpx.TimeoutException, httpx.ConnectError, httpx.ReadError, httpx.RemoteProtocolError))
+
+
+def _bad_certificate(exc: BaseException) -> bool:
+    """httpx wraps it as a connect error; trying again cannot help."""
+    return any("CERTIFICATE_VERIFY_FAILED" in str(e) for e in _chain(exc))
+
+
+def _local_server_off(e: BaseException) -> bool:
+    """Nothing listens at a model server on this computer."""
+    import httpx
+
+    from ..config import _is_loopback
+
+    try:
+        return isinstance(e, httpx.ConnectError) and _is_loopback(e.request.url.host)
+    except RuntimeError:  # raised without a request
+        return False
 
 
 def blip_delay(exc: BaseException) -> float | None:
     """Seconds to wait before planning the turn once more, or None when the
     failure is not a blip. Retry-After is honoured up to BLIP_MAX_WAIT_S."""
+    if _bad_certificate(exc):
+        return None
     for e in _chain(exc):
         if _status(e) in BLIP_STATUS:
             wait = getattr(e, "retry_after", None)
@@ -150,6 +173,8 @@ def blip_delay(exc: BaseException) -> float | None:
 
 def next_step(exc: BaseException) -> str | None:
     """What the user can do about a failed model call, in one sentence."""
+    if _bad_certificate(exc):
+        return "Check the certificate of the model server, or of the proxy between, then try again."
     for e in _chain(exc):
         status = _status(e)
         if status in (401, 403):
@@ -158,6 +183,8 @@ def next_step(exc: BaseException) -> str | None:
             return "Wait a minute or pick another model."
         if status in BLIP_STATUS:
             return "Try again in a minute or pick another model."
+        if _local_server_off(e):
+            return "Start the model server on this computer (for Ollama: `ollama serve`), then try again."
         if _network(e):
             return "Check your connection or proxy, then try again."
     return None

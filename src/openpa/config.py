@@ -215,11 +215,30 @@ def host_kind(host: str | None) -> str:
     return "lan" if any(ip in n for n in _LAN_NETS) else "remote"
 
 
-def ws_proxy(url: str) -> bool | None:
+def ws_proxy(url: str) -> str | bool | None:
     """`proxy=` for websockets' connect: None (direct) for a loopback host, so
     a local server never sends its key and frames through a proxy (as the
     httpx clients and dexter do); True (the system proxy) otherwise."""
-    return None if _is_loopback(urlsplit(url).hostname) else True
+    parts = urlsplit(url)
+    if _is_loopback(parts.hostname):
+        return None
+    # websockets reads the same settings, but refuses `socks://`, the way
+    # Windows and some shells write a SOCKS proxy, and skips ALL_PROXY.
+    from urllib.request import getproxies, proxy_bypass
+
+    if proxy_bypass(parts.hostname or ""):
+        return True  # websockets honours the same exceptions
+    proxies = getproxies()
+    for scheme in (
+        ("wss", "socks", "https", "all") if parts.scheme == "wss" else ("ws", "socks", "https", "http", "all")
+    ):
+        found = (proxies.get(scheme) or "").strip()
+        if not found:
+            continue
+        if found.lower().startswith("socks://"):
+            return "socks5h://" + found[len("socks://") :]
+        return found if scheme == "all" else True
+    return True
 
 
 def check_base_url(vendor: str, url: str) -> None:

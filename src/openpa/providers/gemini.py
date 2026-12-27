@@ -17,6 +17,22 @@ ERROR_TEXT_LIMIT = 400
 _GENERIC_INVALID_ARGUMENT = "request contains an invalid argument"
 
 
+# Generation 4 models are also named without their number: gemini-helium.
+_NAMED_4 = re.compile(r"gemini-(?:helium|hydrogen|neon|argon|carbon)\b")
+
+
+def _version(model: str) -> tuple[int, int]:
+    if m := re.search(r"gemini-(\d+)(?:\.(\d+))?", model):
+        return int(m[1]), int(m[2] or 0)
+    return (4, 0) if _NAMED_4.search(model) else (2, 0)
+
+
+def takes_temperature(model: str) -> bool:
+    """3.5 Flash-Lite, 3.6 and later no longer document `temperature`."""
+    version = _version(model)
+    return version < (3, 5) or (version == (3, 5) and "lite" not in model)
+
+
 def default_thinking(model: str) -> dict | None:
     """Lowest-latency thinking setting for a control loop.
 
@@ -25,9 +41,7 @@ def default_thinking(model: str) -> dict | None:
     reject `minimal` and support `low` as their lowest level. Gemini 2/3 Pro
     models keep defaults.
     """
-    m = re.search(r"gemini-(\d+)(?:\.(\d+))?", model)
-    major = int(m.group(1)) if m else 2
-    minor = int(m.group(2)) if m and m.group(2) is not None else 0
+    major, minor = _version(model)
     if major >= 4:
         if any(tag in model for tag in ("live", "image", "tts", "embedding", "decision")):
             return None
@@ -151,6 +165,8 @@ class GeminiProvider:
         headers = {"x-goog-api-key": self._key, "content-type": "application/json"}
         self.timing = StreamTiming()
         payload = build_payload(messages, images, max_tokens, self.thinking)
+        if not takes_temperature(self.model):
+            payload["generationConfig"].pop("temperature", None)
         retried = False
         while True:
             yielded = finished = False
