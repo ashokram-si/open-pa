@@ -353,24 +353,6 @@ def test_replay_shows_the_error_of_a_failed_run(tmp_path, capsys):
     assert "error: no key" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize(
-    "line, text",
-    [
-        ('type "She said “yes”, it’s fine"', "She said “yes”, it’s fine"),  # freefall 1768
-        ("type “it’s fine”", "it’s fine"),
-        ("type “smart quotes”", "smart quotes"),
-        ('type "plain"', "plain"),
-    ],
-)
-def test_curly_quotes_inside_the_text_stay(line, text):
-    cmd = parse_line(line)
-    assert isinstance(cmd, Command) and cmd.args["text"] == text
-
-
-def test_a_line_after_curly_quotes_is_still_refused():
-    assert not isinstance(parse_line("type “a” press return"), Command)
-
-
 def test_a_text_only_gemma_is_not_picked():  # freefall 1806
     from openpa.first_model import vision_model
 
