@@ -8,7 +8,7 @@ import Testing
         let m = BuddyModel()
         m.followPointer = false
         #expect(!m.bodyShown)
-        for s in [BuddyState.listening, .thinking, .working, .waiting, .paused, .error, .done] {
+        for s in [BuddyState.listening, .thinking, .working, .waiting, .error, .done] {
             m.set(state: s)
             #expect(m.bodyShown, "\(s)")
         }
@@ -17,6 +17,8 @@ import Testing
         m.say("Two files moved.")
         #expect(m.bodyShown)
         m.bubble = nil
+        m.set(state: .paused)
+        #expect(m.bodyShown)  // and for a moment after it, so Stop does not jump away
         m.followPointer = true
         #expect(m.bodyShown)
     }
