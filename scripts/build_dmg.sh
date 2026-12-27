@@ -84,6 +84,11 @@ step "Signature"
 step "Leak check"
 "$HOST_PY" "$HELPER" leaks --app "$APP"
 
+# Signature, chip, names, licences, then the bundled brain against a fake
+# client in a sandbox. The app itself is not started.
+step "Bundle check"
+"$HOST_PY" "$ROOT/scripts/check_bundle.py" "$APP" --brain
+
 notarize() (  # file
   NOTARY_ARGS="$("$HOST_PY" "$HELPER" plan --field notary)"
   # One argument per line. Treat any wildcard characters in paths literally.
@@ -138,10 +143,10 @@ case "$MODE" in
     echo "    Gatekeeper will block it on other Macs until it is notarized." ;;
   *)
     echo "    Ad-hoc signed. NOTARIZATION SKIPPED: $WHY."
-    echo "    Fine on this Mac; on another Mac, Gatekeeper blocks a downloaded copy"
-    echo "    (right-click > Open, or System Settings > Privacy & Security > Open Anyway)." ;;
+    echo "    Fine on this Mac; on another Mac, macOS blocks a downloaded copy the first time."
+    echo "    What to tell people: docs/install-mac.md. Permissions do not survive an update of this build." ;;
 esac
-echo "    Check it: scripts/check_dmg.sh $DMG"
+echo "    Check it: scripts/check_dmg.sh $DMG (--no-app first: do not start the app)"
 if [ "$CHECK" = 1 ]; then
   "$ROOT/scripts/check_dmg.sh" "$DMG"
 fi
