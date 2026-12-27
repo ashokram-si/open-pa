@@ -1111,7 +1111,10 @@ class Session:
             just_done = self.tasks.finished_within(JUST_DONE_S)
             if self.drive_open is None and (control := heard_text.control(text, busy, also, just_done)):
                 if not control.sure:
-                    await self.ask_heard(control.text, "unsure", heard=text)
+                    # To edit: the words of a recognizer that was not told to expect an undo.
+                    other = next((t for t in also if not heard_text.heard_undo([t])), text)
+                    own = text if not heard_text.heard_undo([text]) else other
+                    await self.ask_heard(control.text, "unsure", heard=own)
                     return
                 heard, text = text, control.text
                 # An undo changes things: an unsure one is asked about, unless
@@ -2926,7 +2929,7 @@ class Session:
     def recorded_job(self, run, request, **who):
         return asyncio.create_task(self.recorded_work(run, request, **who))
 
-    async def start_undo(self, scope, task=None, *, ask_if_old=False, say=False):
+    async def start_undo(self, scope, task=None, *, ask_if_old=False, spoken=False, say=False):
         """Undo without AI. A running task is stopped first: what it did so
         far is undone with it. A second request while one runs is dropped."""
         if not self.undo.wanted:
@@ -2939,7 +2942,7 @@ class Session:
 
         async def run():
             try:
-                if ask_if_old and await self.undo.too_old(scope, task):
+                if (ask_if_old or spoken) and await self.undo.said_no(scope, task, spoken):
                     text = "Nothing was undone."
                     if not say:  # the app waits for the end of what it asked for
                         await self.emit("error", code="undo", message=text)
@@ -2987,7 +2990,8 @@ class Session:
                 self.validate_mode(mode or self.mode)
                 intent = instant.match("undo", now=self.clock.now(), platform=self.platform, app=front)
                 return self.start_instant(text, intent, mode, decider, user=True)
-        await self.start_undo("task" if said.what == "task" else "last", ask_if_old=True, say=True)
+        scope = "task" if said.what == "task" else "last"
+        await self.start_undo(scope, ask_if_old=True, spoken=self.by_voice, say=True)
         return None
 
     async def start_demo(self):

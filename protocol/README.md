@@ -89,6 +89,10 @@ Return counts only after 0.7 s and when it is not a held key; pressing the
 shortcut again, or typing anything else, never confirms. Esc closes.
 The Mac default is Control+Shift+Command+Z.
 
+**A spoken undo always asks** with `confirm.request`, naming the newest change,
+also when speech to text is sure: it writes an undo for other sentences too.
+Only a click or a key answers. Words that were typed or edited do not ask.
+
 Three rules a client must keep: never send a password field's value, label or
 length; never press, type or force anything to restore beyond the one named
 control; and say `unknown` when it can't tell if an action happened, because

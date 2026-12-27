@@ -88,7 +88,7 @@ def test_an_ordinary_request_is_a_question_only_just_after_a_task(said):
     "heard, also, meant, sure",
     [
         ("Undo that", ["Undo that."], "undo that", True),
-        ("Undo that", ["I'll do that."], "undo that", True),
+        ("Undo that", ["I'll do that."], "undo that", False),  # only the one told to expect it
         ("I'll do that", ["Undo that."], "undo that", True),
         ("Undo that", ["And do that."], "undo that", False),  # said: "and do that"
         ("Undo that", ["Until that."], "undo that", False),
@@ -394,7 +394,7 @@ def test_a_near_miss_of_a_clear_phrase_is_asked_about(heard):
 def test_one_step_or_the_whole_task_is_asked_when_the_recognizers_differ():
     assert control("Undo it", also=["Roll back the last task."]) == Control("undo it", False)
     assert control("Roll back the last task", also=["Undo that."]) == Control("undo the last task", False)
-    assert control("Roll back the last task", also=["Where is the last task?"]) == Control("undo the last task", True)
+    assert control("Roll back the last task", also=["Where is the last task?"]) == Control("undo the last task", False)
 
 
 @pytest.mark.parametrize(
@@ -412,3 +412,21 @@ def test_and_do_that_never_undoes_by_itself(also):
     """People say it, so whatever the app reports, just after a task it is a question."""
     found = control("And do that.", also=also, just_done=True)
     assert found is not None and not found.sure and found.text == "undo that"
+
+
+# What dictation, told to expect our phrases, and a second recognizer, told
+# nothing, wrote for these sentences (benchmarks/speech, dev set).
+@pytest.mark.parametrize(
+    "said, other",
+    [
+        ("roll back the last task", "Roll back the last update of the app."),
+        ("reverse the last task", "Rehearse the last task."),
+        ("undo that", "Untie that."),
+    ],
+)
+def test_the_expected_phrase_alone_is_not_enough(said, other):
+    found = control(said, also=[other], just_done=True)
+    assert found is not None and not found.sure
+    assert control(said, also=[said.capitalize() + "."], just_done=True).sure
+    started, emitted, _, _ = play([{"text": said, "spoken": True, "confidence": 1.0, "alternatives": [other]}])
+    assert not started and emitted == [("speech.heard", {"text": found.text, "status": "unsure", "heard": other})]

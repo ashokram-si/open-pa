@@ -7,6 +7,8 @@
                         "unsure" (the recognizer was not sure of a word)
   clipped(pcm, rate)    the recording ends in the middle of a sound
 
+An undo always asks before it changes anything (server/undoing.py said_no).
+
 A "cut" or "unsure" transcript is never acted on: the app shows it, ready to
 edit, and Return runs it. A sound-alike that is also ordinary English ("I'll
 do that") is asked about, never taken for an undo.
@@ -126,7 +128,10 @@ def control(text: str, busy: bool = False, also: Sequence[str] = (), just_done: 
         # Everything is more than one step: every recognizer that heard an undo has to say so.
         phrase = own or heard[0]
         whole = {h in _WHOLE for h in heard} | ({_undo(maybe["what"]) in _WHOLE} if maybe else set())
-        return Control(phrase, len(whole) == 1 and not any(_AND_DO.match(o) for o in (said, *others)))
+        # The app tells its first recognizer to expect these phrases, so it also
+        # writes them for other sentences. Another one, told nothing, has to agree.
+        agreed = not others or heard_undo(others)
+        return Control(phrase, agreed and len(whole) == 1 and not any(_AND_DO.match(o) for o in (said, *others)))
     if heard:
         return Control(heard[0], False)
     if maybe:

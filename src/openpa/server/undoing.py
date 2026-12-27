@@ -1030,18 +1030,23 @@ class SessionUndo:
         else:
             await self.show(action.task)
 
-    async def too_old(self, scope: str, task: str | None = None) -> bool:
-        """A spoken "undo" long after the last change probably means
-        something else: say what it would undo, and ask."""
+    async def said_no(self, scope: str, task: str | None = None, spoken: bool = False) -> bool:
+        """Say what an undo would undo, and ask; True unless the user agrees.
+        Asked when it was spoken, because speech to text also writes "undo the
+        last task" for other sentences, and long after the last change, when
+        it probably means something else. Not asked otherwise."""
         find = self.journal and (self.journal.last_undoable if scope == "task" else self.journal.last_change)
         action = find() if find else None
         if action is not None and task is not None and action.task != task:
             left = [a for a in self.journal.task(task) if a.klass == j.UNDOABLE and a.state == j.DONE]
             action = left[-1] if left else None
-        if action is None or action.klass != j.UNDOABLE or time.time() - action.created < OLD_S:
+        if action is None or action.klass != j.UNDOABLE:
+            return False  # nothing it could undo
+        old = time.time() - action.created >= OLD_S
+        if not (spoken or old):
             return False
         key = uuid.uuid4().hex
-        when = time.strftime("%d %b, %H:%M", time.localtime(action.created))
+        when = time.strftime(" from %d %b, %H:%M", time.localtime(action.created)) if old else ""
         n = receipt.build(self.journal, action.task).can_undo if scope == "task" else 1
         what = "this" if n == 1 else f"{n} changes"
         newest = "" if n == 1 else "The newest: "
@@ -1051,7 +1056,7 @@ class SessionUndo:
             60,
             confirm_id=key,
             cmd_id=None,
-            summary=receipt.one_line(f"Undo {what} from {when}? {newest}{receipt.describe(action)}", 400),
+            summary=receipt.one_line(f"Undo {what}{when}? {newest}{receipt.describe(action)}", 400),
             countdown_s=60,
             action_class=j.UNDOABLE,
         )
