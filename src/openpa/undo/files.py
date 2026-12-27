@@ -224,6 +224,8 @@ class FileActions:
             if not same(d.get("after"), now):
                 raise Conflict(f"{dst.name} was moved or replaced.", d.get("after"), now)
             try:
+                if os.listdir(dst) == [".DS_Store"] and not (dst / ".DS_Store").is_dir():
+                    os.unlink(dst / ".DS_Store")  # Finder writes it when someone looks at the folder
                 os.rmdir(dst)  # only ever removes an empty folder
             except OSError as e:
                 if e.errno in (errno.ENOTEMPTY, errno.EEXIST) or getattr(e, "winerror", 0) == 145:
