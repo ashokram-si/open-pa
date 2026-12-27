@@ -55,7 +55,7 @@ def test_a_file_command_never_names_another_computer(path):
         assert isinstance(parse_file_line(line), Rejected), line
 
 
-@pytest.mark.parametrize("path", ["~/Documents/a.txt", "/Users/me/a.txt", "C:\\Users\\me\\a.txt", "C:/Users/me/a.txt"])
+@pytest.mark.parametrize("path", ["~/Documents/a.txt", "/Applications/a.txt", "C:\\Work\\a.txt", "C:/Work/a.txt"])
 def test_ordinary_paths_still_work(path):
     assert parse_file_line(f'trash "{path}"').args == {"path": path}
 
@@ -77,7 +77,7 @@ def test_links_to_another_computer_are_seen_without_following_them(tmp_path, tou
 def test_the_macs_automounter_is_left_alone(path, touched, monkeypatch):
     monkeypatch.setattr(osfile, "MAC", True)
     assert osfile.elsewhere(path)
-    assert not osfile.elsewhere("/Users/net/a") and not osfile.elsewhere("/Volumes/Stick/a")
+    assert not osfile.elsewhere("/Applications/net/a") and not osfile.elsewhere("/Volumes/Stick/a")
     assert not foreign(touched)
 
 
