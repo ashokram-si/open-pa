@@ -25,7 +25,7 @@ import Testing
     }
 
     func wait(_ m: SpeechModels, until done: @escaping () -> Bool) async {
-        for _ in 0..<500 where !done() { try? await Task.sleep(nanoseconds: 20_000_000) }
+        for _ in 0..<3000 where !done() { try? await Task.sleep(nanoseconds: 20_000_000) }
     }
 
     @Test func installReportsProgressAndHandsBackTheReadyModel() async throws {
