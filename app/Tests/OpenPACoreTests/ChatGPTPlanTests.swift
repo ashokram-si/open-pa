@@ -3,18 +3,6 @@ import Testing
 @testable import OpenPACore
 
 @Suite struct ChatGPTPlanTests {
-    @Test func providerIsKeyFreeNotScriptedAndNotTheDefault() {
-        let p = BrainLaunch.provider(named: ChatGPTPlan.providerName)
-        #expect(p.vendor == "chatgpt" && p.keyAccount == nil && !p.scripted)
-        #expect(BrainLaunch.spec(provider: p.name, model: "") == "chatgpt:default")
-        #expect(BrainLaunch.providers[0].name != ChatGPTPlan.providerName)  // off unless picked
-        #expect(!BrainLaunch.keyAccounts.contains { $0.contains("CODEX") || $0.contains("CHATGPT") })
-        // No Codex credential goes to the brain: only the usual accounts.
-        #expect(BrainLaunch.brainKeyAccounts(provider: p.name, liveProvider: "gemini-live:x") ==
-                ["GEMINI_API_KEY", "OPENAI_API_KEY"])
-        // A real planner: real modes stay available (the gate still checks every line).
-        #expect(BrainLaunch.effectiveMode(requested: .background, provider: p.name, driveConsent: false) == .background)
-    }
 
     @Test func findsCodexInUsualFoldersThenAbsolutePathOnly() {
         let home = "/h"
@@ -94,6 +82,5 @@ import Testing
         for s in [ChatGPTPlan.SignIn.unchecked, .missing, .chatgpt, .apiKey, .signedOut, .unknown] {
             #expect(!s.summary.isEmpty && !s.summary.contains("sk-"))
         }
-        #expect(ChatGPTPlan.explainer.contains("never reads your Codex sign-in"))
     }
 }

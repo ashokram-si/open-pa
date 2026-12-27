@@ -10,63 +10,9 @@ struct CodexLaunch: Equatable {
     var home: String
 }
 
-/// "Use my ChatGPT plan" for Settings and onboarding. Off by default: it is
-/// on only while the provider is ChatGPT plan, which the user picks.
+/// The ChatGPT plan, for Settings and onboarding: is the Codex CLI here and
+/// signed in, and signing in. Using it is one AI of the list ("codex").
 extension AppState {
-    var useChatGPTPlan: Bool { provider == ChatGPTPlan.providerName }
-
-    func setUseChatGPTPlan(_ on: Bool) {
-        guard on != useChatGPTPlan else { return }
-        if on {
-            defaults.set(provider, forKey: "providerBeforeChatGPT")
-            defaults.set(model, forKey: "modelBeforeChatGPT")
-            provider = ChatGPTPlan.providerName
-            model = BrainLaunch.provider(named: provider).defaultModel
-        } else {
-            // Never back to the Demo model: the user already chose a real one.
-            let before = defaults.string(forKey: "providerBeforeChatGPT")
-            provider = ModelChoice.providerAfterChatGPTOff(previous: before)
-            model = (provider == before ? defaults.string(forKey: "modelBeforeChatGPT") : nil)
-                ?? ModelChoice.preselectedModel(provider: provider)
-        }
-        brainSettingsChanged()
-    }
-
-    /// What the popover offers while the selected model cannot do real work
-    /// (the Demo model, or a provider with no key): the ChatGPT plan when the
-    /// Codex CLI is signed in, else a provider whose key is saved, else Settings.
-    var modelOffer: ModelChoice.Offer? {
-        ModelChoice.offer(provider: provider, chatgpt: chatgptSignIn, keySaved: keyIsSaved)
-    }
-
-    /// The offer's button. Returns false when there is nothing to switch to
-    /// (the caller opens Settings > Models). A new company gets the
-    /// disclosure again before any frame goes to it (connect() waits for it).
-    @discardableResult
-    func acceptModelOffer() -> Bool {
-        guard let name = modelOffer?.provider else { return false }
-        if name == ChatGPTPlan.providerName {
-            setUseChatGPTPlan(true)
-        } else {
-            provider = name
-            model = ModelChoice.preselectedModel(provider: name)
-            brainSettingsChanged()
-        }
-        if session == nil { connect() }
-        return true
-    }
-
-    /// A key was saved for `account`. On the Demo model this selects that
-    /// key's provider, so Demo never silently stays on; then the brain restarts.
-    func keySaved(account: String) {
-        AppState.keyPresence.clear()
-        if let name = ModelChoice.providerAfterSavingKey(current: provider, account: account) {
-            provider = name
-            model = ModelChoice.preselectedModel(provider: name)
-        }
-        brainSettingsChanged()
-    }
-
     /// Look for the Codex CLI and ask it whether it is signed in. Runs only
     /// `codex login status`; its output becomes a category and is dropped.
     /// Codex's own credential files are never opened.
@@ -103,7 +49,7 @@ extension AppState {
     /// "Sign in with ChatGPT": runs `codex login` for the user (Codex opens
     /// its sign-in page in the browser and keeps its own sign-in; the app
     /// never sees a token), then reads `codex login status`. With a ChatGPT
-    /// sign-in the ChatGPT plan is selected, or, when it already was, the
+    /// sign-in the ChatGPT plan goes first in the list, or, when it already was on, the
     /// brain restarts so the next request uses the new sign-in at once.
     func signInToChatGPT() {
         if case .waiting = chatgptSigningIn { return }
@@ -146,12 +92,12 @@ extension AppState {
         }
     }
 
-    /// The sign-in worked: select the plan, or restart a brain already on it
-    /// so the Codex app-server it keeps reads the new sign-in (public #1533).
+    /// The sign-in worked: put the plan first in the list, or restart a brain
+    /// already using it, so the Codex app-server it keeps reads the new
+    /// sign-in (public #1533). It still needs the user's yes to OpenAI.
     func useNewChatGPTSignIn() {
-        if !agentAccounts.isEmpty { agentAccounts[.codex] = .signedIn }  // onboarding's list shows it at once
-        if !useChatGPTPlan {
-            setUseChatGPTPlan(true)
+        if ai.route("codex")?.enabled != true {
+            ai.use("codex")
         } else if brainIsRunning() {
             restartBrainForNewSignIn()
         }
@@ -236,73 +182,10 @@ extension AppState {
         return data
     }
 
-    /// Onboarding's agent page: run every agent CLI's own status command at
-    /// once (`codex login status`, `claude auth status`, `agy login --status`),
-    /// each with its own deadline. Only categories are kept; no credential
-    /// file of any of them is opened. Codex's answer also updates the ChatGPT plan state.
-    func checkAgentAccounts() {
-        let env = ProcessInfo.processInfo.environment
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        agentAccounts = Dictionary(uniqueKeysWithValues: AgentCLI.allCases.map { ($0, AgentAccount.checking) })
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let nvm = (try? FileManager.default.contentsOfDirectory(atPath: home + "/.nvm/versions/node"))?
-                .map { "\(home)/.nvm/versions/node/\($0)/bin" } ?? []
-            let found = AgentAccounts.detect(env: env, home: home, nvmBins: nvm)
-            DispatchQueue.main.async {
-                guard let self else { return }
-                self.agentAccounts = found
-                switch found[.codex] {
-                case .signedIn?: self.chatgptSignIn = .chatgpt
-                case .apiKeyOnly?: self.chatgptSignIn = .apiKey
-                case .signedOut?: self.chatgptSignIn = .signedOut
-                case .missing?: self.chatgptSignIn = .missing
-                default: self.chatgptSignIn = .unknown
-                }
-            }
-        }
-    }
-
     private static func loginStatus(_ codex: String, env: [String: String], home: String) -> ChatGPTPlan.SignIn {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: codex)
-        p.arguments = ["login", "status"]
-        p.environment = env  // trimmed: no keys, trusted PATH folders only
-        p.currentDirectoryURL = URL(fileURLWithPath: home)
-        let out = Pipe()
-        p.standardOutput = out
-        p.standardError = out
-        p.standardInput = FileHandle.nullDevice
-        do { try p.run() } catch { return .unknown }
-        let deadline = Date().addingTimeInterval(10)
-        while p.isRunning && Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
-        if p.isRunning { stop(p); return .unknown }
-        let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        return ChatGPTPlan.classify(exitCode: p.terminationStatus, output: text)
-    }
-}
-
-/// The option row: toggle, one-line explanation, detected state.
-struct ChatGPTPlanRow: View {
-    @ObservedObject var state: AppState
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Toggle(isOn: Binding(get: { state.useChatGPTPlan }, set: { state.setUseChatGPTPlan($0) })) {
-                Text("Use my ChatGPT plan")
-            }
-            .disabled(!state.useChatGPTPlan && !state.chatgptSignIn.usable)
-            .accessibilityHint(ChatGPTPlan.explainer)
-            Text(ChatGPTPlan.explainer).font(T.callout).foregroundStyle(P.ink2)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 6) {
-                Image(systemName: state.chatgptSignIn.usable ? "checkmark.circle.fill" : "info.circle")
-                    .foregroundStyle(state.chatgptSignIn.usable ? P.landed : P.ink3).font(.system(size: 11))
-                Text(state.chatgptSignIn.summary).font(T.caption).foregroundStyle(P.ink3)
-                Button("Check again") { state.checkChatGPTPlan() }.buttonStyle(LinkButton())
-            }
-            ChatGPTSignInControls(state: state)
-        }
-        .onAppear { if state.chatgptSignIn == .unchecked { state.checkChatGPTPlan() } }
+        // The trimmed environment: no keys, trusted PATH folders only.
+        guard let r = CLIProbe.run(codex, ["login", "status"], environment: env, directory: home, timeout: 10) else { return .unknown }
+        return ChatGPTPlan.classify(exitCode: r.exitCode, output: r.output)
     }
 }
 
@@ -338,7 +221,7 @@ struct ChatGPTSignInControls: View {
             if state.chatgptSignIn.canSignIn {
                 Button("Sign in with ChatGPT") { state.signInToChatGPT() }
                     .buttonStyle(SecondaryButton())
-                    .help("Runs codex login for you, then switches Open PA to your ChatGPT plan. Codex opens its sign-in page and keeps its own sign-in; Open PA never sees it.")
+                    .help("Runs codex login for you, then puts your ChatGPT plan first in the list. Codex opens its sign-in page and keeps its own sign-in; Open PA never sees it.")
             }
         }
     }

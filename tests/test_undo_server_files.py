@@ -233,12 +233,15 @@ def test_the_demo_runs_with_no_model(monkeypatch, tmp_path, home):
         before = tree(home)
         report = a.until("undo.report")
         end = a.until("say", text="Undid 19 changes. Every file is back exactly as it was.")
+        first = a.until("say", text="Made 7 folders and moved 12 files, 19 changes in all. Now I undo everything.")
         await a.send("demo.start")
+        await first
         got = await report
         assert got["undone"] == 19 and not got["stopped"]
         await end
         assert not a.hub.planner.seen and not a.hub.decider.calls and tree(home) == before
-        assert a.kinds("receipt.show")[-1]["receipt"]["local"] is True
+        shown = a.kinds("receipt.show")[-1]["receipt"]
+        assert shown["local"] is True and len(shown["lines"]) == got["undone"]
 
     go(monkeypatch, tmp_path, body)
 
@@ -249,5 +252,6 @@ def test_the_demo_from_the_command_line(home, capsys):
     before = identity(home)
     assert main(["demo-undo"]) in (0, None)
     out = capsys.readouterr().out
-    assert "Every file is back exactly as it was." in out and identity(home) == before
+    assert "moved 12 files, 19 changes in all." in out and "No AI used. Nothing was sent to an AI service." in out
+    assert "Undid 19 changes. Every file is back exactly as it was." in out and identity(home) == before
     assert not (home / ".openpa" / "undo.sqlite").exists()

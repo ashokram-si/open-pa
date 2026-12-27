@@ -21,8 +21,7 @@ private func reportState(logDir: URL) -> (AppState, CapturePasteboard) {
     let s = AppState(store: store)
     s.keyIsSaved = { _ in true }
     s.brainKeys = { _ in ["OPENAI_API_KEY": "sk-proj-reportsecret1234567890"] }
-    s.provider = "OpenAI"
-    s.model = "gpt-6-luna"
+    s.ai.received(Shots.aiList(accepted: ["openai"], keys: ["openai"], on: ["openai"]))
     s.readPermissions = { .init(screenRecording: true, accessibility: true, microphone: .allowed) }
     s.brain.logURL = logDir.appendingPathComponent("brain.log")
     let board = CapturePasteboard()
@@ -50,7 +49,7 @@ private func reportState(logDir: URL) -> (AppState, CapturePasteboard) {
     s.copyReport()
     let text = try #require(board.text)
     #expect(s.answerNote == "Report copied")
-    #expect(text.contains("Model: OpenAI / gpt-6-luna, key: saved"))
+    #expect(text.contains("Model: openai / gpt-6-luna, key: saved"))
     #expect(text.contains("Last task: done, background mode, 0 steps"))
     #expect(text.contains("--- brain.log: 1 lines kept, 0 left out ---"))
     #expect(text.contains("--- brain.1.log: 2 lines kept, 0 left out ---"))

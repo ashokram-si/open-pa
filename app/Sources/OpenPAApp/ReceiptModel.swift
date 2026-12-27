@@ -119,6 +119,10 @@ final class ReceiptModel: ObservableObject {
         if interrupted.isEmpty, receipt == nil { hide() }
     }
 
+    /// The command box offers the demo unless its receipt would take the place
+    /// of one that is still needed: a task to undo, or one that was cut off.
+    var offersDemo: Bool { canStartDemo && interrupted.isEmpty && (receipt?.can_undo ?? 0) == 0 }
+
     func startDemo() {
         guard canStartDemo else { return }
         begin(.demo)
@@ -209,7 +213,8 @@ final class ReceiptModel: ObservableObject {
     }
 
     static func ai(_ r: Receipt) -> String {
-        if r.provider.isEmpty || ["no AI", "none"].contains(r.provider) { return "No AI used" }
+        // "none, fixed rules" is the demo's.
+        if r.provider.isEmpty || ["no AI", "none"].contains(r.provider) || (r.local && r.provider.hasPrefix("none,")) { return "No AI used" }
         return r.local ? "\(r.provider), on this computer" : r.provider
     }
 

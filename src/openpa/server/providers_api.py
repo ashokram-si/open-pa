@@ -12,7 +12,7 @@ import asyncio
 from contextlib import aclosing
 from typing import TYPE_CHECKING, Any
 
-from .. import route_settings
+from .. import route_settings, voice_routes
 from ..providers import chatgpt
 from ..providers.base import ProviderError
 from ..providers.routed import is_routes
@@ -98,15 +98,17 @@ class ProvidersApi:
             pass
 
     def _consent(self, settings: route_settings.Settings, d: dict[str, Any]) -> None:
-        rid = self._id(d)
         ledger = route_settings.open_ledger(self.s.cfg)
+        given = d.get("id")
+        voice = voice_routes.by_id(given, self.s.cfg) if isinstance(given, str) else None
+        rid = voice.id if voice else self._id(d)
         if d.get("accept") is not True:
             ledger.withdraw(rid)
             return
-        route = route_settings.one(rid, settings.rows.get(rid, {}), self.s.cfg).route
+        route = voice or route_settings.one(rid, settings.rows.get(rid, {}), self.s.cfg).route
         if d.get("receiver") != route.label:
-            # The user must have read who receives the screen now.
-            raise ValueError("Who receives your screen has changed. Read it again before you allow it.")
+            # The user must have read who receives it now.
+            raise ValueError("Who receives your data has changed. Read it again before you allow it.")
         ledger.accept(route)
 
     # ------------------------------------------------------------ the list
@@ -152,6 +154,7 @@ class ProvidersApi:
         return {
             "active": is_routes(cfg.provider),
             "routes": rows,
+            "voice": voice_routes.state(cfg),
             "usual_requests": ledger.usual_task(),
             "spending_unknown": ledger.spending_unknown,
         }

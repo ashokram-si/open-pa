@@ -36,6 +36,13 @@ public enum EventType {
     public static let receiptGet = "receipt.get"
     /// Run the sample-files demo: no AI, only its own folder.
     public static let demoStart = "demo.start"
+    /// The AI list (protocol/README.md, "AI providers"): Settings > Models.
+    public static let providersList = "providers.list"
+    public static let providersSet = "providers.set"
+    public static let providersConsent = "providers.consent"
+    public static let providersCheck = "providers.check"
+    public static let ollamaPull = "ollama.pull"
+    public static let ollamaCancel = "ollama.cancel"
     // brain -> client
     public static let liveState = "live.state"
     public static let liveTranscript = "live.transcript"
@@ -62,6 +69,10 @@ public enum EventType {
     public static let clockReport = "clock.report"
     public static let modelCall = "model.call"
     public static let error = "error"
+    public static let providersState = "providers.state"
+    public static let providersChecked = "providers.checked"
+    public static let providersNotice = "providers.notice"
+    public static let ollamaProgress = "ollama.progress"
     public static let undoPrepare = "undo.prepare"
     public static let undoRestore = "undo.restore"
     public static let undoReport = "undo.report"
@@ -149,6 +160,16 @@ public struct SessionCreate: Codable, Equatable, Sendable {
     /// Windows PC would plan Windows shortcuts and check Windows key combos
     /// for this Mac (Cmd+Delete would not ask).
     public var platform: String?
+    /// "settings": a connection for the AI list only, with no screen, voice or task.
+    public var purpose: String?
+
+    /// The settings connection: it can receive nothing about the user, so it
+    /// may open before the first yes.
+    public static func settings() -> SessionCreate {
+        var c = SessionCreate(displays: [], mode: .dryRun, inputBackend: "none", capabilities: ["providers"])
+        c.purpose = "settings"
+        return c
+    }
 
     public init(client: String = OpenPA.clientName, displays: [DisplayInfo], mode: InputMode, inputBackend: String, targetApp: String? = nil,
                 capture: CaptureMode = .defaultMode, confirmations: Bool = true,
@@ -164,6 +185,232 @@ public struct SessionCreate: Codable, Equatable, Sendable {
         self.capabilities = capabilities
         self.platform = "macos"
     }
+}
+
+// MARK: - The AI list (protocol/README.md: AI providers)
+
+/// One provider's settings, or the order. Only fields that are set are sent.
+/// The brain treats a missing field as "leave it".
+public struct ProvidersSet: Codable, Equatable, Sendable {
+    public var id: String?
+    public var order: [String]?
+    public var enabled: Bool?
+    public var model: String?
+    public var usd_per_day: Double?
+    public var usd_in: Double?
+    public var usd_out: Double?
+    public var base_url: String?
+    public var tier: String?
+    public var region_ok: Bool?
+    public var vision: Bool?
+
+    public init(id: String? = nil, order: [String]? = nil, enabled: Bool? = nil, model: String? = nil, usdPerDay: Double? = nil,
+                usdIn: Double? = nil, usdOut: Double? = nil, baseURL: String? = nil, tier: String? = nil, regionOK: Bool? = nil) {
+        self.id = id
+        self.order = order
+        self.enabled = enabled
+        self.model = model
+        self.usd_per_day = usdPerDay
+        self.usd_in = usdIn
+        self.usd_out = usdOut
+        self.base_url = baseURL
+        self.tier = tier
+        self.region_ok = regionOK
+    }
+}
+
+/// The user read `receiver` and said yes, or takes it back.
+public struct ProvidersConsent: Codable, Equatable, Sendable {
+    public var id: String
+    public var receiver: String?
+    public var accept: Bool
+    public init(id: String, receiver: String? = nil, accept: Bool) {
+        self.id = id
+        self.receiver = receiver
+        self.accept = accept
+    }
+}
+
+public struct ProvidersCheck: Codable, Equatable, Sendable {
+    public var id: String
+    public init(id: String) { self.id = id }
+}
+
+/// `agreed_gb`: the size the user saw before saying yes.
+public struct OllamaPull: Codable, Equatable, Sendable {
+    public var model: String
+    public var agreed_gb: Double
+    public init(model: String, agreedGB: Double) {
+        self.model = model
+        self.agreed_gb = agreedGB
+    }
+}
+
+/// One AI of the user's list, as the brain sees it.
+public struct AIRoute: Codable, Equatable, Sendable, Identifiable {
+    public var id: String
+    /// Who gets the screen, word for word what the user must read.
+    public var receiver: String
+    public var kind: String
+    public var enabled: Bool
+    public var ready: Bool
+    /// "ready", "off", or what is missing in plain words.
+    public var status: String
+    public var accepted: Bool
+    public var leaves_computer: Bool
+    public var model: String
+    public var vision: Bool
+    public var needs_key: Bool
+    public var has_key: Bool
+    public var requests_today: Int
+    public var requests_per_day: Int?
+    public var usd_today: Double
+    public var usd_per_day: Double?
+    public var usd_in: Double?
+    public var usd_out: Double?
+    public var price_from: String?
+    public var base_url: String?
+    public var tier: String?
+    public var region_ok: Bool
+    public var warning: String
+
+    public init(id: String, receiver: String, kind: String, enabled: Bool, ready: Bool, status: String,
+                accepted: Bool, leaves_computer: Bool, model: String, vision: Bool, needs_key: Bool, has_key: Bool,
+                requests_today: Int, requests_per_day: Int? = nil, usd_today: Double, usd_per_day: Double? = nil,
+                usd_in: Double? = nil, usd_out: Double? = nil, price_from: String? = nil, base_url: String? = nil,
+                tier: String? = nil, region_ok: Bool, warning: String) {
+        self.id = id
+        self.receiver = receiver
+        self.kind = kind
+        self.enabled = enabled
+        self.ready = ready
+        self.status = status
+        self.accepted = accepted
+        self.leaves_computer = leaves_computer
+        self.model = model
+        self.vision = vision
+        self.needs_key = needs_key
+        self.has_key = has_key
+        self.requests_today = requests_today
+        self.requests_per_day = requests_per_day
+        self.usd_today = usd_today
+        self.usd_per_day = usd_per_day
+        self.usd_in = usd_in
+        self.usd_out = usd_out
+        self.price_from = price_from
+        self.base_url = base_url
+        self.tier = tier
+        self.region_ok = region_ok
+        self.warning = warning
+    }
+}
+
+/// Hosted speech to text or Live, with its own yes.
+public struct AIVoice: Codable, Equatable, Sendable, Identifiable {
+    public var id: String
+    public var job: String
+    public var receiver: String
+    public var accepted: Bool
+    public var in_use: Bool
+    public var key_env: String?
+    public var requests_today: Int
+
+    public init(id: String, job: String, receiver: String, accepted: Bool, in_use: Bool, key_env: String? = nil,
+                requests_today: Int) {
+        self.id = id
+        self.job = job
+        self.receiver = receiver
+        self.accepted = accepted
+        self.in_use = in_use
+        self.key_env = key_env
+        self.requests_today = requests_today
+    }
+}
+
+public struct ProvidersState: Codable, Equatable, Sendable {
+    /// This brain asks the list (started with `routes:`).
+    public var active: Bool
+    public var routes: [AIRoute]
+    public var voice: [AIVoice]
+    public var usual_requests: Int
+    public var spending_unknown: Bool
+
+    public init(active: Bool, routes: [AIRoute], voice: [AIVoice], usual_requests: Int, spending_unknown: Bool) {
+        self.active = active
+        self.routes = routes
+        self.voice = voice
+        self.usual_requests = usual_requests
+        self.spending_unknown = spending_unknown
+    }
+}
+
+public struct OllamaModel: Codable, Equatable, Sendable {
+    public var name: String
+    public var size_gb: Double
+    public var vision: Bool
+    public var fits: Bool
+
+    public init(name: String, size_gb: Double, vision: Bool, fits: Bool) {
+        self.name = name
+        self.size_gb = size_gb
+        self.vision = vision
+        self.fits = fits
+    }
+}
+
+public struct OllamaSuggestion: Codable, Equatable, Sendable {
+    public var name: String
+    public var size_gb: Double
+    public var installed: Bool
+
+    public init(name: String, size_gb: Double, installed: Bool) {
+        self.name = name
+        self.size_gb = size_gb
+        self.installed = installed
+    }
+}
+
+public struct ProvidersChecked: Codable, Equatable, Sendable {
+    public var id: String
+    public var status: String
+    public var message: String
+    public var memory_gb: Double?
+    public var models: [OllamaModel]?
+    public var suggested: OllamaSuggestion?
+
+    public init(id: String, status: String, message: String, memory_gb: Double? = nil, models: [OllamaModel]? = nil,
+                suggested: OllamaSuggestion? = nil) {
+        self.id = id
+        self.status = status
+        self.message = message
+        self.memory_gb = memory_gb
+        self.models = models
+        self.suggested = suggested
+    }
+}
+
+public struct ProvidersNotice: Codable, Equatable, Sendable {
+    public var code: String
+    public var message: String
+
+    public init(code: String, message: String) {
+        self.code = code
+        self.message = message
+    }
+}
+
+public struct OllamaProgress: Codable, Equatable, Sendable {
+    public var model: String
+    public var state: String
+    public var doing: String
+    public var share: Double?
+    public init(model: String, state: String, doing: String, share: Double? = nil) {
+        self.model = model
+        self.state = state
+        self.doing = doing
+        self.share = share
+    }
+    public var running: Bool { state == "downloading" }
 }
 
 // MARK: - Live mode (README: Live mode)
@@ -1133,7 +1380,7 @@ public enum OpenPA {
     public static let liveVoiceOutput = false
     /// `focus.bundle`: every `ax_focus` names the app it was read in.
     /// `undo`: the old value is read before a change and can be put back.
-    public static let capabilities = ["ax.query", "ax.elements", "live", "focus.bundle", "undo"] + (liveVoiceOutput ? ["voice.out"] : [])
+    public static let capabilities = ["ax.query", "ax.elements", "live", "focus.bundle", "undo", "providers"] + (liveVoiceOutput ? ["voice.out"] : [])
     /// Instant commands that need no model or key (src/openpa/instant.py).
     public static let instantExamples = ["scroll down", "next tab", "zoom in", "open Safari", "again"]
 }
