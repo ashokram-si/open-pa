@@ -214,6 +214,13 @@ _LOUDER = {"up", "raise", "increase", "louder"}
 _STEPS = {"a lot": 5, "": 2}  # presses of the volume key; anything else asks for a bit: 1
 # "launch Safari": names as they are written, so "launch the campaign" is not one.
 _LAUNCH = re.compile(r"^[Ll]aunch\s+([A-Z][\w.]*(?:\s[A-Z][\w.]*){0,2})$")
+# "open my resume", "open the last file": a thing to look for, never an app or folder.
+_A_THING = re.compile(
+    r"^(?:last|latest|newest|recent|next|previous|first|same|other)\b"
+    r"|\b(?:file|document|screenshot|picture|photo|image|email|mail from|message|attachment|link|pdf|resume|receipt|"
+    r"invoice|letter|report|presentation|spreadsheet)$",
+    re.I,
+)
 
 
 class InstantError(ValueError):
@@ -256,6 +263,7 @@ def _open_name(rest: str) -> str | None:
         or not _OPEN_NAME.match(name)
         or _ARTICLE.match(name)
         or _TASKY.search(name)
+        or _A_THING.search(name)
         or name.lower() in {"tab", "window", "it", "this", "that", "up", "a new tab", "new tab"}
     ):
         return None

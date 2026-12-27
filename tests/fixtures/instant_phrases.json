@@ -20,10 +20,10 @@
     "turn up the heat", "volume", "what is the volume", "volume up and open Notes", "turn the volume up in Spotify", "turn down the invitation",
     "lower the price", "raise the priority", "turn up", "increase the font size", "louder music please", "write volume up in my note",
     "pause", "play", "play music", "play some jazz", "play the video about bees", "play Hey Jude", "pause the download", "pause my subscription",
-    "resume", "send my resume", "resume the download", "play the next video in the list and like it", "pause for ten seconds",
+    "resume", "send my resume", "open my resume", "resume the download", "play the next video in the list and like it", "pause for ten seconds",
     "next", "previous", "next page of the report", "skip", "skip this step", "skip the ad", "next song by Queen", "find the next song in my list",
     "delete the previous song", "what is the next song", "who sings this song", "stop the music", "stop the timer", "stop the car video",
-    "take a screenshot of this window", "take a screenshot and mail it to Ana", "take a screenshot every minute", 
+    "take a screenshot of this window", "take a screenshot and mail it to Ana", "take a screenshot every minute", "open the last screenshot",
     "delete the screenshot", "where are my screenshots", "screenshot folder", "take a picture", "rename the screenshot to bill",
     "make screenshots save to my Documents folder", "share a screenshot with Ben",
     "undo the changes in the report from yesterday", "undo my subscription", "how do I undo", "undo and redo", "redo", "undo the last three emails to Ana",
@@ -31,7 +31,7 @@
     "stop sharing my screen", "stop the backup", "cancel my flight", "cancel the meeting with Ana", "cancel my order", "stop notifications from Slack",
     "start Calculator", "start a timer for ten minutes", "start a new note", "start the presentation", "start the download", "start over", "start writing",
     "launch the new campaign", "launch date of the product", "start a video call with Ana", "start recording", "start working on the report",
-    "open my calendar for tomorrow", "open the settings and turn on dark mode", "open a new note and write milk",
+    "open the last file", "open my calendar for tomorrow", "open the settings and turn on dark mode", "open a new note and write milk",
     "write a note saying next song", "remind me to turn the volume up", "tell Ana to pause the music", "is the music paused"
   ]
 }
