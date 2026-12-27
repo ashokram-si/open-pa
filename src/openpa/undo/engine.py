@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -89,10 +90,12 @@ class UndoEngine:
     def _handler(self, action: Action) -> Any:
         return self.handlers.get(action.kind.split(".", 1)[0])
 
-    async def undo_last(self) -> Report | None:
-        """Undo the newest change, or say that it can't be undone."""
-        task = self.journal.last_task()
-        return await self._undo(task, 1) if task else None
+    async def undo_last(self, task: str | None = None) -> Report | None:
+        """Undo the newest change (of `task`), or say that it can't be undone."""
+        if task:
+            return await self._undo(task, 1)
+        newest = self.journal.last_change()
+        return await self._undo(newest.task, 1) if newest else None
 
     async def undo_task(self, task: str | None = None) -> Report | None:
         task = task or self.journal.last_task()
@@ -144,18 +147,18 @@ class UndoEngine:
         return (find(action) if find else None) or [()]
 
     async def _undo_one(self, action: Action, handler: Any) -> RowResult:
-        self.journal.mark(action.id, UNDOING)
+        await asyncio.to_thread(self.journal.mark, action.id, UNDOING)
         try:
             await _call(handler.undo, action)
         except Conflict as e:
-            self.journal.mark(action.id, DONE)
+            await asyncio.to_thread(self.journal.mark, action.id, DONE)
             return RowResult(action.id, action.kind, CONFLICT, e.reason, e.ours, e.now)
         except Exception as e:  # noqa: BLE001 - look at the real state instead of guessing
             settled = await self.settle(self.journal.get(action.id))
             if settled.state != UNDONE:
                 return RowResult(action.id, action.kind, UNKNOWN, str(e) or type(e).__name__)
             return RowResult(action.id, action.kind, UNDONE)
-        self.journal.mark(action.id, UNDONE)
+        await asyncio.to_thread(self.journal.mark, action.id, UNDONE)
         return RowResult(action.id, action.kind, UNDONE)
 
     # -- after a crash
@@ -164,7 +167,7 @@ class UndoEngine:
         """Bring an unfinished action in line with what is really there. It
         never repeats the action."""
         if action.state == PREPARED:
-            return self.journal.mark(action.id, FAILED, note="never started")
+            return await asyncio.to_thread(self.journal.mark, action.id, FAILED, note="never started")
         handler = self._handler(action)
         real = await _call(handler.check, action) if handler else UNKNOWN
         real, found = real if isinstance(real, tuple) else (real, {})
@@ -173,13 +176,18 @@ class UndoEngine:
             state = {DONE: DONE, FAILED: UNDONE}.get(real, UNKNOWN)
         else:
             state = real
-        return action if state == action.state else self.journal.mark(action.id, state, **found)
+        return (
+            action if state == action.state else await asyncio.to_thread(self.journal.mark, action.id, state, **found)
+        )
 
-    async def recover(self) -> dict[str, list[Action]]:
-        """Run once at start. Returns the interrupted tasks and their actions,
-        so the user can choose to undo or keep each one."""
+    async def recover(self, skip: Callable[[str], bool] = lambda _task: False) -> dict[str, list[Action]]:
+        """Run at start. Returns the interrupted tasks and their actions, so
+        the user can choose to undo or keep each one. `skip`: tasks that are
+        running right now."""
         tasks: dict[str, list[Action]] = {}
         for action in self.journal.unfinished():
+            if skip(action.task):
+                continue
             await self.settle(action)
             tasks.setdefault(action.task, [])
         return {t: self.journal.task(t) for t in tasks}

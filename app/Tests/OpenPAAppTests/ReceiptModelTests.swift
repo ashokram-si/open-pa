@@ -63,7 +63,7 @@ private let mixed = UndoReport(task: "t1", undone: 1, stopped: true, rows: [
         let r = receipt()
         #expect(ReceiptModel.ai(r) == "Gemini" && ReceiptModel.sent(r) == "1 request, 2 screenshots")
         let here = receipt(provider: "Ollama", local: true, sent: ["screenshots": 4])
-        #expect(ReceiptModel.ai(here) == "Ollama, on this computer" && ReceiptModel.sent(here) == "Nothing left this computer")
+        #expect(ReceiptModel.ai(here) == "Ollama, on this computer" && ReceiptModel.sent(here) == "Nothing was sent to an AI service")
         #expect(ReceiptModel.ai(receipt(provider: "no AI", local: true)) == "No AI used")
         #expect(ReceiptModel.sent(receipt(sent: nil)) == "Not counted, the task was cut off")
         #expect(ReceiptModel.sent(receipt(sent: [:])) == "Nothing")

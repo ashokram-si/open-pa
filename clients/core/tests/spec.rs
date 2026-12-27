@@ -133,6 +133,12 @@ fn client_payloads_fit_the_spec() {
             at: 1.0,
             error: Some("stale_target".into()),
             observed: Some(json!({})),
+            undo: Some(undo::UndoOutcome {
+                id: "9f2c".into(),
+                after: Some(undo::UndoValue::Text("Hi".into())),
+                outcome: undo::Happened::Done,
+                target: Some(undo::UndoTarget::default()),
+            }),
         },
     );
     keys_fit(
@@ -150,6 +156,7 @@ fn client_payloads_fit_the_spec() {
         &ConfirmReply {
             confirm_id: "c".into(),
             approved: false,
+            by: Some(undo::By::Click),
         },
     );
     keys_fit(

@@ -280,7 +280,10 @@ struct UndoReader<Node: UndoNode> {
             let end = now() + launchWait
             while true {
                 if let pid = apps.running(path), let who = apps.identity(pid) {
-                    return (UndoOutcome(id: id, after: .bool(true), outcome: "done"), who)
+                    var t = c.prepared.target
+                    t?.pid = Int(pid)
+                    t?.started = Self.started(who)
+                    return (UndoOutcome(id: id, after: .bool(true), outcome: "done", target: t), who)
                 }
                 if stopped() || now() >= end { return say("unknown") }
                 sleep(0.02)

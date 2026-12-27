@@ -13,17 +13,35 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ..open_sites import SITES
 from ..tlds import TLDS
 
 EMAIL = re.compile(r"[\w.+'-]+@[\w-]+(?:\.[\w-]+)+")
 PHONE = re.compile(r"(?<![\w.])\+?\d(?:[\s().-]?\d){6,14}(?![\w])")
-HANDLE = re.compile(r"(?<![\w@/.])@[\w.]{2,30}")
+HANDLE = re.compile(r"(?<![\w@/.])@(?!\d)[\w.]{2,30}")
+DATE = re.compile(
+    r"(?<!\d)(?:\d{4}([-/.])\d{1,2}\1\d{1,2}|\d{1,2}([-/.])\d{1,2}\2\d{2,4})(?!\d)|(?<!\d)\d{1,2}:\d{2}(?::\d{2})?(?!\d)"
+)
 SITE = re.compile(
     r"(?:https?://|www\.)[^\s<>\"')]+"
     r"|(?<![\w@.-])(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?(?:/[^\s<>\"')]*)?(?![\w.])"
     r"|(?<![\w@.-])(?:[\w-]+\.)+(?:xn--[\w-]+|[^\W\d_]{2,63})(?::\d+)?(?:/[^\s<>\"')]*)?(?![\w-])",
     re.I,
 )
+# Names people say for an app in place of its full name.
+MAKERS = ("google ", "microsoft ", "adobe ", "apple ", "mozilla ")
+APP_WORDS = {
+    "browser": ("safari", "google chrome", "chrome", "firefox", "microsoft edge", "arc", "brave browser"),
+    "website": ("safari", "google chrome", "chrome", "firefox", "microsoft edge", "arc", "brave browser"),
+    "email": ("mail", "microsoft outlook", "outlook"),
+    "vs code": ("visual studio code", "code"),
+    "vscode": ("visual studio code", "code"),
+    "folder": ("finder", "file explorer"),
+    "files": ("finder", "file explorer"),
+    "settings": ("system settings", "system preferences"),
+}
+SEARCH_WORDS = {"search", "find", "look", "google", "online", "web", "website", "internet"}
+SEARCH_SITES = {"google.com", "bing.com", "duckduckgo.com"}
 # Endings that are far more often a file than a website, unless a path follows.
 FILE_ENDINGS = {"py", "md", "rs", "sh", "pl", "ps", "zip", "mov", "cc", "so"}
 KNOWN_FOLDERS = ("Desktop", "Documents", "Downloads", "Pictures", "Movies", "Videos", "Music")
@@ -42,6 +60,27 @@ def _spaced(text: str) -> str:
 
 def _digits(text: str) -> str:
     return re.sub(r"\D", "", text)
+
+
+def _phones(text: str) -> list[str]:
+    """Phone numbers, not every long number: dates, times, prices and columns
+    of figures are ordinary text."""
+    found = []
+    for raw in PHONE.findall(DATE.sub(" | ", text)):
+        digits, groups = _digits(raw), re.findall(r"\d+", raw)
+        if raw.startswith("+") or "(" in raw:
+            found.append(raw)
+        elif len(groups) == 1:
+            if len(digits) in (10, 11, 12):
+                found.append(raw)
+        elif len(groups) == 2 and "." in raw:
+            pass  # a decimal number
+        elif len({len(g) for g in groups}) > 1 or [len(g) for g in groups] == [5, 5]:
+            # 555 010 9999 or 98765 43210, never 2023 2024 2025. 1 000 000 and
+            # 25.000.000 are one number written in threes.
+            if not all(len(g) == 3 for g in groups[1:]) and len(digits) >= 7:
+                found.append(raw)
+    return found
 
 
 def _host(site: str) -> str:
@@ -69,6 +108,7 @@ class Boundary:
     people: set[str] = field(default_factory=set)
     sites: set[str] = field(default_factory=set)
     words: frozenset[str] = frozenset()
+    said: str = ""  # the request with only its words, to look an app name up in
 
     @classmethod
     def from_request(
@@ -80,21 +120,34 @@ class Boundary:
         if not apps and front_app:
             apps = {plain(front_app)}
         folders = [home / n for n in KNOWN_FOLDERS if re.search(rf"\b{n.lower()}\b", text)]
-        for raw in re.findall(r"[\"'“‘]?(~?/[^\"'”’\n]+?)(?=[\"'”’]|\s|$)", request):
-            folders.append(Path(raw).expanduser())
+        start = r"(?:~?/|[A-Za-z]:\\)"
+        quoted = rf"[\"“]({start}[^\"”\n]+)[\"”]|(?<!\w)['‘]({start}[^'’\n]+)['’](?!\w)"
+        for a, b in re.findall(quoted, request):
+            folders.append(Path(a or b).expanduser())  # a quoted path may have spaces
+        for raw in re.findall(rf"(?<![\w./~:]){start}[^\"'”’\s]+", re.sub(quoted, " ", request)):
+            folders.append(Path(raw.rstrip(".,;:!?")).expanduser())
         return cls(
             apps=apps,
             folders=folders,
-            people={plain(p) for rx in (EMAIL, HANDLE) for p in rx.findall(request)}
+            people={plain(p) for rx in (EMAIL, HANDLE) for p in rx.findall(text)}
             | {_digits(p) for p in PHONE.findall(request)},
             sites=set(sites(text)),
             words=frozenset(re.findall(r"\w{3,}", text)),
+            said=padded,
         )
 
     # -- checks: "" is inside, anything else is a sentence for the user
 
     def app(self, name: str) -> str:
-        return "" if plain(name) in self.apps else f"You didn't mention {name}."
+        wanted = plain(name).removesuffix(".app").strip()
+        if wanted in self.apps or self._said(wanted):
+            return ""
+        return f"You didn't mention {name}."
+
+    def _said(self, app: str) -> bool:
+        short = next((app[len(m) :] for m in MAKERS if app.startswith(m)), app)
+        words = [w for w, apps in APP_WORDS.items() if app in apps]
+        return any(f" {_spaced(w)} " in self.said for w in (app, short, *words) if _spaced(w))
 
     def folder(self, path: str | Path) -> str:
         real = Path(path).expanduser().resolve()
@@ -104,21 +157,32 @@ class Boundary:
 
     def content(self, text: str) -> str:
         """Typed text may only name people and sites the user named."""
-        clean = plain(text)
+        found = self.news(text)
+        return found[0][2] if found else ""
+
+    def news(self, text: str) -> list[tuple[str, str, str]]:
+        """Everything in the text the user did not name, as (kind, value,
+        sentence). `widen(kind, value)` takes each after the user's yes."""
+        clean, out = plain(text), {}
         for found in EMAIL.findall(clean) + HANDLE.findall(clean):
             if found not in self.people:
-                return f"You didn't mention {found}."
-        for found in PHONE.findall(clean):
+                out[found] = ("person", found, f"You didn't mention {found}.")
+        for found in _phones(clean):
             if _digits(found) not in self.people:
-                return f"You didn't mention the number {found.strip()}."
+                found = found.strip()
+                out[_digits(found)] = ("person", found, f"You didn't mention the number {found}.")
         for host in sites(clean):
             if not self._site_ok(host):
-                return f"You didn't mention {host}."
-        return ""
+                out[host] = ("site", host, f"You didn't mention {host}.")
+        return list(out.values())
 
     def _site_ok(self, host: str) -> bool:
         if any(host == s or host.endswith("." + s) for s in self.sites):
             return True
+        if host in SEARCH_SITES and self.words & SEARCH_WORDS:
+            return True  # "search for..." without saying where
+        if any(host == _host(url) and f" {name} " in self.said for name, url in SITES.items()):
+            return True  # "check my Gmail" is mail.google.com
         # "search YouTube for..." allows youtube.com, not youtube.evil.com.
         parts = host.split(".")
         return len(parts) == 2 and parts[1] in ("com", "org") and parts[0] in self.words

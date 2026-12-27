@@ -66,7 +66,8 @@ def identity(path: str | Path) -> dict[str, Any] | None:
 def same(a: dict | None, b: dict | None, moved_drive: bool = False) -> bool:
     if a is None or b is None:
         return False
-    keys = ("kind", "size", "mtime") if moved_drive else ("kind", "dev", "ino", "size", "mtime")
+    # Never `dev`: the number of a drive can differ after a restart or a reconnect.
+    keys = ("kind", "size", "mtime") if moved_drive else ("kind", "ino", "size", "mtime")
     return all(a.get(k) == b.get(k) for k in keys)
 
 
@@ -241,7 +242,8 @@ class FileActions:
         dst = Path(d["dst"]) if action.kind == "file.trash" else self._inside(d["dst"], roots["dst"])
         want = d["before"] if action.kind == "file.trash" else (d.get("after") or d["before"])
         now = identity(dst)
-        if not same(want, now, moved_drive=action.kind == "file.trash"):
+        # The Trash keeps the item itself, so another one of that name is not it.
+        if not same(want, now):
             raise Conflict(f"{src.name} changed or moved since.", want, now)
         if not src.parent.is_dir():
             raise Conflict(f"The folder {src.parent.name} is gone.", str(src.parent), None)
@@ -286,7 +288,7 @@ class FileActions:
         if action.kind == "file.trash":
             if kept:
                 return FAILED
-            if d.get("dst") and same(d["before"], identity(d["dst"]), True):
+            if d.get("dst") and same(d["before"], identity(d["dst"])):
                 return DONE
             found = osfile.find_trashed(Path(d["src"]), d["before"]) if src is None else None
             return (DONE, {"dst": found}) if found else UNKNOWN

@@ -11,6 +11,7 @@ The locked append and hash-chain approach follows OpenJarvis
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import os
@@ -87,6 +88,22 @@ def _strings(value: Any):
             yield from _strings(v)
 
 
+BUSY_MS = 30  # how long one try waits for another process that writes
+BUSY_S = 10.0  # how long a worker thread keeps trying
+
+
+def is_busy(exc: BaseException) -> bool:
+    return isinstance(exc, sqlite3.OperationalError) and "locked" in str(exc)
+
+
+def _on_a_loop() -> bool:
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return False
+    return True
+
+
 class Journal:
     """`is_secret(text)` says whether a string must never reach the disk."""
 
@@ -114,6 +131,7 @@ class Journal:
         db.execute("CREATE INDEX IF NOT EXISTS by_action ON events(action, seq)")
         db.execute("CREATE INDEX IF NOT EXISTS by_task ON events(task, seq)")
         db.execute("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        db.execute(f"PRAGMA busy_timeout={BUSY_MS}")
 
     def close(self) -> None:
         with self._lock:
@@ -121,14 +139,15 @@ class Journal:
 
     # -- writing
 
-    def prepare(self, task: str, kind: str, klass: str, data: dict[str, Any]) -> Action:
-        """Save the intent and the undo data. Call before anything changes."""
+    def prepare(self, task: str, kind: str, klass: str, data: dict[str, Any], action_id: str = "") -> Action:
+        """Save the intent and the undo data. Call before anything changes.
+        `action_id`: a fresh id the caller already gave out for it."""
         if klass not in CLASSES:
             raise ValueError(f"unknown class {klass!r}")
         body = {"kind": kind, "klass": klass, **self._clean(data)}
         if body.get("withheld") and klass == UNDOABLE:
             body["klass"] = UNSURE  # the old value was not saved, so it can't come back
-        aid = uuid.uuid4().hex
+        aid = action_id or uuid.uuid4().hex
         self._append(aid, task, PREPARED, body)
         return self.get(aid)
 
@@ -149,6 +168,18 @@ class Journal:
         return kept
 
     def _append(self, aid: str, task: str | None, state: str, data: dict[str, Any]) -> None:
+        """Another process may be writing. A worker thread waits for it. The
+        event loop never does: it also reads the user's stop."""
+        until = time.monotonic() + (0 if _on_a_loop() else BUSY_S)
+        while True:
+            try:
+                return self._write(aid, task, state, data)
+            except sqlite3.OperationalError as exc:
+                if not is_busy(exc) or time.monotonic() >= until:
+                    raise
+            time.sleep(0.02)  # without the lock, so the loop is not held up by it
+
+    def _write(self, aid: str, task: str | None, state: str, data: dict[str, Any]) -> None:
         text = json.dumps(data, ensure_ascii=True, sort_keys=True)
         with self._lock:
             db = self._db
@@ -214,32 +245,74 @@ class Journal:
 
     def last_task(self) -> str | None:
         """The newest task that still has something to undo."""
-        for action in reversed(self._select("")):
-            if action.state == DONE and action.klass == UNDOABLE:
-                return action.task
+        action = self.last_undoable()
+        return action.task if action else None
+
+    def last_undoable(self) -> Action | None:
+        return self._newest((DONE,), {UNDOABLE})
+
+    def last_change(self) -> Action | None:
+        """The newest thing that happened, or may have, whether or not it can
+        be undone."""
+        return self._newest((DONE, RUNNING, UNKNOWN, UNDOING), {UNDOABLE, UNSURE, FINAL})
+
+    def _newest(self, states: tuple[str, ...], classes: set[str]) -> Action | None:
+        # Newest event first, one action at a time: a month of rows must not
+        # make "undo" slow.
+        with self._lock:
+            ids = self._db.execute(
+                f"SELECT action FROM events e WHERE state IN ({','.join('?' * len(states))}) AND seq="
+                " (SELECT MAX(seq) FROM events WHERE action=e.action)"
+                " ORDER BY (SELECT MIN(seq) FROM events WHERE action=e.action) DESC",
+                states,
+            )
+            for (aid,) in ids:
+                action = self.get(aid)
+                if action.klass in classes:
+                    return action
         return None
 
+    def newest_task(self) -> str | None:
+        """The task of the newest action, undoable or not."""
+        with self._lock:
+            row = self._db.execute(
+                "SELECT task FROM events WHERE action=(SELECT action FROM events WHERE state=? ORDER BY seq DESC LIMIT 1)"
+                " LIMIT 1",
+                (PREPARED,),
+            ).fetchone()
+        return row[0] if row else None
+
     def unfinished(self) -> list[Action]:
-        return [a for a in self._select("") if a.state in OPEN]
+        marks = ",".join("?" * len(OPEN))
+        return self._select(
+            "WHERE action IN (SELECT action FROM events e WHERE seq="
+            f" (SELECT MAX(seq) FROM events WHERE action=e.action) AND state IN ({marks}))",
+            tuple(OPEN),
+        )
 
     # -- integrity, expiry
 
     def verify(self) -> None:
         """Raise JournalTampered if a past event was changed, removed or added."""
         with self._lock:
-            prev = self._meta("anchor", GENESIS)
-            for seq, at, aid, task, state, text, digest in self._db.execute(
-                "SELECT seq, at, action, task, state, data, hash FROM events ORDER BY seq"
-            ):
-                if _digest(prev, at, aid, task, state, text) != digest:
-                    raise JournalTampered(f"event {seq} does not match")
-                prev = digest
-            if prev != self._meta("tail", GENESIS):
-                raise JournalTampered("the newest events are missing")
+            self._db.execute("BEGIN")  # one view: another writer may be adding rows
+            try:
+                prev = self._meta("anchor", GENESIS)
+                for seq, at, aid, task, state, text, digest in self._db.execute(
+                    "SELECT seq, at, action, task, state, data, hash FROM events ORDER BY seq"
+                ):
+                    if _digest(prev, at, aid, task, state, text) != digest:
+                        raise JournalTampered(f"event {seq} does not match")
+                    prev = digest
+                if prev != self._meta("tail", GENESIS):
+                    raise JournalTampered("the newest events are missing")
+            finally:
+                self._db.execute("ROLLBACK")
 
     def expire(self, days: float = KEEP_DAYS, now: float | None = None) -> int:
         """Drop old tasks from the start of the journal. A task is dropped only
-        whole, and never while one of its actions is unfinished."""
+        whole, and never while one of its actions is unfinished. An unknown
+        outcome does not count: nobody may ever answer it."""
         cutoff = (time.time() if now is None else now) - days * 86400
         with self._lock:
             self._db.execute("BEGIN IMMEDIATE")
@@ -247,7 +320,7 @@ class Journal:
                 rows = self._db.execute("SELECT seq, at, action, task, state, hash FROM events ORDER BY seq").fetchall()
                 last = {task: seq for seq, _, _, task, _, _ in rows}
                 state = {aid: st for _, _, aid, _, st, _ in rows}
-                busy = {task for _, _, aid, task, _, _ in rows if state[aid] in OPEN}
+                busy = {task for _, _, aid, task, _, _ in rows if state[aid] in OPEN - {UNKNOWN}}
                 reach, cut, anchor = 0, 0, ""
                 for seq, at, _aid, task, _st, digest in rows:
                     if at >= cutoff or task in busy:

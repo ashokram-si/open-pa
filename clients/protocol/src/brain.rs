@@ -10,6 +10,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::undo::{By, UndoOutcome, UndoPrepared, UndoRequest, UndoRestored, UndoTaskRef};
 use crate::{BRAIN_TO_CLIENT, CLIENT_TO_BRAIN, Envelope, Mode, NackScope, ev};
 
 // ------------------------------------------------------------------ client -> brain
@@ -129,6 +130,8 @@ pub struct CommandResult {
     pub error: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub observed: Option<Map<String, Value>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub undo: Option<UndoOutcome>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -164,6 +167,8 @@ pub struct TaskAction {
 pub struct ConfirmReply {
     pub confirm_id: String,
     pub approved: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<By>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -503,6 +508,12 @@ pub enum ClientEvent {
     ProvidersCheck(ProvidersCheck),
     OllamaPull(OllamaPull),
     OllamaCancel,
+    UndoPrepared(UndoPrepared),
+    UndoRestored(UndoRestored),
+    UndoRequest(UndoRequest),
+    UndoKeep(UndoTaskRef),
+    ReceiptGet(UndoTaskRef),
+    DemoStart,
 }
 
 /// One received text frame: the envelope's fields and the decoded event.
@@ -548,6 +559,12 @@ impl ClientEvent {
             ev::PROVIDERS_CHECK => ClientEvent::ProvidersCheck(d(kind, data)?),
             ev::OLLAMA_PULL => ClientEvent::OllamaPull(d(kind, data)?),
             ev::OLLAMA_CANCEL => d::<Empty>(kind, data).map(|_| ClientEvent::OllamaCancel)?,
+            ev::UNDO_PREPARED => ClientEvent::UndoPrepared(d(kind, data)?),
+            ev::UNDO_RESTORED => ClientEvent::UndoRestored(d(kind, data)?),
+            ev::UNDO_REQUEST => ClientEvent::UndoRequest(d(kind, data)?),
+            ev::UNDO_KEEP => ClientEvent::UndoKeep(d(kind, data)?),
+            ev::RECEIPT_GET => ClientEvent::ReceiptGet(d(kind, data)?),
+            ev::DEMO_START => d::<Empty>(kind, data).map(|_| ClientEvent::DemoStart)?,
             other if BRAIN_TO_CLIENT.contains(&other) => return Err(format!("{other} goes brain to client")),
             other => return Err(format!("unknown event {other}")),
         })
@@ -582,6 +599,12 @@ impl ClientEvent {
             ClientEvent::ProvidersCheck(_) => ev::PROVIDERS_CHECK,
             ClientEvent::OllamaPull(_) => ev::OLLAMA_PULL,
             ClientEvent::OllamaCancel => ev::OLLAMA_CANCEL,
+            ClientEvent::UndoPrepared(_) => ev::UNDO_PREPARED,
+            ClientEvent::UndoRestored(_) => ev::UNDO_RESTORED,
+            ClientEvent::UndoRequest(_) => ev::UNDO_REQUEST,
+            ClientEvent::UndoKeep(_) => ev::UNDO_KEEP,
+            ClientEvent::ReceiptGet(_) => ev::RECEIPT_GET,
+            ClientEvent::DemoStart => ev::DEMO_START,
         }
     }
 }

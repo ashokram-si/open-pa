@@ -23,6 +23,7 @@ from pathlib import Path
 from .app_notes import FILE_NAME as NOTES_FILE
 
 TASKS_FILE = "tasks.sqlite"
+UNDO_FILE = "undo.sqlite"
 CATALOG_DIR = "catalog"
 RUNS_DIR = "runs"
 # What telemetry names a session log: YYYYMMDD-HHMMSS-xxxxxx.jsonl.
@@ -153,6 +154,9 @@ def stores(data_dir: str | Path) -> list[Store]:
     tasks = folder / TASKS_FILE
     if tasks.exists():
         out.append(Store(TASKS_FILE, "tasks, notes and history", _tree_size(tasks), _tasks_problem(tasks)))
+    undo = folder / UNDO_FILE
+    if undo.exists():
+        out.append(Store(UNDO_FILE, "undo history and receipts (30 days)", _tree_size(undo)))
     catalog = folder / CATALOG_DIR
     if catalog.is_dir():
         lists = len(list(catalog.glob("*.json")))

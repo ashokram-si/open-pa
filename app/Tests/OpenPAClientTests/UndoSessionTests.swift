@@ -60,11 +60,41 @@ import Testing
         s.pump()
         await waitUntil { sent.all.count == 2 }
         let result = try #require(sent.all.last).payload(CommandResults.self).results[0]
-        #expect(result.ok && result.undo == UndoOutcome(id: "j1", after: true, outcome: "done"))
+        var opened = try #require(p.target)
+        #expect(opened.pid == nil && opened.started == nil)
+        opened.pid = 50
+        opened.started = 2000
+        #expect(result.ok && result.undo == UndoOutcome(id: "j1", after: true, outcome: "done", target: opened))
+        // On the wire the process number is a whole number: the brain takes nothing else.
+        let wire = String(decoding: try JSONEncoder().encode(opened), as: UTF8.self)
+        #expect(wire.contains("\"pid\":50,") || wire.contains("\"pid\":50}"))
         mac.onQuit = { mac.who[$0] = nil; mac.paths = [:] }
         s.handle(try event(EventType.undoRestore, UndoRestore(id: "r-7", target: try #require(p.target), kind: "app", expect: true, value: false)))
         await waitUntil { sent.all.count == 3 }
         #expect(try #require(sent.all.last).payload(UndoRestored.self) == UndoRestored(id: "r-7", outcome: "undone", now: false))
+        #expect(mac.quits == [50])
+    }
+
+    /// Open PA restarted: a new session remembers no launch, only the target
+    /// from the journal. Another process of the app is left open.
+    @MainActor @Test func anAppOpenedBeforeARestartIsClosed() async throws {
+        let mac = FakeMac([])
+        let path = "/Applications/Notes.app"
+        mac.paths[path] = 50
+        mac.bundles[50] = "com.example.notes"
+        mac.who[50] = ProcessIdentity(pid: 50, startSec: 2000, startUsec: 0)
+        mac.onQuit = { mac.who[$0] = nil; mac.paths = [:] }
+        let (s, _, sent) = session(mac, find: { _ in .open(.app(path: path)) })
+        s.executor.runningPID = { mac.paths[$0] }
+        var t = UndoTarget(app: "App", bundle: "com.example.notes", pid: 51, started: 2000, role: "AXApplication", identifier: path)
+        s.handle(try event(EventType.undoRestore, UndoRestore(id: "r1", target: t, kind: "app", expect: true, value: false)))
+        await waitUntil { sent.all.count == 1 }
+        #expect(try #require(sent.all.last).payload(UndoRestored.self).outcome == "gone")
+        #expect(mac.quits.isEmpty)
+        t.pid = 50
+        s.handle(try event(EventType.undoRestore, UndoRestore(id: "r2", target: t, kind: "app", expect: true, value: false)))
+        await waitUntil { sent.all.count == 2 }
+        #expect(try #require(sent.all.last).payload(UndoRestored.self) == UndoRestored(id: "r2", outcome: "undone", now: false))
         #expect(mac.quits == [50])
     }
 

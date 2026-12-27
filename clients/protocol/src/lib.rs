@@ -8,6 +8,7 @@
 //! every field of every client-to-brain payload.
 
 pub mod brain;
+pub mod undo;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -49,6 +50,13 @@ pub mod ev {
     pub const PROVIDERS_CHECK: &str = "providers.check";
     pub const OLLAMA_PULL: &str = "ollama.pull";
     pub const OLLAMA_CANCEL: &str = "ollama.cancel";
+    /// Undo and receipts ([`crate::undo`]): only with the `undo` capability.
+    pub const UNDO_PREPARED: &str = "undo.prepared";
+    pub const UNDO_RESTORED: &str = "undo.restored";
+    pub const UNDO_REQUEST: &str = "undo.request";
+    pub const UNDO_KEEP: &str = "undo.keep";
+    pub const RECEIPT_GET: &str = "receipt.get";
+    pub const DEMO_START: &str = "demo.start";
     // brain -> client
     pub const SESSION_CREATED: &str = "session.created";
     pub const LABEL_UPDATED: &str = "computer.label.updated";
@@ -81,12 +89,17 @@ pub mod ev {
     pub const PROVIDERS_CHECKED: &str = "providers.checked";
     pub const PROVIDERS_NOTICE: &str = "providers.notice";
     pub const OLLAMA_PROGRESS: &str = "ollama.progress";
+    pub const UNDO_PREPARE: &str = "undo.prepare";
+    pub const UNDO_RESTORE: &str = "undo.restore";
+    pub const UNDO_REPORT: &str = "undo.report";
+    pub const UNDO_RECOVER: &str = "undo.recover";
+    pub const RECEIPT_SHOW: &str = "receipt.show";
     /// What push to talk heard, and whether it runs. Sent only to clients
     /// with the `speech.heard` capability.
     pub const SPEECH_HEARD: &str = "speech.heard";
 }
 
-pub const CLIENT_TO_BRAIN: [&str; 26] = [
+pub const CLIENT_TO_BRAIN: [&str; 32] = [
     ev::SESSION_CREATE,
     ev::INPUT_TEXT_APPEND,
     ev::INPUT_AUDIO_END,
@@ -113,8 +126,14 @@ pub const CLIENT_TO_BRAIN: [&str; 26] = [
     ev::PROVIDERS_CHECK,
     ev::OLLAMA_PULL,
     ev::OLLAMA_CANCEL,
+    ev::UNDO_PREPARED,
+    ev::UNDO_RESTORED,
+    ev::UNDO_REQUEST,
+    ev::UNDO_KEEP,
+    ev::RECEIPT_GET,
+    ev::DEMO_START,
 ];
-pub const BRAIN_TO_CLIENT: [&str; 25] = [
+pub const BRAIN_TO_CLIENT: [&str; 30] = [
     ev::SESSION_CREATED,
     ev::LABEL_UPDATED,
     ev::COMMANDS,
@@ -139,11 +158,19 @@ pub const BRAIN_TO_CLIENT: [&str; 25] = [
     ev::PROVIDERS_CHECKED,
     ev::PROVIDERS_NOTICE,
     ev::OLLAMA_PROGRESS,
+    ev::UNDO_PREPARE,
+    ev::UNDO_RESTORE,
+    ev::UNDO_REPORT,
+    ev::UNDO_RECOVER,
+    ev::RECEIPT_SHOW,
     ev::SPEECH_HEARD,
 ];
 
 /// Capabilities this skeleton implements. `live` and `voice.out` come later.
 pub const CAPABILITIES: [&str; 2] = ["ax.query", "ax.elements"];
+/// Sent on top by a client that can read old values and put them back, and
+/// that can show the receipt. No client here sends it yet.
+pub const UNDO_CAPABILITY: &str = "undo";
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[serde(rename_all = "kebab-case")]
@@ -276,6 +303,9 @@ pub struct CommandResult {
     pub error: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub observed: Option<Value>,
+    /// What the line changed, for a line that came with a `journal_id`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub undo: Option<undo::UndoOutcome>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -302,6 +332,10 @@ pub struct InputNack {
 pub struct ConfirmReply {
     pub confirm_id: String,
     pub approved: bool,
+    /// How the user said yes. Missing counts as a voice, which is not enough
+    /// for an action that can't be undone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<undo::By>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
@@ -402,6 +436,9 @@ pub struct SessionCreated {
     /// the brain holds no token.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner_proof: Option<String>,
+    /// The brain keeps a journal for this session: undo and receipts work.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub undo: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -447,6 +484,9 @@ pub struct WireCommand {
     /// line of an open-only task). Clients that cannot activate ignore it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub activate: Option<bool>,
+    /// The journal row of this line: its result then carries `undo`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub journal_id: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -463,6 +503,15 @@ pub struct ConfirmRequest {
     pub cmd_id: Option<String>,
     pub summary: String,
     pub countdown_s: f64,
+    /// The exact action (undo sessions): show these four as they are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action_class: Option<undo::ActionClass>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -505,6 +554,11 @@ pub enum BrainEvent {
     Error(ErrorEvent),
     AxQuery(AxQuery),
     TaskUpdated(TaskUpdated),
+    UndoPrepare(undo::UndoPrepare),
+    UndoRestore(undo::UndoRestore),
+    UndoReport(undo::UndoReport),
+    UndoRecover(undo::UndoRecover),
+    Receipt(undo::ReceiptShow),
     Other(String),
 }
 
@@ -533,6 +587,11 @@ impl BrainEvent {
             ev::ERROR => BrainEvent::Error(data(&env)?),
             ev::AX_QUERY => BrainEvent::AxQuery(data(&env)?),
             ev::TASK_UPDATED => BrainEvent::TaskUpdated(data(&env)?),
+            ev::UNDO_PREPARE => BrainEvent::UndoPrepare(data(&env)?),
+            ev::UNDO_RESTORE => BrainEvent::UndoRestore(data(&env)?),
+            ev::UNDO_REPORT => BrainEvent::UndoReport(data(&env)?),
+            ev::UNDO_RECOVER => BrainEvent::UndoRecover(data(&env)?),
+            ev::RECEIPT_SHOW => BrainEvent::Receipt(data(&env)?),
             other if BRAIN_TO_CLIENT.contains(&other) => BrainEvent::Other(other.to_string()),
             other => return Err(format!("unknown event {other}")),
         })
@@ -599,6 +658,60 @@ mod tests {
         assert_eq!(
             BrainEvent::parse(r#"{"type":"model.call","data":{"source":"planner","images":1}}"#).unwrap(),
             BrainEvent::Other("model.call".into())
+        );
+    }
+
+    #[test]
+    fn undo_messages_decode_and_old_ones_stay_as_they_were() {
+        let parse = |kind: &str, data: Value| {
+            BrainEvent::parse(&serde_json::json!({"type": kind, "data": data}).to_string()).unwrap()
+        };
+        let item = serde_json::json!({"cmd_id": "c_1", "line": "type \"Hi\"", "journal_id": "9f2c"});
+        let BrainEvent::UndoPrepare(p) = parse(ev::UNDO_PREPARE, serde_json::json!({"id": "9f2c", "cmd": item})) else {
+            panic!()
+        };
+        assert_eq!(p.cmd.journal_id.as_deref(), Some("9f2c"));
+        let BrainEvent::ConfirmRequest(c) = parse(
+            ev::CONFIRM_REQUEST,
+            serde_json::json!({"confirm_id": "5", "summary": "s", "countdown_s": 60, "action_class": "not_undoable",
+                "action": "press \"Send\"", "target": "Send in Mail", "content": ""}),
+        ) else {
+            panic!()
+        };
+        assert_eq!(c.action_class, Some(undo::ActionClass::NotUndoable));
+        // Without undo the fields are absent, both ways.
+        let old = parse(
+            ev::CONFIRM_REQUEST,
+            serde_json::json!({"confirm_id": "5", "summary": "s", "countdown_s": 60}),
+        );
+        assert!(matches!(old, BrainEvent::ConfirmRequest(c) if c.action_class.is_none() && c.content.is_none()));
+        let reply = ConfirmReply {
+            confirm_id: "5".into(),
+            approved: true,
+            by: None,
+        };
+        assert_eq!(
+            serde_json::to_string(&reply).unwrap(),
+            r#"{"confirm_id":"5","approved":true}"#
+        );
+        // True, false and text are different values, and null is no value to restore.
+        use undo::UndoValue::{On, Text};
+        let v = |t: &str| serde_json::from_str::<undo::UndoValue>(t);
+        assert_eq!(
+            (v("true").unwrap(), v("\"true\"").unwrap()),
+            (On(true), Text("true".into()))
+        );
+        assert!(v("null").is_err() && v("1").is_err());
+        // A task that was cut off has no count.
+        let cut = serde_json::json!({"task": "3", "request": "r", "outcome": "interrupted", "provider": "none",
+            "local": true, "sent": null, "started": 1.5, "can_undo": 0,
+            "lines": [{"text": "t", "state": "not done", "can_undo": false, "approved": false}]});
+        let BrainEvent::UndoRecover(r) = parse(ev::UNDO_RECOVER, serde_json::json!({"tasks": [cut]})) else {
+            panic!()
+        };
+        assert_eq!(
+            (r.tasks[0].sent.as_ref(), r.tasks[0].lines[0].state),
+            (None, undo::LineState::NotDone)
         );
     }
 

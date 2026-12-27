@@ -26,6 +26,7 @@ import Testing
         try roundTrip(UndoPrepared(id: "j1", restorable: true, before: "old", target: Self.target, facts: UndoFacts(role: "AXTextArea")))
         try roundTrip(UndoPrepared(id: "j1", restorable: false, reason: "password"))
         try roundTrip(UndoOutcome(id: "j1", after: true, outcome: "done"))
+        try roundTrip(UndoOutcome(id: "j1", after: true, outcome: "done", target: Self.target))
         try roundTrip(CommandResult(cmdID: "c1", ok: true, at: 1, undo: UndoOutcome(id: "j1", after: "new", outcome: "done")))
         try roundTrip(UndoRestore(id: "j1", target: Self.target, kind: "text", expect: "new", value: "old"))
         try roundTrip(UndoRestored(id: "j1", outcome: "conflict", now: "mine"))

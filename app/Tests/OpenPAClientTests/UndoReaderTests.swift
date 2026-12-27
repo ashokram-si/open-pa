@@ -413,7 +413,14 @@ final class FakeMac {
         mac.who[50] = ProcessIdentity(pid: 50, startSec: 2000, startUsec: 0)
         mac.bundles[50] = "com.example.notes"
         let after = mac.reader.after(c, id: "j", ok: true, posted: true, via: "workspace")
-        #expect(after.outcome == UndoOutcome(id: "j", after: true, outcome: "done") && after.launched == mac.who[50])
+        let opened = try #require(after.outcome.target)
+        #expect(after.outcome == UndoOutcome(id: "j", after: true, outcome: "done", target: opened) && after.launched == mac.who[50])
+        // The same app, now with its process: enough for undo after a restart.
+        var same = try #require(c.prepared.target)
+        #expect(same.pid == nil && same.started == nil && opened.pid == 50 && opened.started == 2000)
+        same.pid = 50
+        same.started = 2000
+        #expect(opened == same)
         let r = try restore(c, expect: true)
         #expect(mac.reader.restore(try restore(c, expect: true, value: true), launched: after.launched, known: nil, gate: UndoGate()).outcome == "undone")
         #expect(mac.quits.isEmpty)  // the same value twice only checks

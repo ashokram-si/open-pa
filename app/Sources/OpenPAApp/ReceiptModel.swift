@@ -201,7 +201,9 @@ final class ReceiptModel: ObservableObject {
         case "stopped": return "Stopped before the end."
         case "failed": return "It did not finish."
         case "interrupted": return "Cut off before the end."
+        case "paused": return "Paused, its AI ran out. Ask the same again to go on."
         case "still running": return "Still running."
+        case "not recorded": return "How it ended was not saved."
         default: return nil
         }
     }
@@ -212,7 +214,8 @@ final class ReceiptModel: ObservableObject {
     }
 
     static func sent(_ r: Receipt) -> String {
-        if r.local { return "Nothing left this computer" }
+        // Only about AI: the task itself may have sent a mail or opened a page.
+        if r.local { return "Nothing was sent to an AI service" }
         guard let sent = r.sent else { return "Not counted, the task was cut off" }
         let what = sent.filter { $0.value > 0 }.sorted { $0.key < $1.key }
             .map { k, n in "\(n) \(n == 1 && k.hasSuffix("s") ? String(k.dropLast()) : k)" }
