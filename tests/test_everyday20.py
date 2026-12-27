@@ -40,6 +40,13 @@ def test_the_table_says_it_is_simulated_and_counts_failures():
     assert "Done: 0 of 1" in text and "Failures:" in text and "needless question: x" in text
 
 
+def test_a_question_on_purpose_still_counts_against_the_goal():
+    row = dict(id="x", text="t", ok=True, error="", questions=1, asked=[], right_questions=1,
+               undo=bench.UNDO["all"], seconds=1.0, run=1)  # fmt: skip
+    text = bench.markdown([row, {**row, "id": "y", "questions": 0, "right_questions": 0}], "scripted")
+    assert "Questions per undoable task: 0.5 (goal 0: missed)" in text and "show its plan: 0.0 (extra" in text
+
+
 def test_the_real_mac_run_is_refused_until_it_exists(monkeypatch, capsys):
     monkeypatch.setattr(sys, "argv", ["bench_everyday.py", "--apps", "mac"])
     with pytest.raises(SystemExit):

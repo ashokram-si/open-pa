@@ -160,6 +160,10 @@ def summary(rows: list[dict]) -> dict:
         "undoable": len(undoable),
         "all_back": sum(r["undo"] == UNDO["all"] for r in undoable),
         "questions_per_undoable_task": round(sum(r["questions"] for r in undoable) / max(1, len(undoable)), 2),
+        "questions_per_undoable_task_without_plan_question": round(
+            sum(max(0, r["questions"] - r["right_questions"]) for r in undoable) / max(1, len(undoable)), 2
+        ),
+        "goal_questions_per_undoable_task": 0,
         "needless_questions": sorted({r["id"] for r in needless}),
         "median_seconds": round(statistics.median(r["seconds"] for r in rows), 3) if rows else None,
     }
@@ -171,18 +175,22 @@ def markdown(rows: list[dict], ai: str) -> str:
         by.setdefault(r["id"], []).append(r)
     who = "a script that always writes the right steps" if ai == "scripted" else ai
     title = "simulated apps, scripted AI" if ai == "scripted" else f"simulated apps, {ai}"
+    asked_each = s["questions_per_undoable_task"]
     out = [
         f"# 20 everyday tasks ({title})",
         "",
         f"**Simulated.** The apps are stand-ins and the AI is {who}. The safety checks, the questions, the file "
-        "changes and undo are Open PA's real ones. This does not show how well a real AI or a real app does.",
+        "changes and undo are Open PA's real ones. This does not show how well a real AI or a real app does. "
+        "The stand-ins act as on a Mac: on Windows, typing into formatted text (notes-4) still asks.",
         "",
         "Made with `python scripts/bench_everyday.py --out benchmarks/everyday`. The time is this computer's, with "
         "no wait for an AI: it is not a speed claim.",
         "",
         f"- Done: {s['done']} of {s['of']}",
         f"- Undo brought everything back: {s['all_back']} of {s['undoable']} tasks that changed something",
-        f"- Questions per undoable task: {s['questions_per_undoable_task']}",
+        f"- Questions per undoable task: {asked_each} (goal 0: {'met' if asked_each == 0 else 'missed'})",
+        f"- The same without the question Tidy asks on purpose, to show its plan: "
+        f"{s['questions_per_undoable_task_without_plan_question']} (extra information, not the goal)",
         f"- Tasks with a needless question: {', '.join(s['needless_questions']) or 'none'}",
         "",
         "| Task | What was asked | Done | Questions (right number) | Undo | Median time |",
