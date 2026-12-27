@@ -285,6 +285,28 @@ final class AppState: ObservableObject {
         if case .unreachable = status { return true }
         return status == .off && needsDisclosure
     }
+    /// Asks about a brain this app did not start, with a click; true is a yes.
+    /// Set by the app delegate: without it the answer is no.
+    var askAboutBrain: (_ place: String) -> Bool = { _ in false }
+    /// Which program listens at a local address (`BrainPort.program`).
+    var whichBrain: (URL) -> String? = BrainPort.program
+    /// The program the user said yes to since the app started. Never saved.
+    private var allowedBrain: String?
+
+    /// A brain this app did not start could be any program, whatever it says
+    /// about itself: the user says yes to it before anything reaches it, at
+    /// each app start and when the program changes. A program macOS can't
+    /// name to us is asked about every time. A self-test sends nothing real.
+    func mayUseOtherBrain(at url: URL) -> Bool {
+        if quietSessions { return true }
+        let local = BrainLaunch.localEndpoint(url.absoluteString) != nil
+        let program = local ? whichBrain(url) : url.absoluteString
+        if let program, program == allowedBrain { return true }
+        guard askAboutBrain(BrainLaunch.displayURL(url)) else { return false }
+        allowedBrain = program
+        return true
+    }
+
     /// Shows the disclosure window (set by the app delegate).
     var showDisclosure: () -> Void = {}
 
@@ -1019,6 +1041,16 @@ final class AppState: ObservableObject {
             // Keys are never pushed to a brain we did not start. A brain on
             // another machine is always named, even while ours runs here.
             brainNote = brain.running && local ? nil : externalBrainNote
+            guard brain.ownerConnection(for: url) != nil || mayUseOtherBrain(at: url) else {
+                guard connectionAttempt == attempt else { return }
+                let why = BrainLaunch.otherBrainRefusedNote
+                reconnectAttempt = 0  // a no is final until the user tries again
+                status = .unreachable(why)
+                failPending(why)
+                endLiveWithoutSession()
+                return
+            }
+            guard connectionAttempt == attempt else { return }  // another connect while it asked
             openSession(at: url)
             return
         }

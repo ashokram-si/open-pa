@@ -5,14 +5,15 @@ import icon from './assets/icon.png'
 import BrainLine from './components/BrainLine.vue'
 import HistoryView from './components/HistoryView.vue'
 import ModeSwitch from './components/ModeSwitch.vue'
-import ModelPicker from './components/ModelPicker.vue'
+import AiNext from './components/AiNext.vue'
 import OnboardingView from './components/OnboardingView.vue'
 import ScopePicker from './components/ScopePicker.vue'
 import SettingsPage from './components/SettingsView.vue'
 import ShareView from './components/ShareView.vue'
 import VoicePicker from './components/VoicePicker.vue'
-import { langFromLocale, setLang, t } from './i18n'
-import type { BrainStatus, HistoryEntry, ModeName, SettingsView, TaskInfo } from './types'
+import { active, activeLine } from './ai'
+import { format, langFromLocale, setLang, t } from './i18n'
+import { emptyAi, type AiView, type BrainStatus, type HistoryEntry, type ModeName, type SettingsView, type TaskInfo } from './types'
 
 // The API is injectable so the tests run without Tauri.
 const props = withDefaults(defineProps<{ api?: Api }>(), { api: () => realApi })
@@ -28,6 +29,7 @@ const error = ref<{ key: string; detail: string | null } | null>(null)
 const scope = ref<'screen' | 'app'>('screen')
 const appName = ref('')
 const view = ref<SettingsView | null>(null)
+const ai = ref<AiView>(emptyAi)
 const onboarding = ref(false)
 const unlisten: Array<() => void> = []
 const text = ref('')
@@ -36,6 +38,8 @@ const live = ref(false)
 const submitting = ref(false)
 const previous = ref<number | undefined>()
 const targetApp = computed(() => scope.value === 'app' ? appName.value.trim() : null)
+/** The task whose heard words are being fixed in the box. */
+const fixing = ref<number>()
 const beforeModelChange = ref<number>()
 const canContinue = computed(() => latest.value?.text && latest.value.id !== beforeModelChange.value &&
   latest.value.mode === mode.value &&
@@ -47,6 +51,8 @@ let recordingEpoch = 0
 const input = ref<HTMLInputElement | null>(null)
 const card = ref<HTMLElement | null>(null)
 const latest = computed(() => tasks.value[tasks.value.length - 1] ?? null)
+/** The latest words were cut or unsure: they wait for Enter. */
+const waiting = computed(() => !!latest.value?.heard && latest.value.heard.status !== 'run')
 const tail = computed(() => latest.value?.lines.slice(-6).join('\n') ?? '')
 // The waveform while the microphone is open. The level is sampled every 50 ms;
 // every frame eases towards it (fast up, slower down) and a wave travels
@@ -195,12 +201,27 @@ function watchSize() {
   observer.observe(card.value)
 }
 
+/** Puts the heard words in the box. Enter runs them, never this. */
+function editHeard(task: TaskInfo) {
+  text.value = task.heard!.text
+  fixing.value = task.id
+  focusInput()
+}
+
 function upsert(task: TaskInfo) {
+  // A newer task: there is nothing left to fix.
+  if (fixing.value !== undefined && task.id > fixing.value) fixing.value = undefined
   const i = tasks.value.findIndex((x) => x.id === task.id)
   if (i >= 0) tasks.value[i] = task
   else {
     tasks.value.push(task)
     tasks.value.sort((a, b) => a.id - b.id)
+  }
+  if (task.state !== 'running') void props.api.aiView() // today's counts
+  // Nothing ran: the words wait in the box, unless something is typed there.
+  if (task.state !== 'running' && task.heard && task.heard.status !== 'run' && !text.value.trim()) {
+    page.value = 'home'
+    editHeard(task)
   }
   // The backend let go of the microphone (60 s cap, or the task ended): so does the bar.
   if (listening.value && !live.value && latest.value?.id === task.id && task.state !== 'running') {
@@ -223,10 +244,12 @@ async function ask(request: string, modeOverride?: string) {
   if (!validScope(m)) return
   submitting.value = true
   try {
+    const heard = modeOverride ? undefined : fixing.value
     const parent = modeOverride ? undefined : correction.value
-    if (parent !== undefined) await props.api.ask(request, m, targetApp.value, parent)
+    if (heard !== undefined) await props.api.ask(request, m, targetApp.value, heard, true)
+    else if (parent !== undefined) await props.api.ask(request, m, targetApp.value, parent)
     else await props.api.ask(request, m, targetApp.value)
-    previous.value = undefined
+    previous.value = fixing.value = undefined
     if (!modeOverride && text.value.trim() === request) text.value = ''
     // Drive uses the real mouse and keyboard on the user's app: get out of its
     // way so that app is in front again. Ctrl+Space brings the bar back; the
@@ -255,11 +278,17 @@ async function retry() {
   brain.value = await props.api.brainStatus(true)
 }
 
-function applyView(v: SettingsView) {
-  if (view.value && (view.value.settings.provider !== v.settings.provider || view.value.settings.model !== v.settings.model)) {
+function setAi(v: AiView) {
+  const key = (l: AiView['list']) => `${active(l)?.id} ${active(l)?.model}`
+  // Another AI: what the last one was told is not carried over to it.
+  if (ai.value.list && key(ai.value.list) !== key(v.list)) {
     beforeModelChange.value = latest.value?.id
     previous.value = undefined
   }
+  ai.value = v
+}
+
+function applyView(v: SettingsView) {
   view.value = v
   // Drive is listed always, but only usable while the user allows it.
   const drive = v.drive_available && v.settings.drive_consent
@@ -267,6 +296,11 @@ function applyView(v: SettingsView) {
   if (!drive && mode.value === 'drive') mode.value = 'background'
   if (v.settings.language) setLang(v.settings.language)
 }
+
+// An emptied box is a new request.
+watch(text, (v) => {
+  if (!v.trim()) fixing.value = undefined
+})
 
 // The talk key uses the popover's current mode and app.
 watch([mode, scope, appName], () => {
@@ -277,13 +311,14 @@ watch([mode, scope, appName], () => {
 onMounted(async () => {
   watchSize()
   window.addEventListener('focus', focusInput)
-  unlisten.push(await props.api.onTask(upsert), await props.api.onBrain((s) => (brain.value = s)), await props.api.onSummon(focusInput))
+  unlisten.push(await props.api.onTask(upsert), await props.api.onBrain((s) => (brain.value = s)), await props.api.onSummon(focusInput), await props.api.onAi(setAi))
   // The webview's language is the OS display language (also on Windows).
   const boot = await props.api.boot(navigator.language)
   setLang(boot.lang ?? langFromLocale(navigator.language))
   modes.value = boot.modes
   brain.value = boot.brain
   tasks.value = await props.api.listTasks()
+  setAi(await props.api.aiView())
   applyView(await props.api.settingsGet())
   const settings = view.value!.settings
   mode.value = settings.default_mode as ModeName
@@ -351,6 +386,8 @@ onBeforeUnmount(() => {
         class="panel"
         :api="props.api"
         :view="view"
+        :ai="ai"
+        :brain="brain"
         @settings="applyView"
         @finished="onboarding = false"
       />
@@ -358,7 +395,9 @@ onBeforeUnmount(() => {
         <template v-if="page === 'home'">
           <p v-if="live" role="status" data-testid="live-status">{{ t('bar.live_status') }}</p>
           <div v-if="!listening" class="chips">
-            <ModelPicker :api="props.api" :view="view" @changed="applyView" />
+            <button type="button" class="chip" data-testid="ai-chip" @click="page = 'settings'">
+              <span class="chip-k">AI</span> {{ activeLine(ai, !ai.own && brain.state === 'connected') }}
+            </button>
             <VoicePicker :api="props.api" :view="view" @changed="applyView" />
             <ModeSwitch v-model="mode" :modes="modes" :gated="gated" />
             <button v-if="mode !== 'drive' && !text.trim()" type="button" class="chip" data-testid="live-voice"
@@ -366,19 +405,24 @@ onBeforeUnmount(() => {
             <button type="button" class="chip" data-nav="history" @click="page = 'history'">{{ t('nav.history') }}</button>
           </div>
           <ScopePicker v-if="!listening" v-model:scope="scope" v-model:app="appName" :api="props.api" />
+          <AiNext v-if="!listening" :api="props.api" :ai="ai" @open="page = 'settings'" />
           <p v-if="error" class="error" role="alert">
             {{ t(error.key) }}<template v-if="error.detail"> <small>{{ error.detail }}</small></template>
           </p>
           <section v-if="latest" class="task reply" :data-state="latest.state">
             <div class="row">
-              <span class="reply-title">{{ latest.text || t('bar.voice_task') }}</span>
-              <span :class="'state-' + latest.state">{{ t('tasks.state.' + latest.state) }}</span>
-              <button v-if="canContinue && previous === undefined" type="button" class="chip" data-testid="follow-up" @click="followUp">
+              <span class="reply-title">{{ latest.heard ? format('heard.said', { text: latest.heard.text }) : latest.text || t('bar.voice_task') }}</span>
+              <button v-if="latest.heard && fixing !== latest.id" type="button" class="chip" data-testid="heard-edit"
+                :title="t('heard.edit_title')" @click="editHeard(latest)">{{ t('heard.edit') }}</button>
+              <span v-if="!waiting" :class="'state-' + latest.state">{{ t('tasks.state.' + latest.state) }}</span>
+              <button v-if="canContinue && !waiting && fixing === undefined && previous === undefined" type="button" class="chip" data-testid="follow-up" @click="followUp">
                 {{ t(latest.state === 'running' ? 'bar.redirect' : 'bar.follow_up') }}
               </button>
               <button v-if="latest.state === 'running'" type="button" class="chip" data-testid="stop-task" @click="props.api.stopTask(latest.id)">{{ t('tasks.stop') }}</button>
             </div>
-            <p v-if="correction !== undefined && previous === undefined" role="status">{{ t('bar.steer') }}</p>
+            <p v-if="waiting" class="error" role="alert" data-testid="heard-note">{{ t('heard.' + latest.heard!.status) }}</p>
+            <p v-else-if="fixing === latest.id" role="status">{{ t('heard.fixing') }}</p>
+            <p v-else-if="correction !== undefined && previous === undefined" role="status">{{ t('bar.steer') }}</p>
             <p v-if="previous !== undefined" role="status">
               {{ t('bar.context') }}
               <button type="button" class="chip" @click="previous = undefined">{{ t('bar.new_task') }}</button>
@@ -395,11 +439,13 @@ onBeforeUnmount(() => {
             v-else-if="page === 'settings' && view"
             :api="props.api"
             :view="view"
+            :ai="ai"
+            :brain="brain"
             @changed="applyView"
             @share="page = 'share'"
             @restart-onboarding="props.api.onboarding('restart').then(() => (onboarding = true))"
           />
-          <ShareView v-else-if="page === 'share' && view" :api="props.api" :view="view" @accepted="(v) => { applyView(v); page = 'home' }" />
+          <ShareView v-else-if="page === 'share' && view" :api="props.api" :view="view" :ai="ai" @accepted="(v) => { applyView(v); page = 'home' }" />
         </div>
       </template>
     </div>

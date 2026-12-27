@@ -9,15 +9,16 @@
 //! - [`overlay`]: the companion overlay and confirm pill model.
 //! - [`i18n`]: Dutch and English strings.
 
+pub mod ai;
 pub mod audio;
 pub mod autostart;
 pub mod brain;
 pub mod brain_cli;
 pub mod bridge;
-pub mod chatgpt;
 pub mod history;
 pub mod hotkey;
 pub mod i18n;
+pub mod instance;
 pub mod keys;
 pub mod mic;
 pub mod models;
@@ -26,6 +27,7 @@ pub mod os;
 pub mod overlay;
 pub mod owner;
 pub mod permissions;
+pub mod receipts;
 pub mod settings;
 pub mod speech;
 pub mod voice;

@@ -55,6 +55,16 @@ public enum OpenTarget: Equatable, Sendable {
         }
     }
 
+    /// A path another computer answers: `//server/share`, or a folder of the
+    /// Mac's automounter, where a look connects to the computer it names
+    /// (`_names_other` in src/openpa/undo/osfile.py).
+    static func namesOtherComputer(_ path: String) -> Bool {
+        if path.hasPrefix("//") { return true }
+        var parts = path.lowercased().split(separator: "/")[...]
+        if parts.starts(with: ["system", "volumes", "data"]) { parts = parts.dropFirst(3) }
+        return parts.first.map { ["net", "network", "home"].contains($0) } ?? false
+    }
+
     /// Spoken folder names -> path under the home folder ("" = home itself),
     /// or an absolute path.
     public static let folders: [String: String] = [
@@ -77,6 +87,7 @@ public enum OpenTarget: Equatable, Sendable {
         guard !n.isEmpty, !n.contains("\0") else { return nil }
         if n.hasPrefix("/") || n == "~" || n.hasPrefix("~/") {
             let raw = n.hasPrefix("~") ? home + n.dropFirst() : n
+            guard !namesOtherComputer(raw) else { return nil }  // before anything looks at it
             let path = (raw as NSString).standardizingPath
             if isFolder(path) { return .folder(path: path) }
             // The full path of an app right inside an application folder opens it, as its name does.

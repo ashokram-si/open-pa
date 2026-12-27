@@ -10,12 +10,13 @@
 //! Settings); without it the bridge refuses it, as the headless clients do.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
 use openpa_client_core::consent;
-use openpa_client_core::protocol::Mode;
-use openpa_client_core::runner::{self, Args, UiHooks};
+use openpa_client_core::protocol::undo::By;
+use openpa_client_core::protocol::{HeardStatus, Mode, SpeechHeard};
+use openpa_client_core::runner::{self, Args, UiHooks, UndoAsk, UndoError};
 use openpa_client_core::safety::{UserEvent, UserEventKind};
 use openpa_client_core::session::UserMonitor;
 use openpa_client_core::ui::{AudioMsg, CompanionState, ConfirmAnswer, UiEvent};
@@ -24,12 +25,15 @@ use serde::Serialize;
 use crate::os::{AppEntry, BackendFactory};
 use crate::overlay::OverlayModel;
 use crate::owner::OwnerToken;
+use crate::receipts::ReceiptsModel;
 
 pub const MODES: [Mode; 4] = [Mode::DryRun, Mode::Background, Mode::Guide, Mode::Drive];
 /// The id of the confirm pill's consent question (a confirmation of the brain has its own).
 pub const CONSENT_ID: &str = "consent";
 const CONSENT_WAIT: Duration = Duration::from_secs(120);
 const MAX_LINES: usize = 500;
+/// The longest an undo may go without its report (as the Mac app).
+const UNDO_WAIT: Duration = Duration::from_secs(90);
 const MAX_TASKS: usize = 50;
 const MAX_TEXT: usize = 4000;
 
@@ -72,6 +76,17 @@ pub struct TaskInfo {
     pub state: TaskState,
     pub lines: Vec<String>,
     pub error: Option<String>,
+    /// What push to talk heard. Unless its status is `run`, nothing ran.
+    pub heard: Option<SpeechHeard>,
+    /// What the brain said about its AI before it began (it may run out).
+    pub notice: Option<String>,
+}
+
+impl TaskInfo {
+    /// The words wait for the user: cut short, or not sure.
+    pub fn waits_for_words(&self) -> bool {
+        self.heard.as_ref().is_some_and(|h| h.status != HeardStatus::Run)
+    }
 }
 
 /// Where task changes go (the Tauri shell emits them to the window).
@@ -79,6 +94,8 @@ pub trait EventSink: Send + Sync + 'static {
     fn task_changed(&self, task: &TaskInfo);
     /// The overlay or confirm pill changed (a new snapshot).
     fn overlay_changed(&self, _model: &OverlayModel) {}
+    /// The receipt window changed (a new snapshot).
+    fn receipts_changed(&self, _model: &ReceiptsModel) {}
     /// The agent said something (spoken replies, when on).
     fn said(&self, _text: &str) {}
     /// Esc twice or Stop: anything being spoken must stop.
@@ -109,6 +126,7 @@ struct Shared {
     stop: Option<Arc<AtomicBool>>,
     next_id: u64,
     overlay: OverlayModel,
+    receipts: ReceiptsModel,
     /// Answers from the pill, drained by the session.
     answers: Vec<ConfirmAnswer>,
     /// Push-to-talk audio for the running voice task, drained by its session.
@@ -119,6 +137,11 @@ struct Shared {
     drive_consent: bool,
     /// The token of the brain this app started (None: someone else's brain).
     owner: Option<OwnerToken>,
+    /// The app starts its own brain: without its token nothing begins, so no
+    /// other program on its port gets the screen or the voice.
+    own_only: bool,
+    /// The brain is being started again: nothing begins until it is back.
+    held: bool,
     /// Where the brain really is when the launcher moved it off a busy port.
     brain_url: Option<String>,
 }
@@ -130,6 +153,8 @@ pub struct Bridge {
     sink: Arc<dyn EventSink>,
     shared: Arc<Mutex<Shared>>,
     idle: Arc<Condvar>,
+    /// The brain the user started and said yes to, until this app quits.
+    other_brain: consent::AllowedBrain,
 }
 
 impl Bridge {
@@ -139,6 +164,7 @@ impl Bridge {
             factory,
             sink,
             idle: Arc::new(Condvar::new()),
+            other_brain: Default::default(),
             shared: Arc::new(Mutex::new(Shared {
                 tasks: Vec::new(),
                 thread: Vec::new(),
@@ -146,11 +172,14 @@ impl Bridge {
                 stop: None,
                 next_id: 1,
                 overlay: OverlayModel::default(),
+                receipts: ReceiptsModel::default(),
                 answers: Vec::new(),
                 audio: Vec::new(),
                 voice: false,
                 drive_consent: false,
                 owner: None,
+                own_only: true,
+                held: false,
                 brain_url: None,
             })),
         }
@@ -186,7 +215,148 @@ impl Bridge {
     /// proof; Drive mode needs it (the brain honours Drive consent only from
     /// the app that started it).
     pub fn set_owner(&self, token: Option<OwnerToken>) {
-        self.shared.lock().unwrap().owner = token;
+        let changed = {
+            let mut s = self.shared.lock().unwrap();
+            let on = token.is_some();
+            s.owner = token;
+            let changed = s.receipts.available != on;
+            s.receipts.available = on;
+            s.receipts.rev += changed as u64;
+            changed
+        };
+        if changed {
+            self.emit_receipts();
+        }
+    }
+
+    /// Off only when the user turned "Start the brain automatically" off.
+    pub fn set_own_only(&self, on: bool) {
+        self.shared.lock().unwrap().own_only = on;
+    }
+
+    /// Keep tasks and undos from starting, so the brain can be started again.
+    /// False while one runs: the brain is never taken away under it.
+    pub fn hold(&self) -> bool {
+        let mut s = self.shared.lock().unwrap();
+        if s.stop.is_some() || s.held {
+            return false;
+        }
+        s.held = true;
+        true
+    }
+
+    pub fn release(&self) {
+        self.shared.lock().unwrap().held = false;
+    }
+
+    pub fn receipts(&self) -> ReceiptsModel {
+        self.shared.lock().unwrap().receipts.clone()
+    }
+
+    /// Open or put away the receipt window. It opens only with something to show.
+    pub fn show_receipt(&self, on: bool) {
+        self.shared.lock().unwrap().receipts.set_visible(on);
+        self.emit_receipts();
+    }
+
+    /// The user's own undo buttons. `action` is a fixed word; which task it is
+    /// about comes from what is shown, never from the page.
+    pub fn undo(&self, action: &str) -> Result<(), AppError> {
+        let (ask, stop) = {
+            let mut s = self.shared.lock().unwrap();
+            let m = &s.receipts;
+            let cut_off = m.interrupted.first().map(|r| r.task.clone());
+            let ask = match action {
+                "last" if m.can_undo_last() => Some(UndoAsk::Last),
+                "all" if m.can_undo() => m.receipt.as_ref().map(|r| UndoAsk::Task(r.task.clone())),
+                "interrupted" => cut_off.map(UndoAsk::Task),
+                "keep" => cut_off.map(UndoAsk::Keep),
+                "demo" => Some(UndoAsk::Demo),
+                _ => None,
+            };
+            let ask = ask.ok_or_else(|| AppError::new("generic"))?;
+            if s.owner.is_none() {
+                return Err(AppError::new("undo_unavailable"));
+            }
+            if s.held {
+                return Err(AppError::new("restarting"));
+            }
+            // One session at a time acts: a task and an undo never overlap.
+            if s.stop.is_some() {
+                return Err(AppError::new("busy"));
+            }
+            let stop = Arc::new(AtomicBool::new(false));
+            s.stop = Some(stop.clone());
+            s.receipts.begin(&ask, action == "interrupted");
+            (ask, stop)
+        };
+        self.emit_receipts();
+        let this = self.clone();
+        std::thread::spawn(move || {
+            let result = this.undo_session(&ask, &stop);
+            {
+                let mut s = this.shared.lock().unwrap();
+                s.receipts.end(&ask, result);
+                s.stop = None;
+                this.idle.notify_all();
+            }
+            this.emit_receipts();
+        });
+        Ok(())
+    }
+
+    /// Stop a running undo (Esc twice, as the client sees it). What went back
+    /// before that stays back.
+    pub fn stop_undo(&self) {
+        let s = self.shared.lock().unwrap();
+        if let (Some(_), Some(flag)) = (s.receipts.working, &s.stop) {
+            flag.store(true, Ordering::SeqCst);
+        }
+    }
+
+    /// Ask a brain that just started whether a crash cut a task off. Blocks for
+    /// a moment; it only listens, so a task may start meanwhile.
+    pub fn look_for_interrupted(&self) {
+        if let Err(e) = self.undo_session(&UndoAsk::Recover, &Arc::new(AtomicBool::new(false))) {
+            eprintln!("undo: no look for cut-off tasks: {e:?}");
+        }
+    }
+
+    fn undo_session(&self, ask: &UndoAsk, stop: &Arc<AtomicBool>) -> Result<(), UndoError> {
+        // A dry run, so no line of the brain could act; only undo.restore writes.
+        let mut prepared = self.factory.build(Mode::DryRun, None).map_err(UndoError::Unavailable)?;
+        prepared.hooks.user_events = with_stop(prepared.hooks.user_events, stop.clone());
+        let (owner, brain) = self.owner_and_brain();
+        prepared.hooks.owner_token = owner;
+        let observer = self.clone();
+        runner::run_undo(
+            &self.factory.client_name(),
+            &brain,
+            prepared.backends,
+            prepared.hooks,
+            Box::new(move |e: UiEvent| observer.receipt_event(&e)),
+            ask.clone(),
+            UNDO_WAIT,
+        )
+    }
+
+    fn owner_and_brain(&self) -> (Option<String>, String) {
+        let s = self.shared.lock().unwrap();
+        (
+            s.owner.as_ref().map(|t| t.expose().to_string()),
+            s.brain_url.clone().unwrap_or_else(|| self.cfg.brain_url.clone()),
+        )
+    }
+
+    fn receipt_event(&self, e: &UiEvent) {
+        if self.shared.lock().unwrap().receipts.apply(e) {
+            self.emit_receipts();
+        }
+    }
+
+    fn emit_receipts(&self) {
+        let m = self.receipts();
+        self.sink.receipts_changed(&m);
     }
 
     /// Don't carry earlier exchanges to a newly selected model or provider.
@@ -207,10 +377,11 @@ impl Bridge {
 
     /// The user's answer from the confirm pill. Only an open confirmation
     /// takes it; the session ignores an id it does not know.
-    pub fn answer_confirm(&self, confirm_id: &str, approved: bool) {
+    pub fn answer_confirm(&self, confirm_id: &str, approved: bool, by: By) {
         self.shared.lock().unwrap().answers.push(ConfirmAnswer {
             confirm_id: confirm_id.to_string(),
             approved,
+            by,
         });
     }
 
@@ -231,6 +402,49 @@ impl Bridge {
         self.start(Some(text), mode, private, Some(previous))
     }
 
+    /// The user edited or confirmed what push to talk heard as task `id`. What
+    /// those words started is stopped first. Nothing of them is passed on.
+    pub fn correct_heard(&self, text: &str, mode: &str, private: Option<&str>, id: u64) -> Result<u64, AppError> {
+        if text.trim().is_empty() {
+            return Err(AppError::new("empty"));
+        }
+        {
+            let s = self.shared.lock().unwrap();
+            let matches = |t: &TaskInfo| t.id == id && t.heard.is_some();
+            if !s.tasks.last().is_some_and(matches) {
+                return Err(AppError::new("follow_up"));
+            }
+            drop(self.hand_over(s, matches)?);
+        }
+        self.start(Some(text), mode, private, None)
+    }
+
+    /// Stop the running task and wait until its worker let go of the keys, the
+    /// pointer and any question. Only the successor of the task that `matches`
+    /// may do this, and never to an undo.
+    fn hand_over<'a>(
+        &self,
+        mut s: MutexGuard<'a, Shared>,
+        matches: impl Fn(&TaskInfo) -> bool,
+    ) -> Result<MutexGuard<'a, Shared>, AppError> {
+        if s.receipts.working.is_some() {
+            return Err(AppError::new("busy")); // a correction never cuts an undo short
+        }
+        if let Some(flag) = &s.stop {
+            flag.store(true, Ordering::SeqCst);
+            (s, _) = self
+                .idle
+                .wait_timeout_while(s, Duration::from_secs(3), |s| {
+                    s.stop.is_some() && s.tasks.last().is_some_and(&matches)
+                })
+                .unwrap();
+            if s.stop.is_some() {
+                return Err(AppError::new("busy"));
+            }
+        }
+        Ok(s)
+    }
+
     /// The talk key went down: start a voice task. The session connects now;
     /// audio follows through [`Bridge::voice_chunk`] and [`Bridge::voice_end`].
     pub fn voice_begin(&self, mode: &str, private: Option<&str>) -> Result<u64, AppError> {
@@ -246,10 +460,11 @@ impl Bridge {
     }
 
     /// The talk key came up: the brain transcribes what it was sent.
-    pub fn voice_end(&self) {
+    /// `clipped`: the recording was cut, so the brain asks first.
+    pub fn voice_end(&self, clipped: bool) {
         let mut s = self.shared.lock().unwrap();
         if s.voice {
-            s.audio.push(AudioMsg::End);
+            s.audio.push(AudioMsg::End { clipped });
             s.voice = false;
         }
     }
@@ -278,6 +493,12 @@ impl Bridge {
         }
         let (id, stop, context) = {
             let mut s = self.shared.lock().unwrap();
+            if s.held {
+                return Err(AppError::new("restarting"));
+            }
+            if s.own_only && s.owner.is_none() {
+                return Err(AppError::new("own_brain"));
+            }
             if mode == Mode::Drive && !s.drive_consent {
                 return Err(AppError::new("drive_gated"));
             }
@@ -291,23 +512,13 @@ impl Bridge {
                 if previous < s.context_start || !s.tasks.last().is_some_and(matches) {
                     return Err(AppError::new("follow_up"));
                 }
-                if let Some(flag) = &s.stop {
-                    // A correction can arrive while the old worker still owns keys,
-                    // the pointer, or a confirmation. Only its own successor can wait.
-                    flag.store(true, Ordering::SeqCst);
-                    (s, _) = self
-                        .idle
-                        .wait_timeout_while(s, Duration::from_secs(3), |s| {
-                            s.stop.is_some() && s.tasks.last().is_some_and(matches)
-                        })
-                        .unwrap();
-                    if s.stop.is_some() {
-                        return Err(AppError::new("busy"));
-                    }
-                }
+                s = self.hand_over(s, matches)?;
                 // The wait released the lock. Permission can change mid-handoff.
                 if previous < s.context_start {
                     return Err(AppError::new("follow_up"));
+                }
+                if s.own_only && s.owner.is_none() {
+                    return Err(AppError::new("own_brain"));
                 }
                 if mode == Mode::Drive && !s.drive_consent {
                     return Err(AppError::new("drive_gated"));
@@ -347,11 +558,14 @@ impl Bridge {
                 state: TaskState::Running,
                 lines: Vec::new(),
                 error: None,
+                heard: None,
+                notice: None,
             });
             if s.tasks.len() > MAX_TASKS {
                 s.tasks.remove(0);
             }
             s.overlay.begin_task();
+            s.receipts.task_started();
             s.answers.clear();
             s.audio.clear();
             s.voice = text.is_none();
@@ -359,6 +573,7 @@ impl Bridge {
         };
         self.emit(id);
         self.emit_overlay();
+        self.emit_receipts();
         let this = self.clone();
         let text = text.map(str::to_string);
         let private = private.map(str::to_string);
@@ -450,7 +665,7 @@ impl Bridge {
             .next()
             .unwrap_or(question)
             .chars()
-            .take(400)
+            .take(700)
             .collect::<String>()
             + if voice {
                 " This request also sends what you say."
@@ -464,6 +679,7 @@ impl Bridge {
                 confirm_id: CONSENT_ID.into(),
                 summary: shown,
                 countdown_s: CONSENT_WAIT.as_secs_f64(),
+                exact: None,
             });
         }
         self.emit_overlay();
@@ -490,7 +706,7 @@ impl Bridge {
             reason: if answer.is_some() { "answered" } else { "timeout" },
         });
         self.emit_overlay();
-        answer.map(|yes| if yes { "\n".to_string() } else { "n\n".to_string() })
+        answer.map(|yes| if yes { "y\n".to_string() } else { "n\n".to_string() })
     }
 
     fn name_voice_task(&self, id: u64, title: &str) {
@@ -525,39 +741,32 @@ impl Bridge {
         prepared.hooks.user_events = with_stop(prepared.hooks.user_events, stop.clone());
         // The brain this app started proves its token before anything is sent
         // (the client core's owner handshake); any other brain is named unverified.
-        prepared.hooks.owner_token = self
-            .shared
-            .lock()
-            .unwrap()
-            .owner
-            .as_ref()
-            .map(|t| t.expose().to_string());
+        let (owner, brain) = self.owner_and_brain();
+        prepared.hooks.owner_token = owner;
         // Real runs: the client core asks who receives the screen before the first frame and
         // keeps the answer in ~/.openpa/client-consent.json, as the command-line clients do.
         // Here the question goes to the confirm pill and the answer comes back from it.
         if self.factory.label() != "fake" {
             let me = self.clone();
             let voice = text.is_none();
-            prepared.hooks.consent = Some(consent::Gate::new(
+            let gate = consent::Gate::new(
                 consent::default_path(),
                 false,
                 Box::new(move |question: &str, idle: &mut dyn FnMut()| me.ask_consent(question, voice, idle)),
-            ));
+            );
+            let factory = self.factory.clone();
+            let which = Box::new(move |sockets| factory.which_program(sockets));
+            prepared.hooks.consent = Some(gate.once_per_program(which, self.other_brain.clone()));
         }
         let args = Args {
-            brain: self
-                .shared
-                .lock()
-                .unwrap()
-                .brain_url
-                .clone()
-                .unwrap_or_else(|| self.cfg.brain_url.clone()),
+            brain,
             text: text.map(str::to_string),
             mode,
             private: private.map(str::to_string),
             fake: false,
             seconds: self.cfg.seconds,
             yes: false,
+            allow_other_brain: false,
             show_password_managers: false,
         };
         let name = self.factory.client_name();
@@ -567,6 +776,9 @@ impl Bridge {
         let answers = self.clone();
         let ui = UiHooks {
             follow_up: context,
+            undo: true,
+            heard: true,
+            notices: true,
             observer: Some(Box::new(move |e: UiEvent| {
                 match &e {
                     UiEvent::Say { text } => observer.sink.said(text),
@@ -575,9 +787,15 @@ impl Bridge {
                         observer.sink.speech_stop();
                     }
                     // A spoken request has no text until the brain has heard it.
+                    UiEvent::Heard { heard } => observer.update(id, |t| {
+                        t.text = heard.text.clone();
+                        t.heard = Some(heard.clone());
+                    }),
+                    UiEvent::Notice { message } => observer.update(id, |t| t.notice = Some(message.clone())),
                     UiEvent::Task { title, .. } => observer.name_voice_task(id, title),
                     _ => {}
                 }
+                observer.receipt_event(&e);
                 observer.shared.lock().unwrap().overlay.apply(&e);
                 observer.emit_overlay();
             })),
@@ -648,7 +866,59 @@ mod tests {
             Arc::new(FakeFactory),
             rec.clone(),
         );
+        b.set_own_only(false); // a brain the user started
         (b, rec)
+    }
+
+    /// Whatever answers on the port: no task and no microphone without the
+    /// token of the brain this app started. Also when that brain has stopped
+    /// or crashed and another program took its port (OPA-sec-54).
+    #[test]
+    fn nothing_starts_without_our_own_brain() {
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        port.set_nonblocking(true).unwrap();
+        let (b, _) = bridge(&format!("ws://{}/v1/session", port.local_addr().unwrap()));
+        b.set_own_only(true);
+        assert_eq!(b.ask("hello", "dry-run", None).unwrap_err().code, "own_brain");
+        assert_eq!(b.voice_begin("dry-run", None).unwrap_err().code, "own_brain");
+        assert!(b.tasks().is_empty());
+        assert!(port.accept().is_err(), "nothing connected to it");
+    }
+
+    #[test]
+    fn the_brain_is_not_taken_away_under_a_task_and_no_task_starts_without_it() {
+        let quiet = std::net::TcpListener::bind("127.0.0.1:0").unwrap(); // never answers
+        let (b, _) = bridge(&format!("ws://{}/v1/session", quiet.local_addr().unwrap()));
+        let id = b.ask("hello", "dry-run", None).unwrap();
+        assert!(!b.hold(), "a task runs");
+        b.stop(id);
+        wait_not_running(&b, id);
+        assert!(b.hold());
+        assert_eq!(b.ask("hello", "dry-run", None).unwrap_err().code, "restarting");
+        b.set_owner(Some(OwnerToken::from_string("t")));
+        assert_eq!(b.undo("demo").unwrap_err().code, "restarting");
+        b.release();
+        assert!(b.ask("hello", "dry-run", None).is_ok());
+    }
+
+    /// The card's buttons, through the gate that reads their answer.
+    #[test]
+    fn the_cards_yes_is_a_yes_and_its_no_is_a_no() {
+        for yes in [true, false] {
+            let (b, _) = bridge("ws://127.0.0.1:1/v1/session");
+            let click = b.clone();
+            let clicker = std::thread::spawn(move || {
+                while !click.shared.lock().unwrap().overlay.confirm.is_some() {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                click.answer_confirm(CONSENT_ID, yes, By::Click);
+            });
+            let ask = Box::new(move |q: &str, idle: &mut dyn FnMut()| b.ask_consent(q, false, idle));
+            let mut gate = consent::Gate::new(None, false, ask);
+            let sent = gate.check(&["Google".to_string()], &mut |_| {}, &mut || {});
+            assert_eq!(sent.is_ok(), yes, "{sent:?}");
+            clicker.join().unwrap();
+        }
     }
 
     fn wait_not_running(b: &Bridge, id: u64) -> TaskInfo {

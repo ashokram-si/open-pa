@@ -29,7 +29,7 @@ fn build(pattern: &str, ignore_case: bool, verbose: bool) -> Fancy {
         ignore_case,
         multiline: false,
         verbose,
-        dotall: false,
+        ..Flags::default()
     };
     RegexBuilder::new(&translate(pattern, flags))
         .backtrack_limit(BACKTRACK_LIMIT)
@@ -44,6 +44,8 @@ struct Patterns {
     command_end: Fancy,
     continuation: Fancy,
     crlf_continuation: Fancy,
+    launcher: Fancy,
+    script: Fancy,
 }
 
 fn patterns() -> &'static Patterns {
@@ -55,16 +57,23 @@ fn patterns() -> &'static Patterns {
         command_end: build(pypatterns::COMMAND_END, false, false),
         continuation: build(pypatterns::CONTINUATION, false, false),
         crlf_continuation: build(r"\\\r\n", false, false),
+        launcher: build(pypatterns::AGENT_LAUNCHER, true, false),
+        script: build(pypatterns::AGENT_SCRIPT, true, false),
     })
 }
 
 /// Python `re.sub(pattern, "", text)`; an error is the backtrack limit.
 fn remove(re: &Fancy, text: &str) -> Result<String, fancy_regex::Error> {
+    replace(re, text, "")
+}
+
+fn replace(re: &Fancy, text: &str, with: &str) -> Result<String, fancy_regex::Error> {
     let mut out = String::with_capacity(text.len());
     let mut last = 0;
     for m in re.find_iter(text) {
         let m = m?;
         out.push_str(&text[last..m.start()]);
+        out.push_str(with);
         last = m.end();
     }
     out.push_str(&text[last..]);
@@ -140,9 +149,17 @@ pub fn agent_search(text: &str) -> Result<Option<Action>, fancy_regex::Error> {
     let raw = remove(&p.continuation, text)?;
     let norm = remove(&p.continuation, &normalize_for_deny(text))?;
     let mut found = None;
+    // The launchers the agent pattern does not read (Freefall PR 2355).
+    let launched = remove(&p.script, &replace(&p.launcher, text, "python ")?)?;
+    let launched = remove(&p.continuation, &launched)?;
     // dict.fromkeys in Python: each distinct text once, raw first.
-    let texts: &[&str] = if norm == raw { &[&raw] } else { &[&raw, &norm] };
-    for &t in texts {
+    let mut texts = vec![raw.as_str()];
+    for t in [norm.as_str(), launched.as_str()] {
+        if !texts.contains(&t) {
+            texts.push(t);
+        }
+    }
+    for t in texts {
         let masked = mask_quoted(t)?;
         for m in p.agent.find_iter(t) {
             let m = m?;

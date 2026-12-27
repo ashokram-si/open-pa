@@ -30,6 +30,7 @@ py -3.12 -m venv .venv
 |---|---|---|
 | Python (`src/`, `tests/`) | `make test-brain` | `.\.venv\Scripts\python.exe -m pytest` |
 | Rust (`clients/`) | `make ci-rust` | `cargo +1.98.1 test --locked --manifest-path clients/Cargo.toml` |
+| Windows app pages (`clients/app/ui/`) | `make ci-app-ui` | `npm ci --ignore-scripts`, `npm run typecheck`, `npm test` in that folder (Node.js) |
 | Swift (`app/`) | `make ci-swift` | Needs a Mac |
 | Dependencies | `make ci-security` | Needs a Mac |
 

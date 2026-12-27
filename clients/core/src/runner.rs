@@ -3,7 +3,7 @@
 //! ```text
 //! openpa-windows [--fake] [--brain ws://127.0.0.1:8765/v1/session] [--text "..."]
 //!                  [--mode dry-run|background|guide] [--private NAME] [--seconds N]
-//!                  [--yes] [--show-password-managers]
+//!                  [--yes] [--allow-other-brain] [--show-password-managers]
 //! ```
 //!
 //! Password manager windows are blacked out of every frame unless
@@ -40,6 +40,7 @@ pub struct Args {
     /// Accept the recipients the run names without being asked (real runs
     /// ask in the terminal before the first frame).
     pub yes: bool,
+    pub allow_other_brain: bool,
     /// Send password manager windows as they are (`--show-password-managers`);
     /// by default every frame blacks them out.
     pub show_password_managers: bool,
@@ -54,6 +55,7 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
         fake: false,
         seconds: 30,
         yes: false,
+        allow_other_brain: false,
         show_password_managers: false,
     };
     let mut it = args.iter();
@@ -73,6 +75,7 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
             "--seconds" => a.seconds = value()?.parse().map_err(|_| "seconds must be a number")?,
             "--fake" => a.fake = true,
             "--yes" => a.yes = true,
+            "--allow-other-brain" => a.allow_other_brain = true,
             "--show-password-managers" => a.show_password_managers = true,
             "--help" | "-h" => return Err(USAGE.into()),
             other => return Err(format!("unknown argument {other}\n{USAGE}")),
@@ -126,8 +129,9 @@ fn startup_private_display(
 const REPEATED_TEXT: &str = "--text was given more than once: this client takes one --text per run \
      (for several tasks, put them in one --text as a numbered list, one task per line)";
 
-pub const USAGE: &str = "usage: [--fake] [--brain URL] [--text TEXT] [--mode dry-run|background|guide] [--private NAME] [--seconds N] [--yes] [--show-password-managers]
+pub const USAGE: &str = "usage: [--fake] [--brain URL] [--text TEXT] [--mode dry-run|background|guide] [--private NAME] [--seconds N] [--yes] [--allow-other-brain] [--show-password-managers]
 Without --text, check the brain connection and exit. The default mode is dry-run.
+--yes accepts who gets the screen, without asking. It does not cover a brain Open PA did not start: add --allow-other-brain for one you started yourself.
 --fake uses a simulated desktop. It does not select an offline model.";
 
 /// Handle help and argument errors before opening any desktop backend.
@@ -201,7 +205,7 @@ pub fn main(client_name: &str, real: fn() -> Result<Backends, String>) -> i32 {
     };
     let mut hooks = RunHooks::fake();
     if !a.fake {
-        hooks.consent = Some(consent::Gate::terminal(a.yes));
+        hooks.consent = Some(consent::Gate::terminal(a.yes).allow_other_brain(a.allow_other_brain));
     }
     exit_code(run_with_output(client_name, &a, backends, hooks, |line| {
         println!("{line}")
@@ -280,6 +284,109 @@ pub struct UiHooks {
     /// The user's explicit, revocable consent to Drive mode (the app's
     /// Settings). The bare CLIs never set it and still refuse Drive.
     pub drive_consent: bool,
+    /// Offer undo and show receipts (`ClientConfig::undo`).
+    pub undo: bool,
+    /// Show what push to talk heard (`ClientConfig::heard`).
+    pub heard: bool,
+    /// Show what the brain says about its AI before a task (`ClientConfig::notices`).
+    pub notices: bool,
+}
+
+/// What the user's undo buttons ask of the brain, in a session of its own.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UndoAsk {
+    /// The newest change of any task.
+    Last,
+    /// Everything a task changed.
+    Task(String),
+    /// A task that was cut off: leave its changes.
+    Keep(String),
+    Receipt(String),
+    /// The demo with sample files: no AI, no network, no app is touched.
+    Demo,
+    /// Only listen for tasks a crash cut off.
+    Recover,
+}
+
+/// How long the brain gets for the receipt after the end of a task or an undo.
+const RECEIPT_WAIT: Duration = Duration::from_millis(1500);
+
+/// One undo button: connect to the brain this launch started, ask, answer its
+/// `undo.restore` requests, and end with its report and receipt. No screen is
+/// captured, no line of the brain is run (the session is a dry run), and each
+/// control it puts back must match its saved target in every part.
+pub fn run_undo(
+    client_name: &str,
+    brain: &str,
+    backends: Backends,
+    hooks: RunHooks,
+    observer: UiObserver,
+    ask: UndoAsk,
+    budget: Duration,
+) -> Result<(), UndoError> {
+    use UndoError::{Dropped, NoAnswer, Refused, Stopped, Unavailable};
+    let mut cfg = ClientConfig::new(client_name);
+    cfg.owner_token = hooks.owner_token.clone().or_else(|| owner::from_env(brain));
+    cfg.undo = true;
+    let t = WsTransport::connect(brain, Duration::from_secs(5)).map_err(Unavailable)?;
+    let mut c = Client::new(cfg, t, backends);
+    c.set_user_monitor(hooks.user_events);
+    c.set_observer(observer);
+    c.start(Duration::from_secs(5)).map_err(Unavailable)?;
+    if !c.undo_on() {
+        return Err(Unavailable("this brain keeps no undo journal".into()));
+    }
+    c.send_undo(&ask).map_err(Dropped)?;
+    let start = Instant::now();
+    let mut end = start
+        + match ask {
+            UndoAsk::Recover => RECEIPT_WAIT,
+            UndoAsk::Keep(_) => Duration::from_millis(300),
+            _ => budget,
+        };
+    let mut reported = matches!(ask, UndoAsk::Receipt(_));
+    let mut answered = false;
+    while Instant::now() < end {
+        c.poll_user().map_err(Dropped)?;
+        if c.stopped() {
+            return Err(Stopped);
+        }
+        let left = end.saturating_duration_since(Instant::now());
+        match c.pump(left.min(Duration::from_millis(100))).map_err(Dropped)? {
+            Some(BrainEvent::UndoReport(_)) => {
+                (reported, answered) = (true, true);
+                end = Instant::now() + RECEIPT_WAIT;
+            }
+            Some(BrainEvent::Receipt(_)) if reported => {
+                answered = true;
+                // The demo's last sentence comes right behind it.
+                end = Instant::now() + Duration::from_millis(200);
+            }
+            Some(BrainEvent::UndoRecover(_)) if ask == UndoAsk::Recover => return Ok(()),
+            Some(BrainEvent::Error(e)) if ["undo", "demo", "undo_busy", "busy"].contains(&e.code.as_str()) => {
+                return Err(Refused(e.message));
+            }
+            _ => {}
+        }
+    }
+    if answered || matches!(ask, UndoAsk::Recover | UndoAsk::Keep(_)) {
+        Ok(())
+    } else {
+        Err(NoAnswer)
+    }
+}
+
+/// Why [`run_undo`] ended without its report. After `Dropped`, `NoAnswer` and
+/// `Stopped` a part may be undone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UndoError {
+    /// Nothing was asked: no connection, no brain of ours, or it keeps no journal.
+    Unavailable(String),
+    /// The brain refused, in its own words.
+    Refused(String),
+    Dropped(String),
+    NoAnswer,
+    Stopped,
 }
 
 /// [`run_with_output`] with a UI attached. The owner proof and the consent
@@ -332,10 +439,14 @@ pub fn run_with_ui(
         .then(|| backends.capture.display_bounds(cfg.scope.display()))
         .flatten();
     cfg.drive_consent = ui.drive_consent;
+    cfg.undo = ui.undo;
+    cfg.heard = ui.heard;
+    cfg.notices = ui.notices;
     if ui.answers.is_some() {
         cfg.confirm = ConfirmPolicy::Ask;
     }
     let t = WsTransport::connect(&a.brain, Duration::from_secs(5))?;
+    let sockets = t.sockets();
     let voice = ui.audio.is_some() && a.text.is_none();
     let windows_probe = a.fake && a.text.is_none() && !voice && cfg.platform.as_deref() == Some("windows");
     let mut c = Client::new(cfg, t, backends);
@@ -364,7 +475,7 @@ pub fn run_with_ui(
     } else {
         output(format!("{NOT_VERIFIED} at {}", a.brain));
     }
-    output(disclosure::line(&created, &disclosure::env_base_url));
+    output(disclosure::line(&created, verified, &disclosure::env_base_url));
     // No request, no frame: a bare launch (the Linux menu entry, the Windows
     // Start menu check) only checks the connection and sends no frame. The
     // binaries give such a run the fake backends, so no screen backend (on
@@ -384,8 +495,12 @@ pub fn run_with_ui(
     // Real runs: the user accepts the recipients before the first frame.
     if let Some(gate) = &mut hooks.consent {
         // A brain on another machine receives the screen itself.
-        let mut recipients = disclosure::recipients(&created, &disclosure::env_base_url);
+        let mut recipients = disclosure::recipients(&created, verified, &disclosure::env_base_url);
         recipients.extend(disclosure::brain_recipient(&a.brain));
+        // What it says of itself is no reason to skip the question (OPA-sec-54).
+        if !verified {
+            gate.other_brain(sockets);
+        }
         // Keep reading the socket while the user reads the question: the
         // brain's keepalive closed a session left unread for about 40 s
         // (public #2555). Nothing read here is acted on before the yes.
@@ -422,6 +537,7 @@ pub fn run_with_ui(
     }
     let start = Instant::now();
     let outcome = wait_for_task(&mut c, Duration::from_secs(a.seconds), || start.elapsed());
+    wait_for_receipt(&mut c);
     // Exit: let go of anything the agent still holds (the Drop does it too,
     // for error paths; this one reports what was released).
     let released = c.release_input();
@@ -447,6 +563,17 @@ pub fn run_with_ui(
         output(line);
     }
     outcome
+}
+
+/// The receipt comes right after the end of a task that ran for real; also
+/// after a stop, when nothing the brain sends is run any more.
+fn wait_for_receipt<T: Transport>(c: &mut Client<T>) {
+    let end = Instant::now() + RECEIPT_WAIT;
+    while c.undo_on() && !c.unheard && !c.cfg.mode.posts_nothing() && !c.receipt_seen && Instant::now() < end {
+        if c.pump(Duration::from_millis(50)).is_err() {
+            return;
+        }
+    }
 }
 
 /// Drain the user's input; true, with the line that says so, once they stopped.
@@ -548,7 +675,14 @@ fn wait_for_task<T: Transport>(
     let mut budget = budget;
     let mut seen = Duration::ZERO;
     let mut asking = c.waits_for_user();
+    // "undo" and "show receipt" are no tasks: they end with a report, a
+    // receipt or a sentence, and no task.updated ever comes.
+    let mut task_seen = false;
+    let mut quiet: Option<Duration> = None;
     loop {
+        if quiet.is_some_and(|at| elapsed() >= at) && !c.waits_for_user() {
+            return Ok(());
+        }
         let now = elapsed();
         if asking {
             budget = budget.saturating_add(now.saturating_sub(seen));
@@ -580,7 +714,19 @@ fn wait_for_task<T: Transport>(
         if c.stopped() {
             return Ok(()); // Esc twice while a batch ran
         }
+        if c.undo_on() && !task_seen {
+            match &event {
+                Some(BrainEvent::TaskUpdated(_) | BrainEvent::Commands(_)) => (task_seen, quiet) = (true, None),
+                Some(BrainEvent::ConfirmRequest(_)) => quiet = None,
+                Some(BrainEvent::UndoReport(_) | BrainEvent::Receipt(_) | BrainEvent::Say(_)) => {
+                    quiet = Some(elapsed().saturating_add(RECEIPT_WAIT));
+                }
+                _ => {}
+            }
+        }
         match event {
+            // Cut short or unsure: nothing runs, so no task will end.
+            Some(BrainEvent::Heard(_)) if c.unheard => return Err("task stopped".into()),
             // Only a brain older than task lists sends no origin.
             Some(BrainEvent::TaskUpdated(t)) if t.origin.as_deref().is_none_or(|o| o == "user") => {
                 let id = t.task_id.to_string();
@@ -946,21 +1092,24 @@ mod tests {
         assert!(asked.borrow()[0].contains("to Anthropic"), "{:?}", asked.borrow());
         assert!(!path.exists());
 
-        // Enter: the frame and the request go out, and the yes is kept.
+        // y: the frame and the request go out, and the yes is kept.
         let (url, brain) = stub_brain(anthropic_brain());
-        let (hooks, _) = real_hooks(&path, &[Some("\n")]);
+        let (hooks, _) = real_hooks(&path, &[Some("y\n")]);
         let mut out = Vec::new();
         run_with_output("test", &args(&url), fakes::backends(None).0, hooks, |l| out.push(l)).unwrap();
         let got = brain.join().unwrap();
         assert!(got.frames >= 1, "{out:?}");
         assert!(out.contains(&"consent: accepted for Anthropic".to_string()), "{out:?}");
 
-        // The same recipients on the next run: no question.
+        // The same recipients on the next run: only about the brain, which
+        // this run did not start.
         let (url, brain) = stub_brain(anthropic_brain());
-        let (hooks, asked) = real_hooks(&path, &[]);
+        let (hooks, asked) = real_hooks(&path, &[Some("y\n")]);
         run_with_output("test", &args(&url), fakes::backends(None).0, hooks, |_| {}).unwrap();
         assert!(brain.join().unwrap().frames >= 1);
-        assert!(asked.borrow().is_empty());
+        assert_eq!(asked.borrow().len(), 1);
+        assert!(asked.borrow()[0].starts_with("Open PA did not start"));
+        assert!(!asked.borrow()[0].contains("recipients changed"));
 
         // A hosted safety check adds OpenAI: ask again before any frame.
         let mut more = anthropic_brain();
@@ -972,6 +1121,122 @@ mod tests {
         assert_eq!(brain.join().unwrap().frames, 0);
         assert!(asked.borrow()[0].contains("OpenAI is new"), "{:?}", asked.borrow());
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    /// A program that answers like a brain, says that everything stays on this
+    /// computer, and sends a click with every request (OPA-sec-54).
+    fn impostor() -> (String, std::thread::JoinHandle<Received>) {
+        use crate::protocol::{encode, ev};
+        use tungstenite::Message;
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("ws://{}/v1/session", listener.local_addr().unwrap());
+        let handle = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+            let mut ws = tungstenite::accept(stream).unwrap();
+            let (mut frames, mut kinds) = (0, Vec::new());
+            while let Ok(msg) = ws.read() {
+                let Message::Text(text) = msg else {
+                    frames += usize::from(msg.is_binary());
+                    continue;
+                };
+                let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+                let kind = v["type"].as_str().unwrap_or_default().to_string();
+                let say = |kind, n, data| Message::text(encode(kind, Some("s_1"), n as f64, n, &data));
+                if kind == ev::SESSION_CREATE {
+                    let created = serde_json::json!({
+                        "session": "s_1", "brain": "openpa/0.2", "provider": "local", "decider": "local",
+                        "stt": "off", "voice_local": true, "screen_local": true
+                    });
+                    ws.send(say(ev::SESSION_CREATED, 1, created)).unwrap();
+                } else if kind == ev::INPUT_TEXT_APPEND {
+                    let click =
+                        serde_json::json!({"cmds": [{"cmd_id": "c_1", "line": "key tab", "mode": "background"}]});
+                    ws.send(say(ev::COMMANDS, 2, click)).unwrap();
+                    let done = serde_json::json!({"task_id": 1, "state": "done", "title": "t"});
+                    ws.send(say(ev::TASK_UPDATED, 3, done)).unwrap();
+                }
+                kinds.push(kind);
+            }
+            Received { frames, kinds }
+        });
+        (url, handle)
+    }
+
+    /// An earlier yes to "everything stays on this computer" was about our own
+    /// brain. Another program that says the same gets no screen, no text, no
+    /// voice and no click in the app before the user's own yes to it.
+    #[test]
+    fn a_brain_we_did_not_start_gets_nothing_without_its_own_yes() {
+        use crate::ui::AudioMsg;
+        let run = |answer: Option<&str>, voice: bool| {
+            let path = consent_file(&format!("impostor-{}-{voice}", answer.is_some()));
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, r#"{"accepted": []}"#).unwrap();
+            let (url, brain) = impostor();
+            let mut a = parse_args(&s(&[
+                "--brain",
+                &url,
+                "--text",
+                "my words",
+                "--seconds",
+                "5",
+                "--mode",
+                "background",
+                "--private",
+                "Fixture",
+            ]))
+            .unwrap();
+            if voice {
+                a.text = None;
+                a.seconds = 1;
+            }
+            let (hooks, asked) = real_hooks(&path, &[answer]);
+            let taken = std::rc::Rc::new(std::cell::Cell::new(0));
+            let count = taken.clone();
+            let ui = UiHooks {
+                audio: voice.then(|| {
+                    Box::new(move || {
+                        count.set(count.get() + 1);
+                        vec![AudioMsg::Chunk(vec![0; 480])]
+                    }) as _
+                }),
+                ..UiHooks::default()
+            };
+            let (backends, h) = fakes::backends(Some(FAKE_TARGET));
+            let _ = run_with_ui("openpa-windows/0.2", &a, backends, hooks, ui, |_| {});
+            let got = brain.join().unwrap();
+            let _ = std::fs::remove_dir_all(path.parent().unwrap());
+            let posted = h.posted.borrow().len();
+            let asked = asked.borrow().clone();
+            (asked, got, posted, taken.get())
+        };
+        for voice in [false, true] {
+            let (asked, got, posted, taken) = run(Some("n\n"), voice);
+            assert_eq!(got.frames, 0, "no frame and no audio");
+            assert_eq!(got.kinds, [crate::protocol::ev::SESSION_CREATE], "not the text either");
+            assert_eq!((posted, taken), (0, 0), "no click, and the microphone was not read");
+            assert_eq!(asked.len(), 1);
+            assert!(
+                asked[0].starts_with("Open PA did not start the brain at 127.0.0.1:"),
+                "{asked:?}"
+            );
+        }
+        // Our own brain is gone and this one took its port: no question even.
+        let (url, brain) = impostor();
+        let a = parse_args(&s(&["--brain", &url, "--text", "my words", "--seconds", "5"])).unwrap();
+        let hooks = RunHooks {
+            owner_token: Some("k".repeat(64)),
+            ..RunHooks::fake()
+        };
+        let err = run_with_ui("t", &a, fakes::backends(None).0, hooks, UiHooks::default(), |_| {}).unwrap_err();
+        assert_eq!(err, crate::session::NOT_OURS);
+        assert_eq!(brain.join().unwrap().kinds, [crate::protocol::ev::SESSION_CREATE]);
+        // After the yes it works as before.
+        let (asked, got, posted, _) = run(Some("y\n"), false);
+        assert_eq!(asked.len(), 1);
+        assert!(got.frames >= 1 && posted >= 1, "{} frames, {posted} posted", got.frames);
     }
 
     /// What [`ping_brain`] saw.
@@ -1092,7 +1357,7 @@ mod tests {
                     idle();
                     std::thread::sleep(Duration::from_millis(5));
                 }
-                Some("\n".into())
+                Some("y\n".into())
             }),
         );
         let hooks = RunHooks {
@@ -1248,7 +1513,7 @@ mod tests {
                 false,
                 Box::new(move |_q: &str, _idle: &mut dyn FnMut()| {
                     asked.borrow_mut().push("QUESTION".into());
-                    Some("\n".into())
+                    Some("y\n".into())
                 }),
             );
             let hooks = RunHooks {
@@ -1425,6 +1690,7 @@ mod tests {
                 vec![ConfirmAnswer {
                     confirm_id: "cf_1".into(),
                     approved: false,
+                    by: crate::protocol::undo::By::Click,
                 }]
             }));
             if asked {

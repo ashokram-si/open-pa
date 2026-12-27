@@ -17,7 +17,11 @@ pub struct Settings {
     pub onboarded: bool,
     /// The onboarding page left on, so a first run that is closed resumes.
     pub onboarding_step: String,
+    /// The one AI an earlier version was set to, until it has moved to the
+    /// user's AI list ([`crate::ai::migration`]). Then empty.
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub provider: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub model: String,
     pub default_mode: String,
     /// Talk shortcut, "ctrl+space".
@@ -30,11 +34,10 @@ pub struct Settings {
     pub stt_language: String,
     pub auto_start_brain: bool,
     pub launch_at_login: bool,
-    /// The user pressed "I understand" on the disclosure (the first yes is needed even when
-    /// everything stays on this computer, as in the client core's consent step).
+    /// The user pressed "I understand" on what is sent. Needed before the first
+    /// screen, also when everything stays on this computer. Each company gets
+    /// its own yes, by name, in the AI list; the brain keeps and checks those.
     pub consent_given: bool,
-    /// Who the user accepted to send data to (the disclosure gate).
-    pub consent_recipients: Vec<String>,
     /// Private mode scope remembered from the last use.
     pub private_app: String,
     /// Input device by name; "" = the system default (Windows only).
@@ -49,8 +52,8 @@ impl Default for Settings {
         Settings {
             language: String::new(),
             onboarded: false,
-            onboarding_step: "agent".into(),
-            provider: "demo".into(),
+            onboarding_step: "demo".into(),
+            provider: String::new(),
             model: String::new(),
             default_mode: "dry-run".into(),
             talk_shortcut: "ctrl+space".into(),
@@ -61,7 +64,6 @@ impl Default for Settings {
             auto_start_brain: true,
             launch_at_login: false,
             consent_given: false,
-            consent_recipients: Vec::new(),
             private_app: String::new(),
             mic_device: String::new(),
             drive_consent: false,
@@ -84,8 +86,11 @@ impl Settings {
             if !obj.contains_key(&k) {
                 return Err(format!("unknown setting {k}"));
             }
-            if ["consent_given", "consent_recipients"].contains(&k.as_str()) {
-                return Err(format!("{k} is set only by accepting the disclosure"));
+            if ["provider", "model"].contains(&k.as_str()) {
+                return Err("the AI is chosen in the AI list".into());
+            }
+            if k == "consent_given" {
+                return Err("consent_given is set only by accepting the disclosure".into());
             }
             if k == "drive_consent" && v != serde_json::Value::Bool(false) && !drive_available {
                 return Err("Drive mode is not available in this version".into());
@@ -101,7 +106,10 @@ impl Settings {
         if !["", "en", "nl"].contains(&self.language.as_str()) {
             return Err("language is en, nl or empty".into());
         }
-        models::spec(&self.provider, &self.model)?;
+        // Only moved to the AI list; the brain checks it there.
+        if self.provider.len() > 40 || self.model.chars().count() > 200 {
+            (self.provider, self.model) = Default::default();
+        }
         if !["dry-run", "background", "guide"].contains(&self.default_mode.as_str()) {
             return Err("default mode is dry-run, background or guide".into());
         }
@@ -124,44 +132,30 @@ impl Settings {
         if self.private_app.chars().count() > 100 || self.private_app.chars().any(char::is_control) {
             return Err("bad app name".into());
         }
-        if !["agent", "share", "permissions", "voice", "practice", "done"].contains(&self.onboarding_step.as_str()) {
-            self.onboarding_step = "agent".into();
+        if !["demo", "agent", "share", "permissions", "voice", "practice", "done"]
+            .contains(&self.onboarding_step.as_str())
+        {
+            self.onboarding_step = "demo".into();
         }
-        self.consent_recipients
-            .retain(|r| r.chars().count() <= 100 && !r.chars().any(char::is_control));
-        self.consent_recipients.sort();
-        self.consent_recipients.dedup();
-        self.consent_recipients.truncate(16);
         Ok(())
     }
 
-    /// Extra `serve` arguments for the brain: provider, speech model and
-    /// language. Built only from validated values.
-    pub fn brain_args(&self) -> Result<Vec<String>, String> {
-        let mut out = vec!["--provider".to_string(), models::spec(&self.provider, &self.model)?];
+    /// Extra `serve` arguments for the brain: the user's AI list, the speech
+    /// model and language. Built only from validated values. `fake`: the
+    /// scripted model of a `--fake` run instead of the list.
+    pub fn brain_args(&self, fake: bool) -> Vec<String> {
+        let mut out = if fake {
+            vec!["--provider".to_string(), "fake:demo".to_string()]
+        } else {
+            vec!["--app-provider".to_string(), crate::ai::SPEC.to_string()]
+        };
         if !self.stt.is_empty() {
             out.extend(["--stt".to_string(), self.stt.clone()]);
         }
         if !self.stt_language.is_empty() {
             out.extend(["--stt-language".to_string(), self.stt_language.clone()]);
         }
-        Ok(out)
-    }
-
-    /// Everyone who would receive data with these settings, as the client's
-    /// consent step names them (`openpa_client_core::disclosure`): the
-    /// planner's company. The live list also names the safety check and
-    /// speech service the brain reports; the session asks again for those.
-    pub fn recipients(&self) -> Vec<String> {
-        let spec = models::spec(&self.provider, &self.model).unwrap_or_default();
-        openpa_client_core::disclosure::recipient(&spec, &|_| None)
-            .into_iter()
-            .collect()
-    }
-
-    /// The accepted consent covers everyone who would receive data now.
-    pub fn consent_covered(&self) -> bool {
-        self.consent_given && self.recipients().iter().all(|r| self.consent_recipients.contains(r))
+        out
     }
 
     /// Whether voice stays on this computer (a local speech model or Whisper on loopback).
@@ -253,7 +247,7 @@ mod tests {
     #[test]
     fn defaults_are_safe() {
         let s = Settings::default();
-        assert_eq!((s.provider.as_str(), s.default_mode.as_str()), ("demo", "dry-run"));
+        assert_eq!((s.provider.as_str(), s.default_mode.as_str()), ("", "dry-run"));
         assert!(!s.voice_on, "spoken replies are off until turned on");
         assert!(!s.onboarded && s.auto_start_brain && !s.launch_at_login);
         assert!(!s.drive_consent, "Drive is off until the user allows it");
@@ -290,9 +284,7 @@ mod tests {
         let d = dir("bad");
         let store = SettingsStore::open(&d);
         for f in [
-            (|s: &mut Settings| s.provider = "evil".into()) as fn(&mut Settings),
-            |s| s.model = "--stt x".into(),
-            |s| s.language = "fr".into(),
+            (|s: &mut Settings| s.language = "fr".into()) as fn(&mut Settings),
             |s| s.stt = "whisper:../../x".into(),
             |s| s.stt_language = "--x".into(),
             |s| s.mic_device = "mic\nname".into(),
@@ -308,10 +300,13 @@ mod tests {
     #[test]
     fn the_settings_page_cannot_give_consent_or_unlock_drive() {
         use serde_json::json;
-        let s = Settings::default();
+        let s = Settings {
+            provider: "local".into(),
+            ..Default::default()
+        };
         for bad in [
             json!({"consent_given": true}),
-            json!({"consent_recipients": ["OpenAI"]}),
+            json!({"provider": "openai"}),
             json!({"drive_consent": true}),
             json!({"nope": 1}),
             json!([]),
@@ -329,62 +324,52 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         std::fs::write(d.join("settings.json"), "{not json").unwrap();
         assert_eq!(SettingsStore::open(&d).get(), Settings::default());
-        std::fs::write(
-            d.join("settings.json"),
-            r#"{"provider":"openai","model":"--evil flag"}"#,
-        )
-        .unwrap();
+        std::fs::write(d.join("settings.json"), r#"{"stt":"--evil flag"}"#).unwrap();
         assert_eq!(SettingsStore::open(&d).get(), Settings::default());
         std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
-    fn the_brain_gets_only_validated_arguments() {
+    fn the_brain_always_gets_the_ai_list_never_one_ai() {
         let mut s = Settings {
-            provider: "openrouter".into(),
+            provider: "openai".into(),
+            model: "--evil".into(),
             stt: "parakeet:v3".into(),
             stt_language: "nl".into(),
             ..Default::default()
         };
         s.validate().unwrap();
         assert_eq!(
-            s.brain_args().unwrap(),
+            s.brain_args(false),
             [
-                "--provider",
-                "openrouter:google/gemini-3.1-flash-lite",
+                "--app-provider",
+                "routes:",
                 "--stt",
                 "parakeet:v3",
                 "--stt-language",
                 "nl"
             ]
         );
+        assert_eq!(Settings::default().brain_args(false), ["--app-provider", "routes:"]);
+        assert_eq!(Settings::default().brain_args(true), ["--provider", "fake:demo"]);
         assert!(s.voice_local());
-        s.stt.clear();
-        assert!(!s.voice_local());
     }
 
     #[test]
-    fn consent_must_cover_every_recipient() {
-        let mut s = Settings {
-            provider: "openai".into(),
-            ..Default::default()
-        };
-        assert_eq!(s.recipients(), ["OpenAI"]);
-        assert!(!s.consent_covered());
-        s.consent_given = true;
-        s.consent_recipients = vec!["OpenAI".into()];
-        assert!(s.consent_covered());
-        s.provider = "anthropic".into();
-        assert_eq!(s.recipients(), ["Anthropic"]);
-        assert!(!s.consent_covered(), "a new company asks again");
-        s.provider = "demo".into();
-        assert!(
-            s.consent_covered(),
-            "nothing leaves this computer once the first yes is given"
-        );
-        s.consent_given = false;
-        assert!(!s.consent_covered(), "the first yes is needed even then");
-        s.provider = "openrouter".into();
-        assert_eq!(s.recipients(), ["OpenRouter (Google model)"]);
+    fn a_file_of_an_earlier_version_keeps_its_choice_until_it_moved() {
+        let d = dir("earlier");
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(
+            d.join("settings.json"),
+            r#"{"provider":"openai","model":"gpt-6-sol","consent_given":true,"consent_recipients":["OpenAI"]}"#,
+        )
+        .unwrap();
+        let store = SettingsStore::open(&d);
+        let s = store.get();
+        assert_eq!((s.provider.as_str(), s.model.as_str()), ("openai", "gpt-6-sol"));
+        store.update(|s| (s.provider, s.model) = Default::default()).unwrap();
+        let text = std::fs::read_to_string(d.join("settings.json")).unwrap();
+        assert!(!text.contains("provider") && !text.contains("recipients"), "{text}");
+        std::fs::remove_dir_all(&d).unwrap();
     }
 }

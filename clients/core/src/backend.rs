@@ -4,6 +4,7 @@
 use crate::plan::PlannedEvent;
 use crate::privacy::{AxNode, CapturePlan, ProcessProbe, TargetBinding, WindowInfo};
 use crate::protocol::{AxElement, DisplayInfo, Mode};
+use crate::undo::Undo;
 
 /// One encoded frame.
 #[derive(Debug, Clone)]
@@ -65,6 +66,11 @@ pub trait Accessibility {
     /// Act on an element without the pointer (invoke, focus, set value).
     /// Returns the `observed.via` value: ax-press, ax-focus, ax-insert, ax-value.
     fn act(&mut self, target: TargetBinding, element: &AxElement, action: &AxAction) -> Result<&'static str, String>;
+    /// Hands `f` this backend's undo reader. False: it has none, and nothing
+    /// it does can be undone.
+    fn with_undo(&mut self, _f: &mut dyn FnMut(&mut dyn Undo)) -> bool {
+        false
+    }
 }
 
 pub trait Input {

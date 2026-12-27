@@ -1,6 +1,6 @@
 //! The brain's own command line, run with the brain's Python: on-device
-//! speech models (`speech-model`), per-app notes (`notes --json`) and the
-//! ChatGPT plan's sign-in and models (`models`). The brain stores and checks
+//! speech models (`speech-model`), per-app notes (`notes --json`) and the check
+//! of a pasted key (`key-check`). The brain stores and checks
 //! everything; this only runs the command and reads its answer. Arguments are
 //! fixed words plus values placed after `--`, so a note or app name can never
 //! become a flag. Mirrors `AppNotesModel` and `SpeechModels`.
@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
+use crate::keys::Secret;
 use crate::models::SPEECH_MODELS;
 
 #[derive(Clone)]
@@ -27,6 +28,11 @@ pub enum SpeechRuntime {
     Ready,
     /// The brain's Python lacks the `local-stt` extra.
     NeedsRuntime,
+    /// Windows can't load the speech engine: Microsoft's Visual C++ runtime is
+    /// not on this PC, a policy (Smart App Control) blocks it, or another error.
+    NeedsVcRuntime,
+    Blocked,
+    Broken,
     /// The brain's Python cannot run local speech models.
     Unavailable,
 }
@@ -93,7 +99,7 @@ impl BrainCli {
         let mut c = Command::new(&self.python);
         // -I: isolated, as the brain itself; no keys are handed to these commands.
         c.args(["-I", "-B", "-m", "openpa.cli"]).args(args);
-        for k in crate::keys::KEY_NAMES {
+        for k in crate::keys::inherited() {
             c.env_remove(k);
         }
         crate::quiet(&mut c);
@@ -102,34 +108,8 @@ impl BrainCli {
 
     /// Run to the end (or kill at `timeout`); (exit code, stdout).
     fn run(&self, args: &[&str], timeout: Duration) -> Result<(i32, String), String> {
-        let mut child = self
-            .command(args)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|e| format!("cannot run the brain's tools ({}): {e}", self.python.display()))?;
-        let mut out = child.stdout.take().ok_or("no output")?;
-        let reader = std::thread::spawn(move || {
-            let mut s = String::new();
-            let _ = out.by_ref().take(1 << 20).read_to_string(&mut s);
-            s
-        });
-        let end = Instant::now() + timeout;
-        let code = loop {
-            if let Some(st) = child.try_wait().map_err(|e| e.to_string())? {
-                break st.code().unwrap_or(-1);
-            }
-            if Instant::now() >= end {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err("the brain's tool did not answer in time".into());
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        };
-        Ok((code, reader.join().unwrap_or_default()))
+        finish(self.command(args), &self.python, timeout)
     }
-
     pub fn speech_status(&self) -> Result<SpeechStatus, String> {
         let (_, out) = self.run(&["speech-model", "status"], Duration::from_secs(30))?;
         Ok(parse_speech_status(&out))
@@ -213,28 +193,63 @@ impl BrainCli {
         serde_json::from_str(out.trim()).map_err(|_| "The brain did not answer. Try again in a moment.".to_string())
     }
 
-    pub fn chatgpt_check(&self) -> Result<crate::chatgpt::SignIn, String> {
-        let (code, out) = self.run(
-            &["models", "--provider", "chatgpt", "--login-status", "--json"],
-            Duration::from_secs(20),
-        )?;
-        if code != 0 {
-            return Ok(crate::chatgpt::SignIn::Unknown);
+    /// The brain's own free check of a key that is not saved yet: it sends no
+    /// screen. The key goes in this one command's environment, never in its
+    /// arguments. `address`: of a service that has its own.
+    pub fn key_check(&self, id: &str, name: &str, key: &Secret, address: Option<&str>) -> Result<KeyCheck, String> {
+        let mut args = vec!["key-check", id];
+        if let Some(a) = address {
+            args.extend(["--address", a]);
         }
-        Ok(serde_json::from_str(out.trim()).unwrap_or(crate::chatgpt::SignIn::Unknown))
+        let mut command = self.command(&args);
+        command.env(name, key.expose());
+        let (_, out) = finish(command, &self.python, Duration::from_secs(30))?;
+        serde_json::from_str(out.trim()).map_err(|_| "The key could not be checked.".to_string())
     }
+}
 
-    /// `models --provider chatgpt --json`: the models the user's ChatGPT plan offers,
-    /// through their Codex CLI (id, name, vision, default).
-    pub fn codex_models(&self) -> Result<serde_json::Value, String> {
-        let (code, out) = self.run(&["models", "--provider", "chatgpt", "--json"], Duration::from_secs(60))?;
-        let fail = || "Codex did not list its models. Check that it is signed in (codex login).".to_string();
-        if code != 0 {
-            return Err(fail());
-        }
-        let v: serde_json::Value = serde_json::from_str(out.trim()).map_err(|_| fail())?;
-        v.get("models").filter(|m| m.is_array()).cloned().ok_or_else(fail)
+/// What the check said, in plain words.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct KeyCheck {
+    pub status: String,
+    pub message: String,
+}
+
+impl KeyCheck {
+    /// Whether to save without asking again: the key is right (even when there
+    /// is no credit left), or its service has no free check.
+    pub fn saves(&self, id: &str) -> bool {
+        matches!(self.status.as_str(), "ok" | "no_credit" | "used_up")
+            || (self.status == "unknown" && ["vercel", "nvidia"].contains(&id))
     }
+}
+
+fn finish(mut command: Command, python: &Path, timeout: Duration) -> Result<(i32, String), String> {
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("cannot run the brain's tools ({}): {e}", python.display()))?;
+    let mut out = child.stdout.take().ok_or("no output")?;
+    let reader = std::thread::spawn(move || {
+        let mut s = String::new();
+        let _ = out.by_ref().take(1 << 20).read_to_string(&mut s);
+        s
+    });
+    let end = Instant::now() + timeout;
+    let code = loop {
+        if let Some(st) = child.try_wait().map_err(|e| e.to_string())? {
+            break st.code().unwrap_or(-1);
+        }
+        if Instant::now() >= end {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("the brain's tool did not answer in time".into());
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    Ok((code, reader.join().unwrap_or_default()))
 }
 
 pub enum NotesAction<'a> {
@@ -275,6 +290,9 @@ pub fn parse_speech_status(out: &str) -> SpeechStatus {
         match l {
             "unavailable" => runtime = SpeechRuntime::Unavailable,
             "needs-runtime" => runtime = SpeechRuntime::NeedsRuntime,
+            "needs-vc-runtime" => runtime = SpeechRuntime::NeedsVcRuntime,
+            "blocked" => runtime = SpeechRuntime::Blocked,
+            "broken" => runtime = SpeechRuntime::Broken,
             _ => {
                 if let Some((id, state)) = l.split_once(' ')
                     && SPEECH_MODELS.contains(&id)
@@ -296,6 +314,15 @@ mod tests {
     fn status_lines_are_read_strictly() {
         let s = parse_speech_status("needs-runtime\nparakeet:v3 missing\nwhisper:small ready\nrubbish x\nevil ready\n");
         assert_eq!(s.runtime, SpeechRuntime::NeedsRuntime);
+        for (line, want) in [
+            ("needs-vc-runtime", SpeechRuntime::NeedsVcRuntime),
+            ("blocked", SpeechRuntime::Blocked),
+            ("broken", SpeechRuntime::Broken),
+        ] {
+            let s = parse_speech_status(&format!("{line}\nwhisper:small missing\n"));
+            assert_eq!(serde_json::to_value(&s.runtime).unwrap()["state"], line);
+            assert_eq!(s.runtime, want);
+        }
         assert_eq!(
             s.models,
             [("parakeet:v3".to_string(), false), ("whisper:small".to_string(), true)]
@@ -343,6 +370,24 @@ mod tests {
                 .unwrap_err()
                 .contains("cannot run the brain's tools")
         );
+    }
+
+    #[test]
+    fn a_refused_or_unchecked_key_is_not_saved_by_itself() {
+        let saves = |status: &str, id| {
+            KeyCheck {
+                status: status.into(),
+                message: String::new(),
+            }
+            .saves(id)
+        };
+        assert!(["ok", "no_credit", "used_up"].iter().all(|s| saves(s, "openai")));
+        assert!(
+            !["invalid", "offline", "busy", "unknown", "missing"]
+                .iter()
+                .any(|s| saves(s, "openai"))
+        );
+        assert!(saves("unknown", "vercel") && !saves("invalid", "vercel"));
     }
 
     #[test]

@@ -422,6 +422,7 @@ def build_payload(
 class GeminiComputerUseProvider:
     """Provider that drives a Gemini Computer Use model and emits command lines."""
 
+    on_request = None
     supports_images = True
     supports_audio_in = False
     coordinate_space = "pixels"  # denormalizes the 0-999 grid itself before emitting lines
@@ -507,6 +508,7 @@ class GeminiComputerUseProvider:
                     timing=self.timing,
                     base_url=self.base_url,
                     model_spec=self.name,
+                    before=self.on_request,
                 )
                 async with aclosing(events):
                     async for event in events:

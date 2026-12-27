@@ -1,22 +1,38 @@
 import { vi } from 'vitest'
 import type { Api } from '../src/api'
-import type { Settings, SettingsView } from '../src/types'
+import { emptyReceipts, type AiRoute, type AiView, type Settings, type SettingsView } from '../src/types'
 
 export const settings = (over: Partial<Settings> = {}): Settings => ({
-  language: '', onboarded: true, onboarding_step: 'agent', provider: 'demo', model: '', default_mode: 'dry-run',
+  language: '', onboarded: true, onboarding_step: 'agent', default_mode: 'dry-run',
   talk_shortcut: 'ctrl+space', voice_on: false, voice_rate: 0.5, stt: '', stt_language: '', auto_start_brain: true,
-  launch_at_login: false, consent_given: true, consent_recipients: [], private_app: '', drive_consent: false, mic_device: '', ...over,
+  launch_at_login: false, consent_given: true, private_app: '', drive_consent: false, mic_device: '', ...over,
 })
 
-export const providers = [
-  { id: 'openai', name: 'OpenAI', vendor: 'openai', key_account: 'OPENAI_API_KEY', default_model: 'gpt', key_hint: '', },
-  { id: 'chatgpt', name: 'ChatGPT plan', vendor: 'chatgpt', key_account: null, default_model: 'default', key_hint: '', },
-  { id: 'demo', name: 'Demo', vendor: 'fake', key_account: null, default_model: 'demo', key_hint: '', },
-]
+export const route = (id: string, over: Partial<AiRoute> = {}): AiRoute => ({
+  id, receiver: `${id} Inc`, kind: 'paid', enabled: false, ready: false, status: 'off', accepted: false, leaves_computer: true,
+  model: 'm', vision: true, needs_key: true, has_key: false, requests_today: 0, requests_per_day: null, usd_today: 0, usd_per_day: null,
+  usd_in: null, usd_out: null, price_from: 'list', base_url: null, tier: null, region_ok: false, warning: '', ...over,
+})
+
+/** OpenRouter ready, OpenAI off, Ollama off. */
+export const aiView = (routes = [
+  route('openrouter', { kind: 'free', enabled: true, accepted: true, ready: true, has_key: true, requests_today: 12, requests_per_day: 50, receiver: 'OpenRouter, and the company that runs the model' }),
+  route('openai', { usd_in: 1, usd_out: 2 }),
+  route('ollama', { kind: 'local', leaves_computer: false, needs_key: false, receiver: 'Ollama' }),
+], over: Partial<AiView> = {}): AiView => ({
+  own: true, list: { active: true, routes, voice: [], usual_requests: 6, spending_unknown: false }, checked: {}, checking: [], download: null,
+  problem: null, saved: ['openrouter'],
+  known: [
+    { id: 'openrouter', key: 'OPENROUTER_API_KEY', key_page: 'https://openrouter.ai/settings/keys' },
+    { id: 'openai', key: 'OPENAI_API_KEY', key_page: 'https://platform.openai.com/api-keys' },
+    { id: 'codex', key: null, key_page: null }, { id: 'ollama', key: null, key_page: null },
+    { id: 'gemini', key: 'GEMINI_API_KEY', key_page: null }, { id: 'custom', key: 'OPENAI_COMPATIBLE_API_KEY', key_page: null },
+  ], ...over,
+})
 
 export const view = (over: Partial<SettingsView> = {}, s: Partial<Settings> = {}): SettingsView => ({
-  settings: settings(s), recipients: [], consent_covered: true, hotkey: { state: 'global' }, talk_display: 'Ctrl+Space', drive_available: false,
-  default_talk: 'ctrl+space', voice_local: false, providers, speech_models: ['parakeet:v3', 'whisper:small'],
+  settings: settings(s), hotkey: { state: 'global' }, talk_display: 'Ctrl+Space', drive_available: false,
+  default_talk: 'ctrl+space', voice_local: false, speech_models: ['parakeet:v3', 'whisper:small'], speech_models_mb: [670, 250],
   stt_languages: ['', 'en', 'nl'], mic: 'fake', recording: false, ...over,
 })
 
@@ -29,20 +45,25 @@ export function mockApi(over: Record<string, unknown> = {}) {
     stopTask: vi.fn(async () => true),
     listTasks: vi.fn(async () => []),
     brainStatus: vi.fn(async () => ({ state: 'started' })),
-    keyStatus: vi.fn(async () => ({ OPENAI_API_KEY: false })),
-    keySet: vi.fn(async () => {}),
-    keyRemove: vi.fn(async () => {}),
+    aiView: vi.fn(async () => aiView()),
+    aiSet: vi.fn(async () => {}),
+    aiAllow: vi.fn(async () => {}),
+    aiWithdraw: vi.fn(async () => {}),
+    aiCheck: vi.fn(async () => {}),
+    aiDownload: vi.fn(async () => {}),
+    aiDownloadCancel: vi.fn(async () => {}),
+    aiKeySave: vi.fn(async () => ({ saved: true, status: 'ok', message: 'The key works.' })),
+    aiKeyRemove: vi.fn(async () => {}),
+    onAi: vi.fn(async (f: (p: never) => void) => { handlers.ai = f; return () => {} }),
     listApps: vi.fn(async () => [{ name: 'firefox', pid: 11 }, { name: 'gedit', pid: 12 }]),
     confirmAnswer: vi.fn(async () => {}),
     overlayModel: vi.fn(async () => ({ state: 'idle', say: null, drawings: [], confirm: null, error: null, rev: 0 })),
     settingsGet: vi.fn(async () => view()),
     settingsSet: vi.fn(async (patch: Record<string, unknown>) => view({}, patch as Partial<Settings>)),
     acceptConsent: vi.fn(async () => view()),
-    ollamaModels: vi.fn(async () => [{ name: 'qwen3.5:4b', vision: true }, { name: 'deepseek-r1:8b', vision: false }]),
     fitPopover: vi.fn(async () => {}),
     hidePopover: vi.fn(async () => {}),
     listMics: vi.fn(async () => ['Microphone Array', 'Headset Mic']),
-    codexModels: vi.fn(async () => [{ id: 'gpt-6.3-astra', name: 'GPT-6.3-Astra', vision: true, default: true }, { id: 'gpt-6.2-astra', name: 'GPT-6.2-Astra', vision: true, default: false }]),
     micLevel: vi.fn(async () => 0.4),
     onSummon: vi.fn(async () => () => {}),
     setContext: vi.fn(async () => {}),
@@ -54,9 +75,11 @@ export function mockApi(over: Record<string, unknown> = {}) {
     speechRemove: vi.fn(async () => {}),
     historyList: vi.fn(async () => []),
     historyClear: vi.fn(async () => {}),
+    undoOpen: vi.fn(async () => {}),
+    receiptsModel: vi.fn(async () => emptyReceipts),
+    onReceipts: vi.fn(async (f: (p: never) => void) => { handlers.receipts = f; return () => {} }),
     notes: vi.fn(async () => ({ ok: true, error: null, app: null, apps: {}, enabled: true })),
     permissionsCheck: vi.fn(async () => []),
-    chatgptCheck: vi.fn(async () => 'missing'),
     onboarding: vi.fn(async () => ({ flow: { step: 'agent', seen: ['agent'], finished: false }, can_continue: true, can_back: false, can_skip: true, skip_target: 'share', may_send: false, can_finish: false, consent_covered: true, permissions_ok: true })),
     onTask: vi.fn(async (f: (p: never) => void) => { handlers.task = f; return () => {} }),
     onBrain: vi.fn(async (f: (p: never) => void) => { handlers.brain = f; return () => {} }),
