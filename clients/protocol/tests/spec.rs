@@ -183,6 +183,10 @@ fn client_payloads_round_trip_with_every_field() {
     check::<RoutineStep>(&s, "RoutineStep");
     check::<AnswerInsert>(&s, "AnswerInsert");
     check::<DrawEvent>(&s, "DrawEvent");
+    check::<ProvidersSet>(&s, "ProvidersSet");
+    check::<ProvidersConsent>(&s, "ProvidersConsent");
+    check::<ProvidersCheck>(&s, "ProvidersCheck");
+    check::<OllamaPull>(&s, "OllamaPull");
 }
 
 #[test]

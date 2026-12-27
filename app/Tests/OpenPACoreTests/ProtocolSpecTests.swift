@@ -58,6 +58,14 @@ import Testing
         "LiveState": { _ = try JSONDecoder().decode(LiveState.self, from: $0) },
         "LiveTranscript": { _ = try JSONDecoder().decode(LiveTranscript.self, from: $0) },
         "LiveActivity": { _ = try JSONDecoder().decode(LiveActivity.self, from: $0) },
+        "ProvidersSet": { _ = try JSONDecoder().decode(ProvidersSet.self, from: $0) },
+        "ProvidersConsent": { _ = try JSONDecoder().decode(ProvidersConsent.self, from: $0) },
+        "ProvidersCheck": { _ = try JSONDecoder().decode(ProvidersCheck.self, from: $0) },
+        "OllamaPull": { _ = try JSONDecoder().decode(OllamaPull.self, from: $0) },
+        "ProvidersState": { _ = try JSONDecoder().decode(ProvidersState.self, from: $0) },
+        "ProvidersChecked": { _ = try JSONDecoder().decode(ProvidersChecked.self, from: $0) },
+        "ProvidersNotice": { _ = try JSONDecoder().decode(ProvidersNotice.self, from: $0) },
+        "OllamaProgress": { _ = try JSONDecoder().decode(OllamaProgress.self, from: $0) },
         "AXQuery": { _ = try JSONDecoder().decode(AXQuery.self, from: $0) },
     ]
 
@@ -88,6 +96,11 @@ import Testing
         let create = SessionCreate(displays: [DisplayInfo(id: 1, widthPt: 10, heightPt: 10, scale: 2, originX: 0, originY: 0)],
                                    mode: .background, inputBackend: "ax+pid", targetApp: "FixtureApp")
         #expect(try keys(create).isSubset(of: known("SessionCreate")))
+        #expect(try keys(SessionCreate.settings()).isSubset(of: known("SessionCreate")))
+        #expect(try keys(ProvidersSet(id: "openai", order: ["openai"], enabled: true, model: "m", usdPerDay: 1, usdIn: 1, usdOut: 1,
+                                      baseURL: "https://example.com", tier: "paid", regionOK: true)).isSubset(of: known("ProvidersSet")))
+        #expect(try keys(ProvidersConsent(id: "openai", receiver: "OpenAI", accept: true)) == known("ProvidersConsent"))
+        #expect(try keys(OllamaPull(model: "m", agreedGB: 1)) == known("OllamaPull"))
         let state = ClientState(held: [], frontmostApp: nil, pointerX: 1, pointerY: 2, axFocus: (role: "AXButton", title: "Go"),
                                 focusContext: "Delete it?", focusAfterCmd: "c_000000000001", focusBundle: "com.example.fixture")
         let stateProps = defs["ClientState"]?["properties"] as? [String: Any]

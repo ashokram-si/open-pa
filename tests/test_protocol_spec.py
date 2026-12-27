@@ -54,11 +54,6 @@ def events(direction: str) -> dict[str, str]:
     return out
 
 
-def pending(direction: str) -> dict[str, str]:
-    """The same for messages the brain has and no client has yet (README, "AI providers")."""
-    return {ev: n for n, d in DEFS.items() if d.get("x-direction") == direction for ev in d.get("x-events-pending", [])}
-
-
 def envelope(kind: str, data: dict) -> dict:
     env = {"type": kind, "data": data}
     if kind in events(B2C):
@@ -170,14 +165,13 @@ def emitted_by_brain() -> dict[str, list[tuple[str, set[str] | None]]]:
 
 
 def test_brain_receives_exactly_the_client_events():
-    assert received_by_brain() == set(events(C2B))
-    assert providers_api.EVENTS == set(pending(C2B))
-    assert not set(events(C2B)) & set(pending(C2B)) and not set(events(B2C)) & set(pending(B2C))
+    # Session.receive hands the AI settings messages on by this set.
+    assert received_by_brain() | providers_api.EVENTS == set(events(C2B))
 
 
 def test_brain_emits_exactly_the_brain_events_with_known_fields():
     emitted = emitted_by_brain()
-    known = {**events(B2C), **pending(B2C)}
+    known = events(B2C)
     assert set(emitted) == set(known)
     for kind, sites in emitted.items():
         schema = DEFS[known[kind]]

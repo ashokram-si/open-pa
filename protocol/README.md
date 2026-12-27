@@ -91,14 +91,13 @@ the run. Guide never acts. Clients without this capability keep the ordinary tas
 
 ## AI providers
 
-The messages for the apps' AI settings screen. They are in the schema under
-`x-events-pending` instead of `x-events`: the brain has them, the clients do
-not yet. When a client adds them, move them to `x-events`, the `Envelope` enum
-and its dispatch in the same change, so every spec test covers them.
+The messages for the apps' AI settings screen. The Mac app uses them; the
+Windows screen does not yet (the flow it needs is below).
 
-The brain uses the user's list when it is started with `--provider routes:`
-(`session.created.provider` is then `routes:`). With any other provider the
-list can be edited but is not used, and its limits do not apply.
+The brain uses the user's list when it is started with `--app-provider
+routes:` (the command line: `--provider routes:`; `session.created.provider`
+is then `routes:`). An app always starts it that way. With any other provider
+the list can be edited but is not used, and its consent and limits do not apply.
 
 | Client sends | Brain answers |
 |---|---|
@@ -111,14 +110,56 @@ list can be edited but is not used, and its limits do not apply.
 - Only the app that started the brain may send them (its owner token). Anyone
   else, and any wrong value, gets `error` with code `providers`.
 - No message holds a key, in either direction. The app keeps keys in the
-  Keychain and gives them to the brain in its environment, one for every
-  provider the user turned on; `has_key` says whether one arrived.
-- `receiver` names who gets the screen. The user must read it before a yes,
+  computer's own key store and gives them to the brain in its environment, one
+  for every provider the user allowed and no other; `has_key` says whether one
+  arrived.
+- `receiver` names who gets the data. The user must read it before a yes,
   and the app sends it back unchanged. When it changes (another address,
   another Gemini tier) the old yes no longer counts.
+- `voice` lists hosted speech to text (`speech:openai`) and Live
+  (`live:gemini`). Each has its own yes, sent with `providers.consent`; a yes
+  for the screen is not a yes for the voice. Without it speech answers `error`
+  code `audio` (with `speech_fallback`, so the app can use speech on this
+  computer), and Live answers `live.state` with `on: false` and the reason.
 - A paid provider needs `usd_per_day` and a price. `price_from: null` means
   the user must enter `usd_in` and `usd_out`.
 - `error` with code `paused`: the task's AI ran out or failed after the task
   had started. What it did is kept for 48 hours. Send `task.activate` with the
   same task, or the same request again, to go on.
 - `providers.notice` needs the `providers` capability in `session.create`.
+
+### The settings connection
+
+`session.create` with `purpose: "settings"` (and the owner proof) opens a
+connection that takes only the messages above. It has no screen, voice, task
+or control channel, so it may open before the user has allowed any company.
+The task session opens as before, after the user said what may be sent.
+
+### What a settings screen does, step by step
+
+1. Start the brain with `--app-provider routes:` and the keys of the allowed
+   providers (none on the first start). Open the settings connection and send
+   `providers.list`.
+2. Draw `routes` in their order. The active AI is the first with `ready: true`:
+   show "on this computer" when `leaves_computer` is false, else its company.
+   Show `status` in words and `warning` whenever it is not empty.
+3. Turn one on: `providers.set` with `id`, `enabled: true`. Move one:
+   `providers.set` with the whole `order`.
+4. Ask for the yes: show `receiver` word for word with an Allow button, then
+   send `providers.consent`. Never send it for the user.
+5. A new key: check it (the app itself, or `providers.check` once the brain
+   has it), save it in the key store, and only after the yes start the brain
+   again with it. Start again only when the set of keys changes and no task
+   runs. After a yes is taken back, start again without that key. A key that
+   can't be checked for free (Vercel) says "Saved, not checked".
+6. Paid keys: ask for `usd_per_day`; ask for `usd_in` and `usd_out` when
+   `price_from` is null.
+7. Requests left today: `requests_per_day - requests_today`, only when
+   `requests_per_day` is not null. Today's cost: `usd_today` of `usd_per_day`.
+8. Ollama: `providers.check` with `ollama`. Show `models` and `suggested`; a
+   download starts only after the user saw and agreed to `size_gb`
+   (`agreed_gb`). Show `ollama.progress`; Cancel sends `ollama.cancel`. The
+   check again after `done` turns the model into a choice (`providers.set`
+   with `model`).
+9. An older app's saved choice becomes `providers.set` (enabled, model, first
+   in `order`) once. It never becomes a `providers.consent`: the user is asked.
