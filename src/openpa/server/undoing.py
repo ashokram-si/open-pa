@@ -25,7 +25,7 @@ from typing import Any
 from ..commands import element_name
 from ..audio.stt import AudioTooLong, MissingSTTKey, SpeechOff
 from ..config import DEFAULT_BASE_URLS, Config, split_spec
-from ..safety import egress
+from ..safety import egress, which
 from ..safety.acting import AgentActing, acting
 from ..safety.gate import AX_FOCUS_FAILED, SECURE_FIELD, Verdict, describe_command, typed_key
 from ..undo import Journal, UndoEngine, receipt
@@ -82,6 +82,9 @@ class Line:
     content: str = ""
     secret: bool = False
     where: str = ""
+    to: str = ""  # who gets it, from the app's own fields
+    which: str = ""  # another control fits the request as well
+    called: str = ""  # the name both go by
     outside: list[tuple[str, str, str]] = field(default_factory=list)
     print_: str = ""
     asked: bool = False
@@ -213,6 +216,7 @@ class SessionUndo:
         self.approvals = Approvals()
         self.key: str | None = None  # the running task's name in the journal
         self.boundary = Boundary()
+        self.request, self.told_which = "", set()
         self.direct = False  # the user's own words are the command itself
         self.now: Line | None = None
         self._at: tuple[int, int] | None = None  # where the pointer is, when that is known
@@ -412,6 +416,7 @@ class SessionUndo:
         front = s.target_app or s.state.get("frontmost_app")
         front = front if isinstance(front, str) and front.casefold() not in OURS else None
         self._start_apps = {front.casefold()} if front else set()
+        self.request, self.told_which = "" if outside else request, set()
         self.boundary = Boundary.from_request(request if user else "", front_app=front)
         record = None
         self.service.active.add(self.key)
@@ -617,7 +622,36 @@ class SessionUndo:
             line.secret = facts.password or self.service_secret(line.content)
         name = "a password field" if facts.password else raw.get("label") or target.get("label") or ""
         app = target.get("app") or ""
-        line.where = receipt.one_line(f"{name or raw.get('role') or 'the screen'}{f' in {app}' if app else ''}")
+        where_ = f"{name or raw.get('role') or 'the screen'}{f' in {app}' if app else ''}"
+        window = target.get("window") or ""
+        if window and window not in (name, app):
+            where_ += f', window "{receipt.one_line(window, 80).replace(chr(34), chr(39))}"'
+        if line.klass == j.FINAL or line.hand:
+            line.to = "" if cmd.verb == "open" else which.recipients(self._table())
+            if line.to:
+                where_ += f", {line.to}"
+            elif not window and cmd.verb != "open":
+                where_ += ". Open PA can't see which window or who gets it"
+        line.where = receipt.one_line(where_, 400)
+        if line.klass != j.NO_EFFECT and not self.direct and cmd.verb in ("click", "double", "el_press"):
+            self._which(line)
+
+    def _table(self):
+        """The app's newest list of controls, when it is for the screen shown now."""
+        frame = self.s.ring.newest()
+        elements = getattr(self.s, "elements", None)
+        return elements.for_frame(frame.width, frame.height) if elements is not None and frame is not None else None
+
+    def _which(self, line: Line) -> None:
+        table, a = self._table(), line.cmd.args
+        el = a.get("element")
+        if table is not None and not isinstance(el, dict):
+            el = which.at(table, a["x"], a["y"]) if "x" in a else None
+        elif table is not None:
+            el = table.get(a.get("el")) or el
+        name = element_name(el) if isinstance(el, dict) else ""
+        if name and name.casefold() not in self.told_which:
+            line.which, line.called = which.unsure_which(table, el, self.request), name.casefold()
 
     @staticmethod
     def service_secret(text: str) -> bool:
@@ -726,7 +760,7 @@ class SessionUndo:
         return self.now if self.on and self.now is not None and self.now.cmd_id == cmd_id else None
 
     def reasons(self, line: Line) -> list[str]:
-        why = [sentence for _, _, sentence in line.outside]
+        why = [sentence for _, _, sentence in line.outside] + [line.which] * bool(line.which)
         if line.klass == j.FINAL or (line.klass == j.UNSURE and (line.strange or not self.direct)):
             why.append(line.why)
         return why
@@ -766,6 +800,8 @@ class SessionUndo:
             await self.s.emit("error", code="needs_click", message=message)
             return False
         line.by = by or "voice"
+        if line.which:  # one answer is enough for the others in this task
+            self.told_which.add(line.called)
         for kind, value, _ in line.outside:
             if kind != "folder":  # a yes to show a folder is not one to change what is in it
                 self.widen(kind, value)
@@ -791,6 +827,8 @@ class SessionUndo:
                 # that yes was for less, and may have been spoken.
                 if classify(line.cmd.verb, line.cmd.args, Facts(**(late["facts"] or {}))) == j.FINAL:
                     return "changed"
+            if line.to and (which.recipients(self._table()) or line.to) != line.to:
+                return "changed"  # someone else would get it now
             if not self.approvals.use(line.id, self._print(line)):
                 return "changed"
         elif self.reasons(line):

@@ -159,7 +159,9 @@ async def run(n: int, idle: float, patch, root: Path) -> dict:
             t0 = time.perf_counter()
             await tasks(a, now, done)
             done += now
-            out["steps"].append(dict(after=done, seconds_each=round((time.perf_counter() - t0) / now, 3), **look(a, data)))
+            out["steps"].append(
+                dict(after=done, seconds_each=round((time.perf_counter() - t0) / now, 3), **look(a, data))
+            )
         await rest(a, min(5, idle))
         before = look(a, data)
         out["idle"] = await rest(a, idle)
@@ -173,7 +175,10 @@ async def run(n: int, idle: float, patch, root: Path) -> dict:
 
 def grown(first: dict, last: dict) -> dict:
     lists = {k: (first["lists"].get(k, 0), v) for k, v in last["lists"].items() if v > first["lists"].get(k, 0)}
-    return {**{k: (first[k], last[k]) for k in ("memory_mb", "files", "threads", "tasks", "objects", "disk", "prompt")}, "lists": lists}
+    return {
+        **{k: (first[k], last[k]) for k in ("memory_mb", "files", "threads", "tasks", "objects", "disk", "prompt")},
+        "lists": lists,
+    }
 
 
 def main() -> int:
@@ -191,7 +196,14 @@ def main() -> int:
         print({k: v for k, v in s.items() if k != "lists"})
     print("tasks, first to last:", grown(out["steps"][0], out["steps"][-1]))
     idle = out["idle"]
-    print("idle, before to after:", idle["seconds"], "s, processor", idle["cpu_percent"], "% of one core", grown(idle["before"], idle["after"]))
+    print(
+        "idle, before to after:",
+        idle["seconds"],
+        "s, processor",
+        idle["cpu_percent"],
+        "% of one core",
+        grown(idle["before"], idle["after"]),
+    )
     print("after closing:", out["after_close"])
     return 0
 
