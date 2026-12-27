@@ -70,6 +70,21 @@ import Testing
         #expect(!BrainLaunch.externalBrainNote(brainURL: "u", provider: "Demo", keySaved: true).contains("key"))
     }
 
+    /// The same shapes as tests/test_redact_more_shapes.py (OpenUltron pull request 246).
+    @Test func redactHidesOtherKeysCookiesAndPasswords() {
+        let fill = String(repeating: "abcDEF0123456789", count: 3)
+        for key in ["gsk_" + fill, "AQ" + ".Ab8" + fill, "ghp" + "_" + fill, "AKIA" + "IOSFODNN7EXAMPLE",
+                    "-----BEGIN OPENSSH PRIVATE KEY-----\nabc\nQUJD"] {
+            #expect(BrainLaunch.redact("use \(key)", secrets: []) == "use [redacted]")
+        }
+        for text in ["Cookie: a=b; session=abcdef123456", "password=abcdef123456 x"] {
+            #expect(!BrainLaunch.redact(text, secrets: []).contains("abcdef123456"))
+        }
+        for text in ["Version 2.10.33.4 at 192.168.1.20", "Type your password: then press Return"] {
+            #expect(BrainLaunch.redact(text, secrets: []) == text)
+        }
+    }
+
     @Test func redactScrubsKeysAndTokenShapes() {
         let key = "plain-synthetic-value-42"
         let t = BrainLaunch.redact("bad \(key) Bearer abcdef123456 sk-or-v1-abcdef123 ?key=AIzaXYZ&alt=sse", secrets: [key, "short"])

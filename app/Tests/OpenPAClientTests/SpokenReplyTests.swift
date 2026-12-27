@@ -10,6 +10,31 @@ import Testing
 @Suite struct SpokenReplyTests {
     static let reply = "I typed hello"
 
+    /// OpenUltron 160 and 189, OpenJarvis 1302: every reply was read by the
+    /// voice of the computer's own language.
+    @Test func aReplyInAnotherLanguageGetsAVoiceOfThatLanguage() {
+        let has = ["en-US", "en-GB", "fr-FR", "de-DE", "ja-JP", "zh-CN", "ta-IN"]
+        func pick(_ text: String, own: String = "en-GB") -> String? {
+            SystemSpeech.voiceLanguage(for: text, own: own, installed: has)
+        }
+        #expect(pick("J'ai ouvert le dossier et j'ai rangé vos photos de vacances.") == "fr-FR")
+        #expect(pick("ファイルを開きました") == "ja-JP")
+        #expect(pick("கோப்பு திறக்கப்பட்டது") == "ta-IN")
+        // The computer's own language, short or unclear text, and a language
+        // with no voice here: nil, the voice used before.
+        #expect(pick("I opened the folder and tidied your holiday photos.") == nil)
+        #expect(pick("OK") == nil)
+        #expect(pick("Safari") == nil)
+        #expect(pick("Открыл папку с фотографиями") == nil)
+        #expect(pick("I opened the folder and tidied your holiday photos.", own: "fr-FR") == "en-US")
+    }
+
+    @Test func aPickedVoiceIsKept() throws {
+        let voice = try #require(AVSpeechSynthesisVoice.speechVoices().first)
+        let u = SystemSpeech(voice: voice.identifier).utterance("ファイルを開きました")
+        #expect(u?.voice?.identifier == voice.identifier)
+    }
+
     enum RenderError: Error, Equatable {
         case cancelled
         case timedOut

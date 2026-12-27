@@ -494,10 +494,34 @@ pub fn plan_act(e: &UiaElement, action: &AxAction, current: Option<&str>, backgr
     })
 }
 
+/// UI Automation's connection and transaction limit for the element reader.
+pub const READ_TIMEOUT_MS: u32 = 5_000;
+/// UIA_E_TIMEOUT: the app took the call and did not answer in time.
+const UIA_E_TIMEOUT: i32 = 0x8013_1505_u32 as i32;
+
+/// The error of an action that did not succeed. A press that opens a dialog is
+/// answered only when the dialog closes, so a timed-out one may have run: the
+/// brain (loop.py NO_ACKNOWLEDGEMENT) then looks again instead of repeating it.
+pub fn act_error(act: &UiaAct, code: i32, message: &str) -> String {
+    if code == UIA_E_TIMEOUT && *act != UiaAct::Focus {
+        return "sent_without_acknowledgement".into();
+    }
+    format!("uia: act: {message}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use openpa_client_core::privacy::element_table;
+
+    /// NOCA 190: a press that opened a dialog was called failed, and repeated.
+    #[test]
+    fn a_press_that_timed_out_may_have_run() {
+        let timeout = 0x8013_1505_u32 as i32;
+        assert_eq!(act_error(&UiaAct::Invoke, timeout, "x"), "sent_without_acknowledgement");
+        assert_eq!(act_error(&UiaAct::Focus, timeout, "x"), "uia: act: x");
+        assert_eq!(act_error(&UiaAct::Invoke, -1, "x"), "uia: act: x");
+    }
 
     #[test]
     fn a_document_is_not_a_text_field() {

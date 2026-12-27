@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from typing import Any, AsyncIterator, Callable
 
 import httpx
@@ -31,6 +32,7 @@ def timeout_for(url: str) -> httpx.Timeout:
 
 
 USER_AGENT = "openpa/0.1"
+_LINE_END = re.compile(r"\r\n|\n|\r(?!\Z)")
 
 # How long an idle pooled connection is kept for the next call. httpx's own
 # default is 5 s, shorter than the pause between two requests of a user, so
@@ -164,6 +166,20 @@ def finish_later(resp: httpx.Response, rest: AsyncIterator[Any]) -> None:
     task.add_done_callback(_finishing.discard)
 
 
+async def stream_lines(resp: httpx.Response) -> AsyncIterator[str]:
+    """The lines of an event stream. Not aiter_lines: that one also splits at
+    signs JSON text may hold as they are (U+2028, U+2029, U+0085)."""
+    rest = ""
+    async for text in resp.aiter_text():
+        rest += text
+        # A last "\r" may be half of "\r\n": it waits for the next piece.
+        *lines, rest = _LINE_END.split(rest)
+        for line in lines:
+            yield line
+    if rest:
+        yield rest.removesuffix("\r")
+
+
 DONE = object()  # the `data: [DONE]` line: the server sends no more events
 
 
@@ -171,6 +187,7 @@ async def _sse_data(resp: httpx.Response, lines: AsyncIterator[str]) -> AsyncIte
     """Mark event boundaries with None, including a missing final blank line;
     DONE after `data: [DONE]`."""
     saw_data = False
+    other = ""  # a plain answer instead of a stream: some servers send errors so
     async for line in lines:
         if not line:
             yield None
@@ -184,9 +201,12 @@ async def _sse_data(resp: httpx.Response, lines: AsyncIterator[str]) -> AsyncIte
                 yield DONE
                 return
             yield data
+        elif not saw_data and len(other) < 2000 and not line.startswith((":", "event:", "id:", "retry:")):
+            other += line + "\n"
     if not saw_data:
         kind = resp.headers.get("content-type", "").split(";")[0] or "no content type"
-        raise ProviderError(f"{resp.url.host} sent no stream events (reply type {kind})")
+        why = f": {_safe_error_text(other[:2000].encode())}" if '"error"' in other else ""
+        raise ProviderError(f"{resp.url.host} sent no stream events (reply type {kind})" + why)
     yield None
 
 
@@ -232,10 +252,12 @@ async def sse_json(
                 status=resp.status_code,
                 retry_after=parse_retry_after(resp.headers.get("retry-after")),
             )
-        lines = resp.aiter_lines()
+        lines = stream_lines(resp)
         pending: list[str] = []
         async for data in _sse_data(resp, lines):
             if data is DONE:
+                if timing:
+                    timing.ended = True
                 handed_off = True
                 finish_later(resp, lines)
                 return
@@ -256,7 +278,12 @@ async def sse_json(
                 # Only an incomplete first line can continue after a newline.
                 if data is not None and exc.pos == len(raw):
                     pending.append(data)
-                continue
+                    continue
+                if timing is None or timing.first_token_at is None:
+                    continue  # noise before the reply starts
+                # Text is missing here. Skipping it would join the words
+                # around it into a command the model never wrote.
+                raise ProviderError(f"{httpx.URL(url).host} sent a piece of the reply that can't be read") from None
             if isinstance(event, dict):
                 if last is not None and last(event):
                     handed_off = True
