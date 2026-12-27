@@ -16,7 +16,15 @@ from ..act.quartz import DryRunBackend
 from ..act.events import sync_held
 from ..act.executor import Executor, ExecResult
 from ..brain import loop as loop_mod
-from ..brain.loop import NO_ACKNOWLEDGEMENT, QUESTION_TASK, STOPPED_BEFORE_SEND, TASK_COMMIT_ASK, Brain, global_shortcut, sends_keys
+from ..brain.loop import (
+    NO_ACKNOWLEDGEMENT,
+    QUESTION_TASK,
+    STOPPED_BEFORE_SEND,
+    TASK_COMMIT_ASK,
+    Brain,
+    global_shortcut,
+    sends_keys,
+)
 from ..brain.prompt import BACKGROUND_HINT
 from ..clock import ActionTiming
 from ..commands import (

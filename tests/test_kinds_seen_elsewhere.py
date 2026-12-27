@@ -136,7 +136,7 @@ def test_no_shell_and_no_eval():
     model or a setting became code."""
     bad = []
     for path in SOURCES:
-        for node, name, words in _calls(ast.parse(path.read_text(encoding="utf-8"))):
+        for node, name, _words in _calls(ast.parse(path.read_text(encoding="utf-8"))):
             shell = [k.value for k in node.keywords if k.arg == "shell"]
             plain = isinstance(node.func, ast.Name) and name in ("eval", "exec")
             if plain or ast.unparse(node.func) == "os.system" or name in ("popen", "create_subprocess_shell") or shell:

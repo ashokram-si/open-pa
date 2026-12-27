@@ -6,7 +6,6 @@ after the yes), NOCA 87 (approval for an old screen).
 
 import asyncio
 import json
-import time
 
 import pytest
 
@@ -20,7 +19,9 @@ from test_server import send
 DELETE = el(3, "AXButton", "Delete account", 60, 70, w=40)
 
 
-async def ask_then(monkeypatch, line, *, before, after, front_after="FixtureApp", elements_after=None, platform="macos"):
+async def ask_then(
+    monkeypatch, line, *, before, after, front_after="FixtureApp", elements_after=None, platform="macos"
+):
     monkeypatch.setenv("OPENPA_FAKE_ANSWERS", json.dumps({"risk": LOW, "step_done": 1.0}))
     planner = FakeProvider(script=[f'{line}\ndone "sent"\n'])
     monkeypatch.setattr("openpa.server.session.get_provider", lambda *_: planner)
