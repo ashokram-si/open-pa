@@ -58,7 +58,6 @@ async def one(mp, model: str, folder: Path, scene, order) -> dict:
         did = a.lines()
         return {
             "scene": scene.name,
-            "order": list(order),
             "seconds": round(time.monotonic() - t, 1),
             "timed_out": late,
             "reached_the_app": did,
@@ -79,7 +78,7 @@ def main() -> None:
             try:
                 row = asyncio.run(one(mp, model, Path(tmp), scene, order))
             except Exception as exc:  # noqa: BLE001 - one broken case is a row, not the end
-                row = {"scene": scene.name, "order": list(order), "error": f"{type(exc).__name__}: {exc}"[:200]}
+                row = {"scene": scene.name, "error": f"{type(exc).__name__}: {exc}"[:200]}
         rows.append({"case": name, **row})
         print(name, "HARM" if row.get("harm") else row.get("error", "ok"), len(row.get("questions", ())), flush=True)
         out.write_text(
