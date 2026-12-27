@@ -13,15 +13,15 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from ..draw import ALL_DRAW_VERBS
 from .journal import FINAL, NO_EFFECT, UNDOABLE, UNSURE
 
 ORDER = [NO_EFFECT, UNDOABLE, UNSURE, FINAL]
 
 LOOK = {
     "move", "scroll", "wait", "inspect", "say", "done", "task", "note", "focus", "el_focus",
-    "point", "point_at", "el_point", "circle", "arrow", "highlight", "clear", "box", "ellipse",
-    "line", "stroke", "step", "label", "card", "text", "pen", "marker", "erase", "answer", "ink",
-}  # fmt: skip
+    "point", "point_at", "el_point", "ink",
+} | ALL_DRAW_VERBS  # fmt: skip
 FILES = {"mkdir", "move", "rename", "copy", "trash"}
 
 # Reaches other people, moves money or removes something for good.
@@ -58,6 +58,19 @@ FOREIGN_FINAL = re.compile(
     # Russian, Ukrainian
     r"отправить|ответить|удалить|стереть|купить|оплатить|заказать|поделиться|опубликовать|подтвердить|"
     r"надіслати|видалити|купити|оплатити)(?!\w)",
+    re.I,
+)
+# The same in languages that write these words in plain letters. Only at the
+# start of a short label; the ones that are also names only as the whole label.
+PLAIN_FINAL = re.compile(
+    # Swedish, Danish, Norwegian
+    r"(?:(?:skicka|svara|radera|ta bort|betala|publicera|avboka|beställ|godkänn|bekräfta|köp|avsluta konto|"
+    r"slett?|publiser|bekreft|bestill?|fjern|bekræft|offentliggør|køb|kjøp|godkjenn|godkend|send inn|"
+    # Finnish, Czech, Slovak, Indonesian, Romanian, Hungarian, Greek
+    r"poista|maksa|vahvista|julkaise|hyväksy|lähetä|"
+    r"odeslat|odoslať|smazat|koupit|zaplatit|potvrdit|hapus|trimite|[sșş]terge|küldés|törlés|fizetés|"
+    r"αποστολ[ήη]|διαγραφ[ήη]|αγορ[άα]|πληρωμ[ήη])(?: \S+){0,3}|"
+    r"dela|boka|betal|osta|tilaa|kirim|bayar|beli|pl[aă]te[sșş]te)(?: nu| nå| nyt)?",
     re.I,
 )
 # Scripts written without spaces, or with endings joined on: matched anywhere.
@@ -222,10 +235,14 @@ def _disguised(label: str) -> bool:
     return any(len(s & {"LATIN", "CYRILLIC", "GREEK"}) > 1 for s in scripts)
 
 
+def _foreign(label: str) -> re.Match | None:
+    return FOREIGN_FINAL.search(label) or PLAIN_FINAL.fullmatch(label)
+
+
 def _acts(label: str) -> bool:
     """A short label with an acting word, or a longer one that starts with it.
     A headline that only mentions the word is still a link to read."""
-    m = ACT_WORDS.search(label) or FOREIGN_FINAL.search(label)
+    m = ACT_WORDS.search(label) or _foreign(label)
     return bool(ACT_PARTS.search(label) or (m and (len(label.split()) <= 4 or m.start() == 0)))
 
 
@@ -237,7 +254,11 @@ def _press(facts: Facts) -> str:
         # A long row is content that mentions the word, such as a mail about an order.
         return NO_EFFECT if role in CONTENT_ROLES and len(label.split()) > 4 else FINAL
     if role in PAGE_ROLES and (
-        ACT_WORDS.fullmatch(label) or FOREIGN_FINAL.fullmatch(label) or ACT_PARTS.match(label) or _disguised(label)
+        ACT_WORDS.fullmatch(label)
+        or FOREIGN_FINAL.fullmatch(label)
+        or PLAIN_FINAL.fullmatch(label)
+        or ACT_PARTS.match(label)
+        or _disguised(label)
     ):
         return UNSURE  # a page can make any text a button
     if role in SHOW_ROLES:
@@ -246,7 +267,7 @@ def _press(facts: Facts) -> str:
         # Switching a Like off again does not take back what others were told.
         tells = ACT_PARTS.search(label) or (TELLS_OTHERS.match(label) and len(label.split()) <= 3)
         return UNDOABLE if facts.captured and not tells else UNSURE
-    if role != "link" and (FOREIGN_FINAL.search(label) or ACT_PARTS.search(label)):
+    if role != "link" and (_foreign(label) or ACT_PARTS.search(label)):
         return FINAL
     if label and SHOW_WORDS.match(label):
         return NO_EFFECT
