@@ -70,7 +70,7 @@ def test_guide_never_calls_its_question_the_users(monkeypatch, tmp_path):
     run(monkeypatch, tmp_path, body, mode="guide")
 
 
-def test_no_step_runs_while_a_question_of_its_own_is_open(monkeypatch, tmp_path, folder):
+def test_no_step_runs_while_a_question_of_its_own_is_open(monkeypatch, tmp_path, folder):  # noqa: F811
     """In Drive a click is a real click: it could land on the question."""
 
     async def body(a, c):
