@@ -302,18 +302,20 @@ class Bench:
         """Send the WAV in 40 ms chunks at real-time pace, then silence."""
         step = int(rate * CHUNK_S) * 2
         seq = 0
-        t0 = time.monotonic()
+        due = time.monotonic()
         silence = b"\0" * step
         n_tail = int(tail_s / CHUNK_S)
         chunks = [pcm[i : i + step] for i in range(0, len(pcm), step)] + [silence] * n_tail
         for i, c in enumerate(chunks):
             if stop.is_set() and i * step >= len(pcm):
                 return
-            seq += 1
-            s.media(HEADER.pack(2, s.clock.now(), seq) + c)
-            delay = t0 + (i + 1) * CHUNK_S - time.monotonic()
+            # A microphone has a chunk only when its last sample was heard.
+            due += len(c) / 2 / rate
+            delay = due - time.monotonic()
             if delay > 0:
                 await asyncio.sleep(delay)
+            seq += 1
+            s.media(HEADER.pack(2, s.clock.now(), seq) + c)
 
     async def watch_labels(self, r: RunResult, clock, timeout_s: float, guard) -> None:
         """Wait for the two results. One read slower than the time left does
@@ -370,6 +372,7 @@ class Bench:
         tele = None
         guard = None
         watchdog = None
+        audio = None
         try:
             guard = await assert_private(s)
             watchdog = asyncio.create_task(guard_watchdog(s, guard))
@@ -418,8 +421,6 @@ class Bench:
                 (self.out_dir / f"trace-{tag}-{i}.json").write_text(
                     json.dumps(scrub_obj(agent.trace), indent=1, default=lambda o: scrub(str(o))), encoding="utf-8"
                 )
-                audio.cancel()
-                await asyncio.gather(audio, return_exceptions=True)
             else:
                 if s.job:
                     await asyncio.wait({s.job}, timeout=1)
@@ -456,6 +457,9 @@ class Bench:
             r.guard_tripped = str(exc)
             r.notes.append(f"GuardTripped: {exc}")
         finally:
+            if audio is not None:
+                audio.cancel()
+                await asyncio.gather(audio, return_exceptions=True)
             if watchdog is not None:
                 watchdog.cancel()
                 await asyncio.gather(watchdog, return_exceptions=True)
@@ -502,7 +506,9 @@ def first_marks(r: RunResult, times: list[dict]) -> None:
 
     r.frame_to_decided_ms = gap(r.first_frame, r.first_decided)
     r.decided_to_posted_ms = gap(r.first_decided, r.first_posted)
-    r.posted_to_acked_ms = gap(r.first_posted, r.first_acked)
+    # The time of posting is the client's clock, moved to ours by a guess: below zero says nothing.
+    ack = gap(r.first_posted, r.first_acked)
+    r.posted_to_acked_ms = ack if ack is None or ack >= 0 else None
 
 
 async def assert_private(s):
