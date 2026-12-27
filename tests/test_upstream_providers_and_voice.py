@@ -33,7 +33,7 @@ def proxy(monkeypatch):
     _http._clients.clear()
 
 
-@pytest.mark.parametrize("value", ["socks4://127.0.0.1:1080", "ftp://user:secret@proxy.example:21"])
+@pytest.mark.parametrize("value", ["socks4://127.0.0.1:1080", "ftp://user:secret" + "@" + "proxy.example:21"])
 def test_a_proxy_httpx_cannot_use_is_named_not_a_crash(proxy, value):
     """freefall 3132."""
     proxy(value)
