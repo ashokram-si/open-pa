@@ -131,7 +131,7 @@ struct AIRouteDetail: View {
         AITextSetting(label: "Model", value: route.model, placeholder: "Model name", mono: true,
                       hint: "The usual one is fine") { ai.set(ProvidersSet(id: route.id, model: $0)) }
         if !route.vision, !route.model.isEmpty {
-            Text("This model can't see pictures. It works only in apps that describe their buttons and fields.")
+            Text("This model can't see pictures. It gets the names of buttons and fields instead. If an app doesn't describe those, your Mac reads the words on your screen and sends them.")
                 .font(T.callout).foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true)
         }
         if ["openai", "anthropic", "gemini", "deepseek"].contains(route.id) {

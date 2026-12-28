@@ -11,6 +11,7 @@ While Open PA works on a request with an online AI, that AI gets:
 - your request, in text, or your voice if you chose an online voice service
 - pictures of your screen
 - the names of the buttons and what is in the fields you can see in the app in front
+- on a Mac, if the model can't see pictures and the app doesn't describe its buttons: the words on your screen instead of the picture. Your Mac reads them itself
 
 A password field goes as "a password field is here" and nothing more. Keys with a known form are hidden. A picture can still show private things, so close what an AI should not see.
 
