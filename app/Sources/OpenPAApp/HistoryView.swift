@@ -6,9 +6,16 @@ import SwiftUI
 struct HistoryView: View {
     @ObservedObject var state: AppState
     @ViewState var selection: String?
+    /// Midnight of the one day to show. Nil: all of them.
+    @ViewState var day: Date?
 
     var filtered: [TaskRecord] {
-        Self.filter(state.tasks, matching: state.historyQuery)
+        Self.filter(on(day), matching: state.historyQuery)
+    }
+
+    func on(_ day: Date?) -> [TaskRecord] {
+        guard let day else { return state.tasks }
+        return state.tasks.filter { Calendar.current.isDate($0.started, inSameDayAs: day) }
     }
 
     private static func searchTerm(_ query: String) -> String {
@@ -43,10 +50,13 @@ struct HistoryView: View {
                     }
                 }
             }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if !state.tasks.isEmpty { WeekView(days: WeekView.week(state.tasks), day: $day) }
+            }
             .searchable(text: $state.historyQuery, placement: .sidebar, prompt: "Search tasks")
             .navigationSplitViewColumnWidth(230)
         } detail: {
-            if let t = Self.detailTask(from: state.tasks, matching: state.historyQuery, selection: selection) {
+            if let t = Self.detailTask(from: on(day), matching: state.historyQuery, selection: selection) {
                 detail(t)
             } else {
                 Text(Self.searchTerm(state.historyQuery).isEmpty ? "No tasks yet" : "No tasks match your search").font(T.body).foregroundStyle(P.ink2)

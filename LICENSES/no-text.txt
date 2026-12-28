@@ -6,6 +6,7 @@ alloc-stdlib | BSD-3-Clause-Dropbox.txt | Daniel Reiter Horn; same repository as
 dasp_sample | MIT.txt | mitchmindtree and the dasp contributors
 dyn-clonable | MIT.txt | Jacob Brown
 dyn-clonable-impl | MIT.txt | Jacob Brown
+gsap | GSAP.txt | GreenSock, owned by Webflow, Inc.
 selectors | MPL-2.0.txt | The Servo Project Developers
 tts | MIT.txt | Nolan Darilek
 webview2-com | MIT.txt | the webview2-com authors; the package names none

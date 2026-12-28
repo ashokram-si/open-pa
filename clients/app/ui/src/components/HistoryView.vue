@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { asAppError, type Api } from '../api'
 import { filterEntries, groupEntries } from '../history'
 import { t } from '../i18n'
+import { arrive } from '../motion/motion'
 import type { HistoryEntry } from '../types'
+import WeekView from './WeekView.vue'
 
 // Tasks of past runs with what happened. Kept on this computer only.
 const props = defineProps<{ api: Pick<Api, 'historyList' | 'historyClear' | 'undoOpen'> }>()
@@ -12,16 +14,24 @@ const entries = ref<HistoryEntry[]>([])
 const query = ref('')
 const selected = ref<string | null>(null)
 const refused = ref<string | null>(null)
+/** Midnight of the one day to show; null: all of them. */
+const day = ref<number | null>(null)
+const root = ref<HTMLElement | null>(null)
 
-const groups = computed(() => groupEntries(filterEntries(entries.value, query.value)))
+const onDay = computed(() => (day.value === null ? entries.value : entries.value.filter((e) => new Date(e.started_ms).setHours(0, 0, 0, 0) === day.value)))
+const groups = computed(() => groupEntries(filterEntries(onDay.value, query.value)))
 const detail = computed(() => entries.value.find((e) => e.uid === selected.value) ?? null)
+
+const land = () => void nextTick(() => arrive(root.value?.querySelectorAll('.group .row')))
+watch(day, land)
 
 async function load() {
   entries.value = await props.api.historyList()
+  land()
 }
 async function clear() {
   await props.api.historyClear()
-  selected.value = null
+  selected.value = day.value = null
   await load()
 }
 /** The receipt, or the demo of undo: no AI, no account, only sample files. */
@@ -38,13 +48,14 @@ onMounted(load)
 </script>
 
 <template>
-  <section class="history" data-testid="history">
+  <section ref="root" class="history" data-testid="history">
     <h2>{{ t('history.title') }}</h2>
     <div class="row2">
       <button type="button" data-testid="undo-show" @click="openReceipt(false)">{{ t('undo.menu.show') }}</button>
       <button type="button" data-testid="undo-demo" @click="openReceipt(true)">{{ t('undo.menu.demo') }}</button>
     </div>
     <p v-if="refused" class="error" role="alert">{{ refused }}</p>
+    <WeekView v-if="entries.length" :entries="entries" :day="day" @day="day = $event" />
     <input v-model="query" type="search" :placeholder="t('history.search')" :aria-label="t('history.search')" />
     <p v-if="!entries.length" class="muted">{{ t('history.empty') }}</p>
     <div v-for="[group, list] in groups" :key="group" class="group">

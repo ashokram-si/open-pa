@@ -142,4 +142,6 @@ This is our reading of the published terms, not legal advice.
 
 Python packages are pinned in `scripts/brain-lock.txt` and `scripts/brain-lock-windows.txt`, Rust crates in `clients/Cargo.lock` and `clients/app/shell/Cargo.lock`, and npm packages in `clients/app/ui/package-lock.json`. They are not copied into this repository. Each keeps its own licence.
 
+Two of the npm packages draw the movement in the Windows app. **Three.js** (the orb) is MIT. **GSAP** (everything else that moves) is free to use, but it is **not open source**: it has [its own licence](https://gsap.com/community/standard-license/), which Open PA's Apache-2.0 licence does not replace. To build the app without it, replace `clients/app/ui/src/motion/`. The Mac app uses neither.
+
 The Windows app ships their licence texts in `APP_LICENCES.txt`, which `scripts/app_licences.py` collects when the app is built. A few packages include no licence file; `LICENSES/no-text.txt` lists them, and the build adds the text of the licence each one names.
