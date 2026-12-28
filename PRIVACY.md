@@ -35,13 +35,14 @@ Which models these are is in [free_models.json](src/openpa/free_models.json), ma
 
 - **Undo history and receipts:** up to 30 days. Passwords and keys that Open PA recognises are not written down.
 - **Your AI keys:** in the Mac Keychain or Windows Credential Manager.
+- **Routines you save (Mac):** the name, your request, the app and the steps. A step has the name of a button, never typed text.
 - **Your settings, the companies you allowed, and how many requests you used.** No request text is in these.
 
 You can delete them at any time.
 
 ## Without a task
 
-A few connections happen without a task, such as checking a key or downloading a speech model you asked for. The check for a new version is off until you turn it on. [The full list](docs/network.md) says what starts each one.
+A few connections happen without a task, such as checking a key or downloading a speech model you asked for. The check for a new version is off until you turn it on. A saved routine runs by itself only if you give it a time; an AI you allowed may then see its app, as in any task. [The full list](docs/network.md) says what starts each one.
 
 ## Changes and questions
 

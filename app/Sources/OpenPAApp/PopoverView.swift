@@ -93,6 +93,10 @@ struct PopoverView: View {
                 now(t).padding(14)
             }
             ReceiptSection(model: state.receipts)
+            if let plan = state.routineOffer {
+                Divider().overlay(P.hairline)
+                RoutineOffer(state: state, plan: plan).padding(14)
+            }
             Divider().overlay(P.hairline)
             recent.padding(14)
         }
