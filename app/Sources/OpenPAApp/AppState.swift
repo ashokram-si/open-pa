@@ -60,7 +60,10 @@ struct PendingText: Equatable, ExpressibleByStringLiteral {
     var corrects = false
     /// The Run button of a saved routine.
     var routine = false
-    init(text: String, replay: Bool = false, corrects: Bool = false, routine: Bool = false) {
+    /// A timed routine that waits for the connection: when it was due.
+    var due: Date?
+    init(text: String, replay: Bool = false, corrects: Bool = false, routine: Bool = false, due: Date? = nil) {
+        self.due = due
         self.routine = routine
         self.text = text
         self.replay = replay
@@ -220,7 +223,7 @@ final class AppState: ObservableObject {
     /// Ask before sending, deleting, paying or entering credentials (default
     /// on). Off: Open PA asks only before quitting an app or closing a window
     /// or tab. Sent to the brain in session.create.
-    @Published var confirmRisky: Bool { didSet { defaults.set(confirmRisky, forKey: "confirmRisky"); captureChanged(oldValue != confirmRisky) } }
+    @Published var confirmRisky: Bool { didSet { defaults.set(confirmRisky, forKey: "confirmRisky"); captureChanged(oldValue != confirmRisky); updateWake() } }
     @Published var countdown: Int {
         didSet {
             let clamped = min(10, max(1, countdown))
@@ -1383,7 +1386,7 @@ final class AppState: ObservableObject {
             if !self.firstLook { self.sendMemory() }  // before any queued request, so its plan gets it
             let queued = self.pendingText
             self.pendingText.removeAll()
-            queued.forEach { self.session?.sendText($0.text, replay: $0.replay, corrects: $0.corrects, routine: $0.routine) }
+            queued.filter(self.stillRuns).forEach { self.session?.sendText($0.text, replay: $0.replay, corrects: $0.corrects, routine: $0.routine) }
             if self.firstLook {
                 guard self.receipts.canStartDemo else { self.cancelFirstLook("This version of Open PA has no demo. You can go on."); return }
                 self.receipts.startDemo()
@@ -1574,7 +1577,8 @@ final class AppState: ObservableObject {
         } else {
             if let back { returnFocus(to: back) {} }
             // Sent once the session is up (the brain may take a few seconds to start).
-            pendingText.append(PendingText(text: t, replay: replay, corrects: corrects, routine: routine))
+            pendingText.append(PendingText(text: t, replay: replay, corrects: corrects, routine: routine,
+                                           due: routine && timedRoutine != nil ? now() : nil))
             if status != .connecting { connect() }
         }
     }
@@ -2033,7 +2037,10 @@ final class AppState: ObservableObject {
         session?.setAway(away)  // first: nothing said or shown after it goes out
         self.away.lock(away, working: taskPaused || TaskBook.activeIndex(session: brainSession, in: tasks) != nil)
         if away { loginAsk = nil }
-        if wakeOn { updateWake() }  // closes at the lock, opens when the user is back
+        if away {  // at once: macOS may not say "locked" yet when it is asked again
+            wake?.stop()
+            wakeListening = false
+        } else if wakeOn { updateWake() }
         guard away else { return }
         if listening {
             mic.stop()

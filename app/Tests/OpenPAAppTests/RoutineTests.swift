@@ -114,6 +114,30 @@ import Testing
         #expect(s.timedRoutine == nil && s.session?.stopsAtQuestion == false)
     }
 
+    @Test func oneThatWaitedForTheConnectionIsCheckedAgain() throws {
+        let cases: [(String, Bool, (AppState) -> Void)] = [
+            ("at once", true, { _ in }), ("a minute later", true, { $0.now = { self.at(9, 1) } }),
+            ("hours later", false, { $0.now = { self.at(15, 0) } }), ("no questions", false, { $0.confirmRisky = false }),
+            ("another mode", false, { $0.mode = .dryRun }), ("deleted", false, { $0.routines = [] }),
+        ]
+        for (name, runs, change) in cases {
+            let (s, sent) = make()
+            timed(s, 540)
+            s.now = { self.at(9, 0) }
+            s.status = .connecting
+            s.checkRoutines()
+            #expect(s.pendingText.first?.due != nil && sent.of(EventType.inputTextAppend).isEmpty, "\(name)")
+            let session = try #require(s.session)
+            change(s)
+            s.session = session
+            s.status = .connecting
+            session.handle(Envelope(type: EventType.sessionCreated, ts: 0, data: .object(["session": .string("x"), "routines": .bool(true)])))
+            #expect((sent.of(EventType.inputTextAppend).count == 1) == runs, "\(name)")
+            #expect((s.timedRoutine != nil) == runs, "\(name)")
+            session.close()
+        }
+    }
+
     @Test func itIsSkippedWhenItCouldSurpriseTheUser() {
         let cases: [(String, (AppState) -> Void)] = [
             ("locked", { $0.isAway = { true } }), ("another app", { $0.privateApp = "Notes" }), ("whole screen", { $0.captureMode = .screen }),

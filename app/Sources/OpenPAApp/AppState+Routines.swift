@@ -65,6 +65,19 @@ extension AppState {
         ask("run \(r.name)", routine: true)
     }
 
+    /// A timed routine that waited for the connection or for an answer about a
+    /// company is checked again: the time or the settings may have changed.
+    func stillRuns(_ p: PendingText) -> Bool {
+        guard let due = p.due else { return true }
+        guard let name = timedRoutine else { return false }  // the user came back meanwhile, or it was stopped
+        guard let r = routines.first(where: { $0.name == name }) else { endTimedRoutine(); return false }
+        let late = now().timeIntervalSince(due) > Double(RoutineRules.lateMinutes * 60)
+        guard let why = late ? "Open PA was not connected at that time." : problem(running: r, timed: true) else { return true }
+        note(name, "Skipped: \(why)")
+        endTimedRoutine()
+        return false
+    }
+
     private func note(_ name: String, _ text: String) {
         guard let i = routines.firstIndex(where: { $0.name == name }) else { return }
         routines[i].note = "\(RoutineRules.day(now())): \(text)"

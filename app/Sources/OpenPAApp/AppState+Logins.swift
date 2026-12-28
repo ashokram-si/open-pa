@@ -6,6 +6,9 @@ import SwiftUI
 /// Saved logins (freefall 151): the user picks one, confirms with Touch ID, and
 /// this app writes it into the page. See `Logins.swift` for the rules.
 struct LoginAsk {
+    /// An approval counts only for the card that asked for it.
+    let id = UUID()
+    var picked: SavedLogin?
     var seen: LoginFiller.Seen?
     var choices: [SavedLogin] = []
     var note: String?
@@ -59,11 +62,12 @@ extension AppState {
         guard let ask = loginAsk, let seen = ask.seen, !ask.filling, ask.choices.contains(login), login.site == seen.site,
               let bound = processIdentity(seen.pid) else { return }
         loginAsk?.filling = true
+        loginAsk?.picked = login
         let filler = loginFiller, store = loginStore
         Task { [weak self] in
             guard let confirm = self?.confirmOwner else { return }
             let yes = await confirm("fill in your login for \(login.site)")
-            guard let self, self.loginAsk?.filling == true else { return }
+            guard let self, let now = self.loginAsk, now.filling, now.id == ask.id, now.picked == login else { return }
             guard yes else { self.loginAsk?.filling = false; self.loginAsk?.note = "Not confirmed. Nothing was filled in."; return }
             // Time has passed: a task may have started, or the browser quit.
             if let why = self.loginBlocked(seen.pid) { self.loginAsk = LoginAsk(note: why); return }

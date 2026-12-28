@@ -116,6 +116,16 @@ _SHORTCUT_PHRASES = {
         r"|(?:recarga|recargar|actualiza|actualizar)(?:\s+(?:la|esta)\s+p[aá]gina)?"
     ),
     "new_tab": r"(?:open\s+)?(?:a\s+)?new\s+tab|(?:abr[ea]\s+)?(?:una\s+)?nueva\s+pesta[nñ]a",
+    "close_tab": r"close\s+(?:the|this|my|the\s+current|this\s+current)?\s*tab",
+    "reopen_tab": r"(?:reopen|restore|bring\s+back)\s+(?:the|my|that)\s+(?:(?:last|closed|last\s+closed)\s+)?tab",
+    "new_window": r"(?:open\s+)?(?:a\s+)?new\s+(?:browser\s+)?window",
+    "copy": r"copy(?:\s+(?:that|this|it))?",
+    "cut": r"cut(?:\s+(?:that|this|it))?",
+    "paste": r"paste(?:\s+(?:that|this|it))?(?:\s+here)?",
+    "select_all": r"select\s+(?:all|everything|all\s+of\s+it|all\s+the\s+text)",
+    "save": r"save(?:\s+(?:this|it|(?:the|this|my)\s+(?:file|document)))?",
+    "minimize": r"minimi[sz]e(?:\s+(?:the|this|my)\s+window|\s+(?:this|it))?",
+    "hide": r"hide\s+(?:this|the)\s+app",
     "undo": r"undo(?:\s+(?:that|it|this))?|deshac(?:er|e)(?:\s+eso)?",
 }
 _SHORTCUT = re.compile(
@@ -126,7 +136,15 @@ _SHORTCUT = re.compile(
 # in Mail, cmd+f finds in the source, not on a page. They run locally only
 # when the app input goes to is a known browser; anywhere else (or when the
 # brain does not know the app) the phrase goes to the model. Undo is global.
-BROWSER_ONLY = frozenset({"find", "back", "forward", "reload", "new_tab"})
+# Keys that wait for no AI risk score when the user's words were exactly this
+# (gate.own_keys). The keys themselves, so `press cmd+q` is not one.
+OWN_WORDS = frozenset({"cut", "paste", "save", "minimize", "hide", "new_window", "close_tab"})
+BROWSER_ONLY = frozenset({"find", "back", "forward", "reload", "new_tab", "close_tab", "reopen_tab", "new_window"})
+# One key on a Mac. On Windows the keys depend on the window's state, so the AI looks first.
+MAC_ONLY = frozenset({"minimize", "hide"})
+# Ctrl+C stops a program in a terminal, and the others mean something else there too.
+_TERMINAL = re.compile(r"terminal|iterm|powershell|console|cmd|kitty|alacritty|wezterm|ghostty|warp|mintty|putty|bash|ubuntu", re.I)  # fmt: skip
+_TERMINAL_KEYS = frozenset({"copy", "cut", "paste", "select_all", "save"})
 # Browser app names as the clients report them (macOS localizedName, the
 # Windows and Linux target's name), lowercased, without ".exe".
 _BROWSER_NAMES = frozenset(
@@ -179,7 +197,14 @@ def _shortcut_keys(name: str, platform: str | None) -> tuple[str, ...]:
         return ("cmd", "[") if mac else ("alt", "left")
     if name == "forward":
         return ("cmd", "]") if mac else ("alt", "right")
-    key = {"find": "f", "reload": "r", "new_tab": "t", "undo": "z"}[name]
+    if name == "reopen_tab":
+        return ("cmd" if mac else "control", "shift", "t")
+    if name in MAC_ONLY:
+        return ("cmd", {"minimize": "m", "hide": "h"}[name])
+    key = {
+        "find": "f", "reload": "r", "new_tab": "t", "undo": "z", "close_tab": "w", "new_window": "n",
+        "copy": "c", "cut": "x", "paste": "v", "select_all": "a", "save": "s",
+    }[name]  # fmt: skip
     return ("cmd" if mac else "control", key)
 
 
@@ -245,6 +270,7 @@ class Intent:
     lines: tuple[str, ...] = ()  # files: the file commands to run (instant_files.py)
     at: float = 0.0  # reminder: when it rings, seconds since 1970 (instant_reminders.py)
     gone: bool = False  # watch: until the words are gone; `at` is then how many seconds (instant_watch.py)
+    own: bool = False  # press: OWN_WORDS
     switch: bool = False  # open: said as "switch to <name>" (a name no app has goes to the planner)
 
 
@@ -362,6 +388,8 @@ def match(
         return None
     verb = verb_match.group(1).lower()
     rest = (verb_match.group(2) or "").strip()
+    if verb == "hit" and rest and re.fullmatch(r"(?:the\s+)?(?:enter|return|escape|tab|space)(?:\s+key)?", rest, re.I):
+        verb = "press"
 
     # Quoted words are text to act on, never a shortcut ("search 'undo'").
     if not any(q in s for q in "\"'“”‘«»"):
@@ -374,7 +402,14 @@ def match(
                 # Not here, and not as anything else either: "open the find
                 # bar" must not become `open "find bar"`.
                 return None
-            return Intent("press", keys=_shortcut_keys(m.lastgroup, platform))
+            mac = resolve_platform(platform) == "macos"
+            if m.lastgroup in MAC_ONLY and not mac:
+                return None
+            if m.lastgroup == "paste" and (app is None or _TERMINAL.search(app)):
+                return None  # a line break in it runs a command there
+            if m.lastgroup in _TERMINAL_KEYS and not mac and (app is None or _TERMINAL.search(app)):
+                return None
+            return Intent("press", keys=_shortcut_keys(m.lastgroup, platform), own=m.lastgroup in OWN_WORDS)
 
     if verb == "type" and rest:
         q = _quoted(rest)
@@ -459,6 +494,9 @@ def match(
     m = _PAGE_KEY.match(low)
     if m:
         return Intent("scroll", pages=1.0 if m.group(1) == "down" else -1.0)
+
+    if re.fullmatch(r"(?:the\s+)?previous\s+(?:page|screen)", low):
+        return Intent("scroll", pages=-1.0)
 
     if _ANOTHER_PAGE.match(low):
         if last_scroll is not None and now is not None:

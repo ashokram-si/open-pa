@@ -59,13 +59,13 @@ Open PA needs an AI to plan a task. You choose which one, and nothing is sent to
 
 **Save a task and run it again** (Mac only so far). Open PA keeps the steps, not a recording: say "run weekly report", or give it a time. At its time it runs only in the background with the screen unlocked, and it stops at the first question.
 
-**Talk without your hands** (Mac only so far, off until you turn it on). Say "Open PA, scroll down". Your Mac listens for the name by itself, and nothing is kept or sent before it. It never takes a spoken yes this way.
+**Talk without your hands** (Mac only so far, off until you turn it on). Say "Open PA, scroll down". Your Mac listens for the name by itself, and nothing is kept or sent before it. It never takes a spoken yes this way, and it works only while Open PA asks before risky steps.
 
 **Fill in a login** (Mac only so far). Save it in Settings, then say "Fill in my login" and pick it. It needs your Touch ID or Mac password every time and works only on that exact site in Safari, Chrome or Firefox. The password stays out of the AI, the logs and the receipts, and you press Sign in yourself.
 
 **Let it watch for you.** "Tell me when “Export finished” appears" checks the screen on your computer, without AI, for 30 minutes or as long as you say (up to 4 hours). It never clicks anything, and a new request ends it.
 
-**Some requests need no AI at all.** "Open Safari", "volume up", "Remind me at 5 pm to call Ana" (Mac only so far) or "Rename scan.jpg in Downloads to Passport.jpg" run straight away, when a file with exactly that name is there.
+**Some requests need no AI at all.** "Open Safari", "volume up", "Remind me at 5 pm to call Ana" (Mac only so far) or "Rename scan.jpg in Downloads to Passport.jpg" run straight away, when a file with exactly that name is there. So do "copy that", "save", "close this tab" (in a browser), "What time is it?" and "What's 15% of 240?".
 
 **A small model on your own computer works for simple requests.** With a 3.3 GB Ollama model and the network blocked, 19 of 20 spoken requests such as "Bring up the calculator" did the right thing in our simulated apps. It got only 6 of 13 longer tasks right: [all results](benchmarks/models/LOCAL-MODELS.md).
 

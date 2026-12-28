@@ -16,7 +16,16 @@ from dataclasses import asdict, replace
 from io import BytesIO
 from pathlib import Path
 
-from .. import __version__, draw, instant, instant_files, instant_reminders, instant_watch, voice_routes
+from .. import (
+    __version__,
+    draw,
+    instant,
+    instant_answers,
+    instant_files,
+    instant_reminders,
+    instant_watch,
+    voice_routes,
+)
 from ..app_notes import AppNotes
 from ..audio import heard as heard_text
 from ..audio import local_speech
@@ -1940,6 +1949,8 @@ class Session:
                 # Only the Mac client opens a "~/" path.
                 home=Path.home() if resolve_platform(self.platform) == "macos" else None,
             )
+            if intent is None and user and (intent := instant_answers.match(text, datetime.now())) is not None:
+                return self.start_instant(text, intent, mode, decider, user=user, outside=outside)
             if intent is None and user:
                 try:
                     intent = instant_watch.match(text)
@@ -2084,6 +2095,8 @@ class Session:
             return False
         if provider is not None:
             return True
+        if instant_answers.match(text, datetime.now()) is not None:
+            return False
         try:
             if instant_watch.match(text) is not None:
                 return False
@@ -2740,7 +2753,9 @@ class Session:
         direct = user and not self.by_voice
         work = self.recorded_work(
             lambda: (
-                self.run_reminder(t, intent)
+                self.run_answer(t, intent)
+                if intent.kind == "answer"
+                else self.run_reminder(t, intent)
                 if intent.kind == "reminder"
                 else self.run_watch(t, intent)
                 if intent.kind == "watch"
@@ -2771,6 +2786,29 @@ class Session:
     def takes_reminders(self) -> bool:
         """This app can give a reminder to its system, and undo is there to cancel it."""
         return self.undo.on and reminders.CAPABILITY in self.capabilities
+
+    async def run_answer(self, t, intent):
+        """Say it (instant_answers.py). Nothing on the screen is read or touched."""
+        status = "error"
+        try:
+            self._log_task_start(t.id, instant=intent.kind)
+            await self.publish_tasks()
+            await self.label("Working")
+            await self.emit("say", text=intent.text)
+            status = "done"
+        except asyncio.CancelledError:
+            status = "stopped"
+            await self._cancelled_job(t)
+            raise
+        except Exception as exc:
+            await self.task_crashed(t, exc)
+        finally:
+            if self.telemetry:
+                self._log_instant(intent.kind, status, ())
+        self.tasks.done(t.id)
+        self.current = None
+        await self.publish_tasks()
+        await self.label("Listening")
 
     async def run_reminder(self, t, intent):
         """Hand it to the app. Nothing on the screen is read or touched."""
@@ -2869,12 +2907,15 @@ class Session:
                 # line brings it forward (`activate`, docs/PROTOCOL.md).
                 self.activate_open = opens_app and self.mode == "background"
                 self.opened_kind = None
+                if intent.own and t.id in self.user_tasks and t.id not in self.tool.tasks:
+                    b.gate.own_keys = frozenset(intent.keys)
                 try:
                     # A newer frame can arrive during the update. Keep the frame
                     # whose coordinates instant.plan used so stale() can compare it.
                     await b.raw(lines, untasked=False, frame=frame)
                 finally:
                     self.activate_open = False
+                    b.gate.own_keys = frozenset()
                 failed = [m for m in b.timings if m.extra.get("error") or m.extra.get("verdict") == "deny"]
                 ran = not failed and len(b.timings) >= len(lines)
                 error = failed[0].extra.get("error") if failed else None
