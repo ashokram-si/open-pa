@@ -37,7 +37,7 @@ describe('the overview', () => {
     vi.useFakeTimers()
     let hear = () => {}
     const overview = vi.fn().mockRejectedValueOnce('no').mockResolvedValue(some)
-    const api = { boot: async () => ({ lang: 'en' }), overview, onReceipts: async (f: () => void) => ((hear = f), () => {}) }
+    const api = { boot: async () => ({ lang: 'en' as const }), onLanguage: async () => () => {}, overview, onReceipts: async (f: () => void) => ((hear = f), () => {}) }
     const w = mount(OverviewWindow, { props: { api: api as never } })
     await flushPromises()
     expect(w.get('[role=alert]').text()).toContain('could not be read')

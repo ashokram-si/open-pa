@@ -13,7 +13,7 @@ use crate::models;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
-    /// "" = follow the OS language, else "en" or "nl".
+    /// "" = follow the OS language, else a code of `i18n::Lang`.
     pub language: String,
     pub onboarded: bool,
     /// The onboarding page left on, so a first run that is closed resumes.
@@ -124,8 +124,8 @@ impl Settings {
     /// Refuse values that could do harm later (a flag in a command line, a
     /// path in a name) and clamp numbers. Run on every write and every read.
     pub fn validate(&mut self) -> Result<(), String> {
-        if !["", "en", "nl"].contains(&self.language.as_str()) {
-            return Err("language is en, nl or empty".into());
+        if !self.language.is_empty() && crate::i18n::Lang::from_code(&self.language).is_none() {
+            return Err("this language is not one Open PA has".into());
         }
         // Only moved to the AI list; the brain checks it there.
         if self.provider.len() > 40 || self.model.chars().count() > 200 {

@@ -3,8 +3,8 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import type { Api } from '../api'
 import { voiceStays } from '../ai'
 import { comboFromEvent } from '../shortcut'
-import { format, setLang, t } from '../i18n'
-import type { AiView, BrainStatus, NotesAnswer, SettingsView, SpeechProgress, SpeechStatus } from '../types'
+import { format, langFromLocale, setLang, t } from '../i18n'
+import type { AiView, BrainStatus, Lang, NotesAnswer, SettingsView, SpeechProgress, SpeechStatus } from '../types'
 import type { AiApi } from './AiDetail.vue'
 import AiModels from './AiModels.vue'
 import NeverTouch from './NeverTouch.vue'
@@ -35,7 +35,7 @@ async function set(patch: Record<string, unknown>) {
   try {
     emit('changed', await props.api.settingsSet(patch))
     message.value = t('settings.saved')
-    if ('language' in patch) setLang((patch.language as 'en' | 'nl') || (navigator.language.startsWith('nl') ? 'nl' : 'en'))
+    if ('language' in patch) setLang((patch.language as Lang) || langFromLocale(navigator.language))
   } catch (e) {
     message.value = `${t('settings.error')}: ${String(e)}`
   }
@@ -258,7 +258,10 @@ onBeforeUnmount(() => {
       <option value="">{{ t('general.language.os') }}</option>
       <option value="en">English</option>
       <option value="nl">Nederlands</option>
+      <option value="hi" lang="hi">हिन्दी (beta)</option>
+      <option value="ta" lang="ta">தமிழ் (beta)</option>
     </select>
+    <p v-if="['hi', 'ta'].includes(s.language)" class="muted" data-testid="lang-beta">{{ t('general.language.beta') }}</p>
     <label class="check"><input type="checkbox" :checked="s.launch_at_login" @change="set({ launch_at_login: ($event.target as HTMLInputElement).checked })" /> {{ t('general.login') }}</label>
     <label class="check"><input type="checkbox" data-testid="tell-away" :checked="s.away_notices" @change="set({ away_notices: ($event.target as HTMLInputElement).checked })" /> {{ t('away.tell') }}</label>
     <p class="muted">{{ t('away.tell.hint') }}</p>

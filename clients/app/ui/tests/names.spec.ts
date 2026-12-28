@@ -51,7 +51,7 @@ const full = () => view({ drive_available: true }, { voice_on: true, never_touch
 describe('every control has a name for Narrator', () => {
   beforeEach(() => setLang('en'))
 
-  it.each(['en', 'nl'] as const)('on every screen, in %s', async (l) => {
+  it.each(['en', 'nl', 'hi', 'ta'] as const)('on every screen, in %s', async (l) => {
     setLang(l)
     const api = mockApi({ boot: vi.fn(async () => ({ lang: l, fake: true, backend: 'fake', modes: ['dry-run', 'background', 'guide', 'drive'], gated: [], brain: { state: 'connected' } })) }).api
     const screens: Record<string, VueWrapper> = {

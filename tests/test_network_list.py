@@ -14,6 +14,7 @@ NOT_CONTACTED = {
     "src/openpa/server/dispatch.py": {"www.claude.ai"},
     "src/openpa/server/session.py": {"www.youtube.com"},
     "src/openpa/brain/loop.py": {"www.youtube.com"},
+    "src/openpa/instant.py": {"www.google.com", "www.youtube.com"},
     "src/openpa/safety/gate.py": {"e.x"},
     # Shell lines the gate refuses, and addresses the link check refuses.
     "clients/brain/gate/src/deny.rs": None,

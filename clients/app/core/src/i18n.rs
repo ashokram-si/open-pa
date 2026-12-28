@@ -1,22 +1,34 @@
-//! Dutch and English strings. The same JSON files feed the UI (Vite imports
-//! them) and the tray menu (compiled in here), so a key exists in both
-//! languages or the test fails.
+//! The strings in every language. The same JSON files feed the UI (Vite imports
+//! them) and the tray menu (compiled in here), so a key exists in all of them
+//! or the test fails.
 
 use std::collections::BTreeMap;
 
 pub const EN: &str = include_str!("../../locales/en.json");
 pub const NL: &str = include_str!("../../locales/nl.json");
+pub const HI: &str = include_str!("../../locales/hi.json");
+pub const TA: &str = include_str!("../../locales/ta.json");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Lang {
     En,
     Nl,
+    Hi,
+    Ta,
 }
 
 impl Lang {
+    pub const ALL: [Lang; 4] = [Lang::En, Lang::Nl, Lang::Hi, Lang::Ta];
+
+    /// The language picked in Settings. None: follow the system.
+    pub fn from_code(code: &str) -> Option<Lang> {
+        Lang::ALL.into_iter().find(|l| l.code() == code)
+    }
+
     /// From an OS locale such as `nl_NL.UTF-8`, `nl-NL` or `en-US`.
-    /// Dutch only for `nl`; everything else is English.
+    /// Dutch only for `nl`; everything else is English. Hindi and Tamil are
+    /// used only when picked: no native speaker has checked them yet.
     pub fn from_locale(locale: &str) -> Lang {
         let primary = locale.split(['_', '-', '.', '@']).next().unwrap_or("");
         if primary.eq_ignore_ascii_case("nl") {
@@ -42,6 +54,8 @@ impl Lang {
         match self {
             Lang::En => "en",
             Lang::Nl => "nl",
+            Lang::Hi => "hi",
+            Lang::Ta => "ta",
         }
     }
 
@@ -49,6 +63,8 @@ impl Lang {
         let raw = match self {
             Lang::En => EN,
             Lang::Nl => NL,
+            Lang::Hi => HI,
+            Lang::Ta => TA,
         };
         serde_json::from_str(raw).expect("locale file is valid JSON")
     }
@@ -67,18 +83,29 @@ mod tests {
     use super::*;
 
     #[test]
-    fn both_languages_have_the_same_keys() {
+    fn every_language_has_the_same_keys() {
         let en: Vec<_> = Lang::En.table().into_keys().collect();
-        let nl: Vec<_> = Lang::Nl.table().into_keys().collect();
-        assert_eq!(en, nl);
-        for (k, v) in Lang::Nl.table() {
-            assert!(!v.trim().is_empty(), "empty Dutch text for {k}");
+        for l in Lang::ALL {
+            assert_eq!(en, l.table().into_keys().collect::<Vec<_>>());
+            for (k, v) in l.table() {
+                assert!(!v.trim().is_empty(), "empty {l:?} text for {k}");
+            }
         }
     }
 
     #[test]
+    fn a_picked_language_is_found_by_its_code() {
+        for l in Lang::ALL {
+            assert_eq!(Lang::from_code(l.code()), Some(l));
+        }
+        assert_eq!(Lang::from_code(""), None);
+        assert_eq!(Lang::from_code("fr"), None);
+        assert_eq!(Lang::from_locale("hi-IN"), Lang::En, "only when picked");
+    }
+
+    #[test]
     fn no_em_dashes_or_emoji_in_strings() {
-        for table in [Lang::En.table(), Lang::Nl.table()] {
+        for table in Lang::ALL.map(Lang::table) {
             for (k, v) in table {
                 assert!(!v.contains('\u{2014}'), "em dash in {k}");
                 assert!(v.chars().all(|c| (c as u32) < 0x2190), "symbol or emoji in {k}");

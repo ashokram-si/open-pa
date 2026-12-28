@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import type { Api } from '../src/api'
 import HistoryView from '../src/components/HistoryView.vue'
 import { setLang, tables } from '../src/i18n'
-import { emptyReceipts, type Receipt, type ReceiptLine, type ReceiptsModel, type UndoReport } from '../src/types'
+import { emptyReceipts, type Receipt, type ReceiptLine, type ReceiptsModel, type UndoReport, type Lang } from '../src/types'
 import ReceiptApp from '../src/undo/ReceiptApp.vue'
 import { age, ai, askKey, cost, ending, headline, isStamped, kept, sent } from '../src/undo/words'
 import { mockApi } from './fixtures'
@@ -17,6 +17,16 @@ const receipt = (over: Partial<Receipt> = {}): Receipt => {
 }
 const report = (over: Partial<UndoReport> = {}): UndoReport => ({ task: 't1', undone: 0, stopped: false, rows: [], ...over })
 const row = (outcome: UndoReport['rows'][0]['outcome'], over = {}) => ({ action: 'a', kind: 'ui.text', outcome, ...over })
+
+describe('what was sent', () => {
+  it('is said in the language of the app', () => {
+    const r = receipt({ sent: { requests: 4, screenshots: 1 } })
+    setLang('en')
+    expect(sent(r)).toBe('4 requests, 1 screenshot')
+    setLang('hi')
+    expect(sent(r)).toBe('अनुरोध: 4, स्क्रीनशॉट: 1')
+  })
+})
 
 describe('the cost', () => {
   it('is the number of the service, or says there is none', () => {
@@ -33,8 +43,10 @@ describe('the cost', () => {
 
 async function open(model: Partial<ReceiptsModel>, over: Record<string, unknown> = {}) {
   let push: (m: ReceiptsModel) => void = () => {}
+  let speak: (l: Lang) => void = () => {}
   const api = {
     boot: vi.fn(async () => ({ lang: 'en' })),
+    onLanguage: vi.fn(async (f: (l: Lang) => void) => ((speak = f), () => {})),
     receiptsModel: vi.fn(async () => ({ ...emptyReceipts, available: true, rev: 1, ...model })),
     onReceipts: vi.fn(async (f: (m: ReceiptsModel) => void) => {
       push = f
@@ -47,7 +59,7 @@ async function open(model: Partial<ReceiptsModel>, over: Record<string, unknown>
   const w = mount(ReceiptApp, { props: { api }, attachTo: document.body })
   await flushPromises()
   const button = (a: string) => w.get(`[data-action="${a}"]`)
-  return { api, w, button, push: async (m: Partial<ReceiptsModel>) => { push({ ...emptyReceipts, available: true, rev: 2, ...m }); await flushPromises() } }
+  return { api, w, button, speak: async (l: Lang) => { speak(l); await flushPromises() }, push: async (m: Partial<ReceiptsModel>) => { push({ ...emptyReceipts, available: true, rev: 2, ...m }); await flushPromises() } }
 }
 
 beforeEach(() => {
@@ -56,6 +68,15 @@ beforeEach(() => {
 })
 
 describe('the receipt', () => {
+  it('changes its language while it is open', async () => {
+    const { w, speak } = await open({ receipt: receipt({ lines: [line({ can_undo: false })] }) })
+    expect(w.text()).toContain("Can't be undone")
+    for (const l of ['nl', 'hi', 'ta'] as const) {
+      await speak(l)
+      expect(w.text()).toContain(tables[l]['receipt.mark.fixed'])
+      expect(document.documentElement.lang).toBe(l)
+    }
+  })
   it('says what changed, what AI it was and what was sent', async () => {
     const { w } = await open({ receipt: receipt({ lines: [line({ approved: true }), line({ can_undo: false }), line({ state: 'unclear', can_undo: false }), line({ state: 'not done', can_undo: false })] }) })
     const items = w.findAll('.lines li').map((l) => l.text())

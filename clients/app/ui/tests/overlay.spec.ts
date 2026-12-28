@@ -1,15 +1,17 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Api } from '../src/api'
-import { setLang } from '../src/i18n'
+import { setLang, tables } from '../src/i18n'
 import OverlayApp from '../src/overlay/OverlayApp.vue'
 import PillApp from '../src/overlay/PillApp.vue'
-import { emptyOverlay, type OverlayModel } from '../src/types'
+import { emptyOverlay, type OverlayModel, type Lang } from '../src/types'
 
-function fakeApi(initial: Partial<OverlayModel> = {}, lang: 'en' | 'nl' = 'en') {
+function fakeApi(initial: Partial<OverlayModel> = {}, lang: Lang = 'en') {
   let push: (m: OverlayModel) => void = () => {}
+  let speak: (l: Lang) => void = () => {}
   const api = {
     boot: vi.fn(async () => ({ lang })),
+    onLanguage: vi.fn(async (f: (l: Lang) => void) => ((speak = f), () => {})),
     overlayModel: vi.fn(async () => ({ ...emptyOverlay, ...initial })),
     onOverlay: vi.fn(async (f: (m: OverlayModel) => void) => {
       push = f
@@ -18,7 +20,7 @@ function fakeApi(initial: Partial<OverlayModel> = {}, lang: 'en' | 'nl' = 'en') 
     confirmAnswer: vi.fn(async () => {}),
     fitCard: vi.fn(async () => {}),
   } as unknown as Api
-  return { api, push: (m: Partial<OverlayModel>) => push({ ...emptyOverlay, ...m }) }
+  return { api, speak: (l: Lang) => speak(l), push: (m: Partial<OverlayModel>) => push({ ...emptyOverlay, ...m }) }
 }
 
 beforeEach(() => setLang('en'))
@@ -157,6 +159,20 @@ describe('PillApp', () => {
     vi.advanceTimersByTime(1000)
     await flushPromises()
     expect(w.text()).toContain('in 2 s')
+  })
+
+  it('asks in the picked language, also when it is picked while the question is open', async () => {
+    const { api, push, speak } = fakeApi()
+    const w = mount(PillApp, { props: { api } })
+    await flushPromises()
+    push({ confirm, rev: 1 })
+    for (const l of ['nl', 'hi', 'ta'] as const) {
+      speak(l)
+      await flushPromises()
+      expect(w.text()).toContain(tables[l]['pill.title'])
+      expect(w.text()).toContain('press return (send)')
+      expect(w.get('[data-testid="pill"]').findAll('button').map((b) => b.text())).toContain(tables[l]['pill.cancel'])
+    }
   })
 
   it('Now approves and Cancel denies', async () => {

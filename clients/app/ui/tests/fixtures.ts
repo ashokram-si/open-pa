@@ -68,6 +68,7 @@ export function mockApi(over: Record<string, unknown> = {}) {
     newVersion: vi.fn(async () => null),
     listMics: vi.fn(async () => ['Microphone Array', 'Headset Mic']),
     micLevel: vi.fn(async () => 0.4),
+    onLanguage: vi.fn(async (f: (p: never) => void) => { handlers.language = f; return () => {} }),
     onSummon: vi.fn(async () => () => {}),
     setContext: vi.fn(async () => {}),
     pttPress: vi.fn(async () => {}),

@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { api as realApi, type Api } from '../api'
-import { langFromLocale, setLang } from '../i18n'
+import { followLang } from '../i18n'
 import OverviewPage from './OverviewPage.vue'
 import type { Overview } from './types'
 
 // Windows: asks the brain for the numbers, and again when a receipt changes.
-const props = withDefaults(defineProps<{ api?: Pick<Api, 'boot' | 'overview' | 'onReceipts'> }>(), { api: () => realApi })
+const props = withDefaults(defineProps<{ api?: Pick<Api, 'boot' | 'onLanguage' | 'overview' | 'onReceipts'> }>(), { api: () => realApi })
 const data = ref<Overview | null>(null)
 const failed = ref(false)
 let stop: (() => void) | undefined
+let stopLang: (() => void) | undefined
 let timer: ReturnType<typeof setTimeout> | undefined
 let turn = 0
 
@@ -23,7 +24,7 @@ async function load() {
   }
 }
 onMounted(async () => {
-  setLang((await props.api.boot(navigator.language).catch(() => null))?.lang ?? langFromLocale(navigator.language))
+  stopLang = await followLang(props.api)
   stop = await props.api.onReceipts(() => {
     clearTimeout(timer)
     timer = setTimeout(load, 400)
@@ -33,6 +34,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   clearTimeout(timer)
   stop?.()
+  stopLang?.()
 })
 </script>
 
