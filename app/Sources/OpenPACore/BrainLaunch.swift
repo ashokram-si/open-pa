@@ -456,6 +456,18 @@ public enum BrainLaunch {
             self.model = model
         }
 
+        /// Names and words speech gets wrong, in the brain's environment: other
+        /// accounts on this Mac can read a program's arguments.
+        public static let wordsEnv = "OPENPA_STT_WORDS"
+
+        /// The user's comma-separated words as a short list (`hint_words` in stt.py).
+        public static func words(_ text: String) -> [String] {
+            var seen = Set<String>()
+            return Array(text.split { $0 == "," || $0 == ";" || $0.isNewline }
+                .map { String($0.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(40)) }
+                .filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }.prefix(50))
+        }
+
         public static let localSTT = "whisper-local"
         public static let localURL = "http://127.0.0.1:8178/v1"
 

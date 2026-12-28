@@ -99,7 +99,10 @@ fn apply_change(handle: &AppHandle, app: &Arc<App>, before: &Settings, after: &S
         // Revoking stops a Drive task at once.
         app.bridge.set_drive_consent(after.drive_consent);
     }
-    if before.brain_args(app.fake) != after.brain_args(app.fake) || before.auto_start_brain != after.auto_start_brain {
+    if before.brain_args(app.fake) != after.brain_args(app.fake)
+        || before.stt_words != after.stt_words
+        || before.auto_start_brain != after.auto_start_brain
+    {
         app.bridge.set_own_only(after.auto_start_brain || app.fake);
         app.ai.needs_restart();
         // Busy: a start is going on, and its end looks at the settings again.

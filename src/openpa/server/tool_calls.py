@@ -155,7 +155,7 @@ class ToolDoor:
         self.asks += 1
         what = f'Let another program use Open PA? It calls itself "{name}"'
         means = (
-            "It gets pictures of your screen, and they go to the AI it uses. It can ask for work here, and see and "
+            "It gets pictures of your screen and the names of what is on it, and they go to the AI it uses. It can ask for work here, and see and "
             "undo only its own. Open PA still asks you before a risky step. It can't say yes for you, change "
             "settings or turn undo off. This holds until that program or Open PA restarts."
         )
@@ -232,7 +232,7 @@ class ToolDoor:
                 s.idle()
                 self.direct = who
                 try:
-                    return await s.call("act", lines=args["lines"], files=True)
+                    return await s.call("act", lines=args["lines"], files=True, controls_id=args.get("controls_id"))
                 finally:
                     self.direct = None
             case "decide":

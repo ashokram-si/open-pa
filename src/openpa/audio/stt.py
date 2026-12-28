@@ -25,6 +25,7 @@ import asyncio
 import base64
 import io
 import ipaddress
+import json
 import math
 import re
 import time
@@ -100,7 +101,24 @@ def _json_object(resp: httpx.Response, label: str) -> dict:
     return data
 
 
+def hint_words(text: str) -> list[str]:
+    """The user's own words to expect (config `stt_words`), as a short list."""
+    clean = "".join(c if c.isprintable() else "," for c in text)
+    words = [" ".join(w.split())[:40].strip() for w in re.split("[,;]", clean)]
+    return list({w.casefold(): w for w in reversed(words) if w}.values())[::-1][:50]
+
+
+def without_echo(text: str, words: list[str]) -> str:
+    """A recognizer given a list of words may write the list back for silence.
+    Two or more of them and nothing else, in the list's own order, is that."""
+    said = [w.strip(" .!?").casefold() for w in text.split(",")]
+    left = iter(w.casefold() for w in words)
+    return "" if len(said) > 1 and all(w in left for w in said) else text
+
+
 class OpenAITranscription:
+    words: list[str] = []
+
     def __init__(self, model: str, api_key: str | None, base_url: str, vendor: str = "openai", language: str = ""):
         self.model = model
         self.vendor = vendor
@@ -115,6 +133,8 @@ class OpenAITranscription:
         data = {"model": self.model, "response_format": "json"}
         if self.language:
             data["language"] = self.language
+        if self.words and "diarize" not in self.model:  # that one takes no prompt
+            data["prompt"] = ", ".join(self.words) + "."
         return data
 
     @property
@@ -137,10 +157,11 @@ class OpenAITranscription:
         self.last_ms = (time.perf_counter() - t0) * 1000
         if resp.status_code >= 400:
             raise RuntimeError(f"STT HTTP {resp.status_code}: {_safe_error_text(resp.content, 200)}")
-        return (_json_object(resp, "STT").get("text") or "").strip()
+        return without_echo((_json_object(resp, "STT").get("text") or "").strip(), self.words)
 
 
 class GeminiTranscription:
+    words: list[str] = []
     _PROMPT = "Transcribe this audio verbatim. Return only the spoken words, or an empty string if there is no speech."
 
     def __init__(self, model: str, api_key: str | None, base_url: str, language: str = ""):
@@ -155,9 +176,11 @@ class GeminiTranscription:
 
     @property
     def prompt(self) -> str:
-        if not self.language:
-            return self._PROMPT
-        return f"The speaker uses {language_name(self.language)}. " + self._PROMPT
+        said = f"The speaker uses {language_name(self.language)}. " if self.language else ""
+        if self.words:
+            listed = json.dumps(self.words, ensure_ascii=False)
+            said += f"Spelling of names and words the speaker may say (never add one that was not said): {listed}. "
+        return said + self._PROMPT
 
     @property
     def key_missing(self) -> bool:
@@ -225,7 +248,7 @@ class GeminiTranscription:
                 # of a different command ("delete the draft" ... "s folder").
                 if candidate.get("finishReason") == "MAX_TOKENS":
                     raise RuntimeError("Gemini cut off the transcription at the output limit")
-                return text
+                return without_echo(text, self.words)
         if cut:
             # The limit was spent before any text (thinking): not silence.
             raise RuntimeError("Gemini cut off the transcription at the output limit")
@@ -352,7 +375,7 @@ class LocalWhisper(OpenAITranscription):
                 f"Local Whisper error (HTTP {resp.status_code}). Try again or type.",
             )
         try:
-            return (resp.json().get("text") or "").strip()
+            return without_echo((resp.json().get("text") or "").strip(), self.words)
         except (ValueError, AttributeError):
             raise LocalSpeechError(
                 "Local Whisper answer unreadable.", "Local Whisper returned an unreadable answer."
@@ -500,6 +523,13 @@ class FakeSTT:
 
 
 def make_stt(spec: str, config: Config) -> STT:
+    stt = _make_stt(spec, config)
+    if isinstance(stt, (OpenAITranscription, GeminiTranscription)):  # the ones that take hints
+        stt.words = hint_words(getattr(config, "stt_words", ""))
+    return stt
+
+
+def _make_stt(spec: str, config: Config) -> STT:
     vendor, model = split_spec(spec)
     language = getattr(config, "stt_language", "")
     if vendor == "fake":

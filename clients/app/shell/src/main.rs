@@ -636,6 +636,7 @@ pub(crate) fn ensure_brain(handle: &AppHandle, app: &Arc<App>, start: bool) -> B
         // Only the keys of the AIs the user turned on and allowed.
         let wanted = app.ai.wanted();
         let mut env = app.keys.brain_env(&wanted)?;
+        env.extend(settings.brain_env());
         given = Some(wanted.intersection(&app.keys.saved()?).copied().collect());
         if app.fake {
             // A scripted run changes nobody's AI list, journal or notes.

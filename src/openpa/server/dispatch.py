@@ -180,6 +180,11 @@ def refused_because(cmd: Command, reason: object) -> str:
     return f"command failed or denied: {line[:100]}" + (f" ({why[:120]})" if why else "")
 
 
+# A line that names a control by its number: `press #2`.
+NAMES_ELEMENT = re.compile(r"\s*\w+\s+#\d")
+NOT_ASKED = object()  # `raw`: the caller is Open PA itself, which has the newest list
+
+
 class WireGate(SafetyGate):
     def __init__(self, session, decider):
         self.s = session
@@ -2051,7 +2056,7 @@ class SessionBrain(Brain):
         if held:
             self._log("say_quiet", status=result.status, held=len(held), shown=len(shown))
 
-    async def raw(self, lines, untasked=True, *, frame=None):
+    async def raw(self, lines, untasked=True, *, frame=None, seen=NOT_ASKED):
         """Run command lines the caller wrote (MCP act, Live act, Insert,
         Instant) through the gate and the client. `untasked`: no task text
         stands behind them, so a pixel line on no known element asks when the
@@ -2084,6 +2089,16 @@ class SessionBrain(Brain):
                 table = await self.elements.wait_for(frame.seq, frame.width, frame.height)
             else:
                 table = self.elements.for_frame(frame.width, frame.height)
+        if (
+            seen is not NOT_ASKED
+            and any(NAMES_ELEMENT.match(x) for x in lines)
+            and (table is None or seen != table.table)
+        ):
+            # The numbers belong to one list. On a newer one #12 is another control.
+            raise ValueError(
+                "the numbered controls are not the ones on the screen now, so no line ran: "
+                "look again with openpa_observe and give its `controls_id`"
+            )
         commands = [
             self.cfg.files
             and parse_file_line(line)

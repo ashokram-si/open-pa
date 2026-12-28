@@ -24,6 +24,7 @@ const speech = ref<SpeechStatus | null>(null)
 const progress = reactive<Record<string, number>>({})
 const speechError = ref('')
 const notes = ref<NotesAnswer | null>(null)
+const EVERY_APP = '*' // app_notes.py
 const noteApp = ref('')
 const noteText = ref('')
 const notesError = ref('')
@@ -116,7 +117,7 @@ async function loadNotes() {
 async function addNote() {
   notesError.value = ''
   try {
-    const a = await props.api.notes('add', noteApp.value, noteText.value)
+    const a = await props.api.notes('add', noteApp.value.trim() || EVERY_APP, noteText.value)
     notes.value = a
     if (!a.ok) notesError.value = a.error ?? ''
     else noteText.value = ''
@@ -188,6 +189,9 @@ onBeforeUnmount(() => {
     <select id="lang" :value="s.stt_language" @change="set({ stt_language: ($event.target as HTMLSelectElement).value })">
       <option v-for="c in view.stt_languages" :key="c" :value="c">{{ c === '' ? t('stt.language.auto') : c }}</option>
     </select>
+    <label for="words">{{ t('stt.words') }}</label>
+    <input id="words" type="text" maxlength="1000" :placeholder="t('stt.words.example')" :value="s.stt_words" @change="set({ stt_words: ($event.target as HTMLInputElement).value.trim() })" />
+    <p class="muted">{{ t('stt.words.hint') }}</p>
     <h4>{{ t('stt.models') }}</h4>
     <p v-if="speechProblem" class="muted" role="status" data-testid="speech-problem">{{ speechProblem }}</p>
     <ul v-if="speech && !speechProblem" class="models" data-testid="speech-models">
@@ -234,7 +238,7 @@ onBeforeUnmount(() => {
     <p class="muted">{{ t('privacy.notes.hint') }}</p>
     <ul v-if="notes && Object.keys(notes.apps).length" class="notes" data-testid="notes">
       <li v-for="(lines, app) in notes.apps" :key="app">
-        <strong>{{ app }}</strong>
+        <strong>{{ String(app) === EVERY_APP ? t('privacy.notes.every') : app }}</strong>
         <span v-for="l in lines" :key="l" class="muted"> {{ l }}</span>
         <button type="button" @click="removeNotes(String(app))">{{ t('privacy.notes.remove') }}</button>
       </li>
@@ -243,7 +247,7 @@ onBeforeUnmount(() => {
     <div class="row2">
       <input v-model="noteApp" type="text" maxlength="80" :placeholder="t('privacy.notes.app')" :aria-label="t('privacy.notes.app')" />
       <input v-model="noteText" type="text" maxlength="200" :placeholder="t('privacy.notes.note')" :aria-label="t('privacy.notes.note')" />
-      <button type="button" data-testid="note-add" :disabled="!noteApp.trim() || !noteText.trim()" @click="addNote">{{ t('privacy.notes.add') }}</button>
+      <button type="button" data-testid="note-add" :disabled="!noteText.trim()" @click="addNote">{{ t('privacy.notes.add') }}</button>
     </div>
     <p v-if="notesError" class="error"><small>{{ notesError }}</small></p>
     <button type="button" class="danger" @click="clearHistory">{{ t('privacy.history_clear') }}</button>

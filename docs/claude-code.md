@@ -57,6 +57,7 @@ These lines change your own Claude Code settings, so you run them yourself. Open
 | Ask to undo its own work | Undo anything without your yes, or turn undo off |
 | Move files, after your click for each one | Open Open PA, a terminal or a code editor, or type into one |
 | Stop its own work | Stop, see or undo your work, or that of another program |
+| Get the list of buttons and fields on your screen, and name one by its number | Use a number from an older list: Open PA refuses it |
 | Ask what the screen shows | Change the mode, the limits, the AI or any other setting |
 
 Sending, paying, deleting and buttons Open PA doesn't know always ask you, as they do when you ask Open PA yourself. Restarting, locking or logging out is refused when only Claude asked for it.
@@ -67,7 +68,7 @@ Your yes counts for the Claude Code you started, until you close it or Open PA r
 
 ## Where your screen goes
 
-- **Pictures Claude asks for** go to Anthropic, under your Claude plan.
+- **Pictures Claude asks for**, and the names of the buttons and fields in them, go to Anthropic, under your Claude plan.
 - **Single steps**, such as tidying a folder, are written by Claude. They need no other AI.
 - **Whole tasks** are planned by the AI you picked in Open PA, so pictures go to that one too. Its daily limits count.
 

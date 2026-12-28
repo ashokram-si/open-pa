@@ -50,6 +50,13 @@ public final class AppleDictation: Dictation {
                            "undo the last task", "roll back the last task", "reverse the last task",
                            "cancel", "cancel that", "stop", "stop it", "show receipt"]
 
+    /// The user's own names and words to expect as well.
+    public var words: [String] {
+        get { lock.withLock { extra } }
+        set { lock.withLock { extra = newValue } }
+    }
+
+    private var extra: [String] = []
     private let lock = NSLock()
     private var readyFor: [String: (own: Locale, second: Locale?)] = [:]
 
@@ -68,7 +75,7 @@ public final class AppleDictation: Dictation {
 
     public func begin(_ locale: Locale) -> DictationRun? {
         guard #available(macOS 26, *), let ready = lock.withLock({ readyFor[locale.identifier] }) else { return nil }
-        return AppleDictationRun(locale: ready.own, second: ready.second)
+        return AppleDictationRun(locale: ready.own, second: ready.second, words: words)
     }
 
     public static func files(_ locale: Locale) async -> Files {
@@ -144,12 +151,14 @@ final class AppleDictationRun: DictationRun, @unchecked Sendable {
     private var said = Data()  // kept while it is short enough to try again
     private var bytes = 0
     private let locale: Locale
+    private let words: [String]
 
-    init(locale: Locale, second: Locale? = nil) {
+    init(locale: Locale, second: Locale? = nil, words: [String] = []) {
         let (stream, continuation) = AsyncStream<Data>.makeStream()
         audio = continuation
         self.locale = locale
-        work = Task(priority: .userInitiated) { try await Self.transcribe(stream, locale: locale, second: second) }
+        self.words = words
+        work = Task(priority: .userInitiated) { try await Self.transcribe(stream, locale: locale, second: second, words: words) }
     }
 
     func append(_ pcm: Data) {
@@ -168,7 +177,7 @@ final class AppleDictationRun: DictationRun, @unchecked Sendable {
             let (stream, again) = AsyncStream<Data>.makeStream()
             again.yield(said)
             again.finish()
-            if let faster = try? await Self.transcribe(stream, locale: locale, second: nil, speed: UndoCheck.speed) {
+            if let faster = try? await Self.transcribe(stream, locale: locale, second: nil, words: words, speed: UndoCheck.speed) {
                 heard.alternatives.append(faster.text)
             }
         }
@@ -185,7 +194,7 @@ final class AppleDictationRun: DictationRun, @unchecked Sendable {
         work.cancel()
     }
 
-    private static func transcribe(_ stream: AsyncStream<Data>, locale: Locale, second: Locale?, speed: Double = 1) async throws -> Heard {
+    private static func transcribe(_ stream: AsyncStream<Data>, locale: Locale, second: Locale?, words: [String], speed: Double = 1) async throws -> Heard {
         let module = AppleDictation.transcriber(locale)
         let other = second.map(AppleDictation.second)
         let modules: [any SpeechModule] = [module] + (other.map { [$0] } ?? [])
@@ -193,7 +202,7 @@ final class AppleDictationRun: DictationRun, @unchecked Sendable {
               let convert = SampleConverter(to: format, speed: speed) else { throw OnDeviceSpeechError.notOnDevice }
         let analyzer = SpeechAnalyzer(modules: modules, options: .init(priority: .userInitiated, modelRetention: .processLifetime))
         let context = AnalysisContext()
-        context.contextualStrings[.general] = AppleDictation.expected
+        context.contextualStrings[.general] = AppleDictation.expected + words
         try await analyzer.setContext(context)
         let results = Task { () throws -> Heard in
             var text = "", sure: Double?

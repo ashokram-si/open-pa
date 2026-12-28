@@ -3391,7 +3391,11 @@ class Session:
                 await self.fresh()
                 f = self.ring.newest()
                 self.undo.observed += 1
+                table = await self.elements.wait_for(f.seq, f.width, f.height) if self.reads_elements else None
                 return dict(
+                    # The controls in the picture, as the app's own AI gets them.
+                    controls_id=table.table if table else None,
+                    controls=table.lines() if table else [],
                     jpeg=f.b64(),
                     seq=f.seq,
                     label=self.status,
@@ -3435,7 +3439,9 @@ class Session:
 
                 async def act():
                     await self.fresh()
-                    return await self.brain(outside=True, files=args.get("files") is True).raw(args["lines"])
+                    # Another program must say which list its numbers are from.
+                    seen = {"seen": args["controls_id"]} if "controls_id" in args else {}
+                    return await self.brain(outside=True, files=args.get("files") is True).raw(args["lines"], **seen)
 
                 self.job = self.recorded_job(act, "Another program sent direct commands", user=False, outside=True)
                 try:

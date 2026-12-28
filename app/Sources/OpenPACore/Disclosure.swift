@@ -188,9 +188,9 @@ public enum Disclosure {
     /// Per-app notes (Settings > Privacy), in "What leaves your Mac" and the notes section.
     public static func appNotesLine(recipient: String?) -> String {
         guard let recipient else {
-            return "Notes for one app stay on this Mac: the AI in use runs here."
+            return "Your notes stay on this Mac: the AI in use runs here."
         }
-        return "Notes for one app go to \(recipient) with requests while that app is the one Open PA works in or the one in front."
+        return "Notes for every app go to \(recipient) with each request. Notes for one app go only while that app is the one Open PA works in or the one in front."
     }
 
     /// Memory (Settings > Privacy), when the model is remote.

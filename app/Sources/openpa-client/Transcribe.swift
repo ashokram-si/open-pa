@@ -23,6 +23,7 @@ enum Transcribe {
         guard !args.positional.isEmpty else { fail("transcribe needs at least one WAV file") }
         Task {
             let dictation = AppleDictation()
+            dictation.words = BrainLaunch.Voice.words(args.options["words"] ?? "")
             guard await dictation.prepare(locale) else { fail("macOS dictation is not ready for \(locale.identifier)") }
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]

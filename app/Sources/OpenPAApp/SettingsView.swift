@@ -3,6 +3,38 @@ import OpenPACore
 import SwiftUI
 
 /// Settings: 700 x 520, sidebar + grouped forms.
+/// Saved on Return or when the field is left, not at each letter: it restarts the brain.
+private struct WordsField: View {
+    let save: (String) -> Void
+    let saved: String
+    @State private var text: String
+    @FocusState private var editing: Bool
+
+    init(words: String, save: @escaping (String) -> Void) {
+        saved = words
+        self.save = save
+        _text = State(initialValue: words)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            TextField("Names and words to expect", text: $text, prompt: Text("Priya, Kubernetes"))
+                .focused($editing)
+                .onSubmit(keep)
+                .onChange(of: editing) { _, on in if !on { keep() } }
+                .onDisappear(perform: keep)
+            Text("For names speech gets wrong. Put a comma between them. macOS dictation, a Whisper server, OpenAI, Groq and Gemini use them, and a company gets them along with your voice. The other models on this Mac cannot.")
+                .font(T.callout).foregroundStyle(P.ink2)
+        }
+    }
+
+    private func keep() {
+        let new = BrainLaunch.Voice.words(text).joined(separator: ", ")
+        text = new
+        if new != saved { save(new) }
+    }
+}
+
 struct SettingsView: View {
     enum Pane: String, CaseIterable, Identifiable {
         case general = "General", voice = "Voice", models = "Models", safety = "Safety", shortcuts = "Shortcuts", privacy = "Privacy", about = "About"
@@ -337,6 +369,10 @@ struct SettingsView: View {
                 }
                 Text("The language you speak. It goes to speech to text and tells the model how to read your request. Applies to the brain Open PA starts.")
                     .font(T.callout).foregroundStyle(P.ink2)
+                WordsField(words: state.speechWords) { words in
+                    state.speechWords = words
+                    state.brainSettingsChanged()
+                }
             }
             SpeechRecognitionSection(state: state, models: speechModels)
             spokenReplies
@@ -451,8 +487,8 @@ struct SettingsView: View {
     /// Per-app notes (#143): the brain keeps them and sends an app's notes
     /// only while that app is the one Open PA works in or the one in front.
     var appNotesSection: some View {
-        Section(header: FormHeader("Notes for one app")) {
-            Text("Instructions the model follows in one app only, such as how to sign emails in your mail app. An app's notes are sent only with requests while that app is the one Open PA works in or the one in front, never for other apps. They never turn confirmations off.")
+        Section(header: FormHeader("Notes")) {
+            Text("What the model should keep in mind, in every app or in one, such as how to sign emails in your mail app. Notes for every app go along with each request. An app's notes are sent only with requests while that app is the one Open PA works in or the one in front, never for other apps. They never turn confirmations off.")
                 .font(T.callout).foregroundStyle(P.ink2)
             Text(Disclosure.appNotesLine(recipient: state.notesRecipient)).font(T.callout).foregroundStyle(P.ink2)
             if !appNotes.answer.enabled {
@@ -460,7 +496,7 @@ struct SettingsView: View {
                     .font(T.callout).foregroundStyle(P.ink3)
             }
             ForEach(appNotes.answer.appNames, id: \.self) { app in
-                LabeledContent(app) {
+                LabeledContent(AppNotesModel.title(app)) {
                     HStack(alignment: .top) {
                         VStack(alignment: .leading, spacing: 2) {
                             // Keyed by position, never by the text: two equal notes
@@ -476,6 +512,7 @@ struct SettingsView: View {
             }
             Picker("App", selection: $noteApp) {
                 Text("Choose a running app").tag("")
+                Text(AppNotesModel.title(AppNotesModel.everyApp)).tag(AppNotesModel.everyApp)
                 ForEach(AppNotesModel.noteChoices(running: appNotes.choices,
                                                   saved: appNotes.answer.appNames,
                                                   selected: noteApp), id: \.self) { Text($0).tag($0) }
@@ -491,7 +528,7 @@ struct SettingsView: View {
             if let why = appNotes.error { Text(why).font(T.callout).foregroundStyle(P.cutaway) }
         }
         .confirmationDialog(
-            "Remove all notes for \(removeNotesApp ?? "this app")?",
+            "Remove all notes for \(AppNotesModel.title(removeNotesApp ?? "this app"))?",
             isPresented: Binding(get: { removeNotesApp != nil }, set: { if !$0 { removeNotesApp = nil } }),
             titleVisibility: .visible
         ) {
@@ -501,7 +538,7 @@ struct SettingsView: View {
             }
             Button("Cancel", role: .cancel) { removeNotesApp = nil }
         } message: {
-            Text("Every note for this app is deleted. This cannot be undone.")
+            Text("Every one of these notes is deleted. This cannot be undone.")
         }
         .onAppear {
             appNotes.refreshChoices()
