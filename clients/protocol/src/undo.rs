@@ -272,12 +272,27 @@ pub struct Receipt {
     /// The receipt as a text to save. None: an older brain.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<ReceiptFile>,
+    /// None: nothing went to an AI service, nobody counted, or an older brain.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost: Option<ReceiptCost>,
     /// Only for a cut-off task: the user may start it again (`task.again`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub again: Option<bool>,
     /// With `again`: where the task ran. It starts again only there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub again_in: Option<AgainIn>,
+}
+
+/// What a task cost, only as its AI services said it. Nothing is estimated.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct ReceiptCost {
+    /// Dollars, for the `reported` requests.
+    pub usd: f64,
+    pub reported: u32,
+    /// Requests that count toward a plan.
+    pub plan: u32,
+    /// Requests with no price named.
+    pub unknown: u32,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

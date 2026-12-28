@@ -7,7 +7,7 @@ import HistoryView from '../src/components/HistoryView.vue'
 import { setLang, tables } from '../src/i18n'
 import { emptyReceipts, type Receipt, type ReceiptLine, type ReceiptsModel, type UndoReport } from '../src/types'
 import ReceiptApp from '../src/undo/ReceiptApp.vue'
-import { age, ai, askKey, ending, headline, isStamped, kept, sent } from '../src/undo/words'
+import { age, ai, askKey, cost, ending, headline, isStamped, kept, sent } from '../src/undo/words'
 import { mockApi } from './fixtures'
 
 const line = (over: Partial<ReceiptLine> = {}): ReceiptLine => ({ text: 'Typed 6 characters into Title in Notes', state: 'done', can_undo: true, approved: false, ...over })
@@ -17,6 +17,19 @@ const receipt = (over: Partial<Receipt> = {}): Receipt => {
 }
 const report = (over: Partial<UndoReport> = {}): UndoReport => ({ task: 't1', undone: 0, stopped: false, rows: [], ...over })
 const row = (outcome: UndoReport['rows'][0]['outcome'], over = {}) => ({ action: 'a', kind: 'ui.text', outcome, ...over })
+
+describe('the cost', () => {
+  it('is the number of the service, or says there is none', () => {
+    setLang('en')
+    const say = (usd: number, reported: number, plan: number, unknown: number) => cost(receipt({ cost: { usd, reported, plan, unknown } }))
+    expect(say(0.0012, 2, 0, 0)).toBe('$0.0012, reported by the AI service')
+    expect(say(0, 2, 0, 0)).toBe('Free, reported by the AI service')
+    expect(say(0, 0, 0, 3)).toBe('Not reported by the AI service')
+    expect(say(0.5, 1, 0, 2)).toBe('$0.50, reported by the AI service; requests with no price reported: 2')
+    expect(say(0, 0, 2, 0)).toBe('Requests counted toward your plan: 2')
+    expect(cost(receipt())).toBeNull()
+  })
+})
 
 async function open(model: Partial<ReceiptsModel>, over: Record<string, unknown> = {}) {
   let push: (m: ReceiptsModel) => void = () => {}

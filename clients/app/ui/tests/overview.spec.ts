@@ -11,7 +11,7 @@ import { OUT, sources } from '../scripts/overview.mjs'
 
 const zero: Overview = {
   now: 1_800_000_000, keep_days: 30, days: Array.from({ length: 30 }, (_, i) => ({ start: 1_800_000_000 - (29 - i) * 86400, made: 0, undone: 0 })),
-  hours: Array(24).fill(0), made: 0, undone: 0, can_undo: 0, approved: 0, tasks: 0, local_tasks: 0, sent: {}, uncounted: 0, apps: [], tape: [],
+  hours: Array(24).fill(0), made: 0, undone: 0, can_undo: 0, approved: 0, tasks: 0, local_tasks: 0, sent: {}, uncounted: 0, cost: { usd: 0, reported: 0, plan: 0, unknown: 0 }, apps: [], tape: [],
 }
 const some: Overview = {
   ...zero, made: 3, undone: 1, can_undo: 2, tasks: 2, local_tasks: 1, sent: { requests: 4, screenshots: 2 }, apps: [{ name: 'Notes', made: 3 }],

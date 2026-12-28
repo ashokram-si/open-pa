@@ -84,6 +84,7 @@ import Testing
         "ReceiptLine": { _ = try JSONDecoder().decode(ReceiptLine.self, from: $0) },
         "ReceiptFile": { _ = try JSONDecoder().decode(ReceiptFile.self, from: $0) },
         "Receipt": { _ = try JSONDecoder().decode(Receipt.self, from: $0) },
+        "ReceiptCost": { _ = try JSONDecoder().decode(ReceiptCost.self, from: $0) },
         "ReceiptShow": { _ = try JSONDecoder().decode(ReceiptShow.self, from: $0) },
         "UndoRecover": { _ = try JSONDecoder().decode(UndoRecover.self, from: $0) },
     ]

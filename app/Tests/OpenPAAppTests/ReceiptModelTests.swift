@@ -72,6 +72,18 @@ private let mixed = UndoReport(task: "t1", undone: 1, stopped: true, rows: [
         #expect(ReceiptModel.sent(receipt(sent: [:])) == "Nothing")
     }
 
+    @Test func theCostIsWhatTheServiceSaidOrThatItSaidNothing() {
+        func say(_ usd: Double, _ reported: Int, _ plan: Int, _ unknown: Int) -> String? {
+            ReceiptModel.cost(Receipt(task: "t", request: "r", outcome: "finished", provider: "x", local: false, sent: ["requests": 1], started: 1,
+                                      lines: [], cost: ReceiptCost(usd: usd, reported: reported, plan: plan, unknown: unknown)))
+        }
+        #expect(say(0.0012, 2, 0, 0) == "$0.0012, reported by the AI service")
+        #expect(say(0, 2, 0, 0) == "Free, reported by the AI service")
+        #expect(say(0, 0, 0, 3) == "Not reported by the AI service")
+        #expect(say(0.5, 1, 0, 2) == "$0.50, reported by the AI service; not reported for 2 requests")
+        #expect(say(0, 0, 1, 0) == "1 request counted toward your plan")
+    }
+
     @Test func undoLastAndUndoEverythingAskOnce() {
         let (m, c) = model()
         m.undoLast()

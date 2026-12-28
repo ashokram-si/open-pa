@@ -215,6 +215,7 @@ private struct Facts: View {
         VStack(alignment: .leading, spacing: 3) {
             fact("AI", ReceiptModel.ai(receipt))
             fact("Sent", ReceiptModel.sent(receipt))
+            if let cost = ReceiptModel.cost(receipt) { fact("Cost", cost) }
         }
     }
     private func fact(_ name: String, _ text: String) -> some View {

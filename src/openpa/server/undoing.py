@@ -22,6 +22,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
+from .. import activity
 from ..commands import element_name
 from ..audio.stt import AudioTooLong, MissingSTTKey, SpeechOff
 from ..config import DEFAULT_BASE_URLS, Config, split_spec
@@ -247,6 +248,7 @@ class SessionUndo:
         self._start_apps: set[str] = set()
         self.sent: dict[str, int] | None = None
         self.used: str | None = None  # the hosted or local model that was really asked
+        self.paid: dict = {"usd": 0.0, "reported": 0, "plan": 0}  # what the services say this task cost
         self.receivers: list[str] = []  # services not on this computer that got something
         self.recordings = 0  # sent to a hosted speech service since the last task
         self.voice: str | None = None  # that service
@@ -391,6 +393,19 @@ class SessionUndo:
 
         return take_back
 
+    def costed(self, name: str, timing) -> None:
+        """A turn is over: what its service says it cost. Only its own number
+        counts; what gave none stays "not reported" (receipt.cost_of)."""
+        paid = self.paid
+        if self.sent is None:
+            return
+        usd, billing = activity.cost(activity.split_name(name)[0], timing)
+        if billing == "reported":
+            paid["reported"] += 1
+            paid["usd"] += usd
+        elif billing == "plan":
+            paid["plan"] += 1
+
     def count_turn(self, provider, spec: str, images: int) -> None:
         """A turn of the planner, counted at each request it really sends: the
         AI list may refuse one, and an adapter may ask again by itself."""
@@ -527,6 +542,7 @@ class SessionUndo:
         if outside:
             s.tool.keep(self.key)
         self.direct, self.sent, self.used, self.receivers = direct, {"requests": 0, "screenshots": 0}, None, []
+        self.paid = {"usd": 0.0, "reported": 0, "plan": 0}
         if self.recordings:
             self.sent["recordings"] = self.recordings
             self.receivers.append(self.voice)
@@ -589,7 +605,9 @@ class SessionUndo:
                         await self.show(name, only_changes=only_changes)
 
                 with suppress(Exception):
-                    saved = self._save(lambda: record.end(outcome, sent, provider=provider, local=local), then=shown)
+                    saved = self._save(
+                        lambda: record.end(outcome, sent, provider=provider, local=local, paid=self.paid), then=shown
+                    )
                 if saved:
                     await shown()
 

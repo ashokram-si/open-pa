@@ -3,6 +3,7 @@ import { gsap } from 'gsap'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { format, lang, t } from '../i18n'
 import { moves } from '../motion/motion'
+import { dollars } from '../undo/words'
 import DotNumber from './DotNumber.vue'
 import type { Roll } from './roll'
 import type { Overview } from './types'
@@ -94,6 +95,8 @@ onBeforeUnmount(() => {
       <h2>{{ t('over.sent') }}</h2>
       <dl class="ov-sent">
         <div v-for="s in sent" :key="s.k"><dt>{{ t('over.sent.' + s.k) }}</dt><dd>{{ s.n.toLocaleString(lang) }}</dd></div>
+        <div v-if="data.cost.reported"><dt>{{ t('over.cost') }}</dt><dd>{{ data.cost.usd ? dollars(data.cost.usd) : '$0' }}</dd></div>
+        <div v-if="data.cost.unknown"><dt>{{ t('over.cost.unknown') }}</dt><dd>{{ data.cost.unknown }}</dd></div>
         <div v-if="data.uncounted"><dt>{{ t('over.uncounted') }}</dt><dd>{{ data.uncounted }}</dd></div>
       </dl>
       <h2>{{ t('over.apps') }}</h2>
