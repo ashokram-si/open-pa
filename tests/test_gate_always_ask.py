@@ -1055,3 +1055,32 @@ def test_every_spelling_of_a_password_field_asks(name):
 @pytest.mark.parametrize("name", ["Pass the salt", "Compass", "Passenger name", "Pin to top"])
 def test_words_that_only_contain_pass_do_not_ask(name):
     assert not always_ask_target({"id": 1, "role": "field", "title": name})
+
+
+@pytest.mark.parametrize("platform", PLATFORMS)
+def test_showing_a_password_asks_while_a_password_field_is_there(platform):
+    # A login the user had filled in: made readable, the next picture has it.
+    p, field = platform, dict(n=9, role="AXSecureTextField", title="Password", x=4, y=80, w=40, h=6)
+    names = ("Show", "Show password", "show-password", "Reveal", "View password", "Toggle visibility", "Eye", "eye icon",
+             "togglePasswordVisibility", "Mostrar contraseña", "Afficher le mot de passe")  # fmt: skip
+    for name in names:
+        asked, button = [], el(p, 2, "button", name)
+        v = verdict(gate(p, asked=asked, answer=False), line("press #2", button), screen=[button, field])
+        assert v.action == "deny" and len(asked) == 1, (name, v)
+        # The same as a pixel click on it.
+        assert SafetyGate.always_ask(line("click 5 24"), "", [button], "", [button, field]), name
+    for name in (
+        "Hide password",
+        "Show more",
+        "Show details",
+        "View cart",
+        "See all",
+        "Eye exams",
+        "Forgot password?",
+        "Cancel",
+    ):
+        button = el(p, 2, "button", name)
+        assert not SafetyGate.always_ask(line("press #2", button), "", [], "", [button, field]), name
+    # Without a password field a button named Show shows something else.
+    button = el(p, 2, "button", "Show")
+    assert not SafetyGate.always_ask(line("press #2", button), "", [], "", [button])

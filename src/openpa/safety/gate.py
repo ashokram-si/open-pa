@@ -2669,6 +2669,26 @@ def _quoted_name(described: str) -> str:
     return m.group(1) if m else ""
 
 
+# A control beside a password field that turns it into plain text: from then on
+# the next picture holds the password. "Hide" is not one.
+REVEALS = re.compile(
+    r"^\W*(?:(?:show|reveal|view|display|unmask|unhide|see|toggle)(?: (?:the |my |your )?(?:password|passcode|pin|characters?|visibility|text|it))*"
+    r"|(?:toggle |change )?(?:password )?visibility(?: off| on)?|(?:password )?eye(?: icon| button| off| open| slash)*"
+    r"|password (?:is )?(?:hidden|not visible)"
+    r"|mostrar(?: (?:la )?contrase[nñ]a| senha)?|afficher(?: le mot de passe)?|(?:passwort |kennwort )?anzeigen)\W*$",
+    re.I,
+)
+
+
+def reveals_password(el: object, screen: Sequence[dict]) -> bool:
+    """`el` is a control named Show, Reveal or Eye and a password field is on the screen."""
+    if not isinstance(el, dict) or secure_field(el) or text_field(el):
+        return False
+    if not any(isinstance(e, dict) and secure_field(e) for e in screen):
+        return False
+    return any(REVEALS.match(split_name(n)) for n in element_names(el))
+
+
 def always_ask_target(el: object, screen: Sequence[dict] = (), context: str = "", weak: bool = False) -> str:
     """Why acting on element `el` always asks, or "". `screen`: the other
     elements on the screen (this turn's table), `context`: the task; either
@@ -2921,6 +2941,10 @@ class SafetyGate:
         # A pixel click, drag or mouse release on no element the table names,
         # scored by the offline check, then asks (assess).
         self.untasked = False
+        # The one chord the user asked for in exact words ("save", "close this
+        # tab": instant.py), set for that batch only. No AI proposed it, so no
+        # AI scores it; every rule and floor that needs no score still holds.
+        self.own_keys: frozenset[str] = frozenset()
         # The client's OS (session.create); None: the brain's own OS.
         self.platform = resolve_platform(platform)
         self.decider = decider
@@ -3334,6 +3358,15 @@ class SafetyGate:
         plain = keys - MODIFIER_KEYS
         return bool(plain) and not keys & CHORD_MODIFIERS and not plain <= SAFE_KEYS
 
+    def _is_own(self, cmd: Command, held: Iterable[str]) -> bool:
+        """Exactly the key the user asked for, with nothing held down."""
+        return bool(
+            self.own_keys
+            and cmd.verb == "press"
+            and set(cmd.args["keys"]) == self.own_keys == self.keys_down(cmd, held)
+            and not self.mouse_held(held)
+        )
+
     def _closes_asked_tab(self, cmd: Command, held: Iterable[str], app: str | None, context: str) -> bool:
         """The one exception to the close rule: `press cmd+w` with no other
         key down (held keys included), on macOS, in a browser the brain knows
@@ -3344,6 +3377,8 @@ class SafetyGate:
             return False
         if set(cmd.args["keys"]) != {"cmd", "w"} or self.keys_down(cmd, held) != {"cmd", "w"} or self.mouse_held(held):
             return False
+        if self._is_own(cmd, held):
+            return True  # "close this tab", matched only with a browser in front
         if (app or "").lower() not in CLOSE_TAB_BROWSERS:
             return False
         # The whole task, every line of it up to the recent lines: a second
@@ -3414,6 +3449,8 @@ class SafetyGate:
         for el in els:
             if why := always_ask_target(el, screen, context):
                 return why
+            if reveals_password(el, screen):
+                return f"credentials: {element_describe(el)} may show a password on the screen"
         if under and not els:
             # Only a description (`button "Pay now"`): read it as that element.
             el = _described(under)
@@ -3685,6 +3722,8 @@ class SafetyGate:
             why = self.fast_allow(cmd, held) if allow_fast else None
             if why is not None:
                 return Verdict("allow", f"fast path: {why}", None, 0.0, "fast path", fast=True)
+            if self._is_own(cmd, held) and not self.floor(cmd, under, targets):
+                return Verdict("allow", "the user's own words", None, 0.0, "own words")
             score, ms, backend = await self.risk(cmd, frame, context, under, targets)
             floor = self.floor(cmd, under, targets)
             if not floor and presses_focus(cmd) and not command_element(cmd) and not targets and not under:

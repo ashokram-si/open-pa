@@ -15,6 +15,7 @@ extension AppState {
         if speechModel != SpeechChoice.thisMac || !transcribesHere { return "It needs On this Mac under Speech recognition." }
         if dictation == nil { return "It needs macOS dictation." }
         if !disclosureAccepted { return "Finish the welcome steps first." }
+        if !confirmRisky { return "It needs questions before risky steps (Settings > Safety): anyone in the room can say \u{201C}Open PA\u{201D}." }
         if readPermissions().microphone != .allowed { return "Allow the microphone for Open PA in System Settings > Privacy & Security." }
         return nil
     }
@@ -74,6 +75,11 @@ extension AppState {
         }
         if overlay.model.confirm != nil, !WakeWords.stops(h.text) {
             return  // the question stays; only a click, a key or the talk keys can say yes
+        }
+        if WakeWords.agrees(h.text) || (tasks.first?.question != nil && !WakeWords.stops(h.text)) {
+            // The last task ended with a question of the AI: words from the
+            // room must not answer it.
+            return notify(CompanionNotice(short: "Not answered hands-free", full: "Answer a question with the talk key, or type it."), state: .error)
         }
         if let problem = checkReadiness(for: .spoken) {
             return notify(CompanionNotice(short: problem.short, full: problem.full), state: .error)

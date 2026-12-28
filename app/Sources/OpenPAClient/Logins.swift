@@ -64,7 +64,10 @@ public struct LoginStore: Sendable {
                                   insert: { SecItemAdd(q.merging(a) { _, new in new } as CFDictionary, nil) })
     }
 
-    /// Only `LoginFiller` calls this, after Touch ID or the Mac password.
+    /// Only `LoginFiller` calls this, after Touch ID or the Mac password. The
+    /// app asks for those, not the Keychain item: a Keychain that asks by itself
+    /// needs an entitlement that only a build signed by a paid team can have.
+    /// Another program that reads the item gets macOS's own question.
     func password(_ l: SavedLogin) -> String? {
         var q = query(l)
         q[kSecReturnData as String] = true

@@ -47,9 +47,39 @@ public enum Speech {
 
 // MARK: - On-device
 
+/// Whether Open PA's own voice is in the air now, readable from any thread:
+/// the open microphone (WakeWord.swift) hears the speakers.
+public final class OwnVoice: @unchecked Sendable {
+    public static let shared = OwnVoice()
+    static let tail: TimeInterval = 0.5  // the room, and sound still on its way
+
+    private let lock = NSLock()
+    private var speaking: Set<ObjectIdentifier> = []
+    private var ended = -Double.infinity
+
+    func start(_ who: AnyObject) { lock.withLock { _ = speaking.insert(ObjectIdentifier(who)) } }
+
+    func end(_ who: AnyObject, at now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        lock.withLock { if speaking.remove(ObjectIdentifier(who)) != nil { ended = now } }
+    }
+
+    public func heard(at now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
+        lock.withLock { !speaking.isEmpty || now - ended < Self.tail }
+    }
+}
+
+/// Tells OwnVoice when a line starts and ends.
+private final class VoiceMark: NSObject, AVSpeechSynthesizerDelegate {
+    func speechSynthesizer(_ s: AVSpeechSynthesizer, didStart _: AVSpeechUtterance) { OwnVoice.shared.start(self) }
+    func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish _: AVSpeechUtterance) { OwnVoice.shared.end(self) }
+    func speechSynthesizer(_ s: AVSpeechSynthesizer, didCancel _: AVSpeechUtterance) { OwnVoice.shared.end(self) }
+    deinit { OwnVoice.shared.end(self) }
+}
+
 public final class SystemSpeech: SpeechEngine {
     public let name = "system"
     let synth = AVSpeechSynthesizer()
+    private let mark = VoiceMark()
     let voice: AVSpeechSynthesisVoice?
     let rate: Float
 
@@ -58,6 +88,7 @@ public final class SystemSpeech: SpeechEngine {
         // AVSpeechUtterance's own scale: 0...1, default 0.5.
         let lo = Double(AVSpeechUtteranceMinimumSpeechRate), hi = Double(AVSpeechUtteranceMaximumSpeechRate)
         self.rate = Float(lo + (hi - lo) * min(1, max(0, rate)))
+        synth.delegate = mark
     }
 
     /// The utterance `speak` plays for a line; nil for a blank one.

@@ -121,6 +121,10 @@ FINAL_CHORDS = {
 SYSTEM_KEYS = {"volumeup", "volumedown", "mute", "unmute", "playpause", "nexttrack", "previoustrack"}
 # A picture of the whole screen on the Desktop: asks, unless the user said just that.
 SCREENSHOTS = {frozenset({"cmd", "shift", "3"}), frozenset({"cmd", "printscreen"}), frozenset({"printscreen"})}
+# Only when the user said just that: a window goes to the Dock or away, or a
+# browser opens a window or brings a tab back. Cmd+Shift+T is something else in Mail.
+SAID_VIEWS = {frozenset({"cmd", "m"}), frozenset({"cmd", "h"})}
+SAID_IN_BROWSER = {frozenset(x.split("+")) for x in ("cmd+shift+t", "control+shift+t", "cmd+n", "control+n")}
 RETURNS = {frozenset({"control", "m"}), frozenset({"control", "j"})}  # the same key as Return
 QUIET_CHORDS = {
     frozenset(x.split("+"))
@@ -221,6 +225,8 @@ def _keys(args: Mapping[str, Any], facts: Facts) -> str:
         return UNSURE
     if keys in SCREENSHOTS:
         return NO_EFFECT if args.get("said") else UNSURE
+    if args.get("said") and (keys in SAID_VIEWS or (keys in SAID_IN_BROWSER and args.get("browser"))):
+        return NO_EFFECT
     if len(keys) == 1 and keys <= SYSTEM_KEYS:
         return NO_EFFECT
     if keys in RETURNS:

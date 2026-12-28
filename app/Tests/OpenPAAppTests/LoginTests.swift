@@ -190,6 +190,30 @@ import Testing
         #expect(p.pass.value.isEmpty)
     }
 
+    @Test func anApprovalCountsOnlyForTheCardThatAskedForIt() async {
+        let p = Page(), (s, _, store) = world(p)
+        let other = SavedLogin(site: "example.com", user: "bob")
+        #expect(s.saveLogin(site: other.site, user: other.user, password: "second") == nil)
+        defer { _ = store.remove(login); _ = store.remove(other) }
+        var prompts: [CheckedContinuation<Bool, Never>] = []
+        s.confirmOwner = { _ in await withCheckedContinuation { c in Task { @MainActor in prompts.append(c) } } }
+        s.openLogins()
+        await TalkTests().waitFor { s.loginAsk?.choices.count == 2 }
+        s.fillIn(login)
+        await TalkTests().waitFor { prompts.count == 1 }
+        s.loginAsk = nil  // Close, then the other one
+        s.openLogins()
+        await TalkTests().waitFor { s.loginAsk?.choices.count == 2 }
+        s.fillIn(other)
+        await TalkTests().waitFor { prompts.count == 2 }
+        prompts.first?.resume(returning: true)
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        #expect(p.pass.url != Self.secret && p.name.value.isEmpty, "the first approval is void")
+        prompts.last?.resume(returning: true)
+        await TalkTests().waitFor { s.loginAsk?.note?.contains("illed in") == true }
+        #expect(p.name.value == "bob" && p.pass.url == "second")
+    }
+
     /// Nothing outside these files may name the store that holds passwords.
     @Test func onlyTheLoginFilesTouchTheStore() throws {
         let src = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Sources")

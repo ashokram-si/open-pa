@@ -30,6 +30,16 @@ public enum WakeWords {
         guard let first = words.first, words.count <= 3 else { return false }
         return ["no", "stop", "cancel", "don't", "nope"].contains(first)
     }
+
+
+    /// A bare yes, never taken this way: the question it answers may be on the
+    /// screen, in the last reply, or somebody else's.
+    public static func agrees(_ text: String) -> Bool {
+        let words = text.lowercased().split { !$0.isLetter && $0 != "'" }.map(String.init).filter { $0 != "please" }
+        guard let first = words.first, words.count <= 4 else { return false }
+        if ["yes", "yeah", "yep", "yup", "sure", "ok", "okay", "confirm", "allow", "approve", "agreed", "correct"].contains(first) { return true }
+        return ["go ahead", "do it", "do that", "go for it"].contains(words.joined(separator: " "))
+    }
 }
 
 /// Cuts a running microphone into what was said between two quiet moments.
@@ -101,6 +111,8 @@ public final class WakeListener {
     private let make: () -> DictationRun?
     /// True while Open PA talks, or the user talks to it another way.
     private let busy: () -> Bool
+    /// Open PA's own voice is in the air. Called on the microphone's thread.
+    private let deaf: @Sendable () -> Bool
     /// What was said after the name ("" for the name alone).
     public var onWake: ((Heard) -> Void)?
     public var onLost: (() -> Void)?
@@ -118,8 +130,9 @@ public final class WakeListener {
     private(set) var transcribed = 0
     var reading: Bool { work != nil }
 
-    public init(mic: MicrophoneStreaming, make: @escaping () -> DictationRun?, busy: @escaping () -> Bool) {
-        (self.mic, self.make, self.busy) = (mic, make, busy)
+    public init(mic: MicrophoneStreaming, make: @escaping () -> DictationRun?, busy: @escaping () -> Bool,
+                deaf: @escaping @Sendable () -> Bool = { OwnVoice.shared.heard() }) {
+        (self.mic, self.make, self.busy, self.deaf) = (mic, make, busy, deaf)
     }
 
     public func start(device: UInt32?, choose: (() -> UInt32?)? = nil) throws {
@@ -127,7 +140,10 @@ public final class WakeListener {
         cut.lock.withLock { cut.cutter = UtteranceCutter() }
         mic.deviceID = device
         mic.chooseDevice = choose
-        mic.onChunk = { [cut, weak self] chunk in
+        mic.onChunk = { [cut, deaf, weak self] chunk in
+            // A recording with Open PA's own words in it is thrown away whole:
+            // a page could make it say "Open PA, ...".
+            if deaf() { return cut.lock.withLock { cut.cutter.reset() } }
             for said in cut.lock.withLock({ cut.cutter.push(chunk) }) {
                 DispatchQueue.main.async { self?.check(said) }
             }

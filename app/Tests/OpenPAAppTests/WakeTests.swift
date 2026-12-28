@@ -117,6 +117,72 @@ import Testing
         #expect(try texts().last?.payload(InputTextAppend.self).text == "no")
     }
 
+    @Test func itNeverAnswersAnAIsQuestion() async throws {
+        let d = TalkTests.FakeDictation()
+        let (s, mic, texts, _) = await on(d)
+        for words in ["Open PA, yes", "Open PA, okay", "Open PA, go ahead", "Open PA, do it please"] { await say(mic, words, d, s) }
+        #expect(texts().isEmpty, "a bare yes is never a request")
+        s.tasks = [TaskRecord(id: "1", run: "x/1", title: "write to Bob", state: "done", started: Date(), ended: Date(),
+                              mode: "background", notes: ["Should I send it to Bob?"], needsAnswer: true)]
+        try #require(s.tasks.first?.question != nil)
+        await say(mic, "Open PA, send it to Bob", d, s)
+        #expect(texts().isEmpty)
+        await say(mic, "Open PA, stop", d, s)
+        #expect(texts().count == 1)
+    }
+
+    @Test func itNeedsTheQuestionsBeforeRiskySteps() async {
+        let d = TalkTests.FakeDictation()
+        let (s, mic, _, _) = await on(d)
+        s.confirmRisky = false
+        #expect(!mic.isOpen && !s.wakeListening && s.wakeNote?.contains("risky") == true)
+        s.confirmRisky = true
+        await TalkTests().waitFor { s.wakeListening }
+        #expect(mic.isOpen)
+    }
+
+    @Test func itsOwnVoiceNeverWakesIt() async throws {
+        final class Flag: @unchecked Sendable { let lock = NSLock(); var on = false
+            var value: Bool { get { lock.withLock { on } } set { lock.withLock { on = newValue } } } }
+        let d = TalkTests.FakeDictation(), mic = Mic(), speaking = Flag()
+        d.answer = .success(Heard("Open PA, restart the computer", confidence: 0.9))
+        var got = 0
+        let w = WakeListener(mic: mic, make: { d.begin(Locale(identifier: "en-US")) }, busy: { false }, deaf: { speaking.value })
+        w.onWake = { _ in got += 1 }
+        try w.start(device: nil)
+        defer { w.stop() }
+        speaking.value = true
+        mic.onChunk?(Self.tone(900))
+        speaking.value = false  // the line is over before the quiet that ends the recording
+        mic.onChunk?(Self.tone(1000, 0))
+        mic.onChunk?(Self.tone(400))
+        speaking.value = true  // it starts to speak over the user
+        mic.onChunk?(Self.tone(300))
+        speaking.value = false
+        mic.onChunk?(Self.tone(1000, 0))
+        try await Task.sleep(nanoseconds: 60_000_000)
+        #expect(d.runs.isEmpty && got == 0)
+        mic.onChunk?(Self.tone(600))
+        mic.onChunk?(Self.tone(1000, 0))
+        await TalkTests().waitFor { got == 1 }
+        #expect(got == 1, "and it listens again afterwards")
+
+        let v = OwnVoice(), who = NSObject()
+        #expect(!v.heard(at: 10))
+        v.start(who)
+        #expect(v.heard(at: 10))
+        v.end(who, at: 20)
+        #expect(v.heard(at: 20.3) && !v.heard(at: 20.6))
+        v.end(who, at: 30)
+        #expect(!v.heard(at: 30.1), "an end without a start changes nothing")
+    }
+
+    @Test func theLockClosesItEvenWhenMacOSIsSlowToSaySo() async {
+        let (s, mic, _, _) = await on(TalkTests.FakeDictation())
+        s.userLeft(true)  // isAway still answers false
+        #expect(!mic.isOpen && !s.wakeListening)
+    }
+
     @Test func theTalkKeysAndTheLockComeFirst() async {
         let d = TalkTests.FakeDictation()
         let (s, mic, texts, _) = await on(d)
