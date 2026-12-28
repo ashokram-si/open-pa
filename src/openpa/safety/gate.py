@@ -2945,6 +2945,9 @@ class SafetyGate:
         # tab": instant.py), set for that batch only. No AI proposed it, so no
         # AI scores it; every rule and floor that needs no score still holds.
         self.own_keys: frozenset[str] = frozenset()
+        # The same for one page of search results: its address holds the user's
+        # words, and "how to delete a file" deletes nothing.
+        self.own_link = ""
         # The client's OS (session.create); None: the brain's own OS.
         self.platform = resolve_platform(platform)
         self.decider = decider
@@ -3359,7 +3362,9 @@ class SafetyGate:
         return bool(plain) and not keys & CHORD_MODIFIERS and not plain <= SAFE_KEYS
 
     def _is_own(self, cmd: Command, held: Iterable[str]) -> bool:
-        """Exactly the key the user asked for, with nothing held down."""
+        """Exactly the key or the search the user asked for, with nothing held down."""
+        if cmd.verb == "open":
+            return bool(self.own_link) and cmd.args["text"] == self.own_link
         return bool(
             self.own_keys
             and cmd.verb == "press"

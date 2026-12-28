@@ -12,6 +12,7 @@ from undo_fake_app import app
 from openpa import instant, instant_answers
 from openpa.commands import parse_line
 from openpa.decide.fake import FakeDecider
+from openpa.decide.local import LocalDecider
 from openpa.safety.gate import SafetyGate
 from openpa.undo import classify as c
 
@@ -65,6 +66,35 @@ def test_near_misses_go_to_the_ai(text):
         assert instant.match(text, app=front, platform="macos") is None
 
 
+G, Y = "https://www.google.com/search?q=", "https://www.youtube.com/results?search_query="
+WEB = [
+    ("go to youtube.com", "https://youtube.com"), ("Go to example.org.", "https://example.org"), ("visit example.com/a?b=1", "https://example.com/a?b=1"),
+    ("google the weather in Delhi", G + "the+weather+in+Delhi"), ("Google for flights to Goa.", G + "flights+to+Goa"),
+    ("search Google for 50% & more", G + "50%25+%26+more"), ("search for red shoes on google", G + "red+shoes"),
+    ("search YouTube for lofi", Y + "lofi"), ("find lofi beats on youtube", Y + "lofi+beats"), ("please google தமிழ்", G + "%E0%AE%A4%E0%AE%AE%E0%AE%BF%E0%AE%B4%E0%AF%8D"),
+]  # fmt: skip
+
+
+@pytest.mark.parametrize("text, link", WEB)
+def test_a_named_site_or_search_opens(text, link):
+    got = instant.match(text, app="Notes", platform="macos")
+    assert got == instant.Intent("open", text=link, own=link.startswith((G, Y)))
+    line = parse_line(instant.plan(got, 100, 100)[0], width=100, height=100)
+    assert line.verb == "open" and line.args["text"] == link
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["go to the settings", "go to finder", "go to sleep", "go to localhost", "go to file:///etc/passwd", "go to javascript:alert(1)",
+     "go to youtube.com and play lofi", "google docs", "google chrome", "Google Maps to the airport", "google this", "google the selected text",
+     "google lofi and play the first one", "google pizza, then order it", "search for flights to goa", "search youtube", "search the web for lofi",
+     "find the invoice on google drive", "search google", "write google the weather", "find Ana on this page"],
+)  # fmt: skip
+def test_other_web_words_go_to_the_ai(text):
+    got = instant.match(text, app="Notes", platform="macos")
+    assert got is None or not got.text.startswith("http"), got
+
+
 ANSWERS = [
     ("What time is it?", "It is 6:05 pm."), ("what’s the time now", "It is 6:05 pm."), ("Open PA, what time is it", "It is 6:05 pm."),
     ("What's the date today?", "Today is Monday, 28 December 2026."), ("what day is it today", "Today is Monday, 28 December 2026."),
@@ -104,6 +134,9 @@ def test_what_counts_as_changing_nothing():
     for combo in ("cmd+shift+t", "cmd+n", "control+n"):
         assert k(combo, said=True, browser=True) == "no_effect"
         assert "no_effect" not in (k(combo, said=True, browser=False), k(combo, browser=True), k(combo))
+    link = {"text": G + "how+to+delete+a+file"}
+    assert c.classify("open", {**link, "said": True, "search": True}) == "no_effect"
+    assert "no_effect" not in (c.classify("open", {**link, "said": True}), c.classify("open", {**link, "search": True}))
     for combo in ("cmd+v", "cmd+x", "cmd+s", "cmd+w"):
         assert k(combo, said=True, browser=True) != "no_effect"
 
@@ -176,6 +209,11 @@ def test_the_gate_trusts_one_key_only(monkeypatch):
         gate.own_keys = frozenset({"cmd", "w"})
         assert await verdict("press cmd+w") == "allow"
         assert await verdict("press cmd+q") == "confirm" and await verdict("press cmd+option+w") == "confirm"
+        gate.own_link = G + "how+to+delete"
+        assert await verdict(f'open "{G}how+to+delete"') == "allow"
+        assert await verdict(f'open "{G}how+to+delete+all"') == "confirm", "only that page"
+        gate.own_link = ""
+        assert await verdict(f'open "{G}how+to+delete"') == "confirm"
         gate.own_keys = frozenset()
         assert await verdict("press cmd+w") == "confirm" and await verdict("press cmd+s") == "confirm"
 
@@ -193,3 +231,16 @@ async def test_an_answer_touches_nothing(monkeypatch, tmp_path):
         await say(a, "What's 15% of 240?", True)
         assert a.kinds("say")[-1]["text"] == "15% of 240 is 36."
         assert not a.planner_used() and not a.confirms and not a.kinds("computer.commands")
+
+
+@pytest.mark.parametrize("spoken", [False, True])
+def test_a_search_opens_without_an_ai(monkeypatch, tmp_path, spoken):
+    @in_a_loop
+    async def body(monkeypatch, tmp_path):
+        async with app(monkeypatch, tmp_path) as a:
+            a.hub.decider = LocalDecider()  # what the app's own setup uses
+            await say(a, "Google how to delete a file", spoken)
+            assert a.lines() == [f'open "{G}how+to+delete+a+file"']
+            assert not a.planner_used() and not a.confirms
+
+    body(monkeypatch, tmp_path)

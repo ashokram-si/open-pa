@@ -65,7 +65,7 @@ Open PA needs an AI to plan a task. You choose which one, and nothing is sent to
 
 **Let it watch for you.** "Tell me when “Export finished” appears" checks the screen on your computer, without AI, for 30 minutes or as long as you say (up to 4 hours). It never clicks anything, and a new request ends it.
 
-**Some requests need no AI at all.** "Open Safari", "volume up", "Remind me at 5 pm to call Ana" (Mac only so far) or "Rename scan.jpg in Downloads to Passport.jpg" run straight away, when a file with exactly that name is there. So do "copy that", "save", "close this tab" (in a browser), "What time is it?" and "What's 15% of 240?".
+**Some requests need no AI at all.** "Open Safari", "volume up", "Remind me at 5 pm to call Ana" (Mac only so far) or "Rename scan.jpg in Downloads to Passport.jpg" run straight away, when a file with exactly that name is there. So do "copy that", "save", "close this tab" (in a browser), "Search YouTube for lofi", "What time is it?" and "What's 15% of 240?".
 
 **A small model on your own computer works for simple requests.** With a 3.3 GB Ollama model and the network blocked, 19 of 20 spoken requests such as "Bring up the calculator" did the right thing in our simulated apps. It got only 6 of 13 longer tasks right: [all results](benchmarks/models/LOCAL-MODELS.md).
 

@@ -692,6 +692,9 @@ class SessionUndo:
                     **args,
                     "said": True,
                     "browser": is_browser(front),
+                    "search": cmd.verb == "open"
+                    and bool(brain.gate.own_link)
+                    and args.get("text") == brain.gate.own_link,
                 }  # the user's own short command, not an idea of an AI
             # An arrow key changes a slider or a choice: what has focus decides.
             quiet = classify(cmd.verb, args) == j.NO_EFFECT and not MOVE_KEYS & {str(k).lower() for k in keys}

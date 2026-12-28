@@ -2909,13 +2909,14 @@ class Session:
                 self.opened_kind = None
                 if intent.own and t.id in self.user_tasks and t.id not in self.tool.tasks:
                     b.gate.own_keys = frozenset(intent.keys)
+                    b.gate.own_link = intent.text if intent.kind == "open" else ""
                 try:
                     # A newer frame can arrive during the update. Keep the frame
                     # whose coordinates instant.plan used so stale() can compare it.
                     await b.raw(lines, untasked=False, frame=frame)
                 finally:
                     self.activate_open = False
-                    b.gate.own_keys = frozenset()
+                    b.gate.own_keys, b.gate.own_link = frozenset(), ""
                 failed = [m for m in b.timings if m.extra.get("error") or m.extra.get("verdict") == "deny"]
                 ran = not failed and len(b.timings) >= len(lines)
                 error = failed[0].extra.get("error") if failed else None
