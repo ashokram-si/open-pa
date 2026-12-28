@@ -467,6 +467,8 @@
   "ai.price.note": "The amount is an estimate. Your bill comes from {name}.",
   "ai.amount.bad": "Type an amount in dollars, such as 2.50.",
   "ai.codex.note": "Codex runs with files, commands and web access turned off. Open PA never reads its sign-in. To sign in, run codex login in a terminal and pick ChatGPT.",
+  "ai.codex.try": "Try it",
+  "ai.codex.try.note": "Sends one short question to ChatGPT, without your screen, to see that your plan has the model. It counts toward your plan.",
   "ai.again": "Check again",
   "ai.ollama.looking": "Looking for Ollama on this computer",
   "ai.ollama.unchecked": "Not checked yet",

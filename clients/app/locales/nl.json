@@ -467,6 +467,8 @@
   "ai.price.note": "Het bedrag is een schatting. De rekening komt van {name}.",
   "ai.amount.bad": "Typ een bedrag in dollars, zoals 2,50.",
   "ai.codex.note": "Codex draait zonder toegang tot bestanden, opdrachten en het web. Open PA leest nooit de aanmelding ervan. Meld je aan met codex login in een terminal en kies ChatGPT.",
+  "ai.codex.try": "Proberen",
+  "ai.codex.try.note": "Stuurt één korte vraag naar ChatGPT, zonder je scherm, om te zien of je abonnement het model heeft. Dit telt mee voor je abonnement.",
   "ai.again": "Opnieuw controleren",
   "ai.ollama.looking": "Ollama wordt gezocht op deze computer",
   "ai.ollama.unchecked": "Nog niet gecontroleerd",

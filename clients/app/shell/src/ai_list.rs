@@ -129,8 +129,8 @@ pub fn ai_withdraw(handle: AppHandle, app: State<'_, Arc<App>>, id: String) {
 }
 
 #[tauri::command]
-pub fn ai_check(handle: AppHandle, app: State<'_, Arc<App>>, id: String) {
-    if let Some(m) = app.ai.check(&id) {
+pub fn ai_check(handle: AppHandle, app: State<'_, Arc<App>>, id: String, ask: Option<bool>) {
+    if let Some(m) = app.ai.check(&id, ask.unwrap_or(false)) {
         change(&handle, &app, m);
     }
 }

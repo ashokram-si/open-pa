@@ -211,7 +211,7 @@ struct AIRouteDetail: View {
             }
             ChatGPTSignInControls(state: state)
             if state.chatgptSignIn.usable, route.accepted {
-                Button(ai.checking.contains("codex") ? "Trying" : "Try it") { ai.check("codex") }
+                Button(ai.checking.contains("codex") ? "Trying" : "Try it") { ai.check("codex", ask: true) }
                     .buttonStyle(SecondaryButton()).disabled(ai.checking.contains("codex"))
                     .obControl("Try ChatGPT", hint: "Sends one short question to ChatGPT, without your screen, to see that your plan has the model")
                 if let c = ai.checked["codex"] { note(c.message, good: c.status == "ok") }

@@ -243,7 +243,12 @@ public struct ProvidersConsent: Codable, Equatable, Sendable {
 
 public struct ProvidersCheck: Codable, Equatable, Sendable {
     public var id: String
-    public init(id: String) { self.id = id }
+    /// Also send ChatGPT one short question: only on a press of Try it.
+    public var ask: Bool?
+    public init(id: String, ask: Bool? = nil) {
+        self.id = id
+        self.ask = ask
+    }
 }
 
 /// `agreed_gb`: the size the user saw before saying yes.

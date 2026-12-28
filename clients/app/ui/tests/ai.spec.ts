@@ -146,6 +146,16 @@ describe('AiModels', () => {
     expect(api.aiSet).toHaveBeenLastCalledWith({ id: 'openai', usd_in: 1 })
   })
 
+  it('asks ChatGPT only on a press, and only after the yes', async () => {
+    const first = await detail(route('codex', { accepted: false }))
+    expect(first.api.aiCheck.mock.calls).toEqual([['codex']]) // the sign-in only
+    expect(first.w.find('[data-action="try"]').exists()).toBe(false)
+    const { api, w } = await detail(route('codex', { accepted: true }))
+    expect(api.aiCheck.mock.calls).toEqual([['codex']])
+    await w.get('[data-action="try"]').trigger('click')
+    expect(api.aiCheck).toHaveBeenLastCalledWith('codex', true)
+  })
+
   it('the free Gemini plan warns and needs the region', async () => {
     const { api, w } = await detail(route('gemini', { kind: 'free' }))
     expect(w.text()).toContain('people at Google may read what you send')

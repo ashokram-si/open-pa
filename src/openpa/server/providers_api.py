@@ -78,11 +78,13 @@ class ProvidersApi:
             _only(d, "id", "receiver", "accept")
             self._consent(settings, d)
         elif kind == "providers.check":
-            _only(d, "id")
-            rid = self._id(d)
+            _only(d, "id", "ask")
+            rid, ask = self._id(d), d.get("ask", False)
+            if not isinstance(ask, bool):
+                raise ValueError("ask must be true or false")
             if self.checking is not None and not self.checking.done():
                 raise ValueError("Another check is still running. Try again in a moment.")
-            self.checking = asyncio.create_task(self._quietly(self._check(rid)))
+            self.checking = asyncio.create_task(self._quietly(self._check(rid, ask)))
             return
         elif kind == "ollama.pull":
             _only(d, "model", "agreed_gb")
@@ -186,15 +188,14 @@ class ProvidersApi:
         await self.s.emit("providers.state", **self.state())
 
     # ------------------------------------------------------------ checking
-    async def _check(self, rid: str) -> None:
+    async def _check(self, rid: str, ask: bool = False) -> None:
         cfg = self.s.cfg
         out: dict[str, Any] = {"id": rid}
         if rid == "codex":
             out["status"], out["message"] = await asyncio.to_thread(codex_status, cfg)
             route = route_settings.one("codex", route_settings.open_settings(cfg).rows.get("codex", {}), cfg).route
-            if out["status"] == "ok" and route_settings.open_ledger(cfg).accepted(
-                route
-            ):  # nothing goes to OpenAI before that yes
+            # Only on a press, and nothing goes to OpenAI before that yes.
+            if ask and out["status"] == "ok" and route_settings.open_ledger(cfg).accepted(route):
                 if why := await chatgpt.try_it(route.model, cfg):
                     out["status"], out["message"] = "invalid", error_text(ProviderError(why))[:600]
                 else:

@@ -870,12 +870,12 @@
     "ProvidersCheck": {
       "x-events": ["providers.check"],
       "x-direction": "client-to-brain", "x-swift": "ProvidersCheck",
-      "description": "Check a provider's key, the Codex sign-in, a server, or what Ollama has. Sends nothing from the screen. Answered with providers.checked, then providers.state.",
+      "description": "Check a provider's key, the Codex sign-in, a server, or what Ollama has. Sends nothing from the screen. ask: also send ChatGPT one short question, only when the user pressed for it and has accepted ChatGPT; ignored for the others. Answered with providers.checked, then providers.state.",
       "type": "object",
       "required": ["id"],
       "additionalProperties": false,
-      "properties": {"id": {"type": "string", "maxLength": 32}},
-      "examples": [{"id": "openrouter"}]
+      "properties": {"id": {"type": "string", "maxLength": 32}, "ask": {"type": "boolean"}},
+      "examples": [{"id": "openrouter"}, {"id": "codex", "ask": true}]
     },
     "OllamaPull": {
       "x-events": ["ollama.pull"],

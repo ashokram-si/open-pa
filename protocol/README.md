@@ -212,7 +212,7 @@ the list can be edited but is not used, and its consent and limits do not apply.
 | `providers.list` | `providers.state` |
 | `providers.set` (`id` with settings, or `order`) | `providers.state` |
 | `providers.consent` (`id`, `receiver`, `accept`) | `providers.state` |
-| `providers.check` (`id`) | `providers.checked`, then `providers.state` |
+| `providers.check` (`id`; `ask` for one short question to ChatGPT, only on a press) | `providers.checked`, then `providers.state` |
 | `ollama.pull` (`model`, `agreed_gb`), `ollama.cancel` | `ollama.progress` |
 
 - Only the app that started the brain may send them (its owner token). Anyone
