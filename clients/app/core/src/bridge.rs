@@ -335,6 +335,9 @@ impl Bridge {
     /// The user's own undo buttons. `action` is a fixed word; which task it is
     /// about comes from what is shown, never from the page.
     pub fn undo(&self, action: &str) -> Result<(), AppError> {
+        if action == "again" {
+            return self.start_again();
+        }
         let (ask, stop) = {
             let mut s = self.shared.lock().unwrap();
             let m = &s.receipts;
@@ -383,6 +386,17 @@ impl Bridge {
             }
             this.emit_receipts();
         });
+        Ok(())
+    }
+
+    /// "Start again" on the first cut-off task: its own words, in the mode and
+    /// app it ran in, as a task of its own. The brain has the last word.
+    fn start_again(&self) -> Result<(), AppError> {
+        let r = self.receipts().can_start_again().cloned();
+        let r = r.ok_or_else(|| AppError::new("generic"))?;
+        let place = r.again_in.ok_or_else(|| AppError::new("generic"))?;
+        let private = (place.mode == "background").then_some(place.app.as_str());
+        self.start_with(Some(&r.request), &place.mode, private, None, Some(r.task))?;
         Ok(())
     }
 
@@ -577,6 +591,17 @@ impl Bridge {
         private: Option<&str>,
         previous: Option<u64>,
     ) -> Result<u64, AppError> {
+        self.start_with(text, mode, private, previous, None)
+    }
+
+    fn start_with(
+        &self,
+        text: Option<&str>,
+        mode: &str,
+        private: Option<&str>,
+        previous: Option<u64>,
+        again: Option<String>,
+    ) -> Result<u64, AppError> {
         let private = private.map(str::trim);
         if private == Some("") || (mode == "background" && private.is_none()) {
             return Err(AppError::new("pick_app"));
@@ -671,6 +696,9 @@ impl Bridge {
             }
             s.overlay.begin_task();
             s.receipts.task_started();
+            if let Some(task) = &again {
+                s.receipts.starting(task);
+            }
             s.answers.clear();
             s.audio.clear();
             s.go_on = false;
@@ -683,7 +711,7 @@ impl Bridge {
         let this = self.clone();
         let text = text.map(str::to_string);
         let private = private.map(str::to_string);
-        std::thread::spawn(move || this.run(id, text, mode, private, stop, context));
+        std::thread::spawn(move || this.run(id, text, mode, private, stop, context, again));
         Ok(id)
     }
 
@@ -728,6 +756,7 @@ impl Bridge {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn run(
         &self,
         id: u64,
@@ -736,8 +765,9 @@ impl Bridge {
         private: Option<String>,
         stop: Arc<AtomicBool>,
         context: Option<String>,
+        again: Option<String>,
     ) {
-        let result = self.run_session(id, text.as_deref(), mode, private.as_deref(), &stop, context);
+        let result = self.run_session(id, text.as_deref(), mode, private.as_deref(), &stop, context, again);
         {
             let mut s = self.shared.lock().unwrap();
             let stopped = stop.load(Ordering::SeqCst);
@@ -757,6 +787,7 @@ impl Bridge {
                 }
             }
             t.paused = false;
+            s.receipts.started(result.as_ref().err().filter(|_| !stopped).cloned());
             s.stop = None;
             self.idle.notify_all();
             s.voice = false;
@@ -774,6 +805,7 @@ impl Bridge {
         }
         self.emit(id);
         self.emit_overlay();
+        self.emit_receipts();
     }
 
     /// "Undo that?" beside the pointer. It goes away by itself; never over a
@@ -887,6 +919,7 @@ impl Bridge {
         self.sink.overlay_changed(&m);
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn run_session(
         &self,
         id: u64,
@@ -895,6 +928,7 @@ impl Bridge {
         private: Option<&str>,
         stop: &Arc<AtomicBool>,
         context: Option<String>,
+        again: Option<String>,
     ) -> Result<(), String> {
         let mut prepared = self.factory.build(mode, private)?;
         prepared.hooks.user_events = with_stop(prepared.hooks.user_events, stop.clone());
@@ -934,6 +968,7 @@ impl Bridge {
         let answers = self.clone();
         let ui = UiHooks {
             follow_up: context,
+            again,
             undo: true,
             heard: true,
             notices: true,

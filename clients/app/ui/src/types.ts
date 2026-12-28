@@ -79,6 +79,8 @@ export interface Receipt {
   can_undo: number
   /** The receipt as a text to save; `holds` is what to warn about. */
   file?: { name: string; text: string; holds: ('text' | 'files')[] }
+  /** Only a cut-off task: it may be started again. */
+  again?: boolean
 }
 
 export interface UndoReport {
@@ -107,7 +109,7 @@ export interface ReceiptsModel {
   keys: string | null
 }
 
-export type ReceiptAction = 'last' | 'all' | 'asked' | 'interrupted' | 'keep' | 'demo' | 'stop' | 'close'
+export type ReceiptAction = 'last' | 'all' | 'asked' | 'interrupted' | 'keep' | 'again' | 'demo' | 'stop' | 'close'
 
 export const emptyReceipts: ReceiptsModel = {
   asking: null, keys: null, receipt: null, blocked: null, interrupted: [], working: null, report: null, problem: null, said: [], available: false, visible: false, rev: 0,

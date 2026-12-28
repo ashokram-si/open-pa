@@ -7,7 +7,7 @@ import ReceiptLines from './ReceiptLines.vue'
 import SaveReceipt from './SaveReceipt.vue'
 import UndoResult from './UndoResult.vue'
 import { useFit } from './useFit'
-import { age, ai, announce, askKey, askTitle, changes, ending, hint, isStamped, sent, staying } from './words'
+import { age, ai, announce, askKey, askTitle, changes, ending, hint, isStamped, maybe, sent, staying } from './words'
 
 // The paper receipt: what changed, what can be undone, and the buttons. First
 // any task that was cut off, then the newest task.
@@ -105,6 +105,14 @@ onBeforeUnmount(() => {
             <span class="grow"></span>
             <span v-if="model.interrupted.length > 1" class="soft">{{ format('undo.cut.more', { n: model.interrupted.length - 1 }) }}</span>
           </div>
+          <template v-if="cut.again">
+            <hr />
+            <p v-if="maybe(cut)" id="cut-maybe" class="strong" data-testid="maybe">{{ maybe(cut) }}</p>
+            <p id="cut-again" class="soft">{{ t('undo.again.hint') }}</p>
+            <div class="row">
+              <button type="button" data-action="again" :disabled="!model.available" :aria-describedby="maybe(cut) ? 'cut-maybe cut-again' : 'cut-again'" @click="act('again')">{{ t('undo.again') }}</button>
+            </div>
+          </template>
         </template>
       </div>
     </section>

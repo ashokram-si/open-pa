@@ -87,6 +87,7 @@ class Receipt:
     # on the screen), "files" (names of files and folders).
     holds: list[str] = field(default_factory=list)
     again: bool = False  # a cut-off task the user may start again
+    again_in: dict[str, str] | None = None  # {"mode", "app"} it ran in: it starts again only there
 
     @property
     def can_undo(self) -> int:
@@ -96,7 +97,7 @@ class Receipt:
         out = {**self.__dict__, "lines": [x.__dict__ for x in self.lines], "can_undo": self.can_undo}
         del out["holds"]
         if not self.again:
-            del out["again"]
+            del out["again"], out["again_in"]
         return {**out, "file": self.as_file()}
 
     def as_file(self) -> dict[str, Any]:

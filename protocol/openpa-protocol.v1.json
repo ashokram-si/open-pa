@@ -697,7 +697,8 @@
         "sent": {"type": ["object", "null"], "additionalProperties": {"type": "integer", "minimum": 0}},
         "started": {"type": "number", "description": "When the task began, seconds since 1970."}, "lines": {"type": "array", "items": {"$ref": "#/$defs/ReceiptLine"}}, "can_undo": {"type": "integer", "minimum": 0},
         "file": {"$ref": "#/$defs/ReceiptFile", "description": "The same receipt as a text the user can save. Absent: an older brain."},
-        "again": {"type": "boolean", "description": "Only in undo.recover: the user may start this task again (task.again). Absent: not offered."}
+        "again": {"type": "boolean", "description": "Only in undo.recover: the user may start this task again (task.again). Absent: not offered."},
+        "again_in": {"type": "object", "required": ["mode", "app"], "additionalProperties": false, "description": "With again: where the task ran. It starts again only there.", "properties": {"mode": {"type": "string"}, "app": {"type": "string"}}}
       }
     },
     "ReceiptFile": {

@@ -89,7 +89,9 @@ none of them, and works as before. The design is in `docs/architecture.md`.
 
 **Start again.** Send `task.again` only for the user's own click, never by
 itself. The brain keeps what it needs; the client sends only the task's name.
-It starts from the beginning with the user's own words, never with the lines of
+`again_in` says the mode and app it ran in, for a client that opens a session
+per task: it waits for `undo.recover` in the new session, then sends
+`task.again`. It starts from the beginning with the user's own words, never with the lines of
 the receipt (they may hold text from the screen), after a fresh picture. It is
 refused in another mode or app than before, while something else runs and while
 the screen is locked. Not offered: a task of another program, a routine or one

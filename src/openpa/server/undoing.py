@@ -282,10 +282,15 @@ class SessionUndo:
             return
         async with self.service.turn:
             cut = await self.engine().recover(skip=lambda task: task in self.service.active)
-        shown = [r for r in (receipt.build(self.journal, task) for task in cut) if r.lines]
+        for task in cut:
+            if receipt.restart(self.journal, task) is not None:
+                self.service.cut_off[task] = None
+        tasks = dict.fromkeys([*self.service.cut_off, *cut])
+        shown = [r for r in (receipt.build(self.journal, task) for task in tasks) if r.lines]
         for r in shown:
             if (restart := receipt.restart(self.journal, r.task)) is not None:
                 self.cut[r.task], r.again = restart, True
+                r.again_in = {"mode": restart.mode, "app": restart.app}
         self._cut_off = shown
         if shown:
             await self.s.emit("undo.recover", tasks=[r.as_dict() for r in shown])
@@ -293,7 +298,7 @@ class SessionUndo:
     async def start_again(self, task: str) -> None:
         """The user's click on "Start again": the same words, from the
         beginning. Never by itself, never for another program's task."""
-        s, r = self.s, self.cut.get(task)
+        s, r = self.s, self.cut.get(task) if task in self.service.cut_off else None
         if r is None:
             why = "This task can't be started again. Ask for it in your own words."
         elif r.mode != s.mode:
@@ -303,11 +308,12 @@ class SessionUndo:
         elif self._in_front() != r.app:
             why = f"This task ran in {r.app}. Bring {r.app} to the front, then choose Start again."
         else:
-            del self.cut[task]  # before anything is awaited: two clicks start it once
+            # Before anything is awaited: two clicks start it once, also from two connections.
+            del self.cut[task], self.service.cut_off[task]
             try:
                 await s.start_again(r)
             except Exception as exc:  # no key, no picture yet: the offer stays, and the card says why
-                self.cut[task] = r
+                self.cut[task], self.service.cut_off[task] = r, None
                 await s.emit("error", code="undo", message=f"It could not start: {error_text(exc)}"[:300])
                 return
             with suppress(Exception):
@@ -320,6 +326,7 @@ class SessionUndo:
     def _answered(self, task: str) -> None:
         """Undone, kept or started again: it isn't offered any more."""
         self.cut.pop(task, None)
+        self.service.cut_off.pop(task, None)
         self._cut_off = [x for x in self._cut_off if x.task != task]
 
     def _in_front(self) -> str | None:

@@ -5,7 +5,7 @@
 //! capture unless the user picks Private mode, confirmations denied by a
 //! client without UI, Esc twice stops everything.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -245,6 +245,10 @@ pub struct Client<T: Transport> {
     pub(crate) locked_out: bool,
     /// Continue was pressed: the next capture is due at once.
     pub(crate) look_again: bool,
+    /// Cut-off tasks the brain offers to start again in this session.
+    pub(crate) offered: HashSet<String>,
+    /// `task.again` was sent and the brain has not taken or refused it yet.
+    pub(crate) starting: bool,
     /// The last pixel click this client posted, with the frame it was in:
     /// a password field under it has focus for the `type` after it.
     clicked: Option<((i64, i64), Mapping)>,
@@ -330,6 +334,8 @@ impl<T: Transport> Client<T> {
             paused: false,
             locked_out: false,
             look_again: false,
+            offered: HashSet::new(),
+            starting: false,
             clicked: None,
             secure_focus: false,
             log: Vec::new(),
@@ -831,7 +837,11 @@ impl<T: Transport> Client<T> {
                 self.send(ev::UNDO_RESTORED, &answer)?;
             }
             BrainEvent::UndoReport(r) => self.notify(UiEvent::UndoReport { report: r.clone() }),
-            BrainEvent::UndoRecover(r) => self.notify(UiEvent::UndoRecover { tasks: r.tasks.clone() }),
+            BrainEvent::UndoRecover(r) => {
+                let again = r.tasks.iter().filter(|t| t.again == Some(true));
+                self.offered = again.map(|t| t.task.clone()).collect();
+                self.notify(UiEvent::UndoRecover { tasks: r.tasks.clone() });
+            }
             BrainEvent::Receipt(r) => {
                 self.receipt_seen = true;
                 self.notify(UiEvent::Receipt {
@@ -1008,6 +1018,11 @@ impl<T: Transport> Client<T> {
             UndoAsk::Demo => self.send(ev::DEMO_START, &json!({})),
             UndoAsk::Recover => Ok(()), // the brain says it unasked
         }
+    }
+
+    /// The user's click on Start again, in the session that runs the task.
+    pub(crate) fn send_again(&mut self, task: &str) -> Result<(), String> {
+        self.send(ev::TASK_AGAIN, &undo::UndoTaskRef { task: task.into() })
     }
 
     /// A UI's view of the session. Events are delivered on the session's thread.

@@ -160,3 +160,10 @@ export function announce(m: ReceiptsModel): string {
   const can = m.receipt.can_undo > 0 ? ' ' + format('undo.can', { n: m.receipt.can_undo }) : ''
   return `${t('receipt.title')}. ${changes(m.receipt.lines.length)}.${can}`
 }
+
+/** Said before "Start again": what may be done twice. */
+export function maybe(r: Receipt): string | null {
+  const unclear = r.lines.filter((l) => l.state === 'unclear')
+  if (!r.again || !unclear[0]) return null
+  return format(unclear.length > 1 ? 'undo.again.maybe.more' : 'undo.again.maybe', { what: unclear[0].text, n: unclear.length - 1 })
+}

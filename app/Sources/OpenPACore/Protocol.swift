@@ -1373,6 +1373,13 @@ public struct Receipt: Codable, Equatable, Sendable {
     public var file: ReceiptFile?
     /// Only for a cut-off task: the user may start it again (`task.again`).
     public var again: Bool?
+    /// With `again`: where the task ran.
+    public var again_in: AgainIn?
+
+    public struct AgainIn: Codable, Equatable, Sendable {
+        public var mode: String
+        public var app: String
+    }
 
     public init(task: String, request: String, outcome: String, provider: String, local: Bool, sent: [String: Int]?, started: Double,
                 lines: [ReceiptLine], file: ReceiptFile? = nil, again: Bool? = nil) {

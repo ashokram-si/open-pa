@@ -43,6 +43,9 @@ class UndoService:
         self.journal: Journal | None = None
         self.notice = ""  # told to the user once: the history was set aside, or can't be kept
         self.active: set[str] = set()  # tasks running now, never "cut off"
+        # Cut-off tasks not answered yet. The app opens a connection for each task,
+        # so an offer outlives the one it was first made in.
+        self.cut_off: dict[str, None] = {}
         # One undo or crash check at a time, over all connected apps: each
         # would settle the rows the other is working on.
         self.turn = asyncio.Lock()

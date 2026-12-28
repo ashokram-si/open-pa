@@ -148,10 +148,10 @@ describe('AiModels', () => {
 
   it('asks ChatGPT only on a press, and only after the yes', async () => {
     const first = await detail(route('codex', { accepted: false }))
-    expect(first.api.aiCheck.mock.calls).toEqual([['codex']]) // the sign-in only
+    expect(vi.mocked(first.api.aiCheck).mock.calls).toEqual([['codex']]) // the sign-in only
     expect(first.w.find('[data-action="try"]').exists()).toBe(false)
     const { api, w } = await detail(route('codex', { accepted: true }))
-    expect(api.aiCheck.mock.calls).toEqual([['codex']])
+    expect(vi.mocked(api.aiCheck).mock.calls).toEqual([['codex']])
     await w.get('[data-action="try"]').trigger('click')
     expect(api.aiCheck).toHaveBeenLastCalledWith('codex', true)
   })

@@ -84,6 +84,9 @@ pub struct ReceiptsModel {
     pub keys: Option<String>,
     #[serde(skip)]
     undoing: Option<String>,
+    /// The cut-off task the user started again, until the brain took it.
+    #[serde(skip)]
+    starting: Option<String>,
 }
 
 /// Write the shown receipt as a new file in `dir`; its name. A file that is
@@ -146,6 +149,34 @@ impl ReceiptsModel {
         self.can_undo() && self.blocked.is_none()
     }
 
+    /// The first cut-off task, when the brain offers to start it again.
+    pub fn can_start_again(&self) -> Option<&Receipt> {
+        let r = self.interrupted.first()?;
+        let offered = r.again == Some(true) && r.again_in.is_some();
+        (self.available && self.working.is_none() && self.starting.is_none() && offered).then_some(r)
+    }
+
+    /// The card makes way: the keyboard goes back to the user's app.
+    pub(crate) fn starting(&mut self, task: &str) {
+        self.starting = Some(task.into());
+        self.problem = None;
+        self.visible = false;
+        self.rev += 1;
+    }
+
+    /// The end of any task. One the brain never took is still offered, and the
+    /// card says why it did not start (`why`: none after the user's own stop).
+    pub(crate) fn started(&mut self, why: Option<String>) {
+        if self.starting.take().is_some() {
+            self.problem = why.map(|w| Problem {
+                code: "refused",
+                detail: Some(w),
+            });
+            self.visible = true;
+            self.rev += 1;
+        }
+    }
+
     /// True: something changed.
     pub fn apply(&mut self, e: &UiEvent) -> bool {
         match e {
@@ -163,6 +194,14 @@ impl ReceiptsModel {
             }
             UiEvent::UndoRecover { tasks } => {
                 self.interrupted = tasks.clone();
+                if let Some(task) = &self.starting {
+                    // Every session names the cut-off tasks first. Not while this one starts.
+                    if tasks.iter().any(|r| r.task == *task) {
+                        self.rev += 1;
+                        return true;
+                    }
+                    self.starting = None; // it runs now
+                }
                 if !tasks.is_empty() {
                     self.asking = None; // that card asks something else
                 }
@@ -341,6 +380,7 @@ mod tests {
             can_undo: lines.iter().filter(|l| l.can_undo).count() as u32,
             file: None,
             again: None,
+            again_in: None,
             lines,
         }
     }
@@ -358,6 +398,46 @@ mod tests {
 
     fn show(r: Receipt) -> UiEvent {
         UiEvent::Receipt { receipt: r }
+    }
+
+    #[test]
+    fn a_cut_off_task_starts_again_once_and_a_refusal_brings_the_card_back() {
+        use openpa_client_core::protocol::undo::AgainIn;
+        let mut cut = receipt("a", vec![line(LineState::Unclear, false)]);
+        let mut m = ReceiptsModel {
+            available: true,
+            ..Default::default()
+        };
+        m.apply(&UiEvent::UndoRecover {
+            tasks: vec![cut.clone()],
+        });
+        assert!(
+            m.visible && m.can_start_again().is_none(),
+            "the brain does not offer it"
+        );
+        cut.again = Some(true);
+        cut.again_in = Some(AgainIn {
+            mode: "background".into(),
+            app: "Notes".into(),
+        });
+        let offer = UiEvent::UndoRecover { tasks: vec![cut] };
+        m.apply(&offer);
+        assert!(m.can_start_again().is_some());
+        m.starting("a");
+        assert!(!m.visible && m.can_start_again().is_none(), "two clicks start it once");
+        m.apply(&offer); // the new session names it first
+        assert!(!m.visible);
+        m.started(Some("This task ran in Notes.".into()));
+        assert!(m.visible && m.can_start_again().is_some());
+        let why = m.problem.clone().unwrap();
+        assert_eq!(
+            (why.code, why.detail.as_deref()),
+            ("refused", Some("This task ran in Notes."))
+        );
+        m.starting("a");
+        m.apply(&UiEvent::UndoRecover { tasks: vec![] }); // taken
+        m.started(Some("it failed later".into()));
+        assert!(m.interrupted.is_empty() && m.problem.is_none() && !m.visible);
     }
 
     #[test]

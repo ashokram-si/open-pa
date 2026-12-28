@@ -603,6 +603,21 @@ mod undo {
         text: &str,
         by: By,
     ) -> (Result<(), String>, Events) {
+        task_with(b, token, tree, text, by, None, false)
+    }
+
+    /// `again`: the click on Start again. `dies`: the brain is killed
+    /// while its first question is open.
+    fn task_with(
+        b: &FakeBrain,
+        token: &str,
+        tree: &Rc<RefCell<Vec<AxNode>>>,
+        text: &str,
+        by: By,
+        start_again: Option<&str>,
+        dies: bool,
+    ) -> (Result<(), String>, Events) {
+        let pid = b.child.id().to_string();
         let args = [
             "--fake",
             "--brain",
@@ -621,8 +636,13 @@ mod undo {
         let mut push = observe(&events);
         let asked = open.clone();
         let ui = UiHooks {
+            again: start_again.map(String::from),
             undo: true,
             observer: Some(Box::new(move |e| {
+                if dies && matches!(e, UiEvent::Confirm { .. }) {
+                    let kill = Command::new("kill").args(["-9", &pid]).status();
+                    assert!(kill.unwrap().success());
+                }
                 if let UiEvent::Confirm { confirm_id, .. } = &e {
                     asked.borrow_mut().push(confirm_id.clone());
                 }
@@ -742,6 +762,58 @@ mod undo {
         assert!(r.lines.iter().all(|l| l.state == LineState::Undone), "{r:?}");
         let (out, events) = ask(&b, &token, &tree, UndoAsk::Receipt(r.task.clone()));
         assert_eq!((out, receipt(&events)), (Ok(()), r));
+    }
+
+    /// Start again: a killed brain, a new one on the same journal, the user's
+    /// click. The user's own words run once more, once.
+    #[cfg(unix)]
+    #[test]
+    fn a_task_a_crash_cut_off_starts_again_on_a_click_and_only_once() {
+        let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let (data, token) = (folder("again"), owner::random_hex().unwrap());
+        let script = Some("clients/core/tests/undo_again.txt");
+        let Some(b) = start_brain_in(&data.0, Some(&token), script) else {
+            return;
+        };
+        let tree = Rc::default();
+        form(&tree);
+        let mut button = node("button", "Fortsätt", "", 400);
+        button.value = None;
+        tree.borrow_mut()[0].children.push(button); // a step that asks first
+        let words = "fill in Hi Ana";
+        let (out, events) = task_with(&b, &token, &tree, words, By::Click, None, true);
+        assert!(out.is_err(), "the brain was killed: {:?}", events.borrow());
+        drop(b);
+        let cut = values(&tree);
+        assert_eq!(cut, ("Dear Hi Ana".into(), "0".into()), "cut off after the first step");
+
+        let b = start_brain_in(&data.0, Some(&token), script).unwrap();
+        let offer = |events: &Events| {
+            let events = events.borrow();
+            events.iter().find_map(|e| match e {
+                UiEvent::UndoRecover { tasks } => tasks.iter().find(|t| t.again == Some(true)).cloned(),
+                _ => None,
+            })
+        };
+        let (_, events) = ask(&b, &token, &tree, UndoAsk::Recover);
+        let old = offer(&events).unwrap_or_else(|| panic!("no offer: {:?}", events.borrow()));
+        assert_eq!(old.request, words);
+        assert_eq!(old.again_in.as_ref().unwrap().mode, "background");
+        assert_eq!(values(&tree), cut, "nothing starts by itself");
+
+        // The words come from the brain's journal, not from the client.
+        let (out, events) = task_with(&b, &token, &tree, "other words", By::Click, Some(&old.task), false);
+        assert_eq!(out, Ok(()), "{:?}", events.borrow());
+        let new = receipt(&events);
+        assert_eq!(new.request, words);
+        assert_ne!(new.task, old.task);
+        assert_eq!(values(&tree).1, "1", "it got to the end this time");
+
+        let (now, started) = (values(&tree), std::time::Instant::now());
+        let (out, _) = task_with(&b, &token, &tree, words, By::Click, Some(&old.task), false);
+        assert!(out.unwrap_err().contains("can't be started again"));
+        assert!(started.elapsed() < Duration::from_secs(15));
+        assert_eq!(values(&tree), now);
     }
 
     /// The undo shortcut: it only shows, the yes undoes, and an old change is
