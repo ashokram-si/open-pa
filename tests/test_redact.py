@@ -259,3 +259,22 @@ def test_ollama_api_key_is_scrubbed_from_provider_errors(mock, monkeypatch):
     mock(lambda r: httpx.Response(401, json={"error": {"message": f"bad key {odd_ollama}"}}))
     err = fail_with(get_provider("ollama:llava", Config()))
     assert odd_ollama not in err and MARK in err
+
+
+def test_the_proxy_setting_is_not_asked_for_on_every_line(monkeypatch):
+    """OPA-ai-81: macOS takes about 2.5 ms to answer, on every log line."""
+    from openpa import redact
+
+    asked, clock, now = [], [100.0], {"http": "http://me:first-pass-1@127.0.0.1:1"}
+    monkeypatch.setattr("urllib.request.getproxies", lambda: asked.append(1) or dict(now))
+    monkeypatch.setattr(redact.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(redact, "_proxy_answer", None)
+    for _ in range(50):
+        assert "first-pass-1" not in redact.redact_value("login first-pass-1 failed")
+    assert len(asked) == 1
+    now["http"] = "http://me:second-pass-2@127.0.0.1:1"
+    clock[0] += 2.1  # a changed system setting counts two seconds later
+    assert "second-pass-2" not in redact.redact_value("login second-pass-2 failed")
+    now["http"] = "http://me:third-pass-3@127.0.0.1:1"
+    monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:2")  # a changed variable counts at once
+    assert "third-pass-3" not in redact.redact_value("login third-pass-3 failed")
