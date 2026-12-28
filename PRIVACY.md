@@ -42,6 +42,8 @@ You can delete them at any time.
 
 ## Without a task
 
+**Saved logins are optional** (Mac, Settings > Logins). They are kept in your Mac's Keychain, and Open PA does not sync them. The app fills one in only after you pick it and use Touch ID or your Mac password. No AI gets the password from Open PA, and no log or receipt has it. The user name stays readable on the page, so an AI can see it there in a later task. So can a password, if the page shows it in plain text.
+
 **Hands-free is off until you turn it on** (Mac, Settings > Voice). While it is on, the microphone stays open and macOS turns speech into words on your Mac. Whatever does not start with "Open PA" is dropped at once: it is not kept, shown or sent. The sound itself never leaves your Mac. The microphone closes when the screen locks.
 
 A few connections happen without a task, such as checking a key or downloading a speech model you asked for. The check for a new version is off until you turn it on. A saved routine runs by itself only if you give it a time; an AI you allowed may then see its app, as in any task. [The full list](docs/network.md) says what starts each one.

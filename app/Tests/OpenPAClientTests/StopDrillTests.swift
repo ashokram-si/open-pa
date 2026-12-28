@@ -158,6 +158,8 @@ import Testing
             s.handle(Envelope(type: EventType.commands, ts: 0, data: ["cmds": .array([late])]))
             try await Task.sleep(for: .milliseconds(10))
             guard stops else {
+                // It may start late on a busy Mac; the stopped rounds keep their 10 ms.
+                for _ in 0..<200 where poster.events.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
                 #expect(!poster.events.isEmpty)
                 s.userStop()
                 break
