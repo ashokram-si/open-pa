@@ -15,6 +15,7 @@ from undo_fake_app import app
 
 from brain_host import as_brain_host
 from openpa import mcp, server
+from openpa.commands import parse_line
 from openpa.server import tool_calls, undoing
 from ws_test_server import socket_dir
 
@@ -334,6 +335,52 @@ def test_the_tools_are_exactly_these(monkeypatch, tmp_path):
             "openpa_" + n for n in "observe run_task task_status tasks act point decide stop receipt undo".split()
         }
         assert set(tools["openpa_run_task"].inputSchema["properties"]) == {"text", "mode"}
+
+    run(monkeypatch, tmp_path, body)
+
+
+def controls(*names, table="t1", seq=17):
+    rows = [dict(n=i, role="AXButton", title=n, x=10, y=10 + 20 * i, w=40, h=16) for i, n in enumerate(names, 1)]
+    return dict(table=table, frame_seq=seq, frame=[128, 96], elements=rows)
+
+
+SEES = {"capabilities": ["undo", "ax.elements"], "target_app": "Notes"}
+
+
+def test_it_sees_the_numbered_controls_and_can_name_one(monkeypatch, tmp_path):
+    async def body(a, c):
+        a.parsed = lambda cmd: parse_line(cmd["line"], width=128, height=96, elements=a.s.elements.latest)
+        await a.send("ax.elements", **controls("Next", "Bold"))
+        seen = await c.ok("observe")
+        assert seen["controls_id"] == "t1"
+        assert seen["controls"] == ['#1 button "Next" @30,38', '#2 button "Bold" @30,58']
+        await c.ok("act", lines=["press #2"], controls_id="t1")
+        assert [x["line"].split()[:2] for x in a.sent] == [["press", "#2"]] or a.sent[0]["args"]["el"] == 2
+
+    run(monkeypatch, tmp_path, body, **SEES)
+
+
+def test_a_number_from_an_older_list_presses_nothing(monkeypatch, tmp_path):
+    """On the new screen #2 is Delete."""
+
+    async def body(a, c):
+        await a.send("ax.elements", **controls("Next", "Bold"))
+        old = (await c.ok("observe"))["controls_id"]
+        await a.send("ax.elements", **controls("Next", "Delete", table="t2"))
+        await a.state()
+        for args in ({"controls_id": old}, {}, {"controls_id": "t3"}):
+            for lines in (["press #2"], ["scroll down", "  press #2"], ["focus #1"]):
+                assert "look again with openpa_observe" in await c.error("act", lines=lines, **args)
+        assert not a.sent and not a.confirms
+
+    run(monkeypatch, tmp_path, body, **SEES)
+
+
+def test_an_app_that_reads_no_controls_shows_none(monkeypatch, tmp_path):
+    async def body(a, c):
+        seen = await c.ok("observe")
+        assert (seen["controls_id"], seen["controls"]) == (None, [])
+        assert "look again" in await c.error("act", lines=["press #1"])
 
     run(monkeypatch, tmp_path, body)
 

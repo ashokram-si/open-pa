@@ -202,7 +202,9 @@ def build(bridge=None, host="127.0.0.1", port=8766, *, http=False):
 
     @m.tool()
     async def openpa_observe():
-        """A picture of the user's screen: the latest JPEG, frame sequence, mode, label and task states."""
+        """A picture of the user's screen: the latest JPEG, frame sequence, mode, label and task states.
+        `controls` lists what is in it, such as `#2 button "Search" @734,144` (its middle, in JPEG
+        pixels), when the app can read them. Naming a control in openpa_act is safer than a pixel."""
         data = await call("observe")
         jpeg = data.pop("jpeg")
         return [
@@ -240,9 +242,11 @@ def build(bridge=None, host="127.0.0.1", port=8766, *, http=False):
         return await call("tasks")
 
     @m.tool()
-    async def openpa_act(lines: list[str]) -> list[str]:
+    async def openpa_act(lines: list[str], controls_id: str | None = None) -> list[str]:
         """Run validated command lines in order through safety in the current mode. Coordinates are
-        JPEG pixels. Files need no picture: mkdir, move, rename, copy, trash and tidy, such as
+        JPEG pixels. Lines may name a control by its number: press #2, type #7 "Jev", focus #3. Then give
+        the `controls_id` of the openpa_observe you took it from; when the screen has changed no line
+        runs and you look again. Files need no picture: mkdir, move, rename, copy, trash and tidy, such as
         tidy "~/Downloads" by type (or by month), with full or ~ paths in quotes. At most 12 lines per call (the shared act cap); a longer batch is refused
         whole and no line runs."""
         # Checked before the bridge: a call can open a screen session here.
@@ -251,7 +255,7 @@ def build(bridge=None, host="127.0.0.1", port=8766, *, http=False):
         for number, line in enumerate(lines, 1):
             if not line.strip() or len(line.splitlines()) != 1:
                 raise ValueError(f"openpa_act: line {number} must be one command on one line; no line ran")
-        return await call("act", lines=lines)
+        return await call("act", lines=lines, controls_id=controls_id)
 
     @m.tool()
     async def openpa_point(instruction: str) -> list[str]:
