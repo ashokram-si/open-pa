@@ -90,6 +90,15 @@ describe('SettingsView', () => {
     return { ...m, w: mount(SettingsView, { props: { api: m.api, view: v, ai: aiView(), brain } }) }
   }
 
+  it('a note without an app holds in every app', async () => {
+    const { api, w } = mountIt()
+    await flushPromises()
+    await w.get(`input[aria-label="App name (empty: every app)"]`).setValue(' ')
+    await w.get('input[aria-label="Note"]').setValue('Use UK spelling')
+    await w.get('[data-testid="note-add"]').trigger('click')
+    expect(api.notes).toHaveBeenLastCalledWith('add', '*', 'Use UK spelling')
+  })
+
   it('saves the names and words to expect', async () => {
     const { api, w } = mountIt()
     await w.get('#words').setValue(' Priya, Kubernetes ')

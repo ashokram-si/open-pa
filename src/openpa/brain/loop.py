@@ -3460,6 +3460,7 @@ class Brain:
             app_notes=self.app_notes.for_app(self.notes_app(), windows=resolve_platform(self.cfg.platform) == "windows")
             if self.app_notes
             else None,
+            every_app_notes=self.app_notes.for_every_app() if self.app_notes else None,
         )
         context = build_context(**parts)
         # Private hints (the user's memory), per-app notes and the texts of the app reach the model but never the run log.
@@ -3468,6 +3469,7 @@ class Brain:
                 **parts,
                 "hints": [h for h in self.hints if h not in self.private_hints],
                 "app_notes": None,
+                "every_app_notes": None,
                 "elements": None,
             }
         )

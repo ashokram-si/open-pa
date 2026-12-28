@@ -2104,7 +2104,7 @@ def _running_apps() -> list[tuple[str, str]]:
 
 
 def cmd_notes(args) -> int:
-    from .app_notes import MAX_APPS, MAX_CHARS, MAX_LINES, AppNotes, AppNotesError, shown_name_hint
+    from .app_notes import MAX_APPS, MAX_CHARS, MAX_LINES, AppNotes, AppNotesError, called, shown_name_hint
 
     try:
         cfg = _config_from_args(args)
@@ -2122,7 +2122,7 @@ def cmd_notes(args) -> int:
         match args.notes_cmd or "list":
             case "add":
                 app, lines = store.add(args.app, args.text)
-                print(f"{app}: {len(lines)} of {MAX_LINES} notes")
+                print(f"{called(app)}: {len(lines)} of {MAX_LINES} notes")
                 if shown := shown_name_hint(app, _running_apps()):
                     print(
                         f'note: macOS shows this app as "{shown}" here, and notes are matched by that name, '
@@ -2132,18 +2132,18 @@ def cmd_notes(args) -> int:
             case "remove":
                 app = store.remove(args.app)
                 if app is None:
-                    print(f"no notes for {args.app.strip()}")
+                    print(f"no notes for {called(args.app.strip())}")
                     return 1
-                print(f"removed the notes for {app}")
+                print(f"removed the notes for {called(app)}")
             case "clear":
                 store.clear()
                 print("removed all app notes")
             case _:
                 notes = store.all()
                 if not notes:
-                    print('no app notes yet: openpa notes add <App> "<note>"')
+                    print('no app notes yet: openpa notes add <App> "<note>" ("*" for every app)')
                 for app, lines in notes.items():
-                    print(f"{app}:")
+                    print(f"{called(app)}:")
                     for line in lines:
                         print(f"  - {line}")
                 print(
@@ -2166,7 +2166,7 @@ def _notes_json(args, cfg, store) -> int:
     app name the notes are stored under, every app's notes, and whether notes
     are sent at all. Exit 0 when the action worked. ASCII only (\\u escapes,
     which Swift decodes): the output survives any locale's stdout encoding."""
-    from .app_notes import AppNotesError
+    from .app_notes import AppNotesError, called
 
     out = {"ok": True, "error": None, "app": None, "apps": {}, "enabled": bool(cfg.app_notes)}
     try:
@@ -2176,7 +2176,7 @@ def _notes_json(args, cfg, store) -> int:
             case "remove":
                 out["app"] = store.remove(args.app)
                 if out["app"] is None:
-                    out.update(ok=False, error=f"no notes for {args.app.strip()}")
+                    out.update(ok=False, error=f"no notes for {called(args.app.strip())}")
             case "clear":
                 store.clear()
     except AppNotesError as exc:

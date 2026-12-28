@@ -2,7 +2,8 @@
 
 "In Mail, sign emails with 'Best, Sam'" reaches the model only while Mail is
 the session's target app or the frontmost app the client reports, and never
-in any other app. Notes are the user's own words, kept in one owner-only JSON
+in any other app. Notes kept under EVERY_APP go along with every request.
+Notes are the user's own words, kept in one owner-only JSON
 file in the data folder (~/.openpa/app-notes.json). They are capped so they
 cannot crowd the prompt, and they never change the safety rules: the prompt
 says so, and the gate, confirmations and modes do not read them at all.
@@ -42,6 +43,7 @@ MAX_APPS = 10
 MAX_LINES = 5  # per app
 MAX_CHARS = 200  # per line
 MAX_APP_NAME = 256
+EVERY_APP = "*"  # no app has this name; its notes hold everywhere, and it does not count in MAX_APPS
 
 
 def _lock_windows(fd: int) -> None:
@@ -100,6 +102,11 @@ def shown_name_hint(app: str, running) -> str | None:
         if key and app_key(bundle) == key and app_key(shown) != key:
             return shown
     return None
+
+
+def called(app: str) -> str:
+    """A stored app name in words."""
+    return "every app" if app == EVERY_APP else app
 
 
 def _check_app(name: str) -> str:
@@ -177,7 +184,7 @@ class AppNotes:
         # The file can be edited by hand: keep only what the caps allow.
         out: dict[str, list[str]] = {}
         for name, lines in self._load().items():
-            if len(out) >= MAX_APPS:
+            if name != EVERY_APP and len(out) - (EVERY_APP in out) >= MAX_APPS:
                 continue
             try:
                 name = _check_app(name)
@@ -193,7 +200,7 @@ class AppNotes:
     def for_app(self, name: str | None, *, windows: bool = False) -> tuple[str, list[str]] | None:
         """(stored app name, its notes) for `name`, or None. Never raises: a
         broken file means no notes, not a failed task."""
-        if not name or not app_key(name):
+        if not name or not app_key(name) or name == EVERY_APP:
             return None
         try:
             notes = self._read()
@@ -209,6 +216,13 @@ class AppNotes:
                 if app_key(app) == key:
                     return app, lines
         return None
+
+    def for_every_app(self) -> list[str]:
+        """The notes that hold everywhere. Never raises, as `for_app`."""
+        try:
+            return self._read().get(EVERY_APP, [])
+        except AppNotesError:
+            return []
 
     # ----------------------------------------------------------------- write
     @contextmanager
@@ -268,7 +282,7 @@ class AppNotes:
             notes = self._load()
             stored = next((a for a in notes if app_key(a) == app_key(app)), None)
             if stored is None:
-                if len(notes) >= MAX_APPS:
+                if app != EVERY_APP and len(notes) - (EVERY_APP in notes) >= MAX_APPS:
                     raise AppNotesError(f"notes are kept for at most {MAX_APPS} apps; remove one first")
                 stored, notes[app] = app, []
             if not isinstance(notes[stored], list):
@@ -276,9 +290,9 @@ class AppNotes:
             if line in notes[stored]:
                 # Exact text only (case counts). Two equal notes add nothing,
                 # and a list that names one note twice confuses the screen.
-                raise AppNotesError(f"{stored} already has that note")
+                raise AppNotesError(f"{called(stored)} already has that note")
             if len(notes[stored]) >= MAX_LINES:
-                raise AppNotesError(f"{stored} already has {MAX_LINES} notes; remove some first")
+                raise AppNotesError(f"{called(stored)} already has {MAX_LINES} notes; remove some first")
             notes[stored].append(line)
             self._write(notes)
         return stored, _usable(notes[stored])

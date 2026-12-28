@@ -23,3 +23,11 @@ import Testing
         #expect(AppState(store: store).speechWords == "Priya, Kubernetes")
     }
 }
+
+@MainActor @Suite struct NotesForEveryAppTests {
+    @Test func theStarIsShownInWordsAndIsNoRunningApp() {
+        #expect(AppNotesModel.title("*") == "Every app" && AppNotesModel.title("Mail") == "Mail")
+        #expect(AppNotesModel.noteChoices(running: ["Mail"], saved: ["*", "Notes"], selected: "*") == ["Mail", "Notes"])
+        #expect(Disclosure.appNotesLine(recipient: "X").hasPrefix("Notes for every app go to X with each request."))
+    }
+}

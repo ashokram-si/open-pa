@@ -20,8 +20,12 @@ final class AppNotesModel: ObservableObject {
 
     /// Saved apps can receive another note while closed. Keep the exact
     /// selection first so a case-insensitive duplicate cannot replace its tag.
+    /// Notes under this name hold in every app (`EVERY_APP` in app_notes.py).
+    static let everyApp = "*"
+    static func title(_ app: String) -> String { app == everyApp ? "Every app" : app }
+
     static func noteChoices(running: [String], saved: [String], selected: String) -> [String] {
-        let names = [selected] + running + saved
+        let names = ([selected] + running + saved).filter { $0 != everyApp }
         return AppNotes.choices(running: names.map { (name: $0, regular: true) }, own: nil)
     }
 
