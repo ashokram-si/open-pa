@@ -564,5 +564,11 @@
   "error.restarting": "Open PA start zijn brein opnieuw. Probeer het zo nog eens.",
   "share.each": "Een bedrijf krijgt je scherm pas nadat je het bij naam hebt toegestaan, bij Instellingen onder Modellen.",
   "share.voice": "Je stem gaat naar",
-  "ai.save.short": "Bewaren"
+  "ai.save.short": "Bewaren",
+  "undo.again.no_answer": "Er kwam geen antwoord. Kijk of de taak loopt voordat je opnieuw begint.",
+  "undo.value.unknown": "(niet bekend)",
+  "approve.waiting": "Wacht op jou",
+  "approve.in": "over {s} s",
+  "mac.language.note": "Het vraagvenster, de bon, ongedaan maken en het overzicht gebruiken deze taal. De andere schermen van de Mac-app zijn voorlopig Engels.",
+  "approve.no_voice": "Een gesproken ja telt hier niet. Gebruik de knoppen."
 }

@@ -64,7 +64,7 @@ final class OverviewWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, 
     /// JSON is a JavaScript value as it is; anything else becomes "could not be read".
     static func call(_ json: String?) -> String {
         let ok = json.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }?["days"] is [Any]
-        return "window.openpa.show(\(ok ? json! : "null"))"
+        return "window.openpa.show(\(ok ? json! : "null")\(Words.isEnglish ? "" : ", '\(Words.table.code)'"))"
     }
 
     func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage) { refresh() }

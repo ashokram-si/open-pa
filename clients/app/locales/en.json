@@ -564,5 +564,11 @@
   "error.restarting": "Open PA is starting its brain again. Try once more in a moment.",
   "share.each": "Each company gets your screen only after you allow it by name, in Settings under Models.",
   "share.voice": "Your voice goes to",
-  "ai.save.short": "Save"
+  "ai.save.short": "Save",
+  "undo.again.no_answer": "No answer came back. Check if the task is running before you start it again.",
+  "undo.value.unknown": "(not known)",
+  "approve.waiting": "Waiting for you",
+  "approve.in": "in {s} s",
+  "mac.language.note": "The question box, the receipt, undo and the overview use this language. The other screens of the Mac app are in English for now.",
+  "approve.no_voice": "A spoken yes doesn't count here. Use the buttons."
 }

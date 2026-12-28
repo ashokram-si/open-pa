@@ -357,15 +357,16 @@ extension AppState {
     static func question(_ text: String, keys: String? = nil) -> String {
         let q = text.prefix(1).uppercased() + text.dropFirst() + "?"
         guard text.hasPrefix("undo"), let keys else { return q }
-        return "\(q) \(keys) shows it"
+        return Words.say("heard.ask_keys", "\(q) \(keys) shows it", ["question": q, "keys": keys])
     }
 
     static func heardNote(_ h: SpeechHeard) -> String {
-        if let words = h.heard { return "\(question(h.text)) Heard: \u{201C}\(words)\u{201D}. Nothing ran." }
+        if let words = h.heard { return Words.say("heard.nothing_ran", "\(question(h.text)) Heard: \u{201C}\(words)\u{201D}. Nothing ran.",
+                                                      ["question": question(h.text) + " " + Words.say("heard.said", "", ["text": words]) + "."]) }
         switch h.status {
         case .run: return "Heard"
-        case .cut: return "This was cut short, so nothing ran. Finish it and press Return."
-        case .unsure: return "Not sure this is what you said, so nothing ran. Fix it, or press Return if it is right."
+        case .cut: return Words.say("heard.cut", "This was cut short, so nothing ran. Finish it and press Return.")
+        case .unsure: return Words.say("heard.unsure", "Not sure this is what you said, so nothing ran. Fix it, or press Return if it is right.")
         }
     }
 }

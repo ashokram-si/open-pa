@@ -56,7 +56,7 @@ final class ReceiptModel: ObservableObject {
         asking = nil
         starting = nil
         interrupted = []  // asked again after the next connection
-        if working != nil { end(problem: "The connection dropped. Check your apps to see what was undone.") }
+        if working != nil { end(problem: Words.say("undo.problem.dropped", "The connection dropped. Check your apps to see what was undone.")) }
     }
 
     func received(_ r: Receipt) {
@@ -73,7 +73,7 @@ final class ReceiptModel: ObservableObject {
         if !sameTask {
             if report?.task != r.task { report = nil }  // the demo reports first
             problem = nil
-            announce("Receipt. \(Self.count(r.lines.count, "change")). \(r.can_undo > 0 ? "\(r.can_undo) can be undone." : "")")
+            announce("\(Words.say("receipt.title", "Receipt")). \(Self.changes(r.lines.count)). \(r.can_undo > 0 ? Words.say("undo.can", "\(r.can_undo) can be undone.", ["n": "\(r.can_undo)"]) : "")")
         }
         show()
     }
@@ -128,7 +128,7 @@ final class ReceiptModel: ObservableObject {
     /// The shortcut only shows what the last task changed. Pressed again, or
     /// held, it still only shows it.
     func askUndo() {
-        guard available else { return tell("Open PA is not connected, so it can't undo now.") }
+        guard available else { return tell(Words.say("undo.problem.unavailable", "Open PA is not connected, so it can't undo now.")) }
         guard working == nil, interrupted.isEmpty else { return focus() }  // that card asks already
         switch asking {
         case .waiting: return
@@ -142,7 +142,7 @@ final class ReceiptModel: ObservableObject {
         after(Self.previewPatience) { [weak self] in
             guard let self, self.turn == mine, self.asking == .waiting else { return }
             self.asking = nil
-            self.tell("No answer came back. Nothing was undone.")
+            self.tell(Words.say("undo.problem.no_preview", "No answer came back. Nothing was undone."))
         }
     }
 
@@ -151,7 +151,7 @@ final class ReceiptModel: ObservableObject {
         report = nil
         problem = nil
         asking = .shown(task: r.task, since: now())
-        announce("\(Self.askTitle(r)) \(r.request). \(r.can_undo > 0 ? "Return undoes it. Escape keeps it." : "")")
+        announce("\(Self.askTitle(r)) \(r.request). \(r.can_undo > 0 ? Words.say("undo.ask.keys", "Return undoes it. Escape keeps it.") : "")")
         focus()
     }
 
@@ -242,7 +242,7 @@ final class ReceiptModel: ObservableObject {
         hide()  // gives the keyboard back to the user's app
         after(Self.startPatience) { [weak self] in
             guard let self, self.turn == mine, self.starting != nil else { return }
-            self.failed("No answer came back. Check if the task is running before you start it again.")
+            self.failed(Words.say("undo.again.no_answer", "No answer came back. Check if the task is running before you start it again."))
         }
         sendAgain(task)
     }
@@ -260,14 +260,14 @@ final class ReceiptModel: ObservableObject {
 
     /// What the file tells about the user, said before it is saved.
     static func holds(_ f: ReceiptFile) -> String {
-        let what: String
+        let what: String, key: String
         switch (f.holds.contains("text"), f.holds.contains("files")) {
-        case (true, true): what = "your own words and names of your files"
-        case (true, false): what = "your own words and names from your screen"
-        case (false, true): what = "names of your files"
-        default: return "The file holds nothing you wrote and no file names."
+        case (true, true): (what, key) = ("your own words and names of your files", "both")
+        case (true, false): (what, key) = ("your own words and names from your screen", "text")
+        case (false, true): (what, key) = ("names of your files", "files")
+        default: return Words.say("receipt.save.holds.none", "The file holds nothing you wrote and no file names.")
         }
-        return "The file will hold \(what). Anyone who gets it can read them."
+        return Words.say("receipt.save.holds.\(key)", "The file will hold \(what). Anyone who gets it can read them.")
     }
 
     /// Only a plain name, never a folder: the brain's when it is one.
@@ -285,7 +285,7 @@ final class ReceiptModel: ObservableObject {
     func stop() {
         guard working != nil else { return }
         sendStop()
-        end(problem: "Stopped. What was undone before that stays undone.")
+        end(problem: Words.say("undo.problem.stopped", "Stopped. What was undone before that stays undone."))
     }
 
     private func begin(_ w: Working) {
@@ -297,7 +297,7 @@ final class ReceiptModel: ObservableObject {
         let mine = turn
         after(Self.patience) { [weak self] in
             guard let self, self.turn == mine, self.working != nil else { return }
-            self.end(problem: "No answer came back. Check your apps to see what was undone.")
+            self.end(problem: Words.say("undo.problem.no_answer", "No answer came back. Check your apps to see what was undone."))
         }
     }
 
@@ -311,39 +311,52 @@ final class ReceiptModel: ObservableObject {
 
     // MARK: Words
 
-    static func askTitle(_ r: Receipt) -> String { r.can_undo > 0 ? "Undo this?" : "This can't be undone." }
+    static func askTitle(_ r: Receipt) -> String { r.can_undo > 0 ? Words.say("undo.ask.title", "Undo this?") : Words.say("undo.ask.final", "This can't be undone.") }
 
-    static func askButton(_ r: Receipt) -> String { "Undo \(count(r.can_undo, "change"))" }
+    static func askButton(_ r: Receipt) -> String { Words.say("undo.ask.yes", "Undo \(changes(r.can_undo))", ["changes": changes(r.can_undo)]) }
+
+    static func changes(_ n: Int) -> String {
+        n == 1 ? Words.say("undo.changes.one", "1 change") : Words.say("undo.changes.many", "\(n) changes", ["n": "\(n)"])
+    }
 
     /// Changes that stay whatever the answer is.
     static func staying(_ r: Receipt) -> String? {
         let n = r.lines.filter { [.fixed, .unclear].contains(mark($0)) }.count
-        return n == 0 || r.can_undo == 0 ? nil : "\(count(n, "change")) can't be undone and \(n == 1 ? "stays" : "stay")."
+        guard n > 0, r.can_undo > 0 else { return nil }
+        return n == 1 ? Words.say("undo.ask.stays.one", "1 change can't be undone and stays.") : Words.say("undo.ask.stays.many", "\(n) changes can't be undone and stay.", ["n": "\(n)"])
     }
 
     static func age(_ started: Double, now: Double = Date().timeIntervalSince1970) -> String {
         let m = Int(max(0, now - started) / 60)
-        if m < 1 { return "Just now" }
-        if m < 60 { return "\(count(m, "minute")) ago" }
-        return m < 48 * 60 ? "\(count(m / 60, "hour")) ago" : "\(m / 60 / 24) days ago"
+        if m < 1 { return Words.say("undo.age.now", "Just now") }
+        func ago(_ n: Int, _ one: String) -> String {
+            Words.say("undo.age.\(one)\(n == 1 ? "" : "s")", "\(count(n, one)) ago", ["n": "\(n)"])
+        }
+        if m < 60 { return ago(m, "minute") }
+        return m < 48 * 60 ? ago(m / 60, "hour") : ago(m / 60 / 24, "day")
     }
 
     /// The words that are heard best (benchmarks/speech/README.md), and the keys.
     static func hint(keys: String?) -> String {
-        "Later: say \u{201C}\(clearPhrase)\u{201D}" + (keys.map { " or press \($0)" } ?? "") + "."
+        let english = "Later: say \u{201C}\(clearPhrase)\u{201D}" + (keys.map { " or press \($0)" } ?? "") + "."
+        return Words.say(keys == nil ? "undo.hint" : "undo.hint.keys", english, ["phrase": clearPhrase, "keys": keys ?? ""])
     }
     static let clearPhrase = "roll back the last task"
 
-    static let interruptedTitle = "This task was cut off"
+    static var interruptedTitle: String { Words.say("undo.cut.title", "This task was cut off") }
 
-    static let againHint = "Start again uses your own words, from the beginning. Open PA looks at the screen again and asks you everything again."
+    static var againHint: String {
+        Words.say("undo.again.hint", "Start again uses your own words, from the beginning. Open PA looks at the screen again and asks you everything again.")
+    }
 
     /// Said before the user chooses: what may be done twice.
     static func mayHaveHappened(_ r: Receipt) -> String? {
         let unclear = r.lines.filter { mark($0) == .unclear }.map(\.text)
         guard r.again == true, let first = unclear.first else { return nil }
         let more = unclear.count > 1 ? " (and \(unclear.count - 1) more)" : ""
-        return "Please check first: we can't tell if this happened: \(first)\(more). If you start again, Open PA asks before every change."
+        return Words.say(more.isEmpty ? "undo.again.maybe" : "undo.again.maybe.more",
+                         "Please check first: we can't tell if this happened: \(first)\(more). If you start again, Open PA asks before every change.",
+                         ["what": first, "n": "\(unclear.count - 1)"])
     }
 
     static func count(_ n: Int, _ one: String) -> String { "\(n) \(one)\(n == 1 ? "" : "s")" }
@@ -361,15 +374,15 @@ final class ReceiptModel: ObservableObject {
 
     static func words(_ m: Mark) -> String {
         switch m {
-        case .done: return "Done"
-        case .undone: return "Undone"
-        case .fixed: return "Can't be undone"
-        case .notDone: return "Not done"
-        case .unclear: return "Not sure. Please check."
+        case .done: return Words.say("receipt.mark.done", "Done")
+        case .undone: return Words.say("receipt.mark.undone", "Undone")
+        case .fixed: return Words.say("receipt.mark.fixed", "Can't be undone")
+        case .notDone: return Words.say("receipt.mark.not_done", "Not done")
+        case .unclear: return Words.say("receipt.mark.unclear", "Not sure. Please check.")
         }
     }
 
-    static func spoken(_ l: ReceiptLine) -> String { "\(l.text). \(words(mark(l)))\(l.approved ? ". You said yes to this" : "")" }
+    static func spoken(_ l: ReceiptLine) -> String { "\(l.text). \(words(mark(l)))\(l.approved ? ". \(Words.say("receipt.approved", "You said yes to this"))" : "")" }
 
     /// The red stamp: every change that was made is undone. Anything kept,
     /// final or unclear is still there, so then there is no stamp.
@@ -382,68 +395,70 @@ final class ReceiptModel: ObservableObject {
     /// about the newest change and never undoes an older one instead.
     static func lastBlocked(_ r: Receipt) -> String? {
         guard r.can_undo > 0, let newest = r.lines.last(where: { !["undone", "not done"].contains($0.state) }), !newest.can_undo else { return nil }
-        return newest.state == "unclear" ? "We can't tell if the last change happened." : "The last change can't be undone."
+        return newest.state == "unclear" ? Words.say("undo.blocked.unclear", "We can't tell if the last change happened.") : Words.say("undo.blocked.final", "The last change can't be undone.")
     }
 
     static func ending(_ r: Receipt) -> String? {
         switch r.outcome {
         case "finished", "done": return nil
-        case "stopped": return "Stopped before the end."
-        case "failed": return "It did not finish."
-        case "interrupted": return "Cut off before the end."
-        case "paused": return "Paused, its AI ran out. Ask the same again to go on."
-        case "still running": return "Still running."
-        case "not recorded": return "How it ended was not saved."
+        case "stopped": return Words.say("receipt.end.stopped", "Stopped before the end.")
+        case "failed": return Words.say("receipt.end.failed", "It did not finish.")
+        case "interrupted": return Words.say("receipt.end.interrupted", "Cut off before the end.")
+        case "paused": return Words.say("receipt.end.paused", "Paused, its AI ran out. Ask the same again to go on.")
+        case "still running": return Words.say("receipt.end.running", "Still running.")
+        case "not recorded": return Words.say("receipt.end.unsaved", "How it ended was not saved.")
         default: return nil
         }
     }
 
     static func ai(_ r: Receipt) -> String {
         // "none, fixed rules" is the demo's.
-        if r.provider.isEmpty || ["no AI", "none"].contains(r.provider) || (r.local && r.provider.hasPrefix("none,")) { return "No AI used" }
-        return r.local ? "\(r.provider), on this computer" : r.provider
+        if r.provider.isEmpty || ["no AI", "none"].contains(r.provider) || (r.local && r.provider.hasPrefix("none,")) { return Words.say("receipt.ai.none", "No AI used") }
+        return r.local ? Words.say("receipt.ai.local", "\(r.provider), on this computer", ["name": r.provider]) : r.provider
     }
 
     static func sent(_ r: Receipt) -> String {
         // Only about AI: the task itself may have sent a mail or opened a page.
-        if r.local { return "Nothing was sent to an AI service" }
-        guard let sent = r.sent else { return "Not counted, the task was cut off" }
+        if r.local { return Words.say("receipt.sent.local", "Nothing was sent to an AI service") }
+        guard let sent = r.sent else { return Words.say("receipt.sent.unknown", "Not counted, the task was cut off") }
         let what = sent.filter { $0.value > 0 }.sorted { $0.key < $1.key }
-            .map { k, n in "\(n) \(n == 1 && k.hasSuffix("s") ? String(k.dropLast()) : k)" }
-        return what.isEmpty ? "Nothing" : what.joined(separator: ", ")
+            .map { k, n in Words.table.texts["over.sent.\(k)"].map { "\($0): \(n)" } ?? "\(n) \(n == 1 && k.hasSuffix("s") ? String(k.dropLast()) : k)" }
+        return what.isEmpty ? Words.say("receipt.sent.nothing", "Nothing") : what.joined(separator: ", ")
     }
 
     /// What it cost, only as the AI services said it. Nil: no line.
     static func cost(_ r: Receipt) -> String? {
         guard let c = r.cost else { return nil }
         var said: [String] = []
-        if c.reported > 0 { said.append(c.usd > 0 ? "\(dollars(c.usd)), reported by the AI service" : "Free, reported by the AI service") }
-        if c.plan > 0 { said.append("\(count(c.plan, "request")) counted toward your plan") }
-        if c.unknown > 0 { said.append(said.isEmpty ? "Not reported by the AI service" : "not reported for \(count(c.unknown, "request"))") }
+        if c.reported > 0 { said.append(c.usd > 0 ? Words.say("receipt.cost.usd", "\(dollars(c.usd)), reported by the AI service", ["usd": dollars(c.usd)]) : Words.say("receipt.cost.free", "Free, reported by the AI service")) }
+        if c.plan > 0 { said.append(Words.say("receipt.cost.plan", "\(count(c.plan, "request")) counted toward your plan", ["n": "\(c.plan)"])) }
+        if c.unknown > 0 { said.append(said.isEmpty ? Words.say("receipt.cost.unknown", "Not reported by the AI service")
+            : Words.say("receipt.cost.rest", "not reported for \(count(c.unknown, "request"))", ["n": "\(c.unknown)"])) }
         return said.isEmpty ? nil : said.joined(separator: "; ")
     }
 
     static func dollars(_ usd: Double) -> String {
-        if usd < 0.0001 { return "Less than $0.0001" }
+        if usd < 0.0001 { return Words.say("receipt.cost.tiny", "Less than $0.0001") }
         return String(format: usd < 0.1 ? "$%.4f" : "$%.2f", usd)
     }
 
     static func headline(_ r: UndoReport) -> String {
         func n(_ outcome: String) -> Int { r.rows.filter { $0.outcome == outcome }.count }
+        let undone = Words.say("undo.head.undone", "\(changes(r.undone)) undone.", ["changes": changes(r.undone)])
         let left = n("conflict"), unsure = n("unknown"), final = n("not_possible")
         if left + unsure + final == 0 {
-            if r.stopped { return (r.undone > 0 ? "\(count(r.undone, "change")) undone. " : "") + "Not everything went back." }
-            return r.undone == 0 ? "There was nothing to undo." : "\(count(r.undone, "change")) undone."
+            if r.stopped { return (r.undone > 0 ? undone + " " : "") + Words.say("undo.head.partly", "Not everything went back.") }
+            return r.undone == 0 ? Words.say("undo.head.nothing", "There was nothing to undo.") : undone
         }
         if r.undone == 0, left == 0 {
-            if final == 0 { return unsure == 1 ? "We can't tell if this was undone." : "We can't tell if these were undone." }
+            if final == 0 { return unsure == 1 ? Words.say("undo.head.unsure.one", "We can't tell if this was undone.") : Words.say("undo.head.unsure.many", "We can't tell if these were undone.") }
             // "Undo last" stops there; "Undo everything" does not.
-            if unsure == 0 { return r.stopped ? "The last change can't be undone." : final == 1 ? "This can't be undone." : "None of this can be undone." }
+            if unsure == 0 { return r.stopped ? Words.say("undo.blocked.final", "The last change can't be undone.") : final == 1 ? Words.say("undo.head.final.one", "This can't be undone.") : Words.say("undo.head.final.many", "None of this can be undone.") }
         }
-        var out = [r.undone == 0 ? "Nothing was undone." : "\(count(r.undone, "change")) undone."]
-        if left > 0 { out.append("\(left) left as \(left == 1 ? "it is" : "they are").") }
-        if unsure > 0 { out.append("\(unsure) not sure.") }
-        if final > 0 { out.append("\(final) can't be undone.") }
+        var out = [r.undone == 0 ? Words.say("undo.head.none", "Nothing was undone.") : undone]
+        if left > 0 { out.append(Words.say(left == 1 ? "undo.head.left.one" : "undo.head.left.many", "\(left) left as \(left == 1 ? "it is" : "they are").", ["n": "\(left)"])) }
+        if unsure > 0 { out.append(Words.say("undo.head.unsure", "\(unsure) not sure.", ["n": "\(unsure)"])) }
+        if final > 0 { out.append(Words.say("undo.head.final", "\(final) can't be undone.", ["n": "\(final)"])) }
         return out.joined(separator: " ")
     }
 
@@ -462,7 +477,7 @@ final class ReceiptModel: ObservableObject {
         for row in r.rows where ["conflict", "unknown"].contains(row.outcome) {
             let app = row.kind == "ui.open" || row.kind == "app"
             func version(_ v: JSONValue?) -> String? { v == nil || v == .null ? nil : shown(v, app: app) }
-            let why = row.reason.flatMap { $0.isEmpty ? nil : $0 } ?? (row.outcome == "conflict" ? "It changed since." : "We can't tell if this was undone.")
+            let why = row.reason.flatMap { $0.isEmpty ? nil : $0 } ?? (row.outcome == "conflict" ? Words.say("undo.kept.changed", "It changed since.") : Words.say("undo.head.unsure.one", "We can't tell if this was undone."))
             let k = Kept(why: why, ours: version(row.ours), now: version(row.now))
             // The same reason again, with nothing to compare, is said once.
             if k.ours == nil, k.now == nil, let i = out.firstIndex(where: { $0.why == k.why && $0.ours == nil && $0.now == nil }) {
@@ -476,19 +491,20 @@ final class ReceiptModel: ObservableObject {
 
     static func shown(_ v: JSONValue?, app: Bool = false) -> String {
         switch v {
-        case .string(let s)?: return s.isEmpty ? "(empty)" : s
-        case .bool(let b)?: return app ? (b ? "Open" : "Closed") : (b ? "On" : "Off")
+        case .string(let s)?: return s.isEmpty ? Words.say("undo.value.empty", "(empty)") : s
+        case .bool(let b)?: return app ? (b ? Words.say("undo.value.open", "Open") : Words.say("undo.value.closed", "Closed"))
+            : (b ? Words.say("undo.value.on", "On") : Words.say("undo.value.off", "Off"))
         case .number(let n)?: return n == n.rounded() ? String(Int(n)) : String(n)
-        case .null?, nil: return "(not known)"
-        default: return "(not shown)"
+        case .null?, nil: return Words.say("undo.value.unknown", "(not known)")
+        default: return Words.say("undo.value.hidden", "(not shown)")
         }
     }
 
     static func progress(_ w: Working) -> String {
         switch w {
-        case .last: return "Undoing the last change"
-        case .everything: return "Undoing everything"
-        case .demo: return "Trying it with sample files"
+        case .last: return Words.say("undo.working.last", "Undoing the last change")
+        case .everything: return Words.say("undo.working.everything", "Undoing everything")
+        case .demo: return Words.say("undo.working.demo", "Trying it with sample files")
         }
     }
 }

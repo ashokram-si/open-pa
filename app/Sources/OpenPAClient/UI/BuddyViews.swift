@@ -1,4 +1,5 @@
 import AppKit
+import OpenPACore
 import SwiftUI
 
 /// Inner glyph: pause bars, check or "!".
@@ -234,14 +235,14 @@ public struct ConfirmPill: View {
                 .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 .frame(width: summary.count > Self.oneRow ? Self.textWidth : nil, alignment: .leading)
                 .help(summary)
-            Text("in \(secs) s").font(Theme.Typography.callout.monospacedDigit()).foregroundStyle(Theme.Palette.ink2)
+            Text(Words.say("approve.in", "in \(secs) s", ["s": "\(secs)"])).font(Theme.Typography.callout.monospacedDigit()).foregroundStyle(Theme.Palette.ink2)
             Rectangle().fill(Theme.Palette.hairlineStrong).frame(width: 0.5, height: 18)
-            Button("Cancel", action: onCancel)
+            Button(Words.say("pill.cancel", "Cancel"), action: onCancel)
                 .buttonStyle(PillTextButton(color: Theme.Palette.ink, filled: true))
                 .keyboardShortcut(.cancelAction)
             // No Return shortcut: a Return still on its way from the agent's
             // own typed line must never approve. Esc still cancels.
-            Button("Now") { onApprove(Self.buttonSource()) }
+            Button(Words.say("pill.now", "Now")) { onApprove(Self.buttonSource()) }
                 .buttonStyle(PillTextButton(color: Theme.Palette.canopy, filled: false))
                 .opacity(armed ? 1 : 0.4)
         }
@@ -252,9 +253,10 @@ public struct ConfirmPill: View {
         .floatingSurface(Capsule(), material: .ultraThinMaterial)
         .fixedSize()
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Open PA wants to \(summary.lowercased()) in \(secs) seconds")
-        .accessibilityAction(named: "Cancel", onCancel)
-        .accessibilityAction(named: "Do it now") { onApprove(.accessibility) }
+        .accessibilityLabel(Words.isEnglish ? "Open PA wants to \(summary.lowercased()) in \(secs) seconds"
+            : "\(Words.say("pill.title", "")): \(summary). \(Words.say("approve.in", "", ["s": "\(secs)"]))")
+        .accessibilityAction(named: Words.say("pill.cancel", "Cancel"), onCancel)
+        .accessibilityAction(named: Words.say("pill.now", "Do it now")) { onApprove(.accessibility) }
     }
 
     /// A click, or a key on the focused button (full keyboard access).
