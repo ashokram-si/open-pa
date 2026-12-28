@@ -394,7 +394,7 @@ fn receipts_model(app: State<'_, Arc<App>>) -> ReceiptsModel {
 }
 
 /// The receipt window's buttons: last, all, asked (the yes to the undo
-/// shortcut), interrupted, keep, demo, stop, close.
+/// shortcut), interrupted, keep, again, demo, stop, close.
 #[tauri::command]
 fn receipt_action(window: tauri::WebviewWindow, app: State<'_, Arc<App>>, action: String) -> Result<(), AppError> {
     match action.as_str() {

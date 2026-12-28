@@ -170,6 +170,17 @@ describe('a task that was cut off', () => {
     await button('keep').trigger('click')
     expect(api.receiptAction).toHaveBeenLastCalledWith('keep')
   })
+
+  it('offers Start again only when the brain does, and says first what may be done twice', async () => {
+    const no = await open({ interrupted: [receipt()] })
+    expect(no.w.find('[data-action="again"]').exists()).toBe(false)
+    const lines = [line({ state: 'unclear', can_undo: false }), line({ state: 'unclear', text: 'Set Done in Notes' })]
+    const { api, w, button } = await open({ interrupted: [receipt({ again: true, lines })] })
+    expect(w.get('[data-testid="maybe"]').text()).toContain('Typed 6 characters into Title in Notes (and 1 more). If you start again, Open PA asks')
+    expect(api.receiptAction).not.toHaveBeenCalled()
+    await button('again').trigger('click')
+    expect(api.receiptAction).toHaveBeenLastCalledWith('again')
+  })
 })
 
 describe('the history page', () => {

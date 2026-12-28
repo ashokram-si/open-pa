@@ -35,6 +35,12 @@ fancy-regex = { version = "=0.20.2", default-features = false, features = ["std"
 # tungstenite (rand), so it adds no crate.
 getrandom = "=0.4.4"
 
+# Test builds without debug data: it was most of what a build wrote to disk
+# (OPA-oth-16). For a debugger: CARGO_PROFILE_DEV_DEBUG=2 cargo test
+[profile.dev]
+debug = false
+incremental = false
+
 [profile.release]
 lto = true
 codegen-units = 1

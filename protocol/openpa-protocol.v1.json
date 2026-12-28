@@ -697,7 +697,8 @@
         "sent": {"type": ["object", "null"], "additionalProperties": {"type": "integer", "minimum": 0}},
         "started": {"type": "number", "description": "When the task began, seconds since 1970."}, "lines": {"type": "array", "items": {"$ref": "#/$defs/ReceiptLine"}}, "can_undo": {"type": "integer", "minimum": 0},
         "file": {"$ref": "#/$defs/ReceiptFile", "description": "The same receipt as a text the user can save. Absent: an older brain."},
-        "again": {"type": "boolean", "description": "Only in undo.recover: the user may start this task again (task.again). Absent: not offered."}
+        "again": {"type": "boolean", "description": "Only in undo.recover: the user may start this task again (task.again). Absent: not offered."},
+        "again_in": {"type": "object", "required": ["mode", "app"], "additionalProperties": false, "description": "With again: where the task ran. It starts again only there.", "properties": {"mode": {"type": "string"}, "app": {"type": "string"}}}
       }
     },
     "ReceiptFile": {
@@ -870,12 +871,12 @@
     "ProvidersCheck": {
       "x-events": ["providers.check"],
       "x-direction": "client-to-brain", "x-swift": "ProvidersCheck",
-      "description": "Check a provider's key, the Codex sign-in, a server, or what Ollama has. Sends nothing from the screen. Answered with providers.checked, then providers.state.",
+      "description": "Check a provider's key, the Codex sign-in, a server, or what Ollama has. Sends nothing from the screen. ask: also send ChatGPT one short question, only when the user pressed for it and has accepted ChatGPT; ignored for the others. Answered with providers.checked, then providers.state.",
       "type": "object",
       "required": ["id"],
       "additionalProperties": false,
-      "properties": {"id": {"type": "string", "maxLength": 32}},
-      "examples": [{"id": "openrouter"}]
+      "properties": {"id": {"type": "string", "maxLength": 32}, "ask": {"type": "boolean"}},
+      "examples": [{"id": "openrouter"}, {"id": "codex", "ask": true}]
     },
     "OllamaPull": {
       "x-events": ["ollama.pull"],

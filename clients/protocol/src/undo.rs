@@ -275,6 +275,15 @@ pub struct Receipt {
     /// Only for a cut-off task: the user may start it again (`task.again`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub again: Option<bool>,
+    /// With `again`: where the task ran. It starts again only there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub again_in: Option<AgainIn>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct AgainIn {
+    pub mode: String,
+    pub app: String,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

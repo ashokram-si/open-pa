@@ -381,13 +381,19 @@ impl Ai {
     }
 
     /// None: that check is still running.
-    pub fn check(&self, id: &str) -> Option<Message> {
+    pub fn check(&self, id: &str, ask: bool) -> Option<Message> {
         let mut s = self.lock();
         s.problem = None;
         info(id)?;
-        s.checking
-            .insert(id.to_string())
-            .then(|| (ev::PROVIDERS_CHECK, message(&ProvidersCheck { id: id.into() })))
+        s.checking.insert(id.to_string()).then(|| {
+            (
+                ev::PROVIDERS_CHECK,
+                message(&ProvidersCheck {
+                    id: id.into(),
+                    ask: ask.then_some(true),
+                }),
+            )
+        })
     }
 
     /// Only after the user saw `gb` and pressed Download.
@@ -516,8 +522,12 @@ pub(crate) mod tests {
     #[test]
     fn a_refusal_is_shown_and_the_list_asked_for_once() {
         let ai = Ai::memory();
-        assert!(ai.check("openai").is_some());
-        assert!(ai.check("openai").is_none(), "still running");
+        assert_eq!(ai.check("codex", false).unwrap().1, json!({"id": "codex"}));
+        assert_eq!(
+            ai.check("openai", true).unwrap().1,
+            json!({"id": "openai", "ask": true})
+        );
+        assert!(ai.check("openai", false).is_none(), "still running");
         let after = ai.apply(
             LinkEvent::Refused("Who receives your data has changed.".into()),
             ("", ""),

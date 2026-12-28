@@ -281,6 +281,9 @@ pub struct UiHooks {
     pub audio: Option<AudioSource>,
     /// Explicit follow-up only. The brain treats this as untrusted context.
     pub follow_up: Option<String>,
+    /// The user's click on Start again: this cut-off task, instead of `Args::text`
+    /// (which then only names it). The brain has its words.
+    pub again: Option<String>,
     /// The user's explicit, revocable consent to Drive mode (the app's
     /// Settings). The bare CLIs never set it and still refuse Drive.
     pub drive_consent: bool,
@@ -554,11 +557,12 @@ pub fn run_with_ui(
     if let Some(context) = ui.follow_up {
         c.send_memory(&context)?;
     }
-    match &a.text {
-        Some(text) => c.send_text(text)?,
+    match (&a.text, &ui.again) {
+        (_, Some(task)) => start_again(&mut c, task)?,
+        (Some(text), _) => c.send_text(text)?,
         // Attached only here, after the consent step: what the microphone
         // heard so far waited in the app, and nothing of it left before the yes.
-        None => {
+        (None, None) => {
             if let Some(audio) = ui.audio {
                 c.set_audio_source(audio);
             }
@@ -592,6 +596,24 @@ pub fn run_with_ui(
         output(line);
     }
     outcome
+}
+
+/// The brain offers a cut-off task right after `session.created`; only then
+/// does it take the yes. Nothing is sent for a task it doesn't offer.
+fn start_again<T: Transport>(c: &mut Client<T>, task: &str) -> Result<(), String> {
+    let end = Instant::now() + PREVIEW_WAIT;
+    while !c.offered.contains(task) {
+        c.poll_user()?;
+        if c.stopped() {
+            return Ok(());
+        }
+        if Instant::now() >= end {
+            return Err("This task can't be started again. Ask for it in your own words.".into());
+        }
+        c.pump(Duration::from_millis(50))?;
+    }
+    c.starting = true;
+    c.send_again(task)
 }
 
 /// The receipt comes right after the end of a task that ran for real; also
@@ -794,6 +816,8 @@ fn wait_for_task<T: Transport>(
             // The brain refused the request before any task existed: no task
             // will ever end, so stop now with its words instead of waiting
             // out --seconds and saying "timed out".
+            Some(BrainEvent::Error(e)) if c.starting && e.code == "undo" => return Err(e.message),
+            Some(BrainEvent::UndoRecover(_)) => c.starting = false, // it runs: the offer is taken
             Some(BrainEvent::Error(e)) if REFUSED_REQUEST.contains(&e.code.as_str()) => return Err(e.message),
             _ => {}
         }

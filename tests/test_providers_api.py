@@ -137,6 +137,7 @@ def test_wrong_messages_get_a_plain_error_and_change_nothing(ai, tmp_path):
             ("providers.set", {"id": "openrouter", "requests_per_day": 9999}),
             ("providers.consent", {"id": "nvidia", "receiver": "x", "accept": True}),
             ("providers.check", {"id": {}}),
+            ("providers.check", {"id": "codex", "ask": "yes"}),
             ("ollama.pull", {"model": "qwen3-vl:4b-instruct"}),
             ("ollama.pull", {"model": "qwen3-vl:4b-instruct", "agreed_gb": True}),
         ]
@@ -293,8 +294,8 @@ def test_chatgpt_is_tried_with_one_question_only_after_the_yes(ai, tmp_path, mon
     cfg = ai.config(tmp_path, provider="routes:")
 
     async def body(s, ws, say):
-        async def check(n):
-            await say("providers.check", id="codex")
+        async def check(n, **ask):
+            await say("providers.check", id="codex", **(ask or {"ask": True}))
             c = await ws.wait("providers.checked", n)
             await ws.wait("providers.state", n)
             await asyncio.sleep(0.01)
@@ -303,12 +304,13 @@ def test_chatgpt_is_tried_with_one_question_only_after_the_yes(ai, tmp_path, mon
         assert (await check(1))["status"] == "ok" and not asked  # not allowed yet: nothing is sent
         rows = route_settings.open_settings(cfg).rows
         route_settings.open_ledger(cfg).accept(route_settings.one("codex", rows.get("codex", {}), cfg).route)
-        c = await check(2)
+        assert (await check(2, ask=False))["status"] == "ok" and not asked  # opening the page asks nothing
+        c = await check(3)
         assert c["status"] == "invalid" and "not supported" in c["message"] and asked == [["Reply with: ok"]]
         says["error"] = ""
-        assert (await check(3))["status"] == "invalid"  # an empty answer is none
+        assert (await check(4))["status"] == "invalid"  # an empty answer is none
         says["text"] = "ok"
-        c = await check(4)
+        c = await check(5)
         assert c["status"] == "ok" and c["message"].startswith("ChatGPT answered.")
 
     talk(cfg, body)

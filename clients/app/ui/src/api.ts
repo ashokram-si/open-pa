@@ -34,7 +34,7 @@ export const api = {
   /** `receiver`: exactly the words the user saw. */
   aiAllow: (id: string, receiver: string) => invoke<void>('ai_allow', { id, receiver }),
   aiWithdraw: (id: string) => invoke<void>('ai_withdraw', { id }),
-  aiCheck: (id: string) => invoke<void>('ai_check', { id }),
+  aiCheck: (id: string, ask = false) => invoke<void>('ai_check', { id, ask }),
   aiDownload: (model: string, gb: number) => invoke<void>('ai_download', { model, gb }),
   aiDownloadCancel: () => invoke<void>('ai_download_cancel'),
   aiKeySave: (id: string, value: string, unchecked: boolean) => invoke<KeyAnswer>('ai_key_save', { id, value, unchecked }),

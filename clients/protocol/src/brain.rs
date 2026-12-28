@@ -476,6 +476,9 @@ pub struct ProvidersConsent {
 #[serde(deny_unknown_fields)]
 pub struct ProvidersCheck {
     pub id: String,
+    /// Also send ChatGPT one short question: only on a press of Try it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ask: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

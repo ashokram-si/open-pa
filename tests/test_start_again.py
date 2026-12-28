@@ -86,6 +86,7 @@ def test_nothing_starts_by_itself_and_a_click_starts_it_once(monkeypatch, tmp_pa
         async with later(monkeypatch, folder) as a:
             (task,) = await cut(a)
             assert task["again"] is True and task["request"] == START
+            assert task["again_in"] == {"mode": "background", "app": "Notes"}
             assert [x["state"] for x in task["lines"]] == ["unclear"]  # shown first
             await asyncio.sleep(0.1)
             assert not a.sent and not a.planner_seen
@@ -357,5 +358,33 @@ def test_a_start_that_fails_keeps_the_offer_and_says_why(monkeypatch, tmp_path):
                 m.delenv("OPENROUTER_API_KEY")
                 assert (await refused(a, task["task"])).startswith("It could not start: ")
             assert (await again(a, task["task"], TYPES))["request"] == START
+
+    asyncio.run(go())
+
+
+@pytest.mark.parametrize(("at", "nth", "title"), [("after done", 0, "one"), ("after running", -1, "other")])
+def test_the_offer_outlives_the_connection_and_two_clicks_start_it_once(monkeypatch, tmp_path, at, nth, title):
+    """The app asks what was cut off in one connection and starts the task in
+    another. With every step known there was no offer in the second."""
+
+    async def go():
+        folder = await crash(monkeypatch, tmp_path, TYPES, at=at, nth=nth)
+        hub = make_hub(monkeypatch, folder)
+
+        def again_app():
+            return app(monkeypatch, folder, hub, setup=lambda a: a.fields.update(Title=title))
+
+        async with again_app() as a:
+            (first,) = await cut(a)
+        async with again_app() as a:
+            (task,) = await cut(a)
+            assert task["again"] is True and task["task"] == first["task"]
+            hub.undo.cut_off.pop(task["task"])  # another connection was faster
+            assert "can't be started again" in await refused(a, task["task"])
+            hub.undo.cut_off[task["task"]] = None
+            assert (await again(a, task["task"], TYPES))["request"] == START
+        async with again_app() as a:
+            await asyncio.sleep(0.05)
+            assert not a.kinds("undo.recover")
 
     asyncio.run(go())

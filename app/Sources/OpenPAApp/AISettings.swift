@@ -113,10 +113,10 @@ final class AISettings: ObservableObject {
 
     func withdraw(_ id: String) { send(EventType.providersConsent, ProvidersConsent(id: id, accept: false)) }
 
-    func check(_ id: String) {
+    func check(_ id: String, ask: Bool? = nil) {
         guard !checking.contains(id) else { return }
         checking.insert(id)
-        send(EventType.providersCheck, ProvidersCheck(id: id))
+        send(EventType.providersCheck, ProvidersCheck(id: id, ask: ask))
     }
 
     /// Turns `id` on and puts it first.

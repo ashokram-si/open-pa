@@ -35,6 +35,8 @@ onMounted(() => {
     <template v-if="id === 'codex'">
       <p role="status">{{ checking ? t('ai.key.checking') : (ai.checked.codex?.message ?? t('ai.ollama.unchecked')) }}</p>
       <button type="button" data-action="again" :disabled="checking" @click="api.aiCheck('codex')">{{ t('ai.again') }}</button>
+      <button v-if="route.accepted" type="button" data-action="try" :disabled="checking" @click="api.aiCheck('codex', true)">{{ t('ai.codex.try') }}</button>
+      <p v-if="route.accepted" class="muted">{{ t('ai.codex.try.note') }}</p>
       <p class="muted">{{ t('ai.codex.note') }}</p>
     </template>
     <AiOllama v-else-if="id === 'ollama'" :api="api" :ai="ai" :route="route" />
