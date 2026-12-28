@@ -77,6 +77,17 @@
         "alwaysOnTop": true,
         "contentProtected": true,
         "focus": false
+      },
+      {
+        "label": "overview",
+        "create": false,
+        "title": "Open PA",
+        "url": "overview.html",
+        "width": 1180,
+        "height": 800,
+        "minWidth": 620,
+        "minHeight": 560,
+        "center": true
       }
     ],
     "security": {

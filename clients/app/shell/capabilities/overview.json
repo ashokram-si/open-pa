@@ -1,0 +1,14 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "overview",
+  "description": "The overview: reads the counts of the last 30 days and hears when a receipt changes. It can change nothing.",
+  "windows": [
+    "overview"
+  ],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-boot",
+    "allow-overview"
+  ]
+}

@@ -50,6 +50,7 @@ const POPOVER: &str = "popover";
 const OVERLAY: &str = "overlay";
 const PILL: &str = "pill";
 const RECEIPT: &str = "receipt";
+const OVERVIEW: &str = "overview";
 /// Logical size of the confirm pill window until its page says how high it is.
 const PILL_SIZE: (f64, f64) = (460.0, 200.0);
 /// Logical width of the receipt window, with room for the paper's shadow.
@@ -154,6 +155,7 @@ impl EventSink for Sink {
     fn receipts_changed(&self, m: &ReceiptsModel) {
         let _ = self.app.emit_to(RECEIPT, "receipts-model", m);
         let _ = self.app.emit_to(POPOVER, "receipts-model", m); // the first-run demo page
+        let _ = self.app.emit_to(OVERVIEW, "receipts-model", m); // counts again, when it is open
         if m.working.is_none() {
             self.settle();
         }
@@ -436,6 +438,42 @@ fn receipt_save(handle: AppHandle, app: State<'_, Arc<App>>) -> Result<String, A
     })?;
     let dir = handle.path().download_dir().map_err(|e| failed(e.to_string()))?;
     openpa_app_core::receipts::save(&receipt, &dir).map_err(failed)
+}
+
+/// What Open PA did in the last 30 days, counted by the brain on this PC.
+#[tauri::command]
+async fn overview(app: State<'_, Arc<App>>) -> Result<serde_json::Value, String> {
+    let app = app.inner().clone();
+    if app.fake {
+        return Err("a test run has no history".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || extra::cli(&app)?.overview())
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Async, so the window is not built inside the page's own call (that hangs on Windows).
+#[tauri::command]
+async fn overview_open(handle: AppHandle) {
+    show_overview(&handle);
+}
+
+fn show_overview(handle: &AppHandle) {
+    if let Some(w) = handle.get_webview_window(OVERVIEW) {
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+        return;
+    }
+    let app = handle.clone();
+    // Its own thread: a menu click arrives on the main one, which the build waits for.
+    std::thread::spawn(move || {
+        let windows = &app.config().app.windows;
+        let made = windows.iter().find(|w| w.label == OVERVIEW);
+        let built = made.map(|c| tauri::WebviewWindowBuilder::from_config(&app, c).and_then(|b| b.build()));
+        if let Some(Err(e)) = built {
+            eprintln!("overview: {e}");
+        }
+    });
 }
 
 /// From the popover: show the receipt, or start the demo. Undoing stays with
@@ -743,6 +781,8 @@ fn main() {
             receipts_model,
             receipt_action,
             receipt_save,
+            overview,
+            overview_open,
             fit_card,
             undo_open,
             undo_show,
@@ -835,7 +875,11 @@ fn main() {
             // The windows are `"create": false` in tauri.conf.json and built only
             // now: a page that loads before `manage` gets "state not managed" from
             // its first command (`boot`), which WebView2 on Windows hits.
+            // The overview is built when it is opened, and gone when it is closed.
             for config in tauri_app.config().app.windows.clone() {
+                if config.label == OVERVIEW {
+                    continue;
+                }
                 tauri::WebviewWindowBuilder::from_config(&handle, &config)?.build()?;
             }
             state.bridge.set_drive_consent(state.settings.get().drive_consent);
@@ -843,12 +887,13 @@ fn main() {
             let open = MenuItem::with_id(&handle, "open", i18n::t(lang, "tray.open"), true, None::<&str>)?;
             let quit_item = MenuItem::with_id(&handle, "quit", i18n::t(lang, "tray.quit"), true, None::<&str>)?;
             let undo = UndoMenu::new(&handle, lang)?;
+            let seen = MenuItem::with_id(&handle, "overview", i18n::t(lang, "over.open"), true, None::<&str>)?;
             let line = PredefinedMenuItem::separator(&handle)?;
             let end = PredefinedMenuItem::separator(&handle)?;
             let menu = Menu::with_items(
                 &handle,
                 &[
-                    &open, &line, &undo.last, &undo.all, &undo.show, &undo.demo, &end, &quit_item,
+                    &open, &seen, &line, &undo.last, &undo.all, &undo.show, &undo.demo, &end, &quit_item,
                 ],
             )?;
             undo.update(&state.bridge.receipts());
@@ -861,6 +906,7 @@ fn main() {
                 .on_menu_event(|app, event| match event.id().as_ref() {
                     "open" => show_popover(app),
                     "quit" => quit(app),
+                    "overview" => show_overview(app),
                     id => {
                         let Some(state) = app.try_state::<Arc<App>>() else {
                             return;

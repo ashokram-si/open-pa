@@ -1,0 +1,10 @@
+GSAP is not open-source software. It is free to use, also in commercial work,
+under the GSAP Standard "No Charge" License, which Webflow, Inc. publishes at:
+
+https://gsap.com/community/standard-license/
+
+That page is the licence; this note is only a pointer to it. Among other things
+it does not allow GSAP in a tool that lets people build animations without code
+and competes with Webflow's own. Open PA uses GSAP unchanged, only to move the
+parts of its own Windows screens. Open PA's Apache-2.0 licence does not cover
+GSAP: whoever changes or reuses the Windows app must follow GSAP's licence too.

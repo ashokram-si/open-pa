@@ -7,6 +7,7 @@ struct PopoverView: View {
     @ObservedObject var state: AppState
     var openSettings: () -> Void = {}
     var openHistory: () -> Void = {}
+    var openOverview: () -> Void = {}
     var openShortcuts: () -> Void = {}
     /// Settings, on the Models page.
     var openModels: () -> Void = {}
@@ -401,6 +402,7 @@ struct PopoverView: View {
 
     var footer: some View {
         HStack(spacing: 14) {
+            Button("Overview", action: openOverview).buttonStyle(LinkButton())
             Button("History", action: openHistory).buttonStyle(LinkButton())
             Button("Settings", action: openSettings).buttonStyle(LinkButton())
             Spacer()

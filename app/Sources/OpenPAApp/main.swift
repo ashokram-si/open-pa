@@ -218,6 +218,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     func commandView(maximumHeight: CGFloat) -> PopoverView {
         PopoverView(state: state, openSettings: { [weak self] in self?.show("settings") },
                     openHistory: { [weak self] in self?.showHistory() },
+                    openOverview: { [weak self] in self?.showOverview() },
                     openShortcuts: { [weak self] in self?.showShortcuts() }, openModels: { [weak self] in self?.showModels() },
                     maximumHeight: maximumHeight)
     }
@@ -460,6 +461,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
         UndoMenu.items(state.receipts, target: self, showReceipt: #selector(showReceipt), undoLast: #selector(undoLast),
                        undoEverything: #selector(undoEverything), demo: #selector(startUndoDemo)).forEach(m.addItem)
+        let seen = NSMenuItem(title: "Overview", action: #selector(showOverview), keyEquivalent: "")
+        seen.target = self
+        m.addItem(seen)
         let settings = NSMenuItem(title: "Settings…", action: #selector(openSettingsWindow), keyEquivalent: ",")
         settings.target = self
         m.addItem(settings)
@@ -490,6 +494,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     @objc func startUndoDemo() { state.receipts.startDemo() }
 
     @objc func openSettingsWindow() { show("settings") }
+
+    lazy var overview = OverviewWindow(changes: state.receipts.$receipt.dropFirst().map { _ in () }.eraseToAnyPublisher())
+    @objc func showOverview() {
+        popover.performClose(nil)
+        overview.show()
+    }
 
     /// Settings, on the Models page (from the popover's AI line and card).
     func showModels() {

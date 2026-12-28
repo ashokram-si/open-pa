@@ -121,6 +121,10 @@ def _is_card(digits: str, file_name: bool) -> bool:
     return kind_of(digits) == "card number" and not (file_name and _is_time(digits))
 
 
+def is_card_number(digits: str) -> bool:
+    return _is_card(digits, False)
+
+
 def _luhn(digits: str) -> bool:
     total = 0
     for i, ch in enumerate(reversed(digits)):

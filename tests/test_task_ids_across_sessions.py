@@ -191,3 +191,13 @@ def test_a_store_without_the_brain_counter_still_counts_from_one(tmp_path):
     assert [shared.add("a").id, shared.add("b").id] == [41, 42]
     assert shared.get(41).title == "a" and shared.get(1) is None
     shared.close()
+
+
+def test_no_task_number_looks_like_a_card_number():
+    """About 1 in 10 did, and the logs then said [hidden] in its place."""
+    from openpa.redact import redact
+
+    h = hub()
+    ids = [h.task_ids() for _ in range(500)]
+    assert len(set(ids)) == 500 and ids == sorted(ids)
+    assert all(str(i) in redact(f"task {i} started") for i in ids)

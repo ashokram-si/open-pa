@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api as realApi, asAppError, type Api } from './api'
-import icon from './assets/icon.png'
 import BrainLine from './components/BrainLine.vue'
 import HistoryView from './components/HistoryView.vue'
 import NewVersion from './components/NewVersion.vue'
@@ -14,6 +13,9 @@ import ShareView from './components/ShareView.vue'
 import VoicePicker from './components/VoicePicker.vue'
 import { active, activeLine } from './ai'
 import { format, langFromLocale, setLang, t } from './i18n'
+import { arrive, lean } from './motion/motion'
+import OrbView from './motion/OrbView.vue'
+import type { Mood } from './motion/orb'
 import { question } from './undo/words'
 import { emptyAi, type AiView, type BrainStatus, type HistoryEntry, type ModeName, type SettingsView, type TaskInfo } from './types'
 
@@ -66,6 +68,8 @@ const tail = computed(() => latest.value?.lines.slice(-6).join('\n') ?? '')
 const BARS = 28
 const scales = ref<number[]>(Array(BARS).fill(0.12))
 const silent = ref(false)
+/** The microphone's level, for the orb. */
+const loud = ref(0)
 const examples = ref(false)
 let poll: ReturnType<typeof setInterval> | null = null
 let frame = 0
@@ -102,7 +106,7 @@ function startLevels() {
       stopLevels()
       return
     }
-    target = level
+    target = loud.value = level
     if (target > 0.08) heardAny = true
     // Only a microphone that has heard nothing since the press is called silent:
     // a pause, or the end of what was said, is not.
@@ -193,6 +197,20 @@ async function hideBar() {
   }
   await props.api.hidePopover()
 }
+
+// The orb says how the last task ended for a moment, then rests.
+const ended = ref<'done' | 'failed' | null>(null)
+let rest: ReturnType<typeof setTimeout> | undefined
+const mood = computed<Mood>(() => (listening.value ? 'listening' : latest.value?.state === 'running' ? 'running' : ended.value ?? 'idle'))
+watch(() => [latest.value?.id, latest.value?.state] as const, ([id, state], [was, before]) => {
+  clearTimeout(rest)
+  ended.value = id === was && before === 'running' && (state === 'done' || state === 'failed') ? state : null
+  if (ended.value) rest = setTimeout(() => (ended.value = null), 4000)
+})
+const round = ref<HTMLElement | null>(null)
+let upright: (() => void) | undefined
+watch([page, onboarding], () => void nextTick(() => arrive(card.value?.querySelectorAll(':scope > .chips > *, :scope > .reply, :scope > .panel'))))
+watch(examples, (on) => on && void nextTick(() => arrive(card.value?.querySelectorAll('[data-testid="say-list"] > *'))))
 
 function focusInput() {
   void nextTick(() => input.value?.focus())
@@ -335,6 +353,7 @@ watch([mode, scope, appName], () => {
 
 onMounted(async () => {
   watchSize()
+  if (round.value) upright = lean(round.value)
   window.addEventListener('focus', focusInput)
   unlisten.push(await props.api.onTask(upsert), await props.api.onBrain((s) => (brain.value = s)), await props.api.onSummon(focusInput), await props.api.onAi(setAi),
     await props.api.onOverlay((m) => (asking.value = !!m.question)))
@@ -357,6 +376,8 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   unlisten.forEach((f) => f())
   observer?.disconnect()
+  clearTimeout(rest)
+  upright?.()
   stopLevels()
   window.removeEventListener('focus', focusInput)
 })
@@ -366,7 +387,7 @@ onBeforeUnmount(() => {
   <main class="app bar-ui" @keydown.esc="hideBar">
     <div ref="card" class="card">
       <form class="bar" @submit.prevent="submit">
-        <img class="logo" :src="icon" alt="" />
+        <OrbView :mood="mood" :level="loud" />
         <div v-if="listening" class="wave" data-testid="wave" aria-hidden="true">
           <span v-for="(k, i) in scales" :key="i" :style="{ transform: 'scaleY(' + k + ')' }" />
         </div>
@@ -393,6 +414,7 @@ onBeforeUnmount(() => {
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8" /><circle cx="16" cy="7" r="2" /><circle cx="10" cy="17" r="2" /></svg>
         </button>
         <button
+          ref="round"
           type="button"
           class="round"
           data-testid="mic"
@@ -432,6 +454,7 @@ onBeforeUnmount(() => {
             <button type="button" class="chip" data-testid="undo-button" :title="t('bar.undo.title')" @click="props.api.undoShow()">
               {{ t('bar.undo') }}<span v-if="undoKeys" class="chip-k"> {{ undoKeys }}</span>
             </button>
+            <button type="button" class="chip" data-nav="overview" @click="props.api.overviewOpen()">{{ t('over.open') }}</button>
             <button type="button" class="chip" data-nav="history" @click="page = 'history'">{{ t('nav.history') }}</button>
             <button type="button" class="chip" data-testid="say" :aria-expanded="examples" @click="examples = !examples">{{ t('say.title') }}</button>
           </div>

@@ -62,13 +62,14 @@ import Testing
         var frames: UInt64 { UInt64(state.session!.connection.sentFrames) }
     }
 
-    func world(speech: String = SpeechChoice.thisMac, brain: String = OpenPA.defaultBrainURL, voiceLocal: Bool? = true) -> World {
+    func world(speech: String = SpeechChoice.thisMac, brain: String = OpenPA.defaultBrainURL, voiceLocal: Bool? = true,
+               microphones: AudioInputListing = CoreAudioInputs()) -> World {
         let w = World()
         KeychainStore.service = "io.github.ashokram-si.openpa.talk-tests"
         let suite = "io.github.ashokram-si.openpa.talk-tests"
         let store = UserDefaults(suiteName: suite)!
         store.removePersistentDomain(forName: suite)
-        let s = AppState(store: store, mic: w.mic)
+        let s = AppState(store: store, microphones: microphones, mic: w.mic)
         w.state = s
         s.keyIsSaved = { _ in false }
         s.chatgptSignIn = .chatgpt
@@ -168,6 +169,48 @@ import Testing
             await waitFor { w.state.overlay.model.state == .error }
             #expect(w.state.overlay.model.labelText == AppState.nothingHeard && w.texts.isEmpty)
         }
+    }
+
+    final class Inputs: AudioInputListing {
+        func inputDevices() -> [AudioInputDevice] {
+            [.init(id: 1, uid: "a", name: "Studio Display Microphone"), .init(id: 2, uid: "b", name: "MacBook Pro Microphone")]
+        }
+        func defaultInput() -> UInt32? { 2 }
+    }
+
+    /// A muted or wrong microphone is named, not reported as "No speech heard".
+    @Test(arguments: [(nil, "MacBook Pro Microphone"), ("a", "Studio Display Microphone")] as [(String?, String)])
+    func anAlmostSilentMicrophoneIsNamed(uid: String?, name: String) async {
+        for brain in [false, true] {
+            let w = world(microphones: Inputs())
+            w.state.companion.microphoneUID = uid
+            w.dictation.answer = .success(Heard("", confidence: 1))
+            w.state.startListening()
+            w.mic.onLevel?(0)
+            w.mic.speak()
+            w.state.stopListening()
+            await waitFor { w.state.overlay.model.state == .error }
+            if brain {
+                w.state.overlay.model.set(state: .thinking)
+                w.state.session!.events.error(ErrorEvent(code: "audio", message: AppState.nothingHeard))
+            }
+            #expect(w.state.overlay.model.labelText == "Your microphone is almost silent")
+            #expect(w.state.answer?.contains(name) == true && w.texts.isEmpty)
+        }
+    }
+
+    @Test func aMicrophoneWithSoundIsNotBlamed() async {
+        let w = world()
+        w.dictation.answer = .success(Heard("", confidence: 1))
+        w.state.startListening()
+        [0, 0.4, 0].forEach { w.mic.onLevel?($0) }
+        w.mic.speak()
+        w.state.stopListening()
+        await waitFor { w.state.overlay.model.state == .error }
+        #expect(w.state.overlay.model.labelText == AppState.nothingHeard)
+        w.state.startListening()  // the last recording's level doesn't count for this one
+        w.state.stopListening()
+        #expect(w.state.quietMicrophone == nil)
     }
 
     // MARK: - The microphone

@@ -671,6 +671,9 @@ final class AppState: ObservableObject {
     private var soundArrived = false
     private var audioWarningShowing = false
     static let noAudioWarning = "No microphone audio"
+    /// The loudest sound of this recording, 0 below -50 dBFS (`AudioLevel`);
+    /// nil when no level came (guarded by `audioWatchLock`).
+    private var loudest: Double?
     var confirmStarted: [String: Date] = [:]
     /// The brain session task and command ids belong to (set on connect).
     var brainSession: String?
@@ -1441,6 +1444,10 @@ final class AppState: ObservableObject {
             if e.code == "insert" || e.code == "bad_event" { self?.insertFinished(ok: false, dryRun: false) }
             // The overlay shows the short line (ClientSession); when that
             // line could not say it all, the card has the whole reason.
+            if let self, e.code == "audio", e.message == Self.nothingHeard, let quiet = self.quietMicrophone {
+                self.notify(quiet, state: .error)
+                return
+            }
             let n = CompanionNotice.error(code: e.code, message: e.message)
             if n.full != n.short { self?.showProblem(n.full) }
         }
@@ -1774,8 +1781,10 @@ final class AppState: ObservableObject {
         audioGeneration &+= 1
         let gen = audioGeneration
         audioWatch.start(now: audioClock())
+        loudest = nil
         audioWatchLock.unlock()
         mic.onLevel = { [weak self] lv in
+            self?.audioWatchLock.withLock { if let self, self.audioGeneration == gen { self.loudest = max(self.loudest ?? 0, lv) } }
             DispatchQueue.main.async {
                 guard let self, self.audioGeneration == gen else { return }
                 self.overlay.model.setMicLevel(lv)
@@ -1798,6 +1807,16 @@ final class AppState: ObservableObject {
         }
         stopAudioWatch?()
         stopAudioWatch = startAudioWatch { [weak self] in self?.checkMicrophoneAudio() }
+    }
+
+    /// Nothing was heard because the microphone gave almost no sound: muted, or
+    /// the wrong one. It names the one in use.
+    var quietMicrophone: CompanionNotice? {
+        guard audioWatchLock.withLock({ loudest }) == 0 else { return nil }
+        let id = chosenMicrophone ?? microphones.defaultInput()
+        let name = microphones.inputDevices().first { $0.id == id }?.name
+        return CompanionNotice(short: "Your microphone is almost silent",
+                               full: "\(name.map { "“\($0)”" } ?? "The microphone") picked up almost no sound. Check that it isn't muted, or pick another one in Settings > Voice.")
     }
 
     var microphoneHasSound: Bool { audioWatchLock.withLock { soundArrived } }

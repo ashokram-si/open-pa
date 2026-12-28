@@ -143,6 +143,18 @@ class Journal:
         db.execute("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
         db.execute(f"PRAGMA busy_timeout={BUSY_MS}")
 
+    @classmethod
+    def reader(cls, path: str | Path) -> Journal:
+        """An existing journal, to read only: it makes no file and changes none."""
+        j = cls.__new__(cls)
+        j.path, j._lock = Path(path), threading.RLock()
+        j._is_secret = j._is_secret_path = lambda _s: False
+        j._db = sqlite3.connect(
+            f"{j.path.resolve().as_uri()}?mode=ro", uri=True, check_same_thread=False, isolation_level=None, timeout=10
+        )
+        j._db.execute(f"PRAGMA busy_timeout={BUSY_MS}")
+        return j
+
     def close(self) -> None:
         with self._lock:
             self._db.close()
@@ -259,6 +271,13 @@ class Journal:
         """What came after it, in any task, oldest first."""
         return self._select(
             "WHERE action IN (SELECT action FROM events GROUP BY action HAVING MIN(seq) > ?)", (action.seq,)
+        )
+
+    def between(self, start: float, end: float) -> list[Action]:
+        """Every action that began then, in any task, oldest first."""
+        return self._select(
+            "WHERE action IN (SELECT action FROM events GROUP BY action HAVING MIN(at) >= ? AND MIN(at) <= ?)",
+            (start, end),
         )
 
     def last_task(self) -> str | None:

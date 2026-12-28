@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { voiceStays } from '../ai'
 import type { Api } from '../api'
 import { asAppError } from '../api'
 import { format, t } from '../i18n'
 import type { AiView, BrainStatus, OnboardingStepName, OnboardingView, PermissionRow, ReceiptsModel, SettingsView, TaskInfo } from '../types'
+import { arrive } from '../motion/motion'
 import { emptyReceipts } from '../types'
 import { problem } from '../undo/words'
 import type { AiApi } from './AiDetail.vue'
@@ -38,6 +39,9 @@ let stopReceipts: (() => void) | undefined
 const step = computed(() => flow.value?.flow.step ?? 'demo')
 // The demo comes before the numbered steps.
 const number = computed(() => STEPS.indexOf(step.value))
+const root = ref<HTMLElement | null>(null)
+// Only the words move in: Back, Skip and Next stay under the pointer.
+watch(step, () => void nextTick(() => arrive(root.value?.querySelectorAll(':scope > div:not(.nav) > *'))), { flush: 'post' })
 
 // The demo runs only with the brain this app started, which has no key yet.
 const demo = ref<ReceiptsModel>(emptyReceipts)
@@ -107,7 +111,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section v-if="flow" class="onboarding" data-testid="onboarding">
+  <section v-if="flow" ref="root" class="onboarding" data-testid="onboarding">
     <h1>{{ t('onb.title') }}</h1>
     <p class="muted" data-testid="onb-step">{{ step === 'demo' ? t('onb.demo.first') : format('onb.step', { n: number, total: STEPS.length - 1 }) }}: {{ t('onb.' + step) }}</p>
     <ol class="pills">
