@@ -3439,9 +3439,9 @@ class Session:
 
                 async def act():
                     await self.fresh()
-                    return await self.brain(outside=True, files=args.get("files") is True).raw(
-                        args["lines"], seen=args.get("controls_id")
-                    )
+                    # Another program must say which list its numbers are from.
+                    seen = {"seen": args["controls_id"]} if "controls_id" in args else {}
+                    return await self.brain(outside=True, files=args.get("files") is True).raw(args["lines"], **seen)
 
                 self.job = self.recorded_job(act, "Another program sent direct commands", user=False, outside=True)
                 try:
