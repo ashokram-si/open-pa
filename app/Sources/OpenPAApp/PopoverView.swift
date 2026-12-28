@@ -81,6 +81,10 @@ struct PopoverView: View {
 
     private var activity: some View {
         VStack(spacing: 0) {
+            if let l = state.loginAsk {
+                Divider().overlay(P.hairline)
+                LoginCard(state: state, ask: l) { state.settingsPane = .logins; openSettings() }.padding(14)
+            }
             if state.taskPaused {
                 Divider().overlay(P.hairline)
                 PausedCard(state: state).padding(14)

@@ -215,6 +215,13 @@ extension AppState {
     }
 
     private func deliver(_ h: Heard, _ release: PushToTalk.Release) {
+        if !dictating, LoginWords.asks(h.text) {  // opens the list; a voice never fills anything in
+            dropTalk()
+            overlay.model.set(state: .idle)
+            openLogins()
+            openCommandBox()
+            return
+        }
         if dictating, let session, status == .connected {
             type(h, in: session)
         } else if let session, status == .connected {

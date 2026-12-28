@@ -517,6 +517,12 @@ final class AppState: ObservableObject {
     @Published var listening = false {
         didSet { if !listening, oldValue, wakeOn { updateWake() } }
     }
+    /// Saved logins (AppState+Logins.swift): site and user name, never a password.
+    @Published var logins: [SavedLogin] = []
+    @Published var loginAsk: LoginAsk?
+    var loginStore = LoginStore()
+    var loginFiller = LoginFiller()
+    var confirmOwner: (String) async -> Bool = LoginOwner.confirm
     /// Hands-free (AppState+Wake.swift): turned on, and the microphone open for it.
     @Published var wakeOn = false
     @Published var wakeListening = false
@@ -1520,6 +1526,11 @@ final class AppState: ObservableObject {
         if !routine, timedRoutine != nil { endTimedRoutine() }  // the user is here
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
+        if !replay, !routine, LoginWords.asks(t) {  // stays in this app: the brain is not told
+            draft = ""
+            openLogins()
+            return
+        }
         // Name a missing permission now, instead of sending a request no frame can follow.
         if let problem = checkReadiness(for: .typed) {
             notify(CompanionNotice(short: problem.short, full: problem.full), state: .error)
@@ -2021,6 +2032,7 @@ final class AppState: ObservableObject {
     func userLeft(_ away: Bool) {
         session?.setAway(away)  // first: nothing said or shown after it goes out
         self.away.lock(away, working: taskPaused || TaskBook.activeIndex(session: brainSession, in: tasks) != nil)
+        if away { loginAsk = nil }
         if wakeOn { updateWake() }  // closes at the lock, opens when the user is back
         guard away else { return }
         if listening {

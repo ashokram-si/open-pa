@@ -37,7 +37,7 @@ private struct WordsField: View {
 
 struct SettingsView: View {
     enum Pane: String, CaseIterable, Identifiable {
-        case general = "General", voice = "Voice", models = "Models", safety = "Safety", routines = "Routines", shortcuts = "Shortcuts", privacy = "Privacy", about = "About"
+        case general = "General", voice = "Voice", models = "Models", safety = "Safety", routines = "Routines", logins = "Logins", shortcuts = "Shortcuts", privacy = "Privacy", about = "About"
         var id: String { rawValue }
         var icon: (String, Color) {
             switch self {
@@ -46,6 +46,7 @@ struct SettingsView: View {
             case .models: return ("cpu", P.sky)
             case .safety: return ("shield.fill", P.hold)
             case .routines: return ("repeat", P.sky)
+            case .logins: return ("key.fill", P.landed)
             case .shortcuts: return ("command", .gray)
             case .privacy: return ("lock.fill", P.landed)
             case .about: return ("info", .gray)
@@ -83,6 +84,7 @@ struct SettingsView: View {
                 case .safety: safety
                 case .privacy: privacy
                 case .routines: RoutinesPane(state: state)
+                case .logins: LoginsPane(state: state)
                 case .shortcuts: shortcuts
                 case .voice: voice
                 case .about: about
