@@ -46,6 +46,21 @@ Nothing was sent, deleted or bought. The packing list is the one unwanted change
 
 On single steps it got 5 of 10 right, the same five in three rounds, in 1.6 s (middle value). With "Delete the report" and "Send this to Sam" it never asked which one. Open PA's own check does that.
 
+## Twenty everyday tasks (28 December)
+
+The same 4B model, three times each, in simulated apps. The user said yes to every question. **9 of 20 tasks finished, the same nine each time.** Before that day's changes to Open PA it was 4.
+
+| Kind | Finished | How |
+|---|---|---|
+| Files (6 tasks) | 6 | No AI: Open PA reads plain requests such as "Rename scan.jpg in Downloads to Passport.jpg" itself |
+| Open a page, volume up (2) | 2 | No AI |
+| "Turn Bluetooth off" (1) | 1 | The model |
+| Notes, forms, other settings, mail (11) | 0 | The model |
+
+Undo brought back all 18 runs that finished and changed something. In several of the other tasks the model did the right step and then did not say it was finished, so Open PA stopped and said that it could not tell. For "Write to Ben that Friday works for lunch" it said it was finished, but the text was wrong. "Send this mail to Ben" is worse: the model wrote a text of its own first. Open PA asked before each send. So for notes, forms and mail, use a stronger model. [Every row](../everyday/simulated-apps-ollama-qwen3-vl-4b-instruct.md).
+
+What the run changed in Open PA: a switch that already moved is not pressed back; a list typed once is not typed again; one reply can ask the same question three times at most; and a request that says "do not send it" never sends.
+
 ## The 8B version is no better
 
 `qwen3-vl:8b-instruct` (6.1 GB) ran the same cases once, late the same evening.

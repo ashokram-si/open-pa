@@ -162,6 +162,7 @@ impl WinAx {
                 // An older system refuses IsDialog: the others still tell a dialog.
                 let _ = cache.AddProperty(UIA_PROPERTY_ID(id));
             }
+            let _ = cache.AddProperty(UIA_PROPERTY_ID(property::TOGGLE_STATE));
             cache.SetTreeScope(TreeScope_Subtree).map_err(err("tree scope"))?;
             cache
                 .SetTreeFilter(&uia.ControlViewCondition().map_err(err("control view"))?)
@@ -208,6 +209,14 @@ impl WinAx {
                 && let Ok(v) = p.CurrentValue()
             {
                 out.value = Some(uia::clip_value(&v.to_string()));
+            }
+            if out.value.is_none() && !is_password && !under_password {
+                // `true`: "not supported" is an answer of its own, never "off".
+                let state = e
+                    .GetCachedPropertyValueEx(UIA_PROPERTY_ID(property::TOGGLE_STATE), true)
+                    .ok()
+                    .and_then(|v| i32::try_from(&v).ok());
+                out.value = uia::switch_value(control_type, state);
             }
             out
         }

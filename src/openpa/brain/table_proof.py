@@ -77,7 +77,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from ..commands import element_names
+from ..commands import element_names, element_role
 from ..elements import LAYERS, ElementTable
 
 # What a proof counts as: above the early done threshold (0.8), below 1.
@@ -506,19 +506,97 @@ def holds(line: Ran, after: ElementTable | None, frame: Any) -> bool:
     return value != was and value.rstrip().endswith(line.text.strip())
 
 
+SWITCHES = {"checkbox", "check box", "switch", "toggle", "togglebutton", "button"}  # Windows: a switch is a button
+_SWITCH = re.compile(
+    r"(?:turn|switch) (?P<way>on|off) (?:the |my )?(?P<a>.+)|(?:turn|switch) (?:the |my )?(?P<b>.+) (?P<way2>on|off)",
+    re.I,
+)
+_ON_OFF = re.compile(r"\b(on|off)\b", re.I)
+
+
+def _is_on(el: dict) -> bool | None:
+    """What the app says about a switch, or None when it says nothing."""
+    if element_role(el) not in SWITCHES:
+        return None
+    return {"1": True, "true": True, "on": True, "0": False, "false": False, "off": False}.get(
+        str(el.get("value")).strip().lower()
+    )
+
+
+def _place(el: dict) -> tuple:
+    return _name_sig(el), el.get("x"), el.get("y")
+
+
+def switches(task: str, lines: list[Ran], turn: int) -> tuple[Ran, bool] | None:
+    """The press and the wanted state, when `task` is only "turn X on" and the
+    run did only that (and opened the app it is in)."""
+    m = _SWITCH.fullmatch(_request(task))
+    acting = [r for r in lines if r.turn == turn - 1]
+    if not m or "\n" in task or not acting or any(not r.ok or r.asked for r in lines) or risky_task(task):
+        return None
+    last = acting[-1]
+    if last.verb != "el_press" or last.element is None or _is_on(last.element) is None:
+        return None
+    if any(r.verb not in ("open", "el_focus") and r is not last for r in lines):
+        return None
+    if not any(words(n) == words(m["a"] or m["b"]) for n in element_names(last.element)):
+        return None
+    return last, (m["way"] or m["way2"]).lower() == "on"
+
+
+def is_set(line: Ran, want: bool, after: ElementTable | None, frame: Any) -> bool:
+    """The switch `line` pressed now shows the wanted state."""
+    if after is None or frame is None or not after.fits(frame.width, frame.height) or after.frame_seq < frame.seq:
+        return False
+    same = [el for el in after.elements.values() if _place(el) == _place(line.element)]
+    return len(same) == 1 and _is_on(same[0]) is want
+
+
+def already_switched(task: str, lines: list[Ran], element: dict, now: ElementTable | None) -> bool:
+    """This task pressed this switch already and the app shows that it moved,
+    to where the request wants it when the request says so (OPA-ai-80). A press
+    now would only take it back. Only for a switch the request names."""
+    ways = {w.lower() for w in _ON_OFF.findall(task)}
+    if now is None or len(ways) > 1 or _MORE_THAN_ONCE.search(task) or re.search(r"\btoggle|\bback\b", task, re.I):
+        return False
+    if not any(_phrase_in(words(n), words(task)) for n in element_names(element)):
+        return False
+    pressed = [
+        r
+        for r in lines
+        if r.ok and r.verb == "el_press" and r.element is not None and _place(r.element) == _place(element)
+    ]
+    same = [el for el in now.elements.values() if _place(el) == _place(element)]
+    if not pressed or len(same) != 1:
+        return False
+    was, is_ = _is_on(pressed[-1].element), _is_on(same[0])
+    if was is None or is_ is None or was == is_:
+        return False
+    return not ways or is_ is (ways == {"on"})
+
+
 _MORE_THAN_ONCE = re.compile(
     r"\b(twice|again|times|each|every|all|both|repeat\w*|copies|lines?|rows?|\d+x|two|three|four|five|six|ten)\b", re.I
 )
 
 
+JOINERS = frozenset("and or und oder et ou y e o en".split())
+
+
+def _wording(text: str) -> str:
+    """Its words in order, without what joins them: "bread, eggs" is "bread and eggs"."""
+    return " ".join(w for w in re.findall(r"\w+", text.casefold()) if w not in JOINERS)
+
+
 def already_typed(task: str, lines: list[Ran], text: str, element: dict | None, now: ElementTable | None) -> bool:
     """This task typed `text` into this field already, the field still ends
-    with it, and the request says it once (OPA-ai-70). `element` is None for a
+    with it, and the request says it once, however its words are joined
+    (OPA-ai-70, OPA-ai-76). `element` is None for a
     `type` line: then the field the line before it went to."""
-    said = " ".join(text.split()).casefold()
+    said = _wording(text)
     if len(said) < 3 or "\n" in text or "\t" in text or now is None or _MORE_THAN_ONCE.search(task):
         return False
-    if " ".join(task.split()).casefold().count(said) != 1:
+    if _wording(task).count(said) != 1:
         return False
 
     def into(i: int) -> dict | None:
@@ -536,7 +614,7 @@ def already_typed(task: str, lines: list[Ran], text: str, element: dict | None, 
     typed = [
         i
         for i, r in enumerate(lines)
-        if r.ok and r.verb in ("type", "el_type") and " ".join(r.text.split()).casefold() == said
+        if r.ok and r.verb in ("type", "el_type") and _wording(r.text) == said
         if (el := into(i)) is not None and (_name_sig(el), el.get("x"), el.get("y")) == place
     ]
     if not typed:
@@ -546,7 +624,7 @@ def already_typed(task: str, lines: list[Ran], text: str, element: dict | None, 
         # Not read since: only when nothing but a focus of this field came between.
         return all(r.element == element for r in lines[typed[-1] + 1 :])
     same = [el for el in now.elements.values() if (_name_sig(el), el.get("x"), el.get("y")) == place]
-    return len(same) == 1 and " ".join(str(same[0].get("value") or "").split()).casefold().endswith(said)
+    return len(same) == 1 and _wording(str(same[0].get("value") or "")).endswith(said)
 
 
 async def race(

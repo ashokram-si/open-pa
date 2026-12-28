@@ -327,7 +327,7 @@ def test_file_commands_stop_between_files(monkeypatch, tmp_path):
             loop = asyncio.get_running_loop()
             monkeypatch.setattr(files.FileActions, "move", slow)
             turns = [['tidy "~/Downloads" by type', 'done "ok"'], ['done "ok"']]
-            receipt, sending = begin(a, turns, "tidy my Downloads")
+            receipt, sending = begin(a, turns, "put my Downloads in order")
             await sending
             for _ in range(100):
                 if moved and a.s.away.locked:

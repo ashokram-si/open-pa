@@ -21,6 +21,8 @@ Real model calls on synthetic element tables and simulated apps. No real screen,
 
 One run per case, 11 requests, $0, synthetic screens only. Whole tasks were not tried. [Results](free-2026-12-27-training.json).
 
+**Fourth try, 28 December 14:36 to 14:45 IST, with training allowed: mostly busy.** The ten cases three times on `particle-ai/particle-1`, 4 seconds or more apart: 23 of 30 requests came back 429 (busy). Of the 7 answers, 4 were right, after 0.6 to 1.5 seconds. Both "which one" cases it answered were wrong again: it picked one and did not ask. `nvidia/nemotron-3.5-super-vl` answered 503 ten times out of ten. So a free key works for a try, not for steady use. 40 requests, $0. [Results](free-2026-12-28.json).
+
 **Tested again the same evening (19:48 to 20:24 IST): still none.** No free model that reads pictures gave a reply, so there is no speed, no score and no answer to "does it ask when unsure" for any of them.
 
 | Model (`:free`) | Requests | Result | Failed after | First answer | Tasks right | Wrong actions | Asked when unsure |

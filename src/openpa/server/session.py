@@ -15,7 +15,7 @@ from dataclasses import asdict, replace
 from io import BytesIO
 from pathlib import Path
 
-from .. import __version__, draw, instant, voice_routes
+from .. import __version__, draw, instant, instant_files, voice_routes
 from ..app_notes import AppNotes
 from ..audio import heard as heard_text
 from ..audio import local_speech
@@ -1931,6 +1931,9 @@ class Session:
                 # Only the Mac client opens a "~/" path.
                 home=Path.home() if resolve_platform(self.platform) == "macos" else None,
             )
+            if intent is None and user and self.undo.on and self.mode not in ("guide", "dry-run"):
+                intent = await asyncio.to_thread(instant_files.match, text, Path.home())
+                self.idle()  # looking at the folder took a moment
             if intent is not None:
                 if intent.kind == "type":
                     # "type hunter2": the task title holds the value; it is stored as its length.
@@ -2739,7 +2742,8 @@ class Session:
             self._log_task_start(t.id, instant=intent.kind)
             async with self.task_clock():
                 await self.fresh(allow_held=True)
-                b = self.brain(decider=decider, model=NoModel(), outside=t.id in self.tool.tasks)
+                files = intent.kind == "files"
+                b = self.brain(decider=decider, model=NoModel(), outside=t.id in self.tool.tasks, files=files)
                 # Frames held by the app: the newest is from before the hold.
                 if (why := await b._wait_frames()) is not None:
                     raise instant.InstantError(f"Nothing was done: the app stopped sending the screen ({why}).")

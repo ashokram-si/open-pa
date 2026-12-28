@@ -242,6 +242,7 @@ class Intent:
     count: int = 1  # click: 2 is a double click; press: this many times
     scale: float = 1.0  # repeat: 1 = again, 0.5 = a little more
     pages: float = 0.0  # scroll: signed pages (down > 0); plan() turns it into pixels of the frame
+    lines: tuple[str, ...] = ()  # files: the file commands to run (instant_files.py)
     switch: bool = False  # open: said as "switch to <name>" (a name no app has goes to the planner)
 
 
@@ -526,6 +527,8 @@ def plan(intent: Intent, width: int, height: int, pointer: tuple[int, int] | Non
     (the pointer then does not jump), else at the frame centre. A click
     needs the pointer.
     """
+    if intent.kind == "files":
+        return list(intent.lines)
     if width <= 0 or height <= 0:
         raise InstantError("no screen frame yet")
     if pointer is not None and not (0 <= pointer[0] < width and 0 <= pointer[1] < height):
