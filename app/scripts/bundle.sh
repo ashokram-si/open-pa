@@ -121,6 +121,9 @@ make_app() {
     cp ../src/openpa/model_picks.json "$app/Contents/Resources/model_picks.json"
     # The overview page, one file (clients/app/ui: npm run overview).
     cp Resources/overview.html "$app/Contents/Resources/overview.html"
+    # The words of the question box, the receipt and undo (Words.swift).
+    mkdir -p "$app/Contents/Resources/Words"
+    for l in nl hi ta; do cp "../clients/app/locales/$l.json" "$app/Contents/Resources/Words/$l.json"; done
     # The licence and the notices of the projects Open PA is built from.
     mkdir -p "$app/Contents/Resources/Licences"
     cp -R ../LICENSE ../NOTICE ../THIRD_PARTY_NOTICES.md ../LICENSES "$app/Contents/Resources/Licences/"

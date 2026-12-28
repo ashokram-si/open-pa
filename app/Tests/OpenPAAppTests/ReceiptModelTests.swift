@@ -1,6 +1,6 @@
 import AppKit
 import Foundation
-import OpenPAClient
+@testable import OpenPAClient
 import OpenPACore
 import SwiftUI
 import Testing
@@ -330,7 +330,11 @@ private let mixed = UndoReport(task: "t1", undone: 1, stopped: true, rows: [
 
     /// Every card, light and dark, drawn without a window or the screen. Set
     /// OPENPA_RENDER_DIR to keep the pictures.
-    @MainActor @Test func everyCardDraws() throws {
+    @MainActor @Test(arguments: Words.languages.map(\.code)) func everyCardDraws(_ language: String) throws {
+        try Words.$testing.withValue(WordsFiles.table(language)) { try drawCards(language) }
+    }
+
+    @MainActor private func drawCards(_ language: String) throws {
         var cards: [(String, AnyView)] = []
         func add(_ name: String, _ prepare: (ReceiptModel) -> Void) {
             let (m, _) = model()
@@ -376,7 +380,7 @@ private let mixed = UndoReport(task: "t1", undone: 1, stopped: true, rows: [
             ("confirm-final", .init(action: "Press \"Send\"", target: "Send in Mail", content: "Hi Ana, the invoice is attached. See you on Monday.",
                                     cantBeUndone: true, acceptsVoice: false), nil),
             ("confirm-voice", .init(action: "Press \"Send\"", target: "Send in Mail", cantBeUndone: true, acceptsVoice: false),
-             "A spoken yes doesn't count here. Use the buttons."),
+             BuddyModel.voiceNote),
             ("confirm-long", .init(action: "Type into Message", target: "Message in Slack", content: String(repeating: "All of this is sent. ", count: 30),
                                    cantBeUndone: false, acceptsVoice: true), nil),
         ]
@@ -392,11 +396,11 @@ private let mixed = UndoReport(task: "t1", undone: 1, stopped: true, rows: [
                 host.frame.size = host.fittingSize
                 host.layoutSubtreeIfNeeded()
                 if out != nil, name == "receipt-undone" { RunLoop.main.run(until: Date() + 0.8) }  // the stamp lands
-                #expect(host.frame.width < 460 && host.frame.height > 80 && host.frame.height < 700, "\(name) \(host.frame.size)")
+                #expect(host.frame.width < 460 && host.frame.height > 80 && host.frame.height < 700, "\(language) \(name) \(host.frame.size)")
                 let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
                 host.cacheDisplay(in: host.bounds, to: rep)
                 let png = try #require(rep.representation(using: .png, properties: [:]))
-                if let out { try png.write(to: out.appendingPathComponent("\(name)-\(dark ? "dark" : "light").png")) }
+                if let out { try png.write(to: out.appendingPathComponent("\(name)-\(language.isEmpty ? "" : language + "-")\(dark ? "dark" : "light").png")) }
             }
         }
     }

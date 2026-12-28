@@ -272,6 +272,17 @@ final class AppState: ObservableObject {
             captureChanged(oldValue != drawingsVisible)
         }
     }
+    /// The language of the question box, the receipt and undo. "" is English.
+    @Published var language: String {
+        didSet {
+            defaults.set(language, forKey: "language")
+            speak()
+        }
+    }
+    func speak() {
+        Words.use(Words.load(language, from: Words.folders(resources: Bundle.main.resourceURL, bundlePath: Bundle.main.bundlePath)))
+        receipts.objectWillChange.send()
+    }
     @Published var cursorSpeed: Theme.Buddy.Speed {
         didSet { defaults.set(cursorSpeed.rawValue, forKey: "cursorSpeed"); Theme.Buddy.speed = cursorSpeed }
     }
@@ -788,6 +799,7 @@ final class AppState: ObservableObject {
         neverTouchUnreadable = listed.unreadable
         drawingOn = d.object(forKey: "drawingOn") as? Bool ?? true
         drawingsVisible = d.object(forKey: "drawingsVisible") as? Bool ?? true
+        language = d.string(forKey: "language") ?? ""
         cursorSpeed = Theme.Buddy.Speed(rawValue: d.string(forKey: "cursorSpeed") ?? "") ?? .normal
         onboarded = d.bool(forKey: "onboarded")
         captureMode = CaptureMode(rawValue: d.string(forKey: "captureMode") ?? "") ?? .defaultMode
@@ -822,6 +834,7 @@ final class AppState: ObservableObject {
         }
         if talkMoved { talkMovedNote = SystemShortcuts.movedNote() }
         Theme.Buddy.speed = cursorSpeed  // didSet does not run in init
+        if !language.isEmpty { speak() }
         overlay.drawing.setVisibleToModel(drawingsVisible)
         if !drawingOn { overlay.drawing.store.setPaused(true) }
         retireUnfinishedTasks()  // tasks left running at the last quit: the brain that ran them is gone

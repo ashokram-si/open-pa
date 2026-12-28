@@ -1,4 +1,5 @@
 import AppKit
+import OpenPACore
 import SwiftUI
 
 /// The bottom edge of a torn receipt.
@@ -113,13 +114,13 @@ public struct ConfirmCard: View {
         self.onCancel = onCancel
     }
 
-    static func title(_ a: BuddyModel.ConfirmAsk) -> String { a.cantBeUndone ? "This can't be undone" : "Is this OK?" }
+    static func title(_ a: BuddyModel.ConfirmAsk) -> String { a.cantBeUndone ? Words.say("approve.final", "This can't be undone") : Words.say("approve.ok", "Is this OK?") }
 
     static func spoken(_ a: BuddyModel.ConfirmAsk, seconds: Int) -> String {
-        var s = "Open PA asks. \(title(a)). \(a.action)."
-        if !a.target.isEmpty { s += " Where: \(a.target)." }
-        if !a.content.isEmpty { s += " Text: \(a.content)." }
-        return s + " No answer in \(seconds) seconds means no."
+        var s = "\(Words.say("pill.title", "Open PA asks")). \(title(a)). \(a.action)."
+        if !a.target.isEmpty { s += " \(Words.say("approve.where", "Where")): \(a.target)." }
+        if !a.content.isEmpty { s += " \(Words.say("approve.text", "Text")): \(a.content)." }
+        return s + " " + Words.say("approve.countdown", "No answer in \(seconds) seconds means no.", ["s": "\(seconds)"])
     }
 
     /// Long text scrolls, so all of it can be read; nothing is cut away.
@@ -135,20 +136,21 @@ public struct ConfirmCard: View {
                 .background(ask.cantBeUndone ? Theme.Paper.mark : .clear)
                 .padding(.horizontal, -6)
                 .accessibilityAddTraits(.isHeader)
-            row("Action", ask.action)
-            if !ask.target.isEmpty { row("Where", ask.target) }
-            if !ask.content.isEmpty { row("Text", ask.content) }
+            row(Words.say("approve.action", "Action"), ask.action)
+            if !ask.target.isEmpty { row(Words.say("approve.where", "Where"), ask.target) }
+            if !ask.content.isEmpty { row(Words.say("approve.text", "Text"), ask.content) }
             PaperRule()
             if let note { Text(note).font(Theme.Typography.callout.weight(.semibold)).foregroundStyle(Theme.Paper.stamp) }
+            // The longer languages get a line of their own for the countdown.
+            if !Words.isEnglish { countdown(secs) }
             HStack(spacing: 8) {
-                Text(hovering ? "Waiting for you" : "No answer in \(secs) s means no")
-                    .font(Theme.Typography.callout.monospacedDigit()).foregroundStyle(Theme.Paper.ink2)
+                if Words.isEnglish { countdown(secs) }
                 Spacer(minLength: 8)
-                Button("Cancel") { onCancel(ConfirmPill.buttonSource()) }
+                Button(Words.say("pill.cancel", "Cancel")) { onCancel(ConfirmPill.buttonSource()) }
                     .buttonStyle(PaperButton())
                     .keyboardShortcut(.cancelAction)
                 // No Return shortcut, as on the pill.
-                Button("Do it") { onApprove(ConfirmPill.buttonSource()) }
+                Button(Words.say("approve.do", "Do it")) { onApprove(ConfirmPill.buttonSource()) }
                     .buttonStyle(PaperButton(strong: true))
                     .opacity(armed ? 1 : 0.45)
             }
@@ -159,13 +161,19 @@ public struct ConfirmCard: View {
         .paperSheet()
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Self.spoken(ask, seconds: secs))
-        .accessibilityAction(named: "Cancel") { onCancel(.accessibility) }
-        .accessibilityAction(named: "Do it") { onApprove(.accessibility) }
+        .accessibilityAction(named: Words.say("pill.cancel", "Cancel")) { onCancel(.accessibility) }
+        .accessibilityAction(named: Words.say("approve.do", "Do it")) { onApprove(.accessibility) }
+    }
+
+    private func countdown(_ secs: Int) -> some View {
+        Text(hovering ? Words.say("approve.waiting", "Waiting for you")
+            : Words.say("approve.countdown", "No answer in \(secs) s means no", ["s": "\(secs)"]))
+            .font(Theme.Typography.callout.monospacedDigit()).foregroundStyle(Theme.Paper.ink2)
     }
 
     @ViewBuilder private func row(_ name: String, _ text: String) -> some View {
         HStack(alignment: Self.scrolls(text) ? .top : .firstTextBaseline, spacing: 10) {
-            Text(name).font(Theme.Typography.callout).foregroundStyle(Theme.Paper.ink2).frame(width: 44, alignment: .leading)
+            Text(name).font(Theme.Typography.callout).foregroundStyle(Theme.Paper.ink2).frame(width: Words.isEnglish ? 44 : 60, alignment: .leading)
             if Self.scrolls(text) {
                 FadingScroll(height: 118) { words(text) }
             } else {

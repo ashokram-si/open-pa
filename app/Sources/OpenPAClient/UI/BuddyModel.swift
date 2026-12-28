@@ -413,7 +413,7 @@ public final class BuddyModel: ObservableObject {
         set(state: .idle)
     }
 
-    static let voiceNote = "A spoken yes doesn't count here. Use the buttons."
+    static var voiceNote: String { Words.say("approve.no_voice", "A spoken yes doesn't count here. Use the buttons.") }
 
     /// Words the microphone heard while a question is open. Only a plain yes
     /// or no is an answer; anything longer is left alone. True: it was one.

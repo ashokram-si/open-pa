@@ -119,6 +119,19 @@ struct SettingsView: View {
                     }
                     Text("Careful waits for the screen to settle after every step.").font(T.callout).foregroundStyle(P.ink2)
                 }
+                VStack(alignment: .leading, spacing: 2) {
+                    Picker("Language", selection: $state.language) {
+                        ForEach(Words.languages, id: \.code) { Text($0.name).tag($0.code) }
+                    }
+                    if !state.language.isEmpty {
+                        Text(Words.say("mac.language.note", "The question box, the receipt and undo use this language. The other screens are in English for now."))
+                            .font(T.callout).foregroundStyle(P.ink2)
+                        if ["hi", "ta"].contains(state.language) {
+                            Text(Words.say("general.language.beta", "This translation is new and no native speaker has checked it yet."))
+                                .font(T.callout).foregroundStyle(P.ink2)
+                        }
+                    }
+                }
                 Toggle("Show the pointer while Open PA works", isOn: $state.showBuddy)
                 Toggle("Keep it beside my cursor when idle", isOn: $state.followCursor)
             }

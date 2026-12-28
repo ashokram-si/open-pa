@@ -33,16 +33,17 @@ struct ReceiptCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                Text("RECEIPT").font(.system(size: 15, weight: .bold, design: .monospaced)).tracking(2)
-                    .accessibilityLabel("Receipt").accessibilityAddTraits(.isHeader)
+                Text(Words.say("receipt.title", "RECEIPT")).font(.system(size: 15, weight: .bold, design: .monospaced)).tracking(Words.isEnglish ? 2 : 0)
+                    .accessibilityLabel(Words.say("receipt.title", "Receipt")).accessibilityAddTraits(.isHeader)
                 Spacer()
                 if let r = model.receipt {
-                    Text(Date(timeIntervalSince1970: r.started), format: .dateTime.day().month().hour().minute())
+                    // Formatted here: Text would use the Mac's own language.
+                    Text(Date(timeIntervalSince1970: r.started).formatted(.dateTime.day().month().hour().minute().locale(Words.locale)))
                         .font(T.mono).foregroundStyle(Paper.ink2)
                 }
                 if let close {
                     Button(action: close) { Image(systemName: "xmark").font(.system(size: 11, weight: .bold)).frame(width: 22, height: 22).contentShape(Rectangle()) }
-                        .buttonStyle(.plain).keyboardShortcut(.cancelAction).accessibilityLabel("Close the receipt")
+                        .buttonStyle(.plain).keyboardShortcut(.cancelAction).accessibilityLabel(Words.say("receipt.close", "Close the receipt"))
                 }
             }
             if let r = asked {
@@ -68,7 +69,7 @@ struct ReceiptCard: View {
         .paperSheet()
         .animation(Theme.Motion.reduce ? nil : Theme.Motion.snappy, value: model.receipt)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Receipt")
+        .accessibilityLabel(Words.say("receipt.title", "Receipt"))
     }
 
     /// The receipt the undo shortcut asks about.
@@ -83,22 +84,22 @@ struct ReceiptCard: View {
         } else if let r = asked {
             VStack(alignment: .leading, spacing: 6) {
                 if let s = ReceiptModel.staying(r) { Text(s).font(T.callout).foregroundStyle(Paper.ink2) }
-                HStack(spacing: 8) {
+                PaperButtons {
                     if r.can_undo > 0 {
                         Button(ReceiptModel.askButton(r)) { model.confirmAsked() }.buttonStyle(PaperButton(strong: true))
-                            .accessibilityHint("Return does this too.")
+                            .accessibilityHint(Words.say("undo.ask.keys", "Return does this too."))
                     }
-                    Button(r.can_undo > 0 ? "Keep" : "Close") { model.cancelAsked() }.buttonStyle(PaperButton())
+                    Button(r.can_undo > 0 ? Words.say("undo.ask.keep", "Keep") : Words.say("undo.ask.close", "Close")) { model.cancelAsked() }.buttonStyle(PaperButton())
                 }
-                if r.can_undo > 0 { Text("Return undoes, Esc keeps.").font(T.callout).foregroundStyle(Paper.ink2).accessibilityHidden(true) }
+                if r.can_undo > 0 { Text(Words.say("undo.ask.keys", "Return undoes, Esc keeps.")).font(T.callout).foregroundStyle(Paper.ink2).accessibilityHidden(true) }
             }
         } else if let r = model.receipt, r.can_undo > 0 {
             let blocked = ReceiptModel.lastBlocked(r)
             VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 8) {
-                    Button("Undo last") { model.undoLast() }.buttonStyle(PaperButton(strong: blocked == nil))
+                PaperButtons {
+                    Button(Words.say("undo.last", "Undo last")) { model.undoLast() }.buttonStyle(PaperButton(strong: blocked == nil))
                         .disabled(!model.canUndoLast).accessibilityHint(blocked ?? "")
-                    Button("Undo everything") { model.undoEverything() }.buttonStyle(PaperButton(strong: blocked != nil))
+                    Button(Words.say("undo.all", "Undo everything")) { model.undoEverything() }.buttonStyle(PaperButton(strong: blocked != nil))
                         .disabled(!model.canUndo)
                 }
                 if let blocked { Text(blocked).font(T.callout).foregroundStyle(Paper.ink2) }
@@ -109,7 +110,7 @@ struct ReceiptCard: View {
             Stamp().frame(maxWidth: .infinity, alignment: .trailing).padding(.vertical, 6).padding(.trailing, 18)  // its own row: it never covers words
         }
         if model.canSave {
-            Button("Save as file…") { model.saveAsFile() }
+            Button(Words.say("receipt.save", "Save as file…")) { model.saveAsFile() }
                 .buttonStyle(.plain).font(T.callout.weight(.semibold)).underline()
         }
     }
@@ -134,13 +135,13 @@ struct InterruptedCard: View {
             if model.working != nil {
                 Working(model: model)
             } else {
-                Text("Undo these changes, or keep them?").font(T.callout).foregroundStyle(Paper.ink2)
+                Text(Words.say("undo.cut.ask", "Undo these changes, or keep them?")).font(T.callout).foregroundStyle(Paper.ink2)
                 HStack(spacing: 8) {
-                    Button("Undo") { model.undoInterrupted() }.buttonStyle(PaperButton(strong: true))
+                    Button(Words.say("undo.cut.undo", "Undo")) { model.undoInterrupted() }.buttonStyle(PaperButton(strong: true))
                         .disabled(!model.available || receipt.can_undo == 0)
-                    Button("Keep") { model.keepInterrupted() }.buttonStyle(PaperButton())
+                    Button(Words.say("undo.cut.keep", "Keep")) { model.keepInterrupted() }.buttonStyle(PaperButton())
                     Spacer(minLength: 0)
-                    if more > 0 { Text("\(more) more").font(T.callout).foregroundStyle(Paper.ink2) }
+                    if more > 0 { Text(Words.say("undo.cut.more", "\(more) more", ["n": "\(more)"])).font(T.callout).foregroundStyle(Paper.ink2) }
                 }
                 if receipt.again == true {
                     PaperRule()
@@ -148,7 +149,7 @@ struct InterruptedCard: View {
                         Text(warning).font(T.callout.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
                     }
                     Text(ReceiptModel.againHint).font(T.callout).foregroundStyle(Paper.ink2).fixedSize(horizontal: false, vertical: true)
-                    Button("Start again") { model.startAgain() }.buttonStyle(PaperButton())
+                    Button(Words.say("undo.again", "Start again")) { model.startAgain() }.buttonStyle(PaperButton())
                         .disabled(!model.canStartAgain)
                         .accessibilityHint(ReceiptModel.mayHaveHappened(receipt) ?? ReceiptModel.againHint)
                 }
@@ -173,14 +174,14 @@ struct ReceiptLines: View {
 
     var body: some View {
         if lines.isEmpty {
-            Text("Nothing was changed.").font(T.body)
+            Text(Words.say("receipt.nothing", "Nothing was changed.")).font(T.body)
         } else if lines.count <= fits + 1 {  // no button to hide a single line
             list(lines)
         } else if open {
             FadingScroll(height: 280) { list(lines).padding(.trailing, 10) }
         } else {
             VStack(alignment: .leading, spacing: 9) {
-                Button("Show \(lines.count - fits) more, from before these") { open = true }
+                Button(Words.say("receipt.more", "Show \(lines.count - fits) more, from before these", ["n": "\(lines.count - fits)"])) { open = true }
                     .buttonStyle(.plain).font(T.callout.weight(.semibold)).underline()
                 list(Array(lines.suffix(fits)))
             }
@@ -201,7 +202,7 @@ struct ReceiptLines: View {
             HStack(spacing: 6) {
                 Text(ReceiptModel.words(m)).font(T.callout.weight(m == .done ? .regular : .semibold))
                     .foregroundStyle(m == .undone ? Paper.stamp : m == .done || m == .notDone ? Paper.ink2 : Paper.ink)
-                if l.approved { Text("You said yes").font(T.callout).foregroundStyle(Paper.ink2) }
+                if l.approved { Text(Words.say("receipt.approved", "You said yes")).font(T.callout).foregroundStyle(Paper.ink2) }
             }
         }
         .accessibilityElement(children: .ignore)
@@ -213,14 +214,14 @@ private struct Facts: View {
     let receipt: Receipt
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            fact("AI", ReceiptModel.ai(receipt))
-            fact("Sent", ReceiptModel.sent(receipt))
-            if let cost = ReceiptModel.cost(receipt) { fact("Cost", cost) }
+            fact(Words.say("receipt.ai", "AI"), ReceiptModel.ai(receipt))
+            fact(Words.say("receipt.sent", "Sent"), ReceiptModel.sent(receipt))
+            if let cost = ReceiptModel.cost(receipt) { fact(Words.say("receipt.cost", "Cost"), cost) }
         }
     }
     private func fact(_ name: String, _ text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(name).font(T.callout).foregroundStyle(Paper.ink2).frame(width: 34, alignment: .leading)
+            Text(name).font(T.callout).foregroundStyle(Paper.ink2).frame(width: Words.isEnglish ? 34 : 92, alignment: .leading)
             Text(text).font(T.callout).fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
@@ -235,7 +236,7 @@ private struct Working: View {
             if !Theme.Motion.reduce { ProgressView().controlSize(.small) }
             Text(model.working.map(ReceiptModel.progress) ?? "").font(T.headline)
             Spacer(minLength: 0)
-            Button("Stop") { model.stop() }.buttonStyle(PaperButton())
+            Button(Words.say("undo.stop", "Stop")) { model.stop() }.buttonStyle(PaperButton())
         }
     }
 }
@@ -252,7 +253,7 @@ private struct UndoResult: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(ReceiptModel.headline(r)).font(T.headline).fixedSize(horizontal: false, vertical: true)
                 let kept = ReceiptModel.kept(r)
-                if kept.count > 2 { FadingScroll(height: 200) { boxes(kept).padding(.trailing, 10) } } else { boxes(kept) }
+                if kept.count > 2 { FadingScroll(height: Words.isEnglish ? 200 : 130) { boxes(kept).padding(.trailing, 10) } } else { boxes(kept) }
             }
         }
     }
@@ -265,9 +266,9 @@ private struct UndoResult: View {
 
     private func box(_ k: ReceiptModel.Kept) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(k.times > 1 ? "\(k.why) (\(k.times) changes)" : k.why).font(T.callout).fixedSize(horizontal: false, vertical: true)
-            if let now = k.now { version("There now (kept)", now) }
-            if let ours = k.ours { version("From Open PA", ours) }
+            Text(k.times > 1 ? Words.say("undo.kept.times", "\(k.why) (\(k.times) changes)", ["why": k.why, "n": "\(k.times)"]) : k.why).font(T.callout).fixedSize(horizontal: false, vertical: true)
+            if let now = k.now { version(Words.say("undo.kept.now", "There now (kept)"), now) }
+            if let ours = k.ours { version(Words.say("undo.kept.ours", "From Open PA"), ours) }
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -283,11 +284,22 @@ private struct UndoResult: View {
     }
 }
 
+/// Buttons side by side, or under each other when the words are too long.
+private struct PaperButtons<Content: View>: View {
+    @ViewBuilder var content: Content
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { content }
+            VStack(alignment: .leading, spacing: 8) { content }
+        }
+    }
+}
+
 /// The red rubber stamp.
 struct Stamp: View {
     @ViewState private var landed = Theme.Motion.reduce
     var body: some View {
-        Text("UNDONE").font(.system(size: 20, weight: .heavy)).tracking(2)
+        Text(Words.say("receipt.stamp", "UNDONE")).font(.system(size: Words.isEnglish ? 20 : 15, weight: .heavy)).tracking(Words.isEnglish ? 2 : 0)
             .foregroundStyle(Paper.stamp)
             .padding(.horizontal, 8).padding(.vertical, 3)
             .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(Paper.stamp, lineWidth: 2.5))
@@ -417,11 +429,12 @@ enum UndoMenu {
         var out: [NSMenuItem] = []
         if let w = m.working { out.append(item(ReceiptModel.progress(w), showReceipt, false)) }
         if let r = m.receipt, r.can_undo > 0 {
-            let title = ReceiptModel.lastBlocked(r).map { "Undo last (\($0))" } ?? "Undo last"
-            out += [item(title, undoLast, m.canUndoLast), item("Undo everything", undoEverything, m.canUndo)]
+            let last = Words.say("undo.last", "Undo last")
+            let title = ReceiptModel.lastBlocked(r).map { "\(last) (\($0))" } ?? last
+            out += [item(title, undoLast, m.canUndoLast), item(Words.say("undo.all", "Undo everything"), undoEverything, m.canUndo)]
         }
-        out += [item("Show receipt", showReceipt, ReceiptStack.hasCard(m)),
-                item("Try undo with sample files", demo, m.canStartDemo), .separator()]
+        out += [item(Words.say("undo.menu.show", "Show receipt"), showReceipt, ReceiptStack.hasCard(m)),
+                item(Words.say("undo.menu.demo", "Try undo with sample files"), demo, m.canStartDemo), .separator()]
         return out
     }
 }
