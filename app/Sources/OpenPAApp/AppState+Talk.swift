@@ -40,7 +40,8 @@ extension AppState {
     // MARK: - Key down
 
     /// `byKey`: the talk shortcut is held. In Live mode the mic is already open.
-    func startListening(byKey: Bool = false) {
+    /// `dictate`: the words are typed into the field in use, and never run.
+    func startListening(byKey: Bool = false, dictate: Bool = false) {
         session?.stopSpeaking()  // the talk shortcut silences Open PA at once
         testVoice?.stop()
         guard !listening, !live else { return }
@@ -49,6 +50,12 @@ extension AppState {
         if let service = speechService, !service.accepted, !transcribesHere {
             notify(CompanionNotice(short: "Allow this voice service in Settings",
                                    full: "Your voice would go to \(service.receiver). You haven't allowed that yet, so nothing was recorded. Allow it in Settings > Voice, or pick On this Mac there."),
+                   state: .error)
+            return
+        }
+        if dictate, !transcribesHere {
+            notify(CompanionNotice(short: "Dictation needs speech on this Mac",
+                                   full: "Typing what you say works with macOS dictation only. Pick On this Mac in Settings > Voice. Nothing was recorded."),
                    state: .error)
             return
         }
@@ -62,6 +69,7 @@ extension AppState {
         heard = nil
         if correcting { draft = ""; correcting = false }
         talkByKey = byKey
+        dictating = dictate
         sawTalkKeyDown = false
         // The microphone first: everything after it can take a moment (a
         // brain that starts, a session that connects), and the user talks now.
@@ -106,6 +114,10 @@ extension AppState {
     /// transcribe, or only the news that the user is talking.
     func attachTalk(to s: ClientSession) {
         guard listening || talk.release != nil else { return }
+        if dictating {  // the brain hears of it only when there is something to type
+            if let waiting = heardWaiting { type(waiting.heard, in: s) }
+            return
+        }
         if talk.route == .here, brainIsOnThisMac, !transcribesHere {
             talkWork?.cancel()
             talk.useBrain()  // the user's config file names another speech-to-text
@@ -169,6 +181,9 @@ extension AppState {
             let outcome = await self.talk.finish()
             guard !Task.isCancelled, self.talk.route == .here, let release = self.talk.release else { return }
             switch outcome {
+            case .heard where self.dictating && interrupted:
+                self.dropTalk()
+                self.overlay.model.showError(Self.micGone)  // a word may be missing
             case .heard(let h) where !h.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty:
                 self.deliver(h, release)
             case .heard, .nothing:
@@ -185,7 +200,9 @@ extension AppState {
     }
 
     private func deliver(_ h: Heard, _ release: PushToTalk.Release) {
-        if let session, status == .connected {
+        if dictating, let session, status == .connected {
+            type(h, in: session)
+        } else if let session, status == .connected {
             session.sendHeard(h, release)
             dropTalk()
         } else {
@@ -197,6 +214,13 @@ extension AppState {
     /// speech model downloaded in Settings, then asks this app for Apple's
     /// older recognizer. With a brain elsewhere, that recognizer right away.
     private func transcribeAnotherWay(_ release: PushToTalk.Release) async {
+        if dictating {  // the brain would run the words
+            dropTalk()
+            notify(CompanionNotice(short: "Dictation is not ready",
+                                   full: "This Mac could not turn your voice into text. Settings > Voice shows what is missing. Nothing was typed."),
+                   state: .error)
+            return
+        }
         if brainIsOnThisMac {
             talk.useBrain()
             if let session, status == .connected { attachTalk(to: session) }
@@ -218,6 +242,27 @@ extension AppState {
         } else {
             deliver(Heard(text), release)
         }
+    }
+
+    // MARK: - Dictation
+
+    static let secretField = CompanionNotice(short: "Not typed: this may be a password field",
+                                             full: "Open PA never dictates into a password field, and it could not tell that this is another kind. Nothing was typed.")
+
+    /// The words go through the same checks as any typing, in the current
+    /// mode, and undo takes them out again.
+    private func type(_ h: Heard, in s: ClientSession) {
+        dropTalk()
+        guard !fieldMayBeSecure() else { return notify(Self.secretField, state: .error) }
+        dictationPending = s.insertAnswer(h.text)
+        if !dictationPending { overlay.model.showError(Self.nothingHeard) }
+    }
+
+    func dictationFinished(ok: Bool, dryRun: Bool) {
+        if ok, !dryRun { return overlay.model.set(state: .idle) }
+        // A refusal has already said why.
+        guard dryRun || overlay.model.state != .error else { return }
+        overlay.model.showError(dryRun ? "Dry run: nothing was typed" : "Nothing was typed")
     }
 
     func dropTalk() {

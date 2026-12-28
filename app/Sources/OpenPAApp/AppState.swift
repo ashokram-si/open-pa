@@ -459,7 +459,8 @@ final class AppState: ObservableObject {
             if companion.talk != oldValue.talk {
                 defaults.set(true, forKey: CompanionSettings.talkMovedKey)
             }
-            if companion.talk != oldValue.talk || companion.stop != oldValue.stop || companion.open != oldValue.open || companion.undo != oldValue.undo {
+            if companion.talk != oldValue.talk || companion.stop != oldValue.stop || companion.open != oldValue.open || companion.undo != oldValue.undo
+                || companion.dictate != oldValue.dictate {
                 shortcutsChanged?()
             }
             if companion.memoryEnabled != oldValue.memoryEnabled { sendMemory() }
@@ -475,6 +476,7 @@ final class AppState: ObservableObject {
     /// The open shortcut, only when it works on this Mac.
     var workingOpenShortcut: Shortcut? { openShortcutNote == nil ? companion.open : nil }
     /// Why the undo shortcut does not work on this Mac; nil when it works.
+    @Published var dictateShortcutNote: String?
     @Published var undoShortcutNote: String? { didSet { receipts.keys = workingUndoShortcut?.display } }
     var workingUndoShortcut: Shortcut? { undoShortcutNote == nil ? companion.undo : nil }
     /// Set on the launch where a saved ⌃Space was changed to ⌃⇧Space.
@@ -643,12 +645,19 @@ final class AppState: ObservableObject {
     /// The talk shortcut holds the microphone open (not the popover's button).
     var talkByKey = false
     var sawTalkKeyDown = false
+    /// What is said is typed into the field in use, not run as a task.
+    var dictating = false
+    /// Typed words the app has not heard back about.
+    var dictationPending = false
+    /// Replaced in tests.
+    var fieldMayBeSecure: () -> Bool = { Executor.frontFieldMayBeSecure() }
     /// The microphone changed or went away during this recording.
     var talkInterrupted = false
     /// Whether the talk key is down now; replaced in tests.
     lazy var talkKeyIsDown: () -> Bool = { [weak self] in
         guard let self else { return false }
-        return CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(self.companion.talk.keyCode))
+        let held = self.dictating ? self.companion.dictate ?? self.companion.talk : self.companion.talk
+        return CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(held.keyCode))
     }
     /// What the last push to talk heard, shown in the command box.
     @Published var heard: SpeechHeard?
@@ -2109,6 +2118,10 @@ final class AppState: ObservableObject {
     var insertPending = false
 
     func insertFinished(ok: Bool, dryRun: Bool) {
+        if dictationPending {
+            dictationPending = false
+            return dictationFinished(ok: ok, dryRun: dryRun)
+        }
         guard insertPending else { return }
         insertPending = false
         answerNote = !ok ? "Insert did not run" : dryRun ? "Dry run: planned, nothing typed" : "Inserted"

@@ -90,6 +90,7 @@ The numbers are Freefall issues, see [upstream-bugs.md](upstream-bugs.md). The m
 17. **Live** (1634, 3027, 2171, 2596, 2653, optional, paid key): a long spoken reply is not cut, "open example.com" works, "type hello" in TextEdit asks once at most, Live is off after a restart.
 18. **Lightroom** (2595, optional): fill Title and Caption in Background.
 19. **Audio interface with several inputs** (1642, optional): speak with the microphone on input 1, then on input 2.
+20. **Type what I say** (Mac): pick a key in Settings > Shortcuts, hold it in a Notes title and in a web form, and speak. The words are typed there and undo takes them out. In a password field nothing is typed.
 
 ## Windows
 

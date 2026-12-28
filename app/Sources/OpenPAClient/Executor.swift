@@ -1922,6 +1922,14 @@ public final class Executor {
         }, pageClean: { SecureFieldMask.checkRememberedPage($0) == .clean })
     }
 
+    /// The field in use in the frontmost app is a password field, or can't be read.
+    public static func frontFieldMayBeSecure() -> Bool {
+        secureOrUnread(pid: NSWorkspace.shared.frontmostApplication?.processIdentifier, lastSecure: false, read: { p in
+            SecureFieldMask.enableManualAccessibility(pid: p)
+            return SecureFieldMask.focusedField(.app(p), focusAX)
+        }, pageClean: { SecureFieldMask.checkRememberedPage($0) == .clean })
+    }
+
     /// The capture's AX reads with the executor's longer timeout (0.2 s):
     /// a read that times out refuses, so a slow app should get the time.
     static let focusAX: SecureFieldMask.AXOps<AXUIElement> = {

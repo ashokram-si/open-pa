@@ -28,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     var stopHotkey: Hotkey?
     var openHotkey: Hotkey?
     var undoHotkey: Hotkey?
+    var dictateHotkey: Hotkey?
     /// The command box as a floating window, when the menu-bar icon cannot hold the popover.
     var commandPanel: NSPanel?
     /// Notes each app other than Open PA that becomes active (AppState.appActivated).
@@ -339,6 +340,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         stopHotkey = nil
         openHotkey = nil
         undoHotkey = nil
+        dictateHotkey = nil
         var taken: [String] = []
         let talk = state.companion.talk
         refreshIndicator()  // the tooltip names the chosen talk shortcut
@@ -382,6 +384,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             }
         }
         state.undoShortcutNote = undoProblem
+        var dictateProblem: String?
+        if let keys = c.dictate {
+            let fix = "Pick another in Settings > Shortcuts > Type what I say."
+            if [c.talk, c.stop, c.open, c.undo].contains(keys) {
+                dictateProblem = "\(keys.display) is another Open PA shortcut. \(fix)"
+            } else if systemHolds(keys) {
+                dictateProblem = "\(keys.display) switches the keyboard input source on this Mac. \(fix)"
+            } else {
+                let d = Hotkey(id: 5, keyCode: UInt32(keys.keyCode), modifiers: keys.carbonModifiers,
+                               down: { [weak self] in self?.state.startListening(byKey: true, dictate: true) },
+                               up: { [weak self] in self?.state.stopListening() })
+                if d.registered { dictateHotkey = d } else { dictateProblem = "\(keys.display) is already used by another app. \(fix)" }
+            }
+        }
+        state.dictateShortcutNote = dictateProblem
         let held = systemHolds(talk)
         state.shortcutNote = !taken.isEmpty
             ? "\(taken.joined(separator: " and ")) is already used by another app. Pick another shortcut."
