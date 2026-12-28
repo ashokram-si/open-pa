@@ -178,6 +178,8 @@ def _rules(verb: str, args: Mapping[str, Any], facts: Facts) -> str:
     if verb in LOOK:
         return NO_EFFECT
     if verb == "open":
+        if args.get("said") and args.get("search"):
+            return NO_EFFECT  # a results page: the words in its address are the user's question
         text = str(args.get("text", "")).strip()
         if re.match(r"https?://", text, re.I):
             # Shows a page, as pressing a link does. Its words count as a label.

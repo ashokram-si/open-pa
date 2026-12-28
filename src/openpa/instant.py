@@ -38,6 +38,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import quote_plus
 
 from .act.keys import parse_combo
 from .platforms import resolve_platform
@@ -270,7 +271,7 @@ class Intent:
     lines: tuple[str, ...] = ()  # files: the file commands to run (instant_files.py)
     at: float = 0.0  # reminder: when it rings, seconds since 1970 (instant_reminders.py)
     gone: bool = False  # watch: until the words are gone; `at` is then how many seconds (instant_watch.py)
-    own: bool = False  # press: OWN_WORDS
+    own: bool = False  # press: OWN_WORDS; open: a search the user asked for
     switch: bool = False  # open: said as "switch to <name>" (a name no app has goes to the planner)
 
 
@@ -281,6 +282,39 @@ def _quoted(s: str) -> str | None:
     if len(s) >= 2 and s[0] + s[-1] in ("“”", "‘’", '“"', "‘'"):  # match() writes some of them plain
         return s[1:-1]
     return None
+
+
+_GO_TO = re.compile(r"(?:go\s+to|visit|take\s+me\s+to)\s+(?:the\s+)?(\S+?)(?:\s+(?:website|site))?", re.I)
+_SEARCH = re.compile(
+    r"(?:search\s+(?P<a>google|youtube)\s+for|(?P<b>google)(?:\s+for)?)\s+(?P<q>\S.*)"
+    r"|(?:search\s+(?:for\s+)?|look\s+up\s+|find\s+)(?P<q2>\S.*?)\s+on\s+(?P<c>google|youtube)",
+    re.I,
+)
+_SEARCH_AT = {"google": "https://www.google.com/search?q=", "youtube": "https://www.youtube.com/results?search_query="}
+# Google's other products ("google docs"), words that point at the screen, and
+# anything that goes on with a second step: the AI reads those.
+_NO_SEARCH = re.compile(
+    r"^(?:chrome|docs?|drive|maps?|calendar|meet|photos?|sheets?|slides?|translate|earth|play|keep|home|search|accounts?|mail"
+    r"|news|pixel|classroom|forms?|pay|wallet|lens|gemini|analytics|ads|cloud|workspace|voice|chat|scholar|fonts?"
+    r"|assistant|store|tasks|contacts|results?)\b"
+    r"|\b(?:this|these|that|those|it|them|him|her|selected|selection|screen|clipboard|here|and|then|or)\b|[,;\n]",
+    re.I,
+)
+
+
+def _web(request: str) -> str | None:
+    """The page for "go to example.com", "google lofi" or "search YouTube for
+    lofi", or None. Only a search engine the user named gets the words."""
+    if m := _GO_TO.fullmatch(request.rstrip(" .!")):
+        link = instant_link(m[1])
+        return link if link and link.startswith("https://") else None
+    m = _SEARCH.fullmatch(request.rstrip(" .!"))
+    if m is None:
+        return None
+    words = (m["q"] or m["q2"]).strip()
+    if len(words) > 200 or not words.isprintable() or _NO_SEARCH.search(words):
+        return None
+    return _SEARCH_AT[(m["a"] or m["b"] or m["c"]).lower()] + quote_plus(words)
 
 
 def _open_name(rest: str) -> str | None:
@@ -376,6 +410,8 @@ def match(
                     link = retry
             if link:
                 return Intent("open", text=link)
+    if link := _web(request):
+        return Intent("open", text=link, own=link.startswith(tuple(_SEARCH_AT.values())))
     s = request.replace("’", "'").rstrip(" .!").strip()
     if not s:
         return None
