@@ -170,6 +170,7 @@ export interface Settings {
   voice_rate: number
   stt: string
   stt_language: string
+  stt_words: string
   mic_device: string
   auto_start_brain: boolean
   launch_at_login: boolean

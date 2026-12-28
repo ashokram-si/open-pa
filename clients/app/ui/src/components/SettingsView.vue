@@ -188,6 +188,9 @@ onBeforeUnmount(() => {
     <select id="lang" :value="s.stt_language" @change="set({ stt_language: ($event.target as HTMLSelectElement).value })">
       <option v-for="c in view.stt_languages" :key="c" :value="c">{{ c === '' ? t('stt.language.auto') : c }}</option>
     </select>
+    <label for="words">{{ t('stt.words') }}</label>
+    <input id="words" type="text" maxlength="1000" :placeholder="t('stt.words.example')" :value="s.stt_words" @change="set({ stt_words: ($event.target as HTMLInputElement).value.trim() })" />
+    <p class="muted">{{ t('stt.words.hint') }}</p>
     <h4>{{ t('stt.models') }}</h4>
     <p v-if="speechProblem" class="muted" role="status" data-testid="speech-problem">{{ speechProblem }}</p>
     <ul v-if="speech && !speechProblem" class="models" data-testid="speech-models">

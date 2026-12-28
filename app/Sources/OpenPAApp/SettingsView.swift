@@ -3,6 +3,38 @@ import OpenPACore
 import SwiftUI
 
 /// Settings: 700 x 520, sidebar + grouped forms.
+/// Saved on Return or when the field is left, not at each letter: it restarts the brain.
+private struct WordsField: View {
+    let save: (String) -> Void
+    let saved: String
+    @State private var text: String
+    @FocusState private var editing: Bool
+
+    init(words: String, save: @escaping (String) -> Void) {
+        saved = words
+        self.save = save
+        _text = State(initialValue: words)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            TextField("Names and words to expect", text: $text, prompt: Text("Priya, Kubernetes"))
+                .focused($editing)
+                .onSubmit(keep)
+                .onChange(of: editing) { _, on in if !on { keep() } }
+                .onDisappear(perform: keep)
+            Text("For names speech gets wrong. Put a comma between them. macOS dictation, a Whisper server, OpenAI, Groq and Gemini use them, and a company gets them along with your voice. The other models on this Mac cannot.")
+                .font(T.callout).foregroundStyle(P.ink2)
+        }
+    }
+
+    private func keep() {
+        let new = BrainLaunch.Voice.words(text).joined(separator: ", ")
+        text = new
+        if new != saved { save(new) }
+    }
+}
+
 struct SettingsView: View {
     enum Pane: String, CaseIterable, Identifiable {
         case general = "General", voice = "Voice", models = "Models", safety = "Safety", shortcuts = "Shortcuts", privacy = "Privacy", about = "About"
@@ -337,6 +369,10 @@ struct SettingsView: View {
                 }
                 Text("The language you speak. It goes to speech to text and tells the model how to read your request. Applies to the brain Open PA starts.")
                     .font(T.callout).foregroundStyle(P.ink2)
+                WordsField(words: state.speechWords) { words in
+                    state.speechWords = words
+                    state.brainSettingsChanged()
+                }
             }
             SpeechRecognitionSection(state: state, models: speechModels)
             spokenReplies

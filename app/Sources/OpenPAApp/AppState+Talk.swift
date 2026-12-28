@@ -28,6 +28,7 @@ extension AppState {
     /// Finds out whether macOS has the language ready. Downloads nothing.
     func prepareDictation() {
         guard let dictation else { return }
+        (dictation as? AppleDictation)?.words = BrainLaunch.Voice.words(speechWords)
         let locale = speechLocale
         Task { _ = await dictation.prepare(locale) }
     }

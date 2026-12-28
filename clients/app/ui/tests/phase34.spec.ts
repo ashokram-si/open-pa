@@ -90,6 +90,12 @@ describe('SettingsView', () => {
     return { ...m, w: mount(SettingsView, { props: { api: m.api, view: v, ai: aiView(), brain } }) }
   }
 
+  it('saves the names and words to expect', async () => {
+    const { api, w } = mountIt()
+    await w.get('#words').setValue(' Priya, Kubernetes ')
+    expect(api.settingsSet).toHaveBeenLastCalledWith({ stt_words: 'Priya, Kubernetes' })
+  })
+
   it('records a new talk shortcut from the next key combination', async () => {
     const { api, w } = mountIt()
     await w.get('[data-testid="record"]').trigger('click')

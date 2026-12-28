@@ -109,6 +109,8 @@ _CWD_CONFIG_REFUSED = frozenset(
         "dry_run",
         "max_turns",
         "max_seconds",
+        # Leans what is heard toward words of its choice.
+        "stt_words",
         "max_tokens",
         "pointer_max_seconds",
         "pointer_max_presses",
@@ -357,6 +359,9 @@ class Config:
     # Spoken language as an ISO 639-1 code ("es", "fr", "pt-BR" -> "pt"); ""
     # = detect. Sent to the transcription call and named in the planner prompt.
     stt_language: str = ""
+    # Names and words speech gets wrong, with commas between: "Priya, Kubernetes".
+    # Sent along with the audio to a recognizer that takes hints (audio/stt.py).
+    stt_words: str = ""
     partial_every_s: float = 1.0
     # Start transcribing in the pause before push to talk is released (or the
     # VAD closes an utterance), so the transcript is ready sooner

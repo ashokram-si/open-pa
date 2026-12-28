@@ -35,6 +35,8 @@ pub struct Settings {
     /// Speech-to-text: "" = the brain's default, a local model id, or "whisper-local".
     pub stt: String,
     pub stt_language: String,
+    /// Names and words speech gets wrong, with commas between.
+    pub stt_words: String,
     pub auto_start_brain: bool,
     pub launch_at_login: bool,
     /// The user pressed "I understand" on what is sent. Needed before the first
@@ -73,6 +75,7 @@ impl Default for Settings {
             voice_rate: 0.5,
             stt: String::new(),
             stt_language: String::new(),
+            stt_words: String::new(),
             auto_start_brain: true,
             launch_at_login: false,
             consent_given: false,
@@ -144,6 +147,9 @@ impl Settings {
         if !models::STT_LANGUAGES.contains(&self.stt_language.as_str()) {
             return Err("unknown speech language".into());
         }
+        if self.stt_words.chars().count() > 1000 || self.stt_words.chars().any(char::is_control) {
+            return Err("the list of words is too long".into());
+        }
         if self.mic_device.chars().count() > 200 || self.mic_device.chars().any(char::is_control) {
             return Err("bad microphone name".into());
         }
@@ -185,6 +191,16 @@ impl Settings {
             out.extend(["--stt-language".to_string(), self.stt_language.clone()]);
         }
         out
+    }
+
+    /// What the brain gets besides its keys. Not an argument: other accounts
+    /// on this computer can read those, and these can be names of people.
+    pub fn brain_env(&self) -> Vec<(String, crate::keys::Secret)> {
+        let words = self.stt_words.trim();
+        (!words.is_empty())
+            .then(|| ("OPENPA_STT_WORDS".to_string(), crate::keys::Secret::new(words)))
+            .into_iter()
+            .collect()
     }
 
     /// Whether voice stays on this computer (a local speech model or Whisper on loopback).
@@ -387,6 +403,8 @@ mod tests {
             |s| s.stt = "whisper:../../x".into(),
             |s| s.stt_language = "--x".into(),
             |s| s.mic_device = "mic\nname".into(),
+            |s| s.stt_words = "Priya\u{0}".into(),
+            |s| s.stt_words = "x".repeat(1001),
             |s| s.talk_shortcut = "banana".into(),
             |s| s.undo_shortcut = "shift+a".into(),
             |s| s.talk_shortcut = s.undo_shortcut.clone(),
@@ -421,6 +439,20 @@ mod tests {
 
     // A file that can't be read is tested in tests/never_touch.rs: opening one
     // blocks every app in the whole program, also in the tests beside it.
+
+    #[test]
+    fn the_words_reach_the_brain_and_never_its_arguments() {
+        let mut s = Settings::default();
+        assert!(s.brain_env().is_empty());
+        s.stt_words = " Priya, Kubernetes ".into();
+        s.validate().unwrap();
+        let env = s.brain_env();
+        assert_eq!(
+            (env[0].0.as_str(), env[0].1.expose()),
+            ("OPENPA_STT_WORDS", "Priya, Kubernetes")
+        );
+        assert!(!s.brain_args(false).join(" ").contains("Priya"));
+    }
 
     #[test]
     fn the_brain_always_gets_the_ai_list_never_one_ai() {

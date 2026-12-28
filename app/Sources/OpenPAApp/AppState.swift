@@ -401,6 +401,13 @@ final class AppState: ObservableObject {
             if voiceLanguage != oldValue { prepareDictation() }
         }
     }
+    /// Names and words speech gets wrong, with commas between.
+    @Published var speechWords: String {
+        didSet {
+            defaults.set(speechWords, forKey: "speechWords")
+            if speechWords != oldValue { prepareDictation() }
+        }
+    }
     /// How much pointer motion counts as "you took control" in Drive and Dry-run.
     @Published var pointerTolerance: PointerTolerance {
         didSet {
@@ -750,6 +757,7 @@ final class AppState: ObservableObject {
         tellNewVersion = d.bool(forKey: "tellNewVersion")  // off unless turned on
         voiceLocal = d.bool(forKey: "voiceLocal")
         voiceLanguage = d.string(forKey: "voiceLanguage") ?? ""
+        speechWords = d.string(forKey: "speechWords") ?? ""
         // Answers are written on screen; speaking them is opt-in (off until turned on).
         voiceOn = d.object(forKey: "voiceOn") as? Bool ?? false
         voiceName = d.string(forKey: "voiceName") ?? ""
@@ -1146,6 +1154,8 @@ final class AppState: ObservableObject {
         self.keysGiven = Set(accounts.filter(self.keyIsSaved))
         self.restartForKeysWaits = false
         let read = self.brainKeys
+        let name = BrainLaunch.Voice.wordsEnv, words = BrainLaunch.Voice.words(self.speechWords)
+        self.brain.baseEnvironment[name] = words.isEmpty ? ProcessInfo.processInfo.environment[name] : words.joined(separator: ", ")
         self.brain.ensure(brainURL: url, arguments: self.brainArguments,
                           keys: { read(accounts) }, done: done)
     }
@@ -1250,7 +1260,7 @@ final class AppState: ObservableObject {
         cfg.speakLive = liveVoice
         cfg.speech = speechSettings
         // Push to talk's last path: Apple's speech, on this Mac only.
-        cfg.onDeviceSpeech = AppleOnDeviceSpeech()
+        cfg.onDeviceSpeech = AppleOnDeviceSpeech(words: BrainLaunch.Voice.words(speechWords))
         cfg.onDeviceIsChosen = speechModel == SpeechChoice.thisMac && !voiceLocal
         cfg.speechLocale = speechLocale
         if quietSessions || firstLook {
