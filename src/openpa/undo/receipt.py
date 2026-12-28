@@ -65,6 +65,24 @@ class TaskHandler:
         raise AssertionError("a task record has nothing to undo")
 
 
+def cost_of(data: dict[str, Any]) -> dict[str, Any] | None:
+    """What a task cost, as its services say: usd (dollars) from `reported`
+    requests, `plan` requests that count toward a plan, and `unknown` ones that
+    named no price. None: nothing went out, nobody counted, or an older task."""
+    sent, paid = data.get("sent"), data.get("paid")
+    if data.get("local") or not isinstance(sent, dict) or not isinstance(paid, dict):
+        return None
+    asked = sum(n for what, n in sent.items() if what != "screenshots")
+    named = paid["reported"] + paid["plan"]
+    return {**paid, "unknown": max(0, asked - named)} if asked or named else None
+
+
+def dollars(usd: float) -> str:
+    if 0 < usd < 0.0001:
+        return "less than $0.0001"
+    return f"${usd:.4f}" if usd < 0.1 else f"${usd:.2f}"
+
+
 @dataclass
 class Line:
     text: str
@@ -86,6 +104,7 @@ class Receipt:
     # What a saved copy would tell about the user: "text" (their words, names
     # on the screen), "files" (names of files and folders).
     holds: list[str] = field(default_factory=list)
+    cost: dict[str, Any] | None = None  # cost_of
     again: bool = False  # a cut-off task the user may start again
     again_in: dict[str, str] | None = None  # {"mode", "app"} it ran in: it starts again only there
 
@@ -96,6 +115,8 @@ class Receipt:
     def as_dict(self) -> dict[str, Any]:
         out = {**self.__dict__, "lines": [x.__dict__ for x in self.lines], "can_undo": self.can_undo}
         del out["holds"]
+        if self.cost is None:
+            del out["cost"]
         if not self.again:
             del out["again"], out["again_in"]
         return {**out, "file": self.as_file()}
@@ -127,7 +148,7 @@ class Receipt:
             out.append(f"- {x.text}" + (f" ({', '.join(notes)})" if notes else ""))
         if not self.lines:
             out.append("Nothing was changed.")
-        return [*out, "", self.privacy()]
+        return [*out, "", self.privacy(), *([self.price()] if self.cost else [])]
 
     def privacy(self) -> str:
         if self.local:
@@ -138,6 +159,19 @@ class Receipt:
             return f"AI: {self.provider}. The task was cut off or not saved, so what was sent wasn't counted."
         what = ", ".join(f"{n} {k if n != 1 else k.rstrip('s')}" for k, n in self.sent.items() if n)
         return f"AI: {self.provider}. Sent to {'them' if ' and ' in self.provider else 'it'}: {what or 'nothing'}."
+
+    def price(self) -> str:
+        c = self.cost or {}
+        said = []
+        if c["reported"]:
+            said.append(
+                f"{dollars(c['usd'])}, as the AI service reported" if c["usd"] else "free, as the AI service reported"
+            )
+        if c["plan"]:
+            said.append(f"{c['plan']} counted toward your plan")
+        if c["unknown"]:
+            said.append(f"not reported for {c['unknown']}" if said else "not reported by the AI service")
+        return f"Cost: {'; '.join(said)}."
 
 
 def _name(path: Any) -> str:
@@ -230,6 +264,7 @@ def build(journal: Journal, task: str) -> Receipt:
         bool(d.get("local")),
         d.get("sent"),
         actions[0].created if actions else time.time(),
+        cost=cost_of(d),
     )
     if "request" in d:
         receipt.holds.append("text")

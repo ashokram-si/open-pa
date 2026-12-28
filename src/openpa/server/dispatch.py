@@ -1818,6 +1818,8 @@ class SessionBrain(Brain):
         (`activity.log`): shipped Windows and Linux clients end their session
         on an event they do not know. Counts and names only (activity.py)."""
         s = self.executor.s
+        if undo := getattr(s, "undo", None):
+            undo.costed(getattr(self.provider, "name", ""), timing)  # the receipt, for every app
         if "activity.log" not in getattr(s, "capabilities", ()) or getattr(s, "local", False):
             return
         name = getattr(self.provider, "name", "")

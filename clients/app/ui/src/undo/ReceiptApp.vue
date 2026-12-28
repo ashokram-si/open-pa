@@ -7,7 +7,7 @@ import ReceiptLines from './ReceiptLines.vue'
 import SaveReceipt from './SaveReceipt.vue'
 import UndoResult from './UndoResult.vue'
 import { useFit } from './useFit'
-import { age, ai, announce, askKey, askTitle, changes, ending, hint, isStamped, maybe, sent, staying } from './words'
+import { age, ai, announce, askKey, askTitle, changes, cost, ending, hint, isStamped, maybe, sent, staying } from './words'
 
 // The paper receipt: what changed, what can be undone, and the buttons. First
 // any task that was cut off, then the newest task.
@@ -141,6 +141,10 @@ onBeforeUnmount(() => {
             <dd>{{ ai(receipt) }}</dd>
             <dt>{{ t('receipt.sent') }}</dt>
             <dd>{{ sent(receipt) }}</dd>
+            <template v-if="cost(receipt)">
+              <dt>{{ t('receipt.cost') }}</dt>
+              <dd>{{ cost(receipt) }}</dd>
+            </template>
           </dl>
         </template>
         <UndoResult :model="model" />

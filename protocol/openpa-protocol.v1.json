@@ -697,9 +697,16 @@
         "sent": {"type": ["object", "null"], "additionalProperties": {"type": "integer", "minimum": 0}},
         "started": {"type": "number", "description": "When the task began, seconds since 1970."}, "lines": {"type": "array", "items": {"$ref": "#/$defs/ReceiptLine"}}, "can_undo": {"type": "integer", "minimum": 0},
         "file": {"$ref": "#/$defs/ReceiptFile", "description": "The same receipt as a text the user can save. Absent: an older brain."},
+        "cost": {"$ref": "#/$defs/ReceiptCost", "description": "Absent: nothing went to an AI service, nobody counted, or an older brain."},
         "again": {"type": "boolean", "description": "Only in undo.recover: the user may start this task again (task.again). Absent: not offered."},
         "again_in": {"type": "object", "required": ["mode", "app"], "additionalProperties": false, "description": "With again: where the task ran. It starts again only there.", "properties": {"mode": {"type": "string"}, "app": {"type": "string"}}}
       }
+    },
+    "ReceiptCost": {
+      "x-swift": "ReceiptCost", "x-direction": "brain-to-client",
+      "description": "What a task cost, only as its AI services said. usd: dollars, for reported requests. plan: requests that count toward a plan. unknown: requests with no price named; never estimated.",
+      "type": "object", "required": ["usd", "reported", "plan", "unknown"], "additionalProperties": false,
+      "properties": {"usd": {"type": "number", "minimum": 0}, "reported": {"type": "integer", "minimum": 0}, "plan": {"type": "integer", "minimum": 0}, "unknown": {"type": "integer", "minimum": 0}}
     },
     "ReceiptFile": {
       "x-swift": "ReceiptFile", "x-direction": "brain-to-client",
@@ -713,7 +720,7 @@
       "type": "object", "required": ["receipt"], "additionalProperties": false,
       "properties": {"receipt": {"$ref": "#/$defs/Receipt"}},
       "examples": [{"receipt": {"task": "3", "request": "Fill in the title", "outcome": "finished", "provider": "Ollama", "local": true, "sent": {"requests": 2, "screenshots": 2}, "started": 1.5, "lines": [{"text": "Typed 6 characters into Title in Notes", "state": "done", "can_undo": true, "approved": false}], "can_undo": 1}},
-                   {"receipt": {"task": "3", "request": "Fill in the title", "outcome": "finished", "provider": "Ollama", "local": true, "sent": {"requests": 2, "screenshots": 2}, "started": 1.5, "lines": [{"text": "Typed 6 characters into Title in Notes", "state": "done", "can_undo": true, "approved": false}], "can_undo": 1, "file": {"name": "Open PA receipt 2026-07-01 09.30.txt", "text": "Open PA receipt\n", "holds": ["text"]}}}]
+                   {"receipt": {"task": "3", "request": "Fill in the title", "outcome": "finished", "provider": "Ollama", "local": true, "sent": {"requests": 2, "screenshots": 2}, "started": 1.5, "lines": [{"text": "Typed 6 characters into Title in Notes", "state": "done", "can_undo": true, "approved": false}], "can_undo": 1, "cost": {"usd": 0.0012, "reported": 1, "plan": 0, "unknown": 1}, "file": {"name": "Open PA receipt 2026-07-01 09.30.txt", "text": "Open PA receipt\n", "holds": ["text"]}}}]
     },
     "UndoRecover": {
       "x-events": ["undo.recover"], "x-direction": "brain-to-client", "x-swift": "UndoRecover",

@@ -413,6 +413,21 @@ final class ReceiptModel: ObservableObject {
         return what.isEmpty ? "Nothing" : what.joined(separator: ", ")
     }
 
+    /// What it cost, only as the AI services said it. Nil: no line.
+    static func cost(_ r: Receipt) -> String? {
+        guard let c = r.cost else { return nil }
+        var said: [String] = []
+        if c.reported > 0 { said.append(c.usd > 0 ? "\(dollars(c.usd)), reported by the AI service" : "Free, reported by the AI service") }
+        if c.plan > 0 { said.append("\(count(c.plan, "request")) counted toward your plan") }
+        if c.unknown > 0 { said.append(said.isEmpty ? "Not reported by the AI service" : "not reported for \(count(c.unknown, "request"))") }
+        return said.isEmpty ? nil : said.joined(separator: "; ")
+    }
+
+    static func dollars(_ usd: Double) -> String {
+        if usd < 0.0001 { return "Less than $0.0001" }
+        return String(format: usd < 0.1 ? "$%.4f" : "$%.2f", usd)
+    }
+
     static func headline(_ r: UndoReport) -> String {
         func n(_ outcome: String) -> Int { r.rows.filter { $0.outcome == outcome }.count }
         let left = n("conflict"), unsure = n("unknown"), final = n("not_possible")

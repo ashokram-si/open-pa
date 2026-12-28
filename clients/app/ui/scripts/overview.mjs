@@ -11,7 +11,7 @@ export const OUT = join(ui, '../../../app/Resources/overview.html')
 
 export function sources() {
   const files = [
-    'package-lock.json', 'scripts/overview.mjs', 'src/style.css', 'src/i18n.ts', '../locales/en.json', '../locales/nl.json', 'src/motion/motion.ts',
+    'package-lock.json', 'scripts/overview.mjs', 'src/style.css', 'src/i18n.ts', '../locales/en.json', '../locales/nl.json', 'src/motion/motion.ts', 'src/undo/words.ts',
     ...readdirSync(join(ui, 'src/overview')).filter((f) => f !== 'OverviewWindow.vue').map((f) => `src/overview/${f}`),
   ].sort()
   const h = createHash('sha256')

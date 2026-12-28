@@ -1371,6 +1371,8 @@ public struct Receipt: Codable, Equatable, Sendable {
     public var can_undo: Int
     /// The receipt as a text to save. Nil: an older brain.
     public var file: ReceiptFile?
+    /// Nil: nothing went to an AI service, nobody counted, or an older brain.
+    public var cost: ReceiptCost?
     /// Only for a cut-off task: the user may start it again (`task.again`).
     public var again: Bool?
     /// With `again`: where the task ran.
@@ -1382,7 +1384,7 @@ public struct Receipt: Codable, Equatable, Sendable {
     }
 
     public init(task: String, request: String, outcome: String, provider: String, local: Bool, sent: [String: Int]?, started: Double,
-                lines: [ReceiptLine], file: ReceiptFile? = nil, again: Bool? = nil) {
+                lines: [ReceiptLine], file: ReceiptFile? = nil, again: Bool? = nil, cost: ReceiptCost? = nil) {
         self.task = task
         self.request = request
         self.outcome = outcome
@@ -1394,6 +1396,25 @@ public struct Receipt: Codable, Equatable, Sendable {
         can_undo = lines.filter(\.can_undo).count
         self.file = file
         self.again = again
+        self.cost = cost
+    }
+}
+
+/// What a task cost, only as its AI services said it. Nothing is estimated.
+public struct ReceiptCost: Codable, Equatable, Sendable {
+    /// Dollars, for the `reported` requests.
+    public var usd: Double
+    public var reported: Int
+    /// Requests that count toward a plan.
+    public var plan: Int
+    /// Requests with no price named.
+    public var unknown: Int
+
+    public init(usd: Double, reported: Int, plan: Int, unknown: Int) {
+        self.usd = usd
+        self.reported = reported
+        self.plan = plan
+        self.unknown = unknown
     }
 }
 

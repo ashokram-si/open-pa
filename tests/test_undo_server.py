@@ -6,7 +6,7 @@ import asyncio
 import pytest
 
 from brain_host import as_brain_host
-from undo_fake_app import app
+from undo_fake_app import Planner, app
 
 from openpa.undo import journal as j
 
@@ -472,11 +472,34 @@ def test_undo_stops_the_running_task_first(monkeypatch, tmp_path):
 # -- receipts and secrets
 
 
+def test_the_receipt_has_the_cost_the_service_reported(monkeypatch, tmp_path):
+    async def body(a):
+        real = Planner.stream
+
+        async def priced(self, *args, **kw):
+            async for x in real(self, *args, **kw):
+                yield x
+            self.timing.cost_usd = 0.002
+
+        monkeypatch.setattr(Planner, "stream", priced)
+        got = await a.ask("write hello", [['type "hello"'], WROTE])
+        turns, asked = len(a.planner.seen), got["sent"]["requests"]
+        assert got["cost"] == {
+            "usd": pytest.approx(0.002 * turns),
+            "reported": turns,
+            "plan": 0,
+            "unknown": asked - turns,
+        }
+
+    run(monkeypatch, tmp_path, body)
+
+
 def test_the_receipt_counts_what_left_and_names_who_got_it(monkeypatch, tmp_path):
     async def body(a):
         got = await a.ask("write hello", [['type "hello"'], WROTE])
         calls = len(a.planner.seen) + len(a.hub.decider.calls)
         assert got["sent"]["requests"] == calls and got["sent"]["screenshots"] >= 2
+        assert got["cost"] == {"usd": 0.0, "reported": 0, "plan": 0, "unknown": calls}  # nobody named a price
         shown = a.until("receipt.show")
         await a.send("receipt.get", task=got["task"])
         assert (await shown)["receipt"] == got

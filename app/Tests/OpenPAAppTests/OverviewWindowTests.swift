@@ -10,7 +10,7 @@ import WebKit
     static func numbers(made: Int, line: String = "Typed 4 characters") -> String {
         let days = (0..<30).map { #"{"start": \#(1_800_000_000 - (29 - $0) * 86400), "made": \#($0 == 29 ? made : 0), "undone": 0}"# }.joined(separator: ",")
         return #"{"now": 1800000000, "keep_days": 30, "days": [\#(days)], "hours": [\#(Array(repeating: "0", count: 24).joined(separator: ","))], "#
-            + #""made": \#(made), "undone": 0, "can_undo": 0, "approved": 0, "tasks": 1, "local_tasks": 1, "sent": {}, "uncounted": 0, "#
+            + #""made": \#(made), "undone": 0, "can_undo": 0, "approved": 0, "tasks": 1, "local_tasks": 1, "sent": {}, "uncounted": 0, "cost": {"usd": 0, "reported": 0, "plan": 0, "unknown": 0}, "#
             + #""apps": [], "tape": [{"at": 1800000000, "text": "\#(line)", "state": "done", "can_undo": true}]}"#
     }
 

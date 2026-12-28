@@ -14,7 +14,7 @@ from typing import Any
 from ..datadir import UNDO_FILE
 from ..redact import redact, scrub_long_tokens
 from .journal import DONE, FAILED, KEEP_DAYS, KEPT, NO_EFFECT, PREPARED, UNDONE, Journal
-from .receipt import TASK, _can_undo, describe, one_line
+from .receipt import TASK, _can_undo, cost_of, describe, one_line
 
 TAPE = 60  # lines of print
 APPS = 6
@@ -45,6 +45,7 @@ def build(journal: Journal | None, now: float | None = None) -> dict[str, Any]:
     start = _midnight(days[0])
     made, back = dict.fromkeys(days, 0), dict.fromkeys(days, 0)
     hours, apps, sent, tape = [0] * 24, {}, {}, []
+    cost = {"usd": 0.0, "reported": 0, "plan": 0, "unknown": 0}
     approved = can_undo = tasks = local = uncounted = 0
     for a in journal.between(start, now) if journal else []:
         if a.kind == TASK:
@@ -54,6 +55,9 @@ def build(journal: Journal | None, now: float | None = None) -> dict[str, Any]:
             elif isinstance(a.data.get("sent"), dict):
                 for what, n in a.data["sent"].items():
                     sent[what] = sent.get(what, 0) + n
+                none = {"usd": 0.0, "reported": 0, "plan": 0}  # a task from before costs were kept
+                for what, n in (cost_of({"paid": none, **a.data}) or {}).items():
+                    cost[what] += n
             else:
                 uncounted += 1
             continue
@@ -92,6 +96,7 @@ def build(journal: Journal | None, now: float | None = None) -> dict[str, Any]:
         "local_tasks": local,
         "sent": {k: n for k, n in sorted(sent.items()) if n},
         "uncounted": uncounted,
+        "cost": cost,
         "apps": [{"name": k, "made": n} for k, n in sorted(apps.items(), key=lambda x: (-x[1], x[0]))[:APPS]],
         "tape": tape[::-1][:TAPE],
     }

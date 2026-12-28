@@ -1,3 +1,5 @@
+import type { Cost } from '../types'
+
 /** What Open PA did, counted from the undo history on this computer. */
 export interface TapeLine {
   at: number
@@ -23,6 +25,8 @@ export interface Overview {
   sent: Record<string, number>
   /** Tasks whose sending was not counted: they were cut off. */
   uncounted: number
+  /** Only as the AI services said it. */
+  cost: Cost
   apps: { name: string; made: number }[]
   /** Newest first. */
   tape: TapeLine[]

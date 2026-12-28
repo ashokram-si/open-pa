@@ -96,6 +96,9 @@ class NoUndo:
     def count_turn(self, *_):
         pass
 
+    def costed(self, *_):
+        pass
+
     def helping(self, decider, _grounder):
         return decider
 

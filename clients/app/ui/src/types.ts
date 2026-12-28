@@ -67,6 +67,14 @@ export interface ReceiptLine {
   approved: boolean
 }
 
+/** `usd` for the `reported` requests; `plan`: toward a plan; `unknown`: no price named. */
+export interface Cost {
+  usd: number
+  reported: number
+  plan: number
+  unknown: number
+}
+
 export interface Receipt {
   task: string
   request: string
@@ -79,6 +87,8 @@ export interface Receipt {
   can_undo: number
   /** The receipt as a text to save; `holds` is what to warn about. */
   file?: { name: string; text: string; holds: ('text' | 'files')[] }
+  /** Only as the AI services said it; absent: no line. */
+  cost?: Cost
   /** Only a cut-off task: it may be started again. */
   again?: boolean
 }

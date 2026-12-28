@@ -44,6 +44,19 @@ export function sent(r: Receipt): string {
   return what.length ? what.join(', ') : t('receipt.sent.nothing')
 }
 
+export const dollars = (usd: number) => (usd < 0.0001 ? t('receipt.cost.tiny') : `$${usd.toFixed(usd < 0.1 ? 4 : 2)}`)
+
+/** What it cost, only as the AI services said it. Null: no line. */
+export function cost(r: Receipt): string | null {
+  const c = r.cost
+  if (!c) return null
+  const said: string[] = []
+  if (c.reported) said.push(c.usd > 0 ? format('receipt.cost.usd', { usd: dollars(c.usd) }) : t('receipt.cost.free'))
+  if (c.plan) said.push(format('receipt.cost.plan', { n: c.plan }))
+  if (c.unknown) said.push(said.length ? format('receipt.cost.rest', { n: c.unknown }) : t('receipt.cost.unknown'))
+  return said.join('; ') || null
+}
+
 export function headline(r: UndoReport): string {
   const n = (outcome: string) => r.rows.filter((row) => row.outcome === outcome).length
   const left = n('conflict')
