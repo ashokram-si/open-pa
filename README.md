@@ -59,6 +59,8 @@ Open PA needs an AI to plan a task. You choose which one, and nothing is sent to
 
 **Save a task and run it again** (Mac only so far). Open PA keeps the steps, not a recording: say "run weekly report", or give it a time. At its time it runs only in the background with the screen unlocked, and it stops at the first question.
 
+**Talk without your hands** (Mac only so far, off until you turn it on). Say "Open PA, scroll down". Your Mac listens for the name by itself, and nothing is kept or sent before it. It never takes a spoken yes this way.
+
 **Let it watch for you.** "Tell me when “Export finished” appears" checks the screen on your computer, without AI, for 30 minutes or as long as you say (up to 4 hours). It never clicks anything, and a new request ends it.
 
 **Some requests need no AI at all.** "Open Safari", "volume up", "Remind me at 5 pm to call Ana" (Mac only so far) or "Rename scan.jpg in Downloads to Passport.jpg" run straight away, when a file with exactly that name is there.

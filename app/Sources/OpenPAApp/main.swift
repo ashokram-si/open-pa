@@ -77,6 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         SecureFieldMask.manualStateFile = UpdateController.profile.appendingPathComponent("manual-accessibility.json")
         SecureFieldMask.restoreAfterCrash()
         state.watchLock()
+        if state.wakeOn { state.updateWake() }
         state.away.center = .system()
         state.away.check()
         state.reminders.center = .system()
@@ -109,7 +110,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         state.overlay.model.followPointer = state.followCursor
         state.overlay.show()
         indicatorObserver = state.$status.combineLatest(state.$live, state.$captureMode, state.$privateApp)
-            .combineLatest(state.$label, state.$listening)
+            .combineLatest(state.$label, state.$listening, state.$wakeListening)
             .sink { [weak self] _ in
                 // Published emits before the properties are set.
                 DispatchQueue.main.async { self?.refreshIndicator() }
@@ -418,7 +419,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     func refreshIndicator() {
         guard let item = statusItem, let b = item.button else { return }
         let activity = state.menuBarActivity
-        b.image = StatusIcon.image(running: activity.isActive)
+        b.image = StatusIcon.image(running: activity.isActive || state.wakeListening)
         let label = activity.displayLabel
         let word = label == .idle ? "" : ", \(label.word)"
         if state.status == .connected {
@@ -431,8 +432,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             item.length = NSStatusItem.squareLength
             b.title = ""
             b.imagePosition = .imageOnly
-            b.toolTip = "Open PA: hold \(state.companion.talk.display) to talk. Not sending anything."
-            b.setAccessibilityLabel("Open PA\(word)")
+            let sign = state.wakeListening ? " \(AppState.wakeSign)." : ""
+            b.toolTip = "Open PA: hold \(state.companion.talk.display) to talk.\(sign) Not sending anything."
+            b.setAccessibilityLabel("Open PA\(word)\(sign.isEmpty ? "" : "." + sign)")
         }
     }
 

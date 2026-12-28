@@ -35,7 +35,7 @@
 	<key>NSScreenCaptureUsageDescription</key>
 	<string>Open PA looks at your screen so it can see what you ask about and check its own work.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Open PA listens while you hold the talk key so you can ask for things with your voice.</string>
+	<string>Open PA listens while you hold the talk key, or for the words Open PA if you turn that on, so you can ask for things with your voice.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>When your speech setting cannot transcribe a push to talk, Open PA uses Apple's speech recognition on this Mac. Nothing is sent for it.</string>
 	<key>NSAccessibilityUsageDescription</key>

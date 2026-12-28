@@ -434,7 +434,7 @@ struct OnboardingView: View {
                        why: "Lets it see your screen, so it knows where to click.",
                        without: "it can't see, so tasks don't start. The demo and all settings still work.", pane: "Privacy_ScreenCapture"),
         PermissionInfo(icon: "mic.fill", name: "Microphone",
-                       why: "Lets it hear you, only while you hold the talk keys.",
+                       why: "Lets it hear you, only while you hold the talk keys. Listening for a wake word is off unless you turn it on.",
                        without: "you type your requests. Everything else works.", pane: "Privacy_Microphone"),
         PermissionInfo(icon: "keyboard", name: "Input Monitoring",
                        why: "Lets it notice when you touch the mouse or keyboard, so it stops at once. Only Drive and Live need it.",
