@@ -163,7 +163,7 @@ impl EventSink for Sink {
         if m.working.is_none() {
             self.settle();
         }
-        if let Some(menu) = self.app.try_state::<UndoMenu>() {
+        if let Some(menu) = self.app.try_state::<TrayMenu>() {
             menu.update(m);
         }
         let Some(w) = self.app.get_webview_window(RECEIPT) else {
@@ -298,7 +298,7 @@ struct Boot {
 }
 
 #[tauri::command]
-fn boot(app: State<'_, Arc<App>>, locale: Option<String>) -> Boot {
+fn boot(handle: AppHandle, app: State<'_, Arc<App>>, locale: Option<String>) -> Boot {
     // The webview's navigator.language wins over the environment: Windows sets
     // no LANG, and the webview knows the OS display language.
     let lang = locale
@@ -306,6 +306,10 @@ fn boot(app: State<'_, Arc<App>>, locale: Option<String>) -> Boot {
         .map(|l| Lang::from_locale(&l))
         .unwrap_or(app.lang);
     app.away.set_system_language(lang);
+    let lang = app.away.language(); // the one picked in Settings comes first
+    if let Some(menu) = handle.try_state::<TrayMenu>() {
+        menu.speak(lang, &app.bridge.receipts());
+    }
     // A start can hold the brain for up to a minute; never block the UI on it.
     let brain = match app.brain.try_lock() {
         Ok(mut b) => b.status(),
@@ -525,32 +529,57 @@ fn fit_card(window: tauri::WebviewWindow, height: f64) {
     let _ = window.set_position(tauri::PhysicalPosition::new(at.x, y));
 }
 
-/// Undo in the tray menu, as in the Mac app's menu.
-struct UndoMenu {
-    lang: Lang,
+/// The tray menu, with undo as in the Mac app's menu.
+struct TrayMenu {
+    lang: Mutex<Lang>,
+    open: MenuItem<tauri::Wry>,
+    seen: MenuItem<tauri::Wry>,
+    quit: MenuItem<tauri::Wry>,
     last: MenuItem<tauri::Wry>,
     all: MenuItem<tauri::Wry>,
     show: MenuItem<tauri::Wry>,
     demo: MenuItem<tauri::Wry>,
 }
 
-impl UndoMenu {
+impl TrayMenu {
     fn new(app: &AppHandle, lang: Lang) -> tauri::Result<Self> {
-        let item = |id: &str, key| MenuItem::with_id(app, id, i18n::t(lang, key), false, None::<&str>);
-        Ok(UndoMenu {
-            lang,
-            last: item("undo-last", "undo.last")?,
-            all: item("undo-all", "undo.all")?,
-            show: item("undo-show", "undo.menu.show")?,
-            demo: item("undo-demo", "undo.menu.demo")?,
+        let item = |id: &str, key, on| MenuItem::with_id(app, id, i18n::t(lang, key), on, None::<&str>);
+        Ok(TrayMenu {
+            lang: Mutex::new(lang),
+            open: item("open", "tray.open", true)?,
+            seen: item("overview", "over.open", true)?,
+            quit: item("quit", "tray.quit", true)?,
+            last: item("undo-last", "undo.last", false)?,
+            all: item("undo-all", "undo.all", false)?,
+            show: item("undo-show", "undo.menu.show", false)?,
+            demo: item("undo-demo", "undo.menu.demo", false)?,
         })
     }
 
+    /// The same menu in another language.
+    fn speak(&self, lang: Lang, m: &ReceiptsModel) {
+        if std::mem::replace(&mut *self.lang.lock().unwrap(), lang) == lang {
+            return;
+        }
+        for (item, key) in [
+            (&self.open, "tray.open"),
+            (&self.seen, "over.open"),
+            (&self.quit, "tray.quit"),
+            (&self.all, "undo.all"),
+            (&self.show, "undo.menu.show"),
+            (&self.demo, "undo.menu.demo"),
+        ] {
+            let _ = item.set_text(i18n::t(lang, key));
+        }
+        self.update(m);
+    }
+
     fn update(&self, m: &ReceiptsModel) {
-        let last = i18n::t(self.lang, "undo.last");
+        let lang = *self.lang.lock().unwrap();
+        let last = i18n::t(lang, "undo.last");
         let text = match m.blocked {
-            Some(Blocked::Final) => format!("{last} ({})", i18n::t(self.lang, "undo.blocked.final")),
-            Some(Blocked::Unclear) => format!("{last} ({})", i18n::t(self.lang, "undo.blocked.unclear")),
+            Some(Blocked::Final) => format!("{last} ({})", i18n::t(lang, "undo.blocked.final")),
+            Some(Blocked::Unclear) => format!("{last} ({})", i18n::t(lang, "undo.blocked.unclear")),
             None => last.to_string(),
         };
         let _ = self.last.set_text(text);
@@ -895,20 +924,25 @@ fn main() {
             }
             state.bridge.set_drive_consent(state.settings.get().drive_consent);
 
-            let open = MenuItem::with_id(&handle, "open", i18n::t(lang, "tray.open"), true, None::<&str>)?;
-            let quit_item = MenuItem::with_id(&handle, "quit", i18n::t(lang, "tray.quit"), true, None::<&str>)?;
-            let undo = UndoMenu::new(&handle, lang)?;
-            let seen = MenuItem::with_id(&handle, "overview", i18n::t(lang, "over.open"), true, None::<&str>)?;
+            let items = TrayMenu::new(&handle, state.away.language())?;
             let line = PredefinedMenuItem::separator(&handle)?;
             let end = PredefinedMenuItem::separator(&handle)?;
             let menu = Menu::with_items(
                 &handle,
                 &[
-                    &open, &seen, &line, &undo.last, &undo.all, &undo.show, &undo.demo, &end, &quit_item,
+                    &items.open,
+                    &items.seen,
+                    &line,
+                    &items.last,
+                    &items.all,
+                    &items.show,
+                    &items.demo,
+                    &end,
+                    &items.quit,
                 ],
             )?;
-            undo.update(&state.bridge.receipts());
-            tauri_app.manage(undo);
+            items.update(&state.bridge.receipts());
+            tauri_app.manage(items);
             extra::register_shortcuts(&handle, &state);
             let mut tray = TrayIconBuilder::new()
                 .tooltip(i18n::t(lang, "tray.tooltip"))

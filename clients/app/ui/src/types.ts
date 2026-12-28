@@ -1,4 +1,4 @@
-export type Lang = 'en' | 'nl'
+export type Lang = 'en' | 'nl' | 'hi' | 'ta'
 export type ModeName = 'dry-run' | 'background' | 'guide' | 'drive'
 export type TaskState = 'running' | 'done' | 'stopped' | 'failed'
 
@@ -160,7 +160,7 @@ export interface Settings {
   never_touch: string[]
   tell_new_version: boolean
   version_seen: string
-  language: '' | 'en' | 'nl'
+  language: '' | Lang
   onboarded: boolean
   onboarding_step: string
   default_mode: string

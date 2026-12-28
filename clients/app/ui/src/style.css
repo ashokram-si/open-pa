@@ -274,3 +274,7 @@ body:has(.paper-room), body:has(.pill-room) { background: transparent; }
 .week-plot .is-failed { fill: #ff7b70; }
 .week-plot .is-other { fill: #8f9bb8; }
 .week-plot .is-none { fill: rgba(232, 236, 246, 0.25); }
+/* Space between letters tears apart the joined letters of these scripts, and
+   their marks above and below need more room between lines. */
+:lang(hi) *, :lang(ta) * { letter-spacing: 0 !important; }
+:lang(hi) body, :lang(ta) body { line-height: 1.55; }

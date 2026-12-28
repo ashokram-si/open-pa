@@ -1,7 +1,7 @@
 // Every word the user reads about undo, made from what the brain's journal
 // says; nothing is taken from what the AI said it did. The same rules as the
 // Mac app's ReceiptModel.swift.
-import { format, t } from '../i18n'
+import { format, lang, t } from '../i18n'
 import type { Receipt, ReceiptLine, ReceiptsModel, UndoReport } from '../types'
 
 export type Mark = 'done' | 'undone' | 'fixed' | 'not_done' | 'unclear'
@@ -40,7 +40,7 @@ export function sent(r: Receipt): string {
   const what = Object.entries(r.sent)
     .filter(([, n]) => n > 0)
     .sort(([a], [b]) => (a < b ? -1 : 1))
-    .map(([k, n]) => `${n} ${n === 1 && k.endsWith('s') ? k.slice(0, -1) : k}`)
+    .map(([k, n]) => lang.value !== 'en' && t('over.sent.' + k) !== 'over.sent.' + k ? `${t('over.sent.' + k)}: ${n}` : `${n} ${n === 1 && k.endsWith('s') ? k.slice(0, -1) : k}`)
   return what.length ? what.join(', ') : t('receipt.sent.nothing')
 }
 

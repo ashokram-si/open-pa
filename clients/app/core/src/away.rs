@@ -87,6 +87,11 @@ impl AwayNotice {
         })
     }
 
+    /// The language picked in Settings, else the system's.
+    pub fn language(&self) -> Lang {
+        Lang::from_code(&self.settings.get().language).unwrap_or_else(|| *self.system.lock().unwrap())
+    }
+
     pub fn set_system_language(&self, lang: Lang) {
         *self.system.lock().unwrap() = lang;
     }
@@ -153,10 +158,7 @@ impl AwayNotice {
 
     fn show(&self, turn: u64, e: Event) {
         let s = self.settings.get();
-        let lang = match s.language.as_str() {
-            "" => *self.system.lock().unwrap(),
-            code => Lang::from_locale(code),
-        };
+        let lang = self.language();
         let mut now = self.now.lock().unwrap();
         if now.turn != turn || !s.away_notices {
             return;
@@ -339,6 +341,12 @@ mod tests {
         let (a, seen, settings) = start(60);
         a.set_system_language(Lang::Nl);
         a.task(&task(1, TaskState::Done));
+        for l in Lang::ALL {
+            settings.update(|s| s.language = l.code().into()).unwrap();
+            assert_eq!(a.language(), l, "the picked language, not the system's");
+        }
+        settings.update(|s| s.language = String::new()).unwrap();
+        assert_eq!(a.language(), Lang::Nl);
         settings.update(|s| s.language = "en".into()).unwrap();
         a.task(&task(2, TaskState::Done));
         let l = log(&seen);

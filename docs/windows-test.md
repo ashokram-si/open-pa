@@ -126,7 +126,7 @@ If 4, 6, 8, 9, 10 or 12 is wrong, stop here: that must be fixed first.
 | 36 | Take a screenshot while the receipt shows (Windows+Shift+S) | The receipt is not in the picture |
 | 37 | Type in your own window while a receipt appears | No letter is lost: the receipt takes no focus |
 | 38 | Turn on Narrator (Ctrl+Windows+Enter). Use only Tab through the first pages, the AI list, a receipt and the card of step 6 | Every button and state is spoken. The card is announced by itself |
-| 39 | Settings, General, Nederlands | All text is Dutch, except the brain's own sentences in the demo |
+| 39 | Settings, General, Nederlands, then हिन्दी and தமிழ், each with the receipt open and a question waiting | All text changes at once in every window and in the tray menu, except the brain's own sentences. Nothing is cut off, and the letters are joined |
 | 40 | Start Open PA while it runs. Turn on Launch at login, sign out and in | One tray icon each time |
 | 41 | Uninstall it | The app and its Python are gone. Your keys stay in Credential Manager until you remove them there |
 

@@ -3,7 +3,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import type {
-  AiView, AppEntry, AppError, Boot, BrainStatus, HistoryEntry, KeyAnswer, NewVersion, NotesAnswer, OnboardingView, OverlayModel,
+  AiView, AppEntry, AppError, Boot, BrainStatus, HistoryEntry, KeyAnswer, Lang, NewVersion, NotesAnswer, OnboardingView, OverlayModel,
   PermissionRow, ReceiptAction, ReceiptsModel, SettingsView, SpeechProgress, SpeechStatus, TaskInfo,
 } from './types'
 import type { Overview } from './overview/types'
@@ -73,6 +73,7 @@ export const api = {
   hidePopover: () => invoke<void>('hide_popover'),
   listMics: () => invoke<string[]>('list_mics'),
   micLevel: () => invoke<number | null>('mic_level'),
+  onLanguage: (f: (l: Lang) => void): Promise<UnlistenFn> => listen<Lang>('language', (e) => f(e.payload)),
   onSummon: (f: () => void): Promise<UnlistenFn> => listen('summon', () => f()),
 }
 

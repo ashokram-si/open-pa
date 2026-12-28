@@ -89,6 +89,13 @@ fn apply_change(handle: &AppHandle, app: &Arc<App>, before: &Settings, after: &S
     if (&before.talk_shortcut, &before.undo_shortcut) != (&after.talk_shortcut, &after.undo_shortcut) {
         register_shortcuts(handle, app);
     }
+    if before.language != after.language {
+        let lang = app.away.language();
+        if let Some(menu) = handle.try_state::<crate::TrayMenu>() {
+            menu.speak(lang, &app.bridge.receipts());
+        }
+        let _ = handle.emit("language", lang.code()); // the question box, the receipt and the overview
+    }
     if !after.voice_on {
         app.voice.stop();
     }

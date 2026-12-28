@@ -1,11 +1,14 @@
 import { computed, ref } from 'vue'
 import en from '../../locales/en.json'
+import hi from '../../locales/hi.json'
 import nl from '../../locales/nl.json'
+import ta from '../../locales/ta.json'
 import type { Lang } from './types'
 
-export const tables: Record<Lang, Record<string, string>> = { en, nl }
+export const tables: Record<Lang, Record<string, string>> = { en, nl, hi, ta }
 
-/** Dutch only for `nl`, `nl-NL`, `nl_BE`; everything else is English. */
+/** Dutch only for `nl`, `nl-NL`, `nl_BE`; everything else is English. Hindi and
+ *  Tamil are used only when picked: no native speaker has checked them yet. */
 export function langFromLocale(locale: string | undefined | null): Lang {
   const primary = (locale ?? '').split(/[-_.@]/)[0]?.toLowerCase()
   return primary === 'nl' ? 'nl' : 'en'
@@ -23,6 +26,14 @@ export const language = computed(() => lang.value)
 export function setLang(l: Lang): void {
   lang.value = l
   if (typeof document !== 'undefined') document.documentElement.lang = l
+}
+
+/** A window that is not the main one: the picked language, else the system's,
+ *  and any later pick. Returns what stops it. */
+export async function followLang(api: { boot: (locale: string) => Promise<{ lang?: Lang } | null>; onLanguage: (f: (l: Lang) => void) => Promise<() => void> }) {
+  const stop = await api.onLanguage(setLang)
+  setLang((await api.boot(navigator.language).catch(() => null))?.lang ?? langFromLocale(navigator.language))
+  return stop
 }
 
 /** `{s}`-style placeholders. */

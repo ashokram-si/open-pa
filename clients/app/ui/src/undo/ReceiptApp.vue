@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { api as realApi, asAppError, type Api } from '../api'
-import { format, lang, langFromLocale, setLang, t } from '../i18n'
+import { followLang, format, lang, t } from '../i18n'
 import { emptyReceipts, type ReceiptAction, type ReceiptsModel } from '../types'
 import ReceiptLines from './ReceiptLines.vue'
 import SaveReceipt from './SaveReceipt.vue'
@@ -17,6 +17,7 @@ const said = ref('')
 const refused = ref<string | null>(null)
 const root = useFit(props.api)
 let stop: (() => void) | undefined
+let stopLang: (() => void) | undefined
 
 const cut = computed(() => model.value.interrupted[0] ?? null)
 const receipt = computed(() => model.value.receipt)
@@ -68,13 +69,13 @@ function onKey(e: KeyboardEvent) {
 onMounted(async () => {
   window.addEventListener('keydown', onKey)
   stop = await props.api.onReceipts(update)
-  const boot = await props.api.boot(navigator.language)
-  setLang(boot.lang ?? langFromLocale(navigator.language))
+  stopLang = await followLang(props.api)
   update(await props.api.receiptsModel())
 })
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKey)
   stop?.()
+  stopLang?.()
 })
 </script>
 
