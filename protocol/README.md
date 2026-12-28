@@ -199,6 +199,10 @@ unresolved step on a fresh screen passes the original request and progress to
 the configured planner. A denial, a stop or an uncertain acknowledgment ends
 the run. Guide never acts. Clients without this capability keep the ordinary task flow.
 
+The Mac app can start a routine at a set time. To the brain it is the same request;
+the app answers its first question with no and stops, because nobody asked for
+the task at that moment.
+
 ## AI providers
 
 The messages for the apps' AI settings screen. The Mac and the

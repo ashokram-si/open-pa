@@ -699,8 +699,9 @@ public struct InputTextAppend: Codable, Equatable, Sendable {
     public var pointer: ClientState.Point? = nil
     /// The user edited what was heard: the task those words started stops first.
     public var corrects: Bool? = nil
-    public init(text: String, replay: Bool? = nil, spoken: Bool? = nil, confidence: Double? = nil, clipped: Bool? = nil,
+    public init(text: String, replay: Bool? = nil, routineOnly: Bool? = nil, spoken: Bool? = nil, confidence: Double? = nil, clipped: Bool? = nil,
                 alternatives: [String]? = nil, pointer: ClientState.Point? = nil, corrects: Bool? = nil) {
+        routine_only = routineOnly
         self.text = text
         self.replay = replay
         self.spoken = spoken
@@ -1071,6 +1072,12 @@ public struct RoutinePlan: Codable, Equatable, Sendable {
     public var request: String
     public var target: String
     public var steps: [RoutineStep]
+}
+
+/// `routines.set`: replaces the named plans of this session. Starts nothing.
+public struct RoutinesSet: Codable, Equatable, Sendable {
+    public var routines: [NamedRoutine]
+    public init(routines: [NamedRoutine]) { self.routines = routines }
 }
 
 public struct NamedRoutine: Codable, Equatable, Sendable {

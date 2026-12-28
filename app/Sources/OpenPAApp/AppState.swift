@@ -58,7 +58,10 @@ struct PendingText: Equatable, ExpressibleByStringLiteral {
     var replay = false
     /// The user fixed what push to talk heard.
     var corrects = false
-    init(text: String, replay: Bool = false, corrects: Bool = false) {
+    /// The Run button of a saved routine.
+    var routine = false
+    init(text: String, replay: Bool = false, corrects: Bool = false, routine: Bool = false) {
+        self.routine = routine
         self.text = text
         self.replay = replay
         self.corrects = corrects
@@ -183,6 +186,15 @@ final class AppState: ObservableObject {
     /// The macOS notification while the user is away (AwayNotice.swift).
     let away: AwayNotice
     let reminders = Reminders()
+    /// The user's saved routines (AppState+Routines.swift).
+    @Published var routines: [SavedRoutine] = [] { didSet { if oldValue != routines { routinesChanged() } } }
+    /// The steps of the last finished task, which the user may save.
+    @Published var routineOffer: RoutinePlan?
+    /// The routine that runs because its time came: it stops at the first question.
+    var timedRoutine: String?
+    var routineClock: Timer?
+    var now: () -> Date = Date.init
+    var isAway: () -> Bool = { LockWatch.isAway() }
     @Published var driveConsent: Bool {
         didSet {
             defaults.set(driveConsent, forKey: "driveConsent")
@@ -743,6 +755,7 @@ final class AppState: ObservableObject {
         ai = AISettings(defaults: d)
         driveConsent = d.bool(forKey: "driveConsent")
         confirmRisky = d.object(forKey: "confirmRisky") as? Bool ?? true
+        routines = Self.loadRoutines(d)
         let storedCountdown = d.object(forKey: "countdown") as? Int ?? 3
         countdown = min(10, max(1, storedCountdown))
         showBuddy = d.object(forKey: "showBuddy") as? Bool ?? true
@@ -1353,7 +1366,7 @@ final class AppState: ObservableObject {
             if !self.firstLook { self.sendMemory() }  // before any queued request, so its plan gets it
             let queued = self.pendingText
             self.pendingText.removeAll()
-            queued.forEach { self.session?.sendText($0.text, replay: $0.replay, corrects: $0.corrects) }
+            queued.forEach { self.session?.sendText($0.text, replay: $0.replay, corrects: $0.corrects, routine: $0.routine) }
             if self.firstLook {
                 guard self.receipts.canStartDemo else { self.cancelFirstLook("This version of Open PA has no demo. You can go on."); return }
                 self.receipts.startDemo()
@@ -1431,6 +1444,11 @@ final class AppState: ObservableObject {
         }
         s.startsAway = { LockWatch.isAway() }
         if let reminders = reminders.taker { s.reminders = reminders }
+        s.routines = namedRoutines
+        s.stopsAtQuestion = timedRoutine != nil
+        s.events.stoppedAtQuestion = { [weak self, weak s] what in
+            if let self, let s, self.session === s { self.routineAsked(what) }
+        }
         s.events.taskHold = { [weak self, weak s] h in
             if let self, let s, self.session === s { self.held(h) }
         }
@@ -1487,7 +1505,8 @@ final class AppState: ObservableObject {
     /// `replay`: History's "Replay in Dry-run". The title may have been written
     /// by the model or the Live model, so the brain starts it as a model task
     /// (origin "model") and it never becomes a remembered task or preference.
-    func ask(_ text: String, replay: Bool = false) {
+    func ask(_ text: String, replay: Bool = false, routine: Bool = false) {
+        if !routine, timedRoutine != nil { endTimedRoutine() }  // the user is here
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
         // Name a missing permission now, instead of sending a request no frame can follow.
@@ -1508,14 +1527,14 @@ final class AppState: ObservableObject {
         if releaseBox { closeCommandBox() }
         if let session, status == .connected, disclosureAccepted {
             if releaseBox {
-                sendAsk(session, PendingText(text: t, replay: replay, corrects: corrects))  // after a state report with the app's own focus
+                sendAsk(session, PendingText(text: t, replay: replay, corrects: corrects, routine: routine))  // after a state report with the app's own focus
             } else if let back {
                 let stoppedBefore = session.stopped
                 returnFocus(to: back) { [weak self, weak session] in
                     guard let self else { return }
                     guard let session, self.session === session else {
                         // A new session meanwhile: it gets the ask the usual way, never dropped.
-                        self.pendingText.append(PendingText(text: t, replay: replay, corrects: corrects))
+                        self.pendingText.append(PendingText(text: t, replay: replay, corrects: corrects, routine: routine))
                         if self.status != .connecting { self.connect() }
                         return
                     }
@@ -1525,15 +1544,15 @@ final class AppState: ObservableObject {
                         if self.draft.isEmpty { self.draft = t }
                         return
                     }
-                    self.sendAsk(session, PendingText(text: t, replay: replay, corrects: corrects))
+                    self.sendAsk(session, PendingText(text: t, replay: replay, corrects: corrects, routine: routine))
                 }
             } else {
-                session.sendText(t, replay: replay, corrects: corrects)  // also resumes input after a stop
+                session.sendText(t, replay: replay, corrects: corrects, routine: routine)  // also resumes input after a stop
             }
         } else {
             if let back { returnFocus(to: back) {} }
             // Sent once the session is up (the brain may take a few seconds to start).
-            pendingText.append(PendingText(text: t, replay: replay, corrects: corrects))
+            pendingText.append(PendingText(text: t, replay: replay, corrects: corrects, routine: routine))
             if status != .connecting { connect() }
         }
     }
@@ -1564,7 +1583,7 @@ final class AppState: ObservableObject {
     /// Sends an ask after a fresh state report, with focus read again in the
     /// app now in front. Replaced in tests.
     lazy var sendAsk: (ClientSession, PendingText) -> Void = { session, ask in
-        session.reportStateNow { [weak session] in session?.sendText(ask.text, replay: ask.replay, corrects: ask.corrects) }
+        session.reportStateNow { [weak session] in session?.sendText(ask.text, replay: ask.replay, corrects: ask.corrects, routine: ask.routine) }
     }
     /// How long the app may take to come forward, and how often it is checked.
     var focusReturnWait: TimeInterval = 1.0
@@ -2155,7 +2174,13 @@ final class AppState: ObservableObject {
     // MARK: - Task bookkeeping
 
     func taskUpdated(_ t: TaskUpdated) {
-        if t.state == "active" { receipts.taskStarted() }
+        if t.state == "active" {
+            receipts.taskStarted()
+            routineOffer = nil
+        } else if t.state == "done" || t.state == "stopped" {
+            if timedRoutine != nil { endTimedRoutine() }
+            if let plan = t.routine, forcedMode == nil { routineOffer = plan }
+        }
         let before = tasks.first { $0.run == TaskBook.run(session: brainSession, task: t.task_id) }?.state
         TaskBook.update(t, session: brainSession, mode: (session?.config.mode ?? effectiveMode).rawValue, in: &tasks)
         // Task ids restart with each brain session; this set is cleared on connect.

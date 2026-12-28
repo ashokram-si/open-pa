@@ -118,6 +118,8 @@ public struct SessionEvents {
     public var undoReport: (UndoReport) -> Void = { _ in }
     public var undoRecover: ([Receipt]) -> Void = { _ in }
     public var taskHold: (TaskHold.State) -> Void = { _ in }
+    /// `stopsAtQuestion`: the question that ended the task.
+    public var stoppedAtQuestion: (String) -> Void = { _ in }
     public init() {}
 }
 
@@ -364,6 +366,7 @@ public final class ClientSession {
     var capabilities: [String] {
         var c = OpenPA.capabilities
         if reminders != nil { c.append("reminders") }
+        if routines != nil { c.append("routines") }
         if overlay != nil {
             c.append("say.stream")  // the bubble shows a say line's words as they stream
             c.append("draw")
@@ -799,6 +802,14 @@ public final class ClientSession {
     private var _away = false
     /// Whether the user is away as the session opens. The app sets it.
     public var startsAway: () -> Bool = { false }
+    /// The user's saved routines. Nil: this client keeps none.
+    public var routines: [NamedRoutine]? { didSet { if oldValue != routines { sendRoutines() } } }
+    private var takesRoutines = false
+    private func sendRoutines() {
+        if takesRoutines, let routines { send(EventType.routinesSet, RoutinesSet(routines: routines)) }
+    }
+    /// Nobody asked for this task at this moment: a question gets a no and stops it.
+    public var stopsAtQuestion = false
     /// Gives a reminder to macOS or takes it back; the answer is an outcome of
     /// `ReminderAnswer`. Nil: this client has no notifications.
     public var reminders: ((ReminderAsk, @escaping (String) -> Void) -> Void)?
@@ -867,10 +878,11 @@ public final class ClientSession {
     /// `replay: true` (History's replay) asks the brain to start it as a
     /// model task: the title may be model text, so it is never remembered.
     /// `corrects`: the user fixed what push to talk heard.
-    public func sendText(_ text: String, replay: Bool = false, corrects: Bool = false) {
+    /// `routine`: the Run button. The brain refuses a name it does not have.
+    public func sendText(_ text: String, replay: Bool = false, corrects: Bool = false, routine: Bool = false) {
         guard !startsLocked() else { return }
         resumeInput()
-        send(EventType.inputTextAppend, InputTextAppend(text: text, replay: replay ? true : nil, corrects: corrects ? true : nil))
+        send(EventType.inputTextAppend, InputTextAppend(text: text, replay: replay ? true : nil, routineOnly: routine ? true : nil, corrects: corrects ? true : nil))
     }
 
     /// Push to talk this app turned into text itself: no audio is sent.
@@ -1472,6 +1484,8 @@ public final class ClientSession {
             if let c = try? env.payload(SessionCreated.self), created(c) {
                 sessionID = c.session
                 seenCmds.reset()  // a new session numbers its commands from 1 again
+                takesRoutines = c.routines == true
+                if routines?.isEmpty == false { sendRoutines() }  // before any queued request
                 events.connected(c)
             }
         case EventType.labelUpdated:
@@ -1746,6 +1760,12 @@ public final class ClientSession {
     }
 
     func confirm(_ r: ConfirmRequest) {
+        if stopsAtQuestion {
+            send(EventType.confirmReply, ConfirmReply(confirmID: r.confirm_id, approved: false))
+            userStop()
+            events.stoppedAtQuestion(r.summary)
+            return
+        }
         if let o = overlay {
             o.model.requestConfirm(id: r.confirm_id, summary: r.summary,
                                    countdown: Self.confirmWait(requested: r.countdown_s, limit: confirmCountdown),
