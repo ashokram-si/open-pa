@@ -172,7 +172,11 @@ extension AppState {
                 self.deliver(h, release)
             case .heard, .nothing:
                 self.dropTalk()
-                self.overlay.model.showError(interrupted ? Self.micGone : Self.nothingHeard)
+                if !interrupted, let quiet = self.quietMicrophone {
+                    self.notify(quiet, state: .error)
+                } else {
+                    self.overlay.model.showError(interrupted ? Self.micGone : Self.nothingHeard)
+                }
             case .failed:
                 await self.transcribeAnotherWay(release)
             }

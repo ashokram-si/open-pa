@@ -28,6 +28,7 @@ from websockets.exceptions import ConnectionClosed, InvalidMessage, InvalidUpgra
 from ..config import ConfigError, _is_loopback, host_kind
 from ..private_dir import ensure_private_dir
 from ..redact import redact, redact_value
+from ..typed_text import is_card_number
 from ..undo.service import UndoService
 from . import session as session_mod
 from .session import Session
@@ -99,6 +100,11 @@ def _task_id_start() -> int:
     return _PROCESS_TASK_BASE + next(_HUB_TASK_BLOCKS) * _TASK_ID_BLOCK + 1
 
 
+def _task_ids():
+    """No number that passes the card number check: logs would hide it."""
+    return (n for n in itertools.count(_task_id_start()) if not is_card_number(str(n)))
+
+
 class Hub:
     def __init__(self, cfg, owner_token=None):
         self.cfg = cfg
@@ -114,7 +120,7 @@ class Hub:
         # before it gets "unknown task", not a newer task (public #1039). The
         # starting block is per process, so a task id from before a brain
         # restart cannot name a task of the new process either (public #1159).
-        self.task_ids = functools.partial(next, itertools.count(_task_id_start()))
+        self.task_ids = functools.partial(next, _task_ids())
         self.undo = UndoService(getattr(cfg, "data_dir", None))  # opens at the first app with undo
         self._nonces = set()  # owner nonces already used: a proof is good once
         self._control_tasks: set[asyncio.Task] = set()  # control requests in flight
