@@ -107,7 +107,7 @@ pub mod ev {
     pub const SPEECH_HEARD: &str = "speech.heard";
 }
 
-pub const CLIENT_TO_BRAIN: [&str; 36] = [
+pub const CLIENT_TO_BRAIN: [&str; 37] = [
     ev::SESSION_CREATE,
     ev::INPUT_TEXT_APPEND,
     ev::INPUT_AUDIO_END,
@@ -146,7 +146,7 @@ pub const CLIENT_TO_BRAIN: [&str; 36] = [
     ev::SCREEN_LOCK,
     ev::TASK_CONTINUE,
 ];
-pub const BRAIN_TO_CLIENT: [&str; 31] = [
+pub const BRAIN_TO_CLIENT: [&str; 32] = [
     ev::SESSION_CREATED,
     ev::LABEL_UPDATED,
     ev::COMMANDS,
