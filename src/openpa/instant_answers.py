@@ -8,9 +8,12 @@ from __future__ import annotations
 
 import re
 from datetime import datetime
-from decimal import Decimal, InvalidOperation, localcontext
+from typing import TYPE_CHECKING
 
 from .instant import _FOR_ME, _PLEASE_SUFFIX, _POLITE, Intent
+
+if TYPE_CHECKING:
+    from decimal import Decimal
 
 _ASK = r"(?:what(?:'s|\s+is)|tell\s+me)\s+"
 _NOW = r"(?:\s+(?:now|right\s+now|today))?"
@@ -30,12 +33,16 @@ _BARE = re.compile(r"\s*\d+\s*[-−–/]\s*\d+\s*")
 
 def _shown(n: Decimal) -> tuple[str, bool]:
     """The number, and whether it was rounded."""
+    from decimal import Decimal
+
     short = n.quantize(Decimal("0.0001")) if n == 0 or abs(n) >= Decimal("0.01") else Decimal(f"{n:.4g}")
     text = f"{short:,f}"
     return (text.rstrip("0").rstrip(".") if "." in text else text), short != n
 
 
 def _number(s: str) -> Decimal:
+    from decimal import Decimal
+
     return Decimal(s.replace(",", ""))
 
 
@@ -45,6 +52,8 @@ def _sum(s: str) -> str | None:
     m = PERCENT.fullmatch(s) or SUM.fullmatch(s)
     if not m:
         return None
+    from decimal import InvalidOperation, localcontext  # only a sum needs it: a fresh brain starts without
+
     try:
         with localcontext() as ctx:
             ctx.prec = 50
