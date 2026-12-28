@@ -12,6 +12,7 @@
 pub mod ai;
 pub mod audio;
 pub mod autostart;
+pub mod away;
 pub mod brain;
 pub mod brain_cli;
 pub mod bridge;

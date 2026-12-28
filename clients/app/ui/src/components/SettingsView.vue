@@ -260,6 +260,8 @@ onBeforeUnmount(() => {
       <option value="nl">Nederlands</option>
     </select>
     <label class="check"><input type="checkbox" :checked="s.launch_at_login" @change="set({ launch_at_login: ($event.target as HTMLInputElement).checked })" /> {{ t('general.login') }}</label>
+    <label class="check"><input type="checkbox" data-testid="tell-away" :checked="s.away_notices" @change="set({ away_notices: ($event.target as HTMLInputElement).checked })" /> {{ t('away.tell') }}</label>
+    <p class="muted">{{ t('away.tell.hint') }}</p>
     <label class="check"><input type="checkbox" data-testid="tell-version" :checked="s.tell_new_version" @change="set({ tell_new_version: ($event.target as HTMLInputElement).checked })" /> {{ t('version.tell') }}</label>
     <p class="muted">{{ t('version.tell.hint') }}</p>
     <button type="button" @click="emit('restartOnboarding')">{{ t('general.onboarding') }}</button>

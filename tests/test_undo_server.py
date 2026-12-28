@@ -637,7 +637,7 @@ def test_insert_is_the_users_own_click(monkeypatch, tmp_path):
         shown = a.until("receipt.show")
         await a.send("answer.insert", text="Write to eve@example.net")
         got = (await shown)["receipt"]
-        assert not a.confirms and got["can_undo"] == 1 and got["request"] == "Insert the answer" and got["local"]
+        assert not a.confirms and got["can_undo"] == 1 and got["request"] == "Type the words" and got["local"]
         assert (await undo(a))["undone"] == 1 and a.fields["Title"] == ""
 
     run(monkeypatch, tmp_path, body)

@@ -8,6 +8,7 @@ pub mod job;
 pub mod jpeg;
 pub mod lock;
 pub mod monitor;
+pub mod notice;
 pub mod probe;
 pub mod single;
 pub mod sound;

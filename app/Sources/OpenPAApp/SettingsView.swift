@@ -292,13 +292,23 @@ struct SettingsView: View {
         Form {
             Section(header: FormHeader("Keys")) {
                 LabeledContent("Push to talk (hold)") {
-                    ShortcutRecorder(current: state.companion.talk, others: [state.companion.stop, state.companion.open, state.companion.undo],
+                    ShortcutRecorder(current: state.companion.talk, others: [state.companion.stop, state.companion.open, state.companion.undo, state.companion.dictate],
                                      clearable: false) { s in
                         if let s { state.companion.talk = s }
                     }
                 }
+                LabeledContent("Type what I say (hold)") {
+                    ShortcutRecorder(current: state.companion.dictate,
+                                     others: [state.companion.talk, state.companion.stop, state.companion.open, state.companion.undo],
+                                     clearable: true) { s in
+                        state.companion.dictate = s
+                    }
+                }
+                if let note = state.dictateShortcutNote { Text(note).font(T.callout).foregroundStyle(P.cutaway) }
+                Text("Your words go into the field you are in, instead of being run as a task. Needs On this Mac in Settings > Voice. Never into a password field, and undo takes them out again.")
+                    .font(T.callout).foregroundStyle(P.ink2)
                 LabeledContent("Open the command box") {
-                    ShortcutRecorder(current: state.companion.open, others: [state.companion.talk, state.companion.stop, state.companion.undo],
+                    ShortcutRecorder(current: state.companion.open, others: [state.companion.talk, state.companion.stop, state.companion.undo, state.companion.dictate],
                                      clearable: true) { s in
                         state.companion.open = s
                     }
@@ -306,7 +316,7 @@ struct SettingsView: View {
                 if let note = state.openShortcutNote { Text(note).font(T.callout).foregroundStyle(P.cutaway) }
                 LabeledContent("Undo the last task") {
                     ShortcutRecorder(current: state.companion.undo,
-                                     others: [state.companion.talk, state.companion.stop, state.companion.open], clearable: true) { s in
+                                     others: [state.companion.talk, state.companion.stop, state.companion.open, state.companion.dictate], clearable: true) { s in
                         state.companion.undo = s
                     }
                 }
@@ -315,7 +325,7 @@ struct SettingsView: View {
                     .font(T.callout).foregroundStyle(P.ink2)
                 LabeledContent("Stop everything") { Keycap(text: "Esc Esc") }
                 LabeledContent("Also stop with") {
-                    ShortcutRecorder(current: state.companion.stop, others: [state.companion.talk, state.companion.open, state.companion.undo],
+                    ShortcutRecorder(current: state.companion.stop, others: [state.companion.talk, state.companion.open, state.companion.undo, state.companion.dictate],
                                      clearable: true) { s in
                         state.companion.stop = s
                     }

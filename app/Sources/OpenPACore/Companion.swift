@@ -13,6 +13,8 @@ public struct CompanionSettings: Codable, Equatable, Sendable {
     public var open: Shortcut? = Shortcut.defaultOpen
     /// Shows what the last task changed, to undo it (default ⌃⇧⌘Z; nil = none).
     public var undo: Shortcut? = Shortcut.defaultUndo
+    /// Hold to type what is said into the field in use (nil = none, until the user picks one).
+    public var dictate: Shortcut?
     /// Core Audio device UID of the chosen microphone; nil = system default.
     public var microphoneUID: String?
     /// Remember recent tasks and stated preferences (~/.openpa/memory.json).
@@ -60,7 +62,7 @@ public struct CompanionSettings: Codable, Equatable, Sendable {
         if let data = try? JSONEncoder().encode(self) { d.set(data, forKey: Self.defaultsKey) }
     }
 
-    enum CodingKeys: String, CodingKey { case talk, stop, open, undo, microphoneUID, memoryEnabled }
+    enum CodingKeys: String, CodingKey { case talk, stop, open, undo, dictate, microphoneUID, memoryEnabled }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -70,6 +72,7 @@ public struct CompanionSettings: Codable, Equatable, Sendable {
         // an explicit "none" (null) stays none.
         open = c.contains(.open) ? (try? c.decodeIfPresent(Shortcut.self, forKey: .open)) ?? nil : Shortcut.defaultOpen
         undo = c.contains(.undo) ? (try? c.decodeIfPresent(Shortcut.self, forKey: .undo)) ?? nil : Shortcut.defaultUndo
+        dictate = try? c.decodeIfPresent(Shortcut.self, forKey: .dictate)
         microphoneUID = try? c.decodeIfPresent(String.self, forKey: .microphoneUID)
         memoryEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .memoryEnabled)) ?? true
         // A saved shortcut that became unsafe (rules tightened) falls back.
@@ -77,6 +80,7 @@ public struct CompanionSettings: Codable, Equatable, Sendable {
         if let s = stop, !ShortcutRules.allowed(s, other: talk) { stop = nil }
         if let o = open, !ShortcutRules.allowed(o, others: [talk, stop].compactMap { $0 }) { open = nil }
         if let u = undo, !ShortcutRules.allowed(u, others: [talk, stop, open].compactMap { $0 }) { undo = nil }
+        if let d = dictate, !ShortcutRules.allowed(d, others: [talk, stop, open, undo].compactMap { $0 }) { dictate = nil }
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -85,6 +89,7 @@ public struct CompanionSettings: Codable, Equatable, Sendable {
         try c.encodeIfPresent(stop, forKey: .stop)
         try c.encode(open, forKey: .open)  // null when turned off, so it is not reset to the default
         try c.encode(undo, forKey: .undo)
+        try c.encodeIfPresent(dictate, forKey: .dictate)
         try c.encodeIfPresent(microphoneUID, forKey: .microphoneUID)
         try c.encode(memoryEnabled, forKey: .memoryEnabled)
     }

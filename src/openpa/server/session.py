@@ -3147,7 +3147,7 @@ class Session:
                     await self.emit("error", code="insert", message="Insert did not run")
                 await self.label("Listening")
 
-        self.job = self.recorded_job(run, "Insert the answer", user=True, direct=True)
+        self.job = self.recorded_job(run, "Type the words", user=True, direct=True)
         return self.job
 
     def recorded_work(self, run, request, *, user, direct=False, key=None, outside=False, again=None, maybe=""):

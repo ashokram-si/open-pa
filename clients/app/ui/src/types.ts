@@ -174,6 +174,7 @@ export interface Settings {
   mic_device: string
   auto_start_brain: boolean
   launch_at_login: boolean
+  away_notices: boolean
   consent_given: boolean
   private_app: string
   drive_consent: boolean
