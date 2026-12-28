@@ -202,6 +202,14 @@ class Desk(App):
         before = None if kept or (pressed and holder.role in TEXT) else holder.value
         return facts, self.target(holder.label, holder.role), before
 
+    async def do(self, c, ok=True, error=None, outcome="done"):
+        """A real AI also types where no text goes: nothing happens, and the app says so."""
+        if ok and self.parsed(c).verb in ("type", "el_type"):
+            el = self.subject(c)
+            if el is None or el.role not in TEXT:
+                ok, error = False, "ax_focus_failed"
+        await super().do(c, ok, error, outcome)
+
     def run(self, c):
         cmd, w = self.parsed(c), self.world
         el = self.subject(c)

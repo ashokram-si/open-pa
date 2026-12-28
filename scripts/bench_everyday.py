@@ -40,6 +40,7 @@ from openpa.undo import osfile  # noqa: E402
 
 SIMULATED = "simulated apps"
 LIMIT_S = 20
+AI_LIMIT_S = 90  # with a real AI
 UNDO = {"all": "everything back", "none": "nothing to undo", "never": "can't be undone"}
 
 
@@ -59,6 +60,13 @@ def tree(home: Path) -> dict:
     }
 
 
+def gave_up(d) -> bool:
+    """The task ended, and not as done."""
+    return any(
+        e["type"] == "task.updated" and e["data"].get("state") in ("stopped", "failed", "stuck") for e in d.events
+    )
+
+
 async def one(task, patch, root: Path, ai: str = "scripted") -> dict:
     """Run a task, then undo it, in a home folder and apps of its own."""
     home, bin_ = root / "home", root / "trash"
@@ -70,6 +78,7 @@ async def one(task, patch, root: Path, ai: str = "scripted") -> dict:
         os.rename(path, to)
         return str(to)
 
+    limit = LIMIT_S if ai == "scripted" else AI_LIMIT_S
     patch.setenv("HOME", str(home))
     patch.setenv("USERPROFILE", str(home))
     patch.setattr(osfile, "trash", trash)
@@ -89,16 +98,20 @@ async def one(task, patch, root: Path, ai: str = "scripted") -> dict:
         await d.s.call("set_mode", mode="drive")
         await d.bring(task.app)
         before = d.copy(), tree(home)
-        shown, ended = d.until("receipt.show", LIMIT_S), d.until("task.updated", LIMIT_S, state="done")
+        shown, ended = d.until("receipt.show", limit), d.until("task.updated", limit, state="done")
         t0 = time.perf_counter()
         await d.send("input.text.append", text=task.text)
         await d.look()
         error = ""
         try:
-            await asyncio.wait({ended, shown}, timeout=LIMIT_S + 1)
+            until = t0 + limit + 1
+            while not (ended.done() or shown.done() or gave_up(d)) and time.perf_counter() < until:
+                await asyncio.sleep(0.005)
+            if gave_up(d) and not ended.done():
+                ended.cancel()
             seconds = time.perf_counter() - t0
             ended.result()
-        except (AssertionError, asyncio.InvalidStateError):
+        except (AssertionError, asyncio.InvalidStateError, asyncio.CancelledError):
             seconds, error = time.perf_counter() - t0, "the task did not end as done"
         shown.cancel()
         ok = not error and bool(task.check(d, home))
@@ -183,8 +196,9 @@ def markdown(rows: list[dict], ai: str) -> str:
         "changes and undo are Open PA's real ones. This does not show how well a real AI or a real app does. "
         "The stand-ins act as on a Mac: on Windows, typing into formatted text (notes-4) still asks.",
         "",
-        "Made with `python scripts/bench_everyday.py --out benchmarks/everyday`. The time is this computer's, with "
-        "no wait for an AI: it is not a speed claim.",
+        f"Made with `python scripts/bench_everyday.py {'' if ai == 'scripted' else f'--ai {ai} '}--out benchmarks/everyday`. "
+        f"The time is this computer's, {'with no wait for an AI' if ai == 'scripted' else 'which was busy with other work'}: "
+        "it is not a speed claim.",
         "",
         f"- Done: {s['done']} of {s['of']}",
         f"- Undo brought everything back: {s['all_back']} of {s['undoable']} tasks that changed something",

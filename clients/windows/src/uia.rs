@@ -72,6 +72,8 @@ pub mod property {
     /// system knows it (an older one refuses the id).
     pub const IS_DIALOG: i32 = 30174;
     pub const NATIVE_WINDOW_HANDLE: i32 = 30020;
+    /// TogglePattern.ToggleState: 0 off, 1 on, 2 mixed. Cached when accepted.
+    pub const TOGGLE_STATE: i32 = 30086;
 
     pub const CACHED: [i32; 11] = [
         BOUNDING_RECTANGLE,
@@ -111,6 +113,15 @@ pub const MAX_VALUE_CHARS: usize = 200;
 /// boxes only, never a password field, never anything under one.
 pub fn reads_value(control_type: i32, is_password: bool, under_password: bool) -> bool {
     !is_password && !under_password && matches!(control_type, control::EDIT | control::COMBO_BOX)
+}
+
+/// What the table says about a check box or a switch (Windows' own switches are
+/// buttons): "1" on, "0" off, as on a Mac. Nothing for any other element.
+pub fn switch_value(control_type: i32, state: Option<i32>) -> Option<String> {
+    match (control_type, state) {
+        (control::CHECK_BOX | control::BUTTON, Some(s @ (0 | 1))) => Some(s.to_string()),
+        _ => None,
+    }
 }
 
 /// A field value as the table holds it: at most MAX_VALUE_CHARS characters.
@@ -851,6 +862,15 @@ mod tests {
         };
         other.patterns.default_action = true;
         assert!(plan_act(&other, &AxAction::Insert("x".into()), None, false).is_err());
+    }
+
+    #[test]
+    fn a_switch_says_on_or_off_and_nothing_else_does() {
+        assert_eq!(switch_value(control::CHECK_BOX, Some(1)).as_deref(), Some("1"));
+        assert_eq!(switch_value(control::BUTTON, Some(0)).as_deref(), Some("0"));
+        assert_eq!(switch_value(control::BUTTON, None), None);
+        assert_eq!(switch_value(control::CHECK_BOX, Some(2)), None);
+        assert_eq!(switch_value(control::EDIT, Some(1)), None);
     }
 
     #[test]

@@ -6,6 +6,7 @@ import asyncio
 import json
 import time
 from contextlib import asynccontextmanager
+from unittest.mock import patch
 
 from test_protocol_spec import errors
 from test_server import frame, send
@@ -201,7 +202,14 @@ class App:
     # -- helpers
 
     async def ask(self, text, turns=None, timeout=5, state=None):
-        """Say it, and wait for the task's receipt."""
+        """Say it, and wait for the task's receipt. With `turns` the AI plans
+        it, also when Open PA could do it without one (instant_files)."""
+        if turns is None:
+            return await self._ask(text, None, timeout, state)
+        with patch("openpa.instant_files.match", return_value=None):
+            return await self._ask(text, turns, timeout, state)
+
+    async def _ask(self, text, turns, timeout, state):
         if turns is not None:
             self.plan(turns)
         receipt = self.until("receipt.show", timeout)

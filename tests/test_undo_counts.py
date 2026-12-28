@@ -209,7 +209,7 @@ def test_undo_waits_for_the_file_in_progress_after_two_stops(monkeypatch, tmp_pa
         before = tree(home)
         a.plan([['move "~/Downloads/b.jpg" "~/Downloads/Old/b.jpg"', 'done "ok"']])
         await a.look()
-        await a.send("input.text.append", text="Sort my Downloads folder")
+        await a.send("input.text.append", text="Put my Downloads folder in order")
         assert await asyncio.to_thread(moving.wait, 10)
         waiting = []
         for _ in range(stops):

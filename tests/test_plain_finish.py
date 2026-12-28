@@ -139,6 +139,19 @@ def test_words_still_at_the_end_of_the_field_are_not_typed_again():
     assert tp.already_typed(MILK, [typed(), focus], "Jev", None, TYPED)
 
 
+@pytest.mark.parametrize("text", ["bread, eggs", ", bread, eggs", "bread & eggs", "bread\u00a0und eggs"])
+def test_a_list_joined_another_way_is_the_same_words(text):
+    """The request says "bread and eggs"; a small model typed "bread, eggs" four times (OPA-ai-76)."""
+    now, lines = (
+        tbl(field("milk" + text), seq=2),
+        [Ran(1, "el_type", True, False, element=BEFORE.get(1), text=text, table=BEFORE)],
+    )
+    assert again("Add bread and eggs to my note", lines, text, now=now)
+    assert not again("Add bread and eggs, then bread and eggs again", lines, text, now=now)
+    assert not again("Add bread and eggs to my note", lines, "eggs, bread", now=now)
+    assert not again("Add bread and eggs to my note", lines, text, now=tbl(field("milk"), seq=2))
+
+
 def test_in_the_same_turn_only_when_nothing_came_between():
     assert again(now=BEFORE)
     assert not again(now=BEFORE, lines=[typed(), pressed()])
@@ -165,3 +178,55 @@ def test_in_the_same_turn_only_when_nothing_came_between():
 )
 def test_typing_that_may_be_meant_still_runs(why):
     assert not again(**why)
+
+
+# -- a switch is not pressed back (OPA-ai-80)
+
+
+def switch(value, title="Bluetooth", **kw):
+    return {"n": 1, "role": "AXCheckBox", "title": title, "x": 4, "y": 10, "w": 80, "h": 14, "value": value, **kw}
+
+
+ON, OFF = tbl(switch("1")), tbl(switch("0"), seq=2)
+
+
+def flipped(turn=1, table=ON, **kw):
+    return Ran(turn, "el_press", True, False, element=table.get(1), table=table, **kw)
+
+
+@pytest.mark.parametrize("task", ["Turn Bluetooth off", "please switch off the Bluetooth", "turn off my bluetooth."])
+def test_a_plain_switch_request_is_done_when_the_app_shows_it(task):
+    settings = Ran(1, "open", True, False, text="System Settings")
+    line, want = tp.switches(task, [settings, flipped(2)], 3)
+    assert want is False and tp.is_set(line, want, OFF, fr(2))
+    assert not tp.is_set(line, want, tbl(switch("1"), seq=2), fr(2))
+    assert not tp.is_set(line, want, OFF, fr(3))  # read before the newest picture
+
+
+@pytest.mark.parametrize(
+    "task", ["Turn Wi-Fi off", "Turn Bluetooth off and on", "Turn Bluetooth off and close the window", "Bluetooth"]
+)
+def test_other_switch_requests_are_not_called_done(task):
+    assert tp.switches(task, [flipped()], 2) is None
+
+
+def test_a_switch_that_moved_is_not_pressed_back():
+    assert tp.already_switched("Turn Bluetooth off", [flipped()], OFF.get(1), OFF)
+    assert tp.already_switched("Show me Bluetooth only", [flipped()], OFF.get(1), OFF)
+
+
+@pytest.mark.parametrize(
+    "task, lines, now",
+    [
+        ("Turn Bluetooth on", [flipped()], OFF),  # it was on: the press was wrong, the next one mends it
+        ("Turn Bluetooth off and on again", [flipped()], OFF),
+        ("Toggle Bluetooth", [flipped()], OFF),
+        ("Turn Wi-Fi off", [flipped()], OFF),  # the wrong switch: it may be put back
+        ("Turn Bluetooth off", [], OFF),
+        ("Turn Bluetooth off", [flipped()], tbl(switch("1"), seq=2)),  # the press did nothing
+        ("Turn Bluetooth off", [flipped()], tbl(switch(None), seq=2)),
+        ("Turn Bluetooth off", [flipped()], None),
+    ],
+)
+def test_a_press_that_may_be_meant_still_runs(task, lines, now):
+    assert not tp.already_switched(task, lines, ON.get(1), now)

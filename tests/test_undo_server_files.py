@@ -255,3 +255,22 @@ def test_the_demo_from_the_command_line(home, capsys):
     assert "moved 12 files, 19 changes in all." in out and "No AI used. Nothing was sent to an AI service." in out
     assert "Undid 19 changes. Every file is back exactly as it was." in out and identity(home) == before
     assert not (home / ".openpa" / "undo.sqlite").exists()
+
+
+def test_a_plain_file_request_needs_no_ai_and_comes_back(monkeypatch, tmp_path, home):
+    """OPA-ai-77, through the real server: no AI request, no question, a receipt, and undo."""
+    before = tree(home)
+
+    async def body(a):
+        a.plan([])
+        got = await a.ask("Rename b.jpg in Downloads to Rome.jpg")
+        assert (home / "Downloads" / "Rome.jpg").exists() and not (home / "Downloads" / "b.jpg").exists()
+        assert not a.planner.seen and not a.confirms
+        assert got["outcome"] == "finished" and got["can_undo"] == 1, got
+        assert got["sent"] == {"requests": 0, "screenshots": 0}
+        report = a.until("undo.report", 10)
+        await a.send("undo.request", scope="task")
+        await report
+        assert tree(home) == before
+
+    go(monkeypatch, tmp_path, body)

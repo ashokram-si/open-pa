@@ -255,6 +255,9 @@ OPEN_AGAIN_S = 30.0
 # Background mode), so a burst of Backspace there is never cut short.
 SAME_LINE_LIMIT = 8
 SAME_LINE_QUIET_S = 1.0
+# The user said yes to the same line this often in a row in one reply: the next
+# copy is not asked about (a small model asked for one shortcut 186 times).
+SAME_ASK_LIMIT = 3
 SAME_LINE_VERBS = frozenset({"click", "double", "drag", "scroll", "open", "el_press"})
 # Windows' Start takes a moment to open after the Windows key: a key line
 # streamed right behind it reached the client 0.12 ms later, before Start
@@ -628,6 +631,15 @@ SEND_TASK = re.compile(
     re.IGNORECASE,
 )
 SEND_TARGET = re.compile(r"\b(send|submit|post|reply|envoyer|enviar|senden|invia)\b", re.IGNORECASE)
+# "Write to Ben, but do not send it" (OPA-ai-79). Not when a condition follows
+# ("don't send it until ..."): that is a send, later.
+NOT_TO_SEND = re.compile(
+    r"\b(?:(?:do\s+not|don['’]?t|never|without|not)\s+(?:yet\s+|actually\s+)?(?:send|sending|submit|submitting)"
+    r"|nicht\s+(?:ab)?(?:senden|schicken)|sans\s+(?:l['’])?envoyer|sin\s+enviar\w*|senza\s+inviar\w*)\b"
+    r"(?![^.!?;]*\b(?:until|unless|before|if|when|till|bis|bevor|avant|jusqu\w*|hasta|antes|finch\w*|prima)\b)",
+    re.IGNORECASE,
+)
+SEND_NAME = re.compile(r"\b(send|submit|envoyer|enviar|senden|absenden|invia)\b", re.IGNORECASE)
 # A task that asks to commit something a click on an unnamed control may do:
 # send, submit, reply, forward, post, pay, buy, order, sign up (`Brain._blind_commit_verdict`).
 COMMIT_TASK = re.compile(
@@ -1192,12 +1204,13 @@ class Brain:
         self._same_changes: int | None = None
         self._same_since = 0.0
         self._same_skipped: list[str] = []
+        self._yes_line, self._yes_count = "", 0  # the line the user said yes to last, this reply
         self._repeat_tail: str | None = None  # the line the turn repeat guard skipped last, this turn
         self._prev_done = False  # the last turn that acted also wrote done (and was refused)
         self._turn_typed = False  # this turn has a type line among its actions (type, write, type #N)
         # The text of each type line this turn, and of the last turn that acted.
         self._turn_typed_texts: list[str] = []
-        self._typed_again = False  # a line of this turn was skipped by _typed_already
+        self._typed_again = ""  # "text" or "switch": a line of this turn was skipped, it was done already
         self._typed_again_turns = 0
         self._prev_typed_texts: list[str] = []
         self._repeat_reworded = False  # the streak was kept through a reworded copy that typed the same text
@@ -1210,6 +1223,7 @@ class Brain:
         # one turn (public #95). `what` is the line, where it landed and the
         # text typed before it.
         self._sent: list[tuple[int, tuple[str, str, str]]] = []
+        self._unwanted_sends = 0  # lines skipped because the request says not to send
         self._typed = ""  # text typed since the last Return or send
         self._typed_since_click = ""  # text typed, outside a known search field, since the last click
         # The commits (`_task_commit`) the user allowed in this task at the
@@ -2754,7 +2768,7 @@ class Brain:
             timing.dispatched_t = self.clock.now()
             timing.extra["verdict"] = "deny"
             timing.extra["repeat_skipped"] = True
-            self._typed_again = True
+            self._typed_again = "text"
             self._note_element(cmd, "skipped: this task typed it already and the field still ends with it")
             self.feedback.append(
                 "You already typed that text and the field still ends with it, so it was not typed again. If that was "
@@ -2783,6 +2797,17 @@ class Brain:
             self._log("open_again_skipped", seconds=round(opened_ago, 1))
             self._finish_timing(timing)
             return
+        if cmd.verb == "el_press" and not self._releasing and self._switched_already(cmd):
+            await self._skip_line(cmd, timing, assessment, "repeated action")
+            self._typed_again = "switch"
+            self._note_element(cmd, "skipped: this task changed that switch already, and it stayed that way")
+            self.feedback.append(
+                "You already changed that switch and the app shows it, so it was not pressed again: that would change "
+                "it back. If that was the task, write done; otherwise go on with the next step."
+            )
+            self._log("switched_again_skipped", turn=self._turn_no)
+            self._finish_timing(timing)
+            return
         if not self._releasing and cmd.verb in SAME_LINE_VERBS and self._same_line_stuck(cmd):
             # The lines after it were planned for a screen these copies were
             # meant to reach (the Return after a burst of clicks): the rest
@@ -2804,6 +2829,20 @@ class Brain:
             )
             self.print(f"  SKIPPED {cmd.raw}: the same line again, no change on screen")
             self._log("same_line_skipped", line=cmd.raw, turn=self._turn_no)
+            self._finish_timing(timing)
+            if first:
+                await self._release_held_keys(timing, frame)
+            return
+        if self._yes_count >= SAME_ASK_LIMIT and cmd.as_written == self._yes_line and not self._releasing:
+            first, self._refused_turn = not self._refused_turn, True
+            await self._skip_line(cmd, timing, assessment, "repeated action")
+            self._note_element(cmd, "skipped: the user was asked about it again and again")
+            self.feedback.append(
+                f"Your last reply wrote the same {cmd.verb} line again and again, and the user said yes to it "
+                f"{SAME_ASK_LIMIT} times. The next copy and the rest of that reply were skipped. Look at the screen "
+                "and do something different, or say what is blocking you."
+            )
+            self._log("same_ask_skipped", verb=cmd.verb, turn=self._turn_no)
             self._finish_timing(timing)
             if first:
                 await self._release_held_keys(timing, frame)
@@ -2861,6 +2900,18 @@ class Brain:
         await self.before_gate(cmd, frame)
         if sends is not None and self._only_nameless_click(cmd) and self.lands_in_field(cmd):
             sends = None  # the app itself says it is a box to type in, so the click sends nothing
+        if sends is not None and not self._releasing and self._said_not_to_send(cmd):
+            await self._skip_line(cmd, timing, assessment, "the request says not to send")
+            self._note_element(cmd, "skipped: the request says not to send")
+            self.feedback.append(
+                "Not run: that sends, and the user said not to send. Leave it unsent. If the text is ready, write done."
+            )
+            self._log("send_not_wanted", verb=cmd.verb, turn=self._turn_no)
+            self._finish_timing(timing)
+            self._unwanted_sends += 1
+            if self._unwanted_sends >= 3:
+                self.killswitch.trigger("not sent: you said not to send it")
+            return
         mouse = cmd.verb in ("hold", "release") and cmd.args.get("key") == "mouse"
         hold_at = self._hold_points.pop(id(cmd), None) if mouse and cmd.verb == "hold" else None
         held = set(self.gate.held)  # restored if a stop skips this line after finalize
@@ -2881,6 +2932,11 @@ class Brain:
                 ),
             )
         timing.extra["verdict"] = verdict.action
+        if verdict.confirmed:
+            again = cmd.as_written == self._yes_line
+            self._yes_line, self._yes_count = cmd.as_written, self._yes_count + 1 if again else 1
+        elif cmd.verb in MUTATING:
+            self._yes_line, self._yes_count = "", 0
         if cmd.verb in ("type", "el_type"):
             # Name the kind the logs keep for this value (a password, a credential, a payment).
             remember_typed(cmd.args.get("text"), typed_kind(verdict.reason))
@@ -3863,6 +3919,12 @@ class Brain:
             self.task, rec.lines, text, el, getattr(self.elements, "latest", None)
         )
 
+    def _switched_already(self, cmd: Command) -> bool:
+        el = cmd.args.get("element")
+        return isinstance(el, dict) and table_proof.already_switched(
+            self.task, table_proof.record_for(self).lines, el, getattr(self.elements, "latest", None)
+        )
+
     def _repeats(self, cmd: Command) -> bool:
         """Record an action line; True when it should not run: the last two
         turns ran these same actions and this turn is starting a third copy."""
@@ -4161,6 +4223,30 @@ class Brain:
         if v == "press":
             return self._mail_send_shortcut(a.get("keys", []))
         return False
+
+    async def _skip_line(self, cmd: Command, timing, assessment, why: str) -> None:
+        """Close this line's check without asking or posting it."""
+        self._not_run(cmd)
+        if assessment is not None:
+            assessment.cancel()
+        await self.gate.finalize(cmd, Verdict("deny", why))
+        timing.dispatched_t = self.clock.now()
+        timing.extra["verdict"] = "deny"
+        timing.extra["repeat_skipped"] = True
+
+    def _said_not_to_send(self, cmd: Command) -> bool:
+        """The request says not to send, and this line would. A control named
+        Reply or Post may only open a box to write in, so it asks as before.
+        A request that also says to send something asks as before too."""
+        task = getattr(self, "task", "") or ""
+        if not NOT_TO_SEND.search(task) or NAMES_SEND.search(NOT_TO_SEND.sub(" ", task)):
+            return False
+        if cmd.verb not in ("click", "double", "el_press"):
+            return True
+        a = cmd.args
+        els = [a.get("element")] if cmd.verb == "el_press" else self._gate_hits(a["x"], a["y"]) if "x" in a else []
+        names = [n for el in els if isinstance(el, dict) for n in element_names(el)]
+        return not names or any(SEND_NAME.search(n) for n in names)
 
     def lands_in_field(self, cmd: Command) -> bool:
         """The client looked: this click lands on a box to type in
@@ -4498,6 +4584,13 @@ class Brain:
         self._typed_again_turns = self._typed_again_turns + 1 if self._typed_again else 0
         if self._typed_again_turns >= 2:
             result.status = "stuck"
+            if self._typed_again == "switch":
+                result.error = "the same switch was pressed again in 2 turns in a row, and was left as it was"
+                result.stuck_reason = (
+                    "the switch is changed, and the model kept pressing it instead of finishing. It was not pressed "
+                    "again. Check the switch."
+                )
+                return True
             result.error = "the same text was written again in 2 turns in a row, and was not typed again"
             result.stuck_reason = (
                 "the text is in the field, and the model kept typing it instead of finishing. It was not typed again. "
@@ -5039,10 +5132,12 @@ class Brain:
                 return True  # the session itself checks that the app comes to the front
             front = self.fresh_front()
             return bool(front) and same_app(name, front) and (front != "Finder" or name.casefold() == "finder")
-        line = table_proof.types(task, lines, turn)
-        if line is None or self.elements is None:
+        line, switch = table_proof.types(task, lines, turn), table_proof.switches(task, lines, turn)
+        if (line is None and switch is None) or self.elements is None:
             return False
         after = await self.elements.wait_for(frame.seq, frame.width, frame.height)
+        if switch is not None:
+            return table_proof.is_set(*switch, after, frame)
         return table_proof.holds(line, after, frame)
 
     def _proved_at_once(self, early: asyncio.Task | None) -> bool:
@@ -5259,10 +5354,11 @@ class Brain:
                     "at the screen and do something different, or say what is blocking you."
                 )
             self._same_line, self._same_count, self._same_changes, self._same_skipped = None, 0, None, []
+            self._yes_line, self._yes_count = "", 0
             self._repeat_tail = None
             self._turn_typed = self._turn_submits = self._turn_launches = False
             self._turn_typed_texts = []
-            self._typed_again = False
+            self._typed_again = ""
             self._turn_no = turn
             # Lines planned in an earlier turn that never ran (a stop, a
             # refusal) leave their focus behind: an id can be reused.
