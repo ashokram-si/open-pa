@@ -44,6 +44,7 @@ struct PopoverView: View {
             askField.padding(.horizontal, 14)
             if let h = state.heard { HeardRow(state: state, heard: h).padding(.horizontal, 14).padding(.top, 6) }
             talkHint.padding(.horizontal, 14).padding(.top, 6)
+            if state.wakeListening { WakeRow(state: state).padding(.horizontal, 14).padding(.top, 6) }
             if let note = state.talkMovedNote ?? state.shortcutNote {
                 shortcutNotice(note, dismissable: state.talkMovedNote != nil).padding(.horizontal, 14).padding(.top, 6)
             }

@@ -199,6 +199,21 @@ extension AppState {
         }
     }
 
+    /// Hands-free words go the way of push to talk: as spoken words, so a
+    /// step that can't be undone asks.
+    func sendWoken(_ h: Heard) {
+        session?.stopSpeaking()
+        heard = nil
+        if correcting { draft = ""; correcting = false }
+        dictating = false
+        talk.begin(nil, route: .here)
+        talk.end(pointer: Displays.pointer)
+        guard let release = talk.release else { return }
+        overlay.model.set(state: .thinking)
+        deliver(h, release)
+        if heardWaiting != nil, status != .connecting { connect() }
+    }
+
     private func deliver(_ h: Heard, _ release: PushToTalk.Release) {
         if dictating, let session, status == .connected {
             type(h, in: session)

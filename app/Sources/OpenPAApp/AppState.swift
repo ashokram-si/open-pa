@@ -411,7 +411,7 @@ final class AppState: ObservableObject {
     @Published var voiceLanguage: String {
         didSet {
             defaults.set(voiceLanguage, forKey: "voiceLanguage")
-            if voiceLanguage != oldValue { prepareDictation() }
+            if voiceLanguage != oldValue { prepareDictation(); if wakeOn { updateWake() } }
         }
     }
     /// Names and words speech gets wrong, with commas between.
@@ -514,7 +514,16 @@ final class AppState: ObservableObject {
     @Published var label: BuddyState = .idle
     @Published var tasks: [TaskRecord] = []
     @Published var draft = ""
-    @Published var listening = false
+    @Published var listening = false {
+        didSet { if !listening, oldValue, wakeOn { updateWake() } }
+    }
+    /// Hands-free (AppState+Wake.swift): turned on, and the microphone open for it.
+    @Published var wakeOn = false
+    @Published var wakeListening = false
+    @Published var wakeNote: String?
+    var wake: WakeListener?
+    /// Its own microphone, so that push to talk never waits for it.
+    var wakeMicrophone: () -> any MicrophoneStreaming = { MicStreamer() }
     @Published var live = false
     @Published var liveDetail: String?
     /// A task waits for the user's Continue: the screen was locked while it ran.
@@ -548,6 +557,7 @@ final class AppState: ObservableObject {
             if SpeechChoice.staysHere(speechModel) && live { endLive(notify: true) }
             ai.speechChoiceChanged()
             brainSettingsChanged()
+            if wakeOn { updateWake() }
         }
     }
     @Published var liveProvider: String { didSet { defaults.set(liveProvider, forKey: "liveProvider"); if liveProvider != oldValue { aiKeysChanged() } } }
@@ -720,6 +730,7 @@ final class AppState: ObservableObject {
         self.microphones = microphones
         self.mic = mic
         dictation = store === AppState.store ? AppleDictation() : nil
+        wakeOn = store.bool(forKey: "wakeWord")
         let d = store
         // Not ⌃Space on a Mac where macOS switches the input source on it: the
         // default, and a saved ⌃Space once (the popover says so). Sample and
@@ -2010,6 +2021,7 @@ final class AppState: ObservableObject {
     func userLeft(_ away: Bool) {
         session?.setAway(away)  // first: nothing said or shown after it goes out
         self.away.lock(away, working: taskPaused || TaskBook.activeIndex(session: brainSession, in: tasks) != nil)
+        if wakeOn { updateWake() }  // closes at the lock, opens when the user is back
         guard away else { return }
         if listening {
             mic.stop()

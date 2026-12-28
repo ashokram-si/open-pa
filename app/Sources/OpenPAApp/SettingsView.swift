@@ -387,6 +387,7 @@ struct SettingsView: View {
                 }
             }
             SpeechRecognitionSection(state: state, models: speechModels)
+            WakeSection(state: state)
             spokenReplies
         }
         .onAppear { microphoneList = state.microphones.inputDevices() }
