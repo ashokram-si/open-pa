@@ -1048,7 +1048,7 @@ class SessionBrain(Brain):
     def can_read_text(self) -> bool:
         return screen_text.CAPABILITY in getattr(self.executor.s, "capabilities", ())
 
-    async def read_text(self, frame):
+    async def read_screen_text(self, frame):
         key = uuid.uuid4().hex
         return await self.executor.s.request(
             "text:" + key, "screen.text.get", screen_text.WAIT_S, id=key, frame_seq=frame.seq

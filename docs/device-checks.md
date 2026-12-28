@@ -94,6 +94,7 @@ The numbers are Freefall issues, see [upstream-bugs.md](upstream-bugs.md). The m
 21. **Reminders** (Mac): say "Remind me in 2 minutes to stand up". macOS asks once whether Open PA may notify; the exact time is read back. Quit Open PA: it still rings. Set another one, then undo it: it does not ring. Restart the Mac before a third one is due: it rings.
 22. **Routines** (Mac): in Background mode and Private mode for one app, run a small task, choose **Save as a routine** and give it a name. Say "run" and the name: the same steps run. In Settings > Routines set a time two minutes from now and keep working in another app: it runs without taking your keyboard. Lock the screen before the next time: it is skipped, and the page says so. Save one that ends in a question: at its time it stops there and nothing is sent.
 23. **Words on the screen** (Mac): with a model that can't see pictures, ask about an app that lists no buttons (a game or a remote desktop window). The answer uses the words in the window.
+24. **Watching the screen**: say: tell me when "Export finished" appears. It reads the words back. Work in other apps, then open a page with those words: it says so within a few seconds. Try "disappears" too, and ask for something else while it watches: the watch ends and says so. Write down the processor use while it watches a video.
 
 ## Windows
 

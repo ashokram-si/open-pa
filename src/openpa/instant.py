@@ -244,6 +244,7 @@ class Intent:
     pages: float = 0.0  # scroll: signed pages (down > 0); plan() turns it into pixels of the frame
     lines: tuple[str, ...] = ()  # files: the file commands to run (instant_files.py)
     at: float = 0.0  # reminder: when it rings, seconds since 1970 (instant_reminders.py)
+    gone: bool = False  # watch: until the words are gone; `at` is then how many seconds (instant_watch.py)
     switch: bool = False  # open: said as "switch to <name>" (a name no app has goes to the planner)
 
 
