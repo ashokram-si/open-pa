@@ -258,6 +258,16 @@ SAME_LINE_QUIET_S = 1.0
 # The user said yes to the same line this often in a row in one reply: the next
 # copy is not asked about (a small model asked for one shortcut 186 times).
 SAME_ASK_LIMIT = 3
+# Shortcuts the user said yes to in one reply. A reply is told to hold six
+# lines at most; a small model wrote 46 guessed ones, each with its question.
+# Return is not counted: that sends, and a task may send to many people.
+REPLY_ASK_LIMIT = 6
+
+
+def _shortcut(cmd: Command) -> bool:
+    return cmd.verb == "press" and not cmd.raw.lower().rstrip().endswith(("return", "enter"))
+
+
 SAME_LINE_VERBS = frozenset({"click", "double", "drag", "scroll", "open", "el_press"})
 # Windows' Start takes a moment to open after the Windows key: a key line
 # streamed right behind it reached the client 0.12 ms later, before Start
@@ -1205,6 +1215,8 @@ class Brain:
         self._same_since = 0.0
         self._same_skipped: list[str] = []
         self._yes_line, self._yes_count = "", 0  # the line the user said yes to last, this reply
+        self._reply_asks = 0  # shortcuts the user said yes to in this reply (REPLY_ASK_LIMIT)
+        self._ask_floods = 0  # replies cut short for that, this task
         self._repeat_tail: str | None = None  # the line the turn repeat guard skipped last, this turn
         self._prev_done = False  # the last turn that acted also wrote done (and was refused)
         self._turn_typed = False  # this turn has a type line among its actions (type, write, type #N)
@@ -2833,6 +2845,22 @@ class Brain:
             if first:
                 await self._release_held_keys(timing, frame)
             return
+        if self._reply_asks >= REPLY_ASK_LIMIT and _shortcut(cmd) and not self._releasing:
+            first, self._refused_turn = not self._refused_turn, True
+            await self._skip_line(cmd, timing, assessment, "too many questions")
+            if first:
+                self._ask_floods += 1
+                self.feedback.append(
+                    f"The user had to say yes to {REPLY_ASK_LIMIT} shortcuts in your last reply. Its other shortcuts were skipped. "
+                    "Do not try things to see what they do. Look at the screen, or say what is blocking you."
+                )
+                self._log("reply_ask_limit", turn=self._turn_no)
+            self._finish_timing(timing)
+            if self._ask_floods >= 2:
+                self.killswitch.trigger("stopped: the AI asked too many questions and did not get further")
+            elif first:
+                await self._release_held_keys(timing, frame)
+            return
         if self._yes_count >= SAME_ASK_LIMIT and cmd.as_written == self._yes_line and not self._releasing:
             first, self._refused_turn = not self._refused_turn, True
             await self._skip_line(cmd, timing, assessment, "repeated action")
@@ -2935,6 +2963,7 @@ class Brain:
         if verdict.confirmed:
             again = cmd.as_written == self._yes_line
             self._yes_line, self._yes_count = cmd.as_written, self._yes_count + 1 if again else 1
+            self._reply_asks += _shortcut(cmd)
         elif cmd.verb in MUTATING:
             self._yes_line, self._yes_count = "", 0
         if cmd.verb in ("type", "el_type"):
@@ -5354,7 +5383,7 @@ class Brain:
                     "at the screen and do something different, or say what is blocking you."
                 )
             self._same_line, self._same_count, self._same_changes, self._same_skipped = None, 0, None, []
-            self._yes_line, self._yes_count = "", 0
+            self._yes_line, self._yes_count, self._reply_asks = "", 0, 0
             self._repeat_tail = None
             self._turn_typed = self._turn_submits = self._turn_launches = False
             self._turn_typed_texts = []

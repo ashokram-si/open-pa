@@ -93,6 +93,7 @@ async def one(task, patch, root: Path, ai: str = "scripted") -> dict:
         else:
             from openpa.providers import get_provider
 
+            hub.cfg.provider = ai  # as set in the app: some rules are for an AI on this computer
             hub.planner = get_provider(ai, hub.cfg)
         d.s.consent = True
         await d.s.call("set_mode", mode="drive")

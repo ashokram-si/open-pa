@@ -66,3 +66,26 @@ def test_what_the_windows_installer_downloads_is_listed():
     conf = json.loads((ROOT / "clients/app/shell/tauri.conf.json").read_text(encoding="utf-8"))
     assert conf["bundle"]["windows"]["webviewInstallMode"] == {"type": "downloadBootstrapper"}
     assert "WebView2" in (ROOT / "docs/network.md").read_text(encoding="utf-8")
+
+
+def test_the_windows_app_can_only_connect_to_this_computer():
+    """Its two ways out are the loopback connection to the brain and the page
+    policy. A library that speaks HTTP, or a new place that connects, fails here."""
+    clients = ROOT / "clients"
+    for toml in [clients / "Cargo.toml", *clients.glob("*/Cargo.toml"), *clients.glob("app/*/Cargo.toml")]:
+        deps = re.findall(r"^([\w-]+)\s*[=.]", toml.read_text(encoding="utf-8"), re.M)
+        assert not {"reqwest", "ureq", "hyper", "curl", "isahc", "attohttpc", "tauri-plugin-http"} & set(deps), toml
+        assert "tauri-plugin-updater" not in deps, toml
+    connects = set()
+    for p in clients.glob("**/src/**/*.rs"):
+        if "target" in p.parts:
+            continue
+        code = p.read_text(encoding="utf-8").split("#[cfg(test)]")[0]
+        if re.search(r"TcpStream::connect|UdpSocket::bind|WinHttp|URLDownloadToFile|InternetOpen", code):
+            connects.add(p.relative_to(clients).as_posix())
+    # The last two ask only whether the port of the brain answers; every address comes from loopback_addr(s).
+    assert connects == {"core/src/transport.rs", "core/src/owner.rs", "app/core/src/brain.rs", "windows/src/brain.rs"}
+    assert "is_loopback()" in (clients / "core/src/transport.rs").read_text(encoding="utf-8")
+    conf = json.loads((clients / "app/shell/tauri.conf.json").read_text(encoding="utf-8"))
+    policy = dict(part.strip().split(" ", 1) for part in conf["app"]["security"]["csp"].split(";"))
+    assert policy["default-src"] == "'none'" and policy["connect-src"] == "ipc: http://ipc.localhost"

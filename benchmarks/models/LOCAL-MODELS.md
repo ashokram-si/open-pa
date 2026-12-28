@@ -61,6 +61,17 @@ Undo brought back all 18 runs that finished and changed something. In several of
 
 What the run changed in Open PA: a switch that already moved is not pressed back; a list typed once is not typed again; one reply can ask the same question three times at most; and a request that says "do not send it" never sends.
 
+## Leaving the picture out: tried and not built in
+
+Planning from the list of buttons alone could be faster. A first test looked like three times faster, but the computer was busier in one half of it. So on 28 December the 20 tasks ran again, four rounds each way in turns, with the picture left out only while the list was good and nothing had failed:
+
+| | Tasks done | Requests | One request, middle value |
+|---|---:|---:|---:|
+| Picture every time | 9 of 20 | 175 | 532 ms |
+| List first | 9 of 20 | 198 | 405 ms without the picture, 992 ms with it |
+
+Changing between the two made the requests with a picture slower, there were more requests, and "Find my note about milk" asked up to four needless questions. So the picture still goes with every request.
+
 ## The 8B version is no better
 
 `qwen3-vl:8b-instruct` (6.1 GB) ran the same cases once, late the same evening.

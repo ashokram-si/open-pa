@@ -6,7 +6,7 @@ import asyncio
 import brain_host
 import pytest
 
-from openpa.brain.loop import NAMES_SEND, NOT_TO_SEND, SAME_ASK_LIMIT
+from openpa.brain.loop import NAMES_SEND, NOT_TO_SEND, REPLY_ASK_LIMIT, SAME_ASK_LIMIT
 from test_repeat_sends import _brain, _returns
 
 
@@ -71,3 +71,25 @@ def test_the_same_question_is_asked_three_times_at_most_in_one_reply(mac):
     assert len(asked) == SAME_ASK_LIMIT, asked[:5]
     assert not [e for e in backend.posted if e.kind == "key_down" and e.key == "tab"]
     assert "again and again" in brain.provider.calls[1]["messages"][1].content
+
+
+GUESSED = "".join(
+    f"press {c}\n" for c in ("cmd+shift+d", "cmd+w", "cmd+shift+w", "cmd+q", "cmd+alt+w", "cmd+delete") * 4
+)
+
+
+def test_guessed_shortcuts_are_not_asked_about_without_end(mac):
+    """OPA-ai-82: 46 questions in one run, each for another shortcut."""
+    brain, _, asked, ks = _brain([GUESSED] * 5, confirmations=True, answers=[True] * 99, max_turns=5)
+    asyncio.run(brain.run("Turn on dark mode"))
+    assert len(asked) == 2 * REPLY_ASK_LIMIT, len(asked)
+    assert "yes to 6 shortcuts" in brain.provider.calls[1]["messages"][1].content
+    assert "too many questions" in str(ks.reason)
+
+
+def test_a_message_to_many_people_is_still_sent(mac):
+    names = ["Ana", "Ben", "Cem", "Dia", "Eli", "Fay", "Gus", "Hal"]
+    script = ["".join(f'type "Hi {n}"\npress return\n' for n in names), 'done "sent"\n']
+    brain, backend, _, _ = _brain(script, confirmations=True, answers=[True] * 99)
+    asyncio.run(brain.run("Send Hi to my eight friends"))
+    assert _returns(backend) == len(names)
