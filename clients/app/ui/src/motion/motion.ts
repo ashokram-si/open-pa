@@ -4,6 +4,10 @@ import { gsap } from 'gsap'
 // says the same in words with it off. The approval card is left still on
 // purpose, so its buttons never move under the pointer.
 
+// By the clock, not by frames: on a slow computer movement skips, it never lasts longer.
+gsap.ticker.lagSmoothing(0)
+gsap.config({ nullTargetWarn: false })
+
 /** False with "reduce motion" on, and where nothing is drawn (tests). */
 export function moves(): boolean {
   return typeof matchMedia === 'function' && !matchMedia('(prefers-reduced-motion: reduce)').matches

@@ -1991,6 +1991,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="for the app that starts this brain: its owner token is the first line on stdin",
     )
     serve.set_defaults(func=cmd_serve)
+    seen = sub.add_parser("overview", help="what Open PA did in the last 30 days, as JSON (read on this computer only)")
+    seen.set_defaults(func=cmd_overview)
     demo = sub.add_parser("demo-undo", help="tidy a sample folder, then undo everything (no AI, no network, no login)")
     demo.set_defaults(func=cmd_demo_undo)
     from .route_settings import KINDS
@@ -2031,6 +2033,22 @@ def build_parser() -> argparse.ArgumentParser:
     nsub.add_parser("clear", help="forget all notes for all apps")
     notes.set_defaults(func=cmd_notes)
     return p
+
+
+def cmd_overview(args) -> int:
+    """One JSON line for the app's overview window, counted from the undo
+    history. It reads only, and nothing leaves this computer."""
+    import sqlite3
+
+    from .undo.journal import JournalTampered
+    from .undo.overview import read
+
+    try:
+        print(json.dumps(read(_config_from_args(args).data_dir)))
+    except (JournalTampered, sqlite3.DatabaseError, OSError, ValueError, KeyError) as exc:
+        print(json.dumps({"error": "The undo history could not be read.", "detail": type(exc).__name__}))
+        return 1
+    return 0
 
 
 def cmd_demo_undo(args) -> int:

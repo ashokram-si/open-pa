@@ -23,6 +23,8 @@ fn main() {
         "receipts_model",
         "receipt_action",
         "receipt_save",
+        "overview",
+        "overview_open",
         "fit_card",
         "undo_open",
         "undo_show",

@@ -119,6 +119,8 @@ make_app() {
     # The benchmark's model picks (best overall, best value, best local per
     # provider), read by the app for its defaults and the Models page.
     cp ../src/openpa/model_picks.json "$app/Contents/Resources/model_picks.json"
+    # The overview page, one file (clients/app/ui: npm run overview).
+    cp Resources/overview.html "$app/Contents/Resources/overview.html"
     # The licence and the notices of the projects Open PA is built from.
     mkdir -p "$app/Contents/Resources/Licences"
     cp -R ../LICENSE ../NOTICE ../THIRD_PARTY_NOTICES.md ../LICENSES "$app/Contents/Resources/Licences/"

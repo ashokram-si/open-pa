@@ -38,6 +38,7 @@
     "allow-history-clear",
     "allow-undo-open",
     "allow-undo-show",
+    "allow-overview-open",
     "allow-receipts-model",
     "allow-notes",
     "allow-new-version",

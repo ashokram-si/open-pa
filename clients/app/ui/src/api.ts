@@ -6,6 +6,7 @@ import type {
   AiView, AppEntry, AppError, Boot, BrainStatus, HistoryEntry, KeyAnswer, NewVersion, NotesAnswer, OnboardingView, OverlayModel,
   PermissionRow, ReceiptAction, ReceiptsModel, SettingsView, SpeechProgress, SpeechStatus, TaskInfo,
 } from './types'
+import type { Overview } from './overview/types'
 
 export const api = {
   boot: (locale: string) => invoke<Boot>('boot', { locale }),
@@ -20,6 +21,9 @@ export const api = {
   /** Saves the shown receipt in Downloads; the file's name. */
   receiptSave: () => invoke<string>('receipt_save'),
   onReceipts: (f: (m: ReceiptsModel) => void): Promise<UnlistenFn> => listen<ReceiptsModel>('receipts-model', (e) => f(e.payload)),
+  /** The last 30 days, counted by the brain from the undo history. */
+  overview: () => invoke<Overview>('overview'),
+  overviewOpen: () => invoke<void>('overview_open'),
   undoShow: () => invoke<void>('undo_show'),
   undoOpen: (demo: boolean) => invoke<void>('undo_open', { demo }),
   fitCard: (height: number) => invoke<void>('fit_card', { height }),

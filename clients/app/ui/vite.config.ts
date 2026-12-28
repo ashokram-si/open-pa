@@ -9,8 +9,8 @@ export default defineConfig({
   build: {
     target: 'es2022',
     sourcemap: false,
-    // Four windows: the popover, the click-through overlay, the confirm pill and the receipt.
-    rollupOptions: { input: { main: 'index.html', overlay: 'overlay.html', pill: 'pill.html', receipt: 'receipt.html' } },
+    // Five windows: the popover, the click-through overlay, the confirm pill, the receipt and the overview.
+    rollupOptions: { input: { main: 'index.html', overlay: 'overlay.html', pill: 'pill.html', receipt: 'receipt.html', overview: 'overview.html' } },
   },
   test: { environment: 'jsdom', include: ['tests/**/*.spec.ts'] },
 })

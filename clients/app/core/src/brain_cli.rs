@@ -193,6 +193,12 @@ impl BrainCli {
         serde_json::from_str(out.trim()).map_err(|_| "The brain did not answer. Try again in a moment.".to_string())
     }
 
+    /// The last 30 days, counted from the undo history on this computer.
+    pub fn overview(&self) -> Result<serde_json::Value, String> {
+        let (_, out) = self.run(&["overview"], Duration::from_secs(30))?;
+        read_overview(&out)
+    }
+
     /// Is there a newer version? The brain asks GitHub at most once a day and
     /// answers from memory in between. Only after the user's yes.
     pub fn new_version(&self) -> Option<NewVersion> {
@@ -214,6 +220,14 @@ impl BrainCli {
         let (_, out) = finish(command, &self.python, Duration::from_secs(30))?;
         serde_json::from_str(out.trim()).map_err(|_| "The key could not be checked.".to_string())
     }
+}
+
+fn read_overview(out: &str) -> Result<serde_json::Value, String> {
+    let v: serde_json::Value = serde_json::from_str(out.trim()).map_err(|_| "The brain did not answer.".to_string())?;
+    if v["days"].is_array() && v["tape"].is_array() {
+        return Ok(v);
+    }
+    Err(v["error"].as_str().unwrap_or("The brain did not answer.").to_string())
 }
 
 /// A newer version and the page about it. Nothing is downloaded.
@@ -353,6 +367,13 @@ pub fn parse_speech_status(out: &str) -> SpeechStatus {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_overview_is_the_counts_or_the_reason_there_are_none() {
+        assert!(read_overview(r#"{"days": [], "tape": [], "made": 3}"#).is_ok_and(|v| v["made"] == 3));
+        assert_eq!(read_overview(r#"{"error": "No."}"#), Err("No.".into()));
+        assert!(read_overview("").is_err() && read_overview("{}").is_err() && read_overview("[1]").is_err());
+    }
 
     #[test]
     fn status_lines_are_read_strictly() {

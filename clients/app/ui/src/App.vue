@@ -454,6 +454,7 @@ onBeforeUnmount(() => {
             <button type="button" class="chip" data-testid="undo-button" :title="t('bar.undo.title')" @click="props.api.undoShow()">
               {{ t('bar.undo') }}<span v-if="undoKeys" class="chip-k"> {{ undoKeys }}</span>
             </button>
+            <button type="button" class="chip" data-nav="overview" @click="props.api.overviewOpen()">{{ t('over.open') }}</button>
             <button type="button" class="chip" data-nav="history" @click="page = 'history'">{{ t('nav.history') }}</button>
             <button type="button" class="chip" data-testid="say" :aria-expanded="examples" @click="examples = !examples">{{ t('say.title') }}</button>
           </div>

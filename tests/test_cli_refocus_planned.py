@@ -1311,6 +1311,8 @@ WINDOW_SITES = {
     # the receipt: .floating, 332 points wide, never full-display
     ("ReceiptView.swift", "contentRect"): 1,
     ("ReceiptView.swift", "level"): 1,
+    # the overview: an ordinary window of 1180x800 at the normal level
+    ("OverviewWindow.swift", "contentRect"): 1,
 }
 SITE_PATTERNS = {
     "contentRect": re.compile(r"contentRect:"),
