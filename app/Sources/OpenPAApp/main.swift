@@ -79,6 +79,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         state.watchLock()
         state.away.center = .system()
         state.away.check()
+        state.reminders.center = .system()
         questionWatch = state.overlay.model.$confirm.map { $0 != nil }.removeDuplicates().dropFirst().sink { [weak self] asks in
             if asks { self?.state.questionShown() } else { self?.state.questionOver() }
         }

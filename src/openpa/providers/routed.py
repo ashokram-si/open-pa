@@ -190,6 +190,13 @@ class RoutedProvider:
         self._load()
         return self.router.warning()
 
+    def text_only_next(self, *, acted: bool = False) -> bool:
+        """Would the next turn go to a model that gets no pictures?"""
+        self._load()
+        current = self.route.id if self.route else None
+        choice = self.router.choose(current=current, acted=acted, failed=self.failed, estimate=self._guess)
+        return choice.route is not None and not choice.route.vision
+
     def begin_turn(self, *, acted: bool = False, elements: bool = False) -> None:
         """Pick who gets this turn. RouteUnavailable when nobody may."""
         self._load()

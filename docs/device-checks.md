@@ -91,6 +91,7 @@ The numbers are Freefall issues, see [upstream-bugs.md](upstream-bugs.md). The m
 18. **Lightroom** (2595, optional): fill Title and Caption in Background.
 19. **Audio interface with several inputs** (1642, optional): speak with the microphone on input 1, then on input 2.
 20. **Type what I say** (Mac): pick a key in Settings > Shortcuts, hold it in a Notes title and in a web form, and speak. The words are typed there and undo takes them out. In a password field nothing is typed.
+21. **Reminders** (Mac): say "Remind me in 2 minutes to stand up". macOS asks once whether Open PA may notify; the exact time is read back. Quit Open PA: it still rings. Set another one, then undo it: it does not ring. Restart the Mac before a third one is due: it rings.
 
 ## Windows
 

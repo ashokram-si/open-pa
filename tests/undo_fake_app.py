@@ -78,6 +78,10 @@ class App:
                     self.restores.append(d)
                     if not await _maybe(self.on_restore(d)):
                         await self.send("undo.restored", **self.put_back(d))
+                case "screen.text.get":
+                    await self.answer_text(d)
+                case "reminder.ask":
+                    await self.answer_reminder(d)
             for check, future in self.waiting[:]:
                 if not future.done() and check(e):
                     future.set_result(d)
@@ -200,6 +204,12 @@ class App:
         return {**out, "outcome": "undone", "now": d["value"]}
 
     # -- helpers
+
+    async def answer_reminder(self, d):
+        raise AssertionError("this app has no reminders")
+
+    def planner_used(self):
+        return bool(self.hub.planner.seen)
 
     async def ask(self, text, turns=None, timeout=5, state=None):
         """Say it, and wait for the task's receipt. With `turns` the AI plans

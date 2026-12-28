@@ -54,6 +54,8 @@ pub mod ev {
     /// Undo and receipts ([`crate::undo`]): only with the `undo` capability.
     pub const UNDO_PREPARED: &str = "undo.prepared";
     pub const UNDO_RESTORED: &str = "undo.restored";
+    pub const REMINDER_ANSWER: &str = "reminder.answer";
+    pub const SCREEN_TEXT: &str = "screen.text";
     pub const UNDO_REQUEST: &str = "undo.request";
     pub const UNDO_KEEP: &str = "undo.keep";
     pub const TASK_AGAIN: &str = "task.again";
@@ -94,6 +96,8 @@ pub mod ev {
     pub const OLLAMA_PROGRESS: &str = "ollama.progress";
     pub const UNDO_PREPARE: &str = "undo.prepare";
     pub const UNDO_RESTORE: &str = "undo.restore";
+    pub const REMINDER_ASK: &str = "reminder.ask";
+    pub const SCREEN_TEXT_GET: &str = "screen.text.get";
     pub const UNDO_REPORT: &str = "undo.report";
     pub const UNDO_RECOVER: &str = "undo.recover";
     pub const TASK_HOLD: &str = "task.hold";
@@ -105,7 +109,7 @@ pub mod ev {
     pub const SPEECH_HEARD: &str = "speech.heard";
 }
 
-pub const CLIENT_TO_BRAIN: [&str; 36] = [
+pub const CLIENT_TO_BRAIN: [&str; 38] = [
     ev::SESSION_CREATE,
     ev::INPUT_TEXT_APPEND,
     ev::INPUT_AUDIO_END,
@@ -134,6 +138,8 @@ pub const CLIENT_TO_BRAIN: [&str; 36] = [
     ev::OLLAMA_CANCEL,
     ev::UNDO_PREPARED,
     ev::UNDO_RESTORED,
+    ev::REMINDER_ANSWER,
+    ev::SCREEN_TEXT,
     ev::UNDO_REQUEST,
     ev::UNDO_KEEP,
     ev::TASK_AGAIN,
@@ -143,7 +149,7 @@ pub const CLIENT_TO_BRAIN: [&str; 36] = [
     ev::SCREEN_LOCK,
     ev::TASK_CONTINUE,
 ];
-pub const BRAIN_TO_CLIENT: [&str; 31] = [
+pub const BRAIN_TO_CLIENT: [&str; 33] = [
     ev::SESSION_CREATED,
     ev::LABEL_UPDATED,
     ev::COMMANDS,
@@ -170,6 +176,8 @@ pub const BRAIN_TO_CLIENT: [&str; 31] = [
     ev::OLLAMA_PROGRESS,
     ev::UNDO_PREPARE,
     ev::UNDO_RESTORE,
+    ev::REMINDER_ASK,
+    ev::SCREEN_TEXT_GET,
     ev::UNDO_REPORT,
     ev::UNDO_RECOVER,
     ev::RECEIPT_SHOW,

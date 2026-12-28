@@ -11,11 +11,12 @@ import unicodedata
 import uuid
 from collections import deque
 from contextlib import AsyncExitStack, asynccontextmanager, contextmanager, suppress
+from datetime import datetime
 from dataclasses import asdict, replace
 from io import BytesIO
 from pathlib import Path
 
-from .. import __version__, draw, instant, instant_files, voice_routes
+from .. import __version__, draw, instant, instant_files, instant_reminders, voice_routes
 from ..app_notes import AppNotes
 from ..audio import heard as heard_text
 from ..audio import local_speech
@@ -40,7 +41,7 @@ from ..typed_text import scrub as scrub_typed
 from ..elements import ElementStore
 from ..types import Frame
 from ..undo import phrases
-from . import away, providers_api
+from . import away, providers_api, reminders
 from .tool_calls import OwnTasks, ToolDoor, check_mode
 
 # The task path: the safety gate's rules, the planner loop, the speech and
@@ -1496,6 +1497,10 @@ class Session:
                 # Only the one open Drive ask: a stray or replayed reply answers nothing.
                 if self.drive_open is not None and d["request_id"] == self.drive_open:
                     self.resolve(self.drive_open, d["approved"] is True)
+            case "screen.text":
+                self.resolve("text:" + str(d["id"]), d)
+            case "reminder.answer":
+                self.resolve("reminder:" + str(d["id"]), d)
             case "undo.prepared" | "undo.restored":
                 self.resolve("undo:" + str(d["id"]), d)
             case "undo.request":
@@ -1931,6 +1936,13 @@ class Session:
                 # Only the Mac client opens a "~/" path.
                 home=Path.home() if resolve_platform(self.platform) == "macos" else None,
             )
+            if intent is None and user and self.takes_reminders():
+                try:
+                    intent = instant_reminders.match(text, datetime.now())
+                except instant.InstantError as exc:  # a reminder without a clear time: run_reminder says why
+                    intent = instant.Intent("reminder", text=str(exc))
+                if intent is not None:
+                    return self.start_instant(text, intent, mode, decider, user=user, outside=outside)
             if intent is None and user and self.undo.on and self.mode not in ("guide", "dry-run"):
                 intent = await asyncio.to_thread(instant_files.match, text, Path.home())
                 self.idle()  # looking at the folder took a moment
@@ -2061,6 +2073,12 @@ class Session:
             return False
         if provider is not None:
             return True
+        if self.takes_reminders():
+            try:
+                if instant_reminders.match(text, datetime.now()) is not None:
+                    return False
+            except instant.InstantError:
+                return False
         front = self.state.get("frontmost_app")
         app = self.target_app or (front if isinstance(front, str) else None)
         now = self.clock.now()
@@ -2705,7 +2723,7 @@ class Session:
         # longer request ("Click" | "the blue one"): then it asks like any other.
         direct = user and not self.by_voice
         work = self.recorded_work(
-            lambda: self.run_instant(t, intent, decider),
+            lambda: self.run_reminder(t, intent) if intent.kind == "reminder" else self.run_instant(t, intent, decider),
             text,
             user=user,
             direct=direct,
@@ -2727,6 +2745,39 @@ class Session:
         if self.private_capture and not await self.wait_for_frame_meta(frame):
             raise instant.InstantError("No window position yet. Please try again.")
         return instant.pointer_in_frame(p["x"], p["y"], frame, self.displays)
+
+    def takes_reminders(self) -> bool:
+        """This app can give a reminder to its system, and undo is there to cancel it."""
+        return self.undo.on and reminders.CAPABILITY in self.capabilities
+
+    async def run_reminder(self, t, intent):
+        """Hand it to the app. Nothing on the screen is read or touched."""
+        status = "stopped"
+        try:
+            self._log_task_start(t.id, instant=intent.kind)
+            await self.publish_tasks()
+            await self.label("Working")
+            said = await reminders.set_one(self, intent)
+            self.tasks.note("reminder set", t.id)
+            await self.emit("say", text=said)
+            status = "done"
+        except instant.InstantError as exc:
+            self.stopped.add(t.id)
+            self.tasks.note(str(exc), t.id)
+            await self.emit("error", code="instant", message=str(exc))
+        except asyncio.CancelledError:
+            await self._cancelled_job(t)
+            raise
+        except Exception as exc:
+            status = "error"
+            await self.task_crashed(t, exc)
+        finally:
+            if self.telemetry:
+                self._log_instant(intent.kind, status, ())
+        self.tasks.done(t.id)
+        self.current = None
+        await self.publish_tasks()
+        await self.label("Listening")
 
     async def run_instant(self, t, intent, decider=None):
         """The matched lines go through the same safety gate, mode checks and

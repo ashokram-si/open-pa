@@ -12,7 +12,7 @@ from contextlib import suppress
 from io import BytesIO
 
 from PIL import Image
-from .. import activity, draw
+from .. import activity, draw, screen_text
 from ..act.quartz import DryRunBackend
 from ..act.events import sync_held
 from ..act.executor import Executor, ExecResult
@@ -1043,6 +1043,17 @@ def task_mode(brain) -> str:
 
 class SessionBrain(Brain):
     recording: Recording | None = None
+
+    @property
+    def can_read_text(self) -> bool:
+        return screen_text.CAPABILITY in getattr(self.executor.s, "capabilities", ())
+
+    async def read_text(self, frame):
+        key = uuid.uuid4().hex
+        return await self.executor.s.request(
+            "text:" + key, "screen.text.get", screen_text.WAIT_S, id=key, frame_seq=frame.seq
+        )
+
     _recoveries = 0
     _refused_line = None  # the last action line, when the client refused it
     stops_on_refused_line = False  # _dispatch below stops or recovers on each line

@@ -19,11 +19,11 @@ CONTINUE = "This task was paused while the screen was locked. Press Continue or 
 # Nothing else from the app counts while the screen is locked: what ends work,
 # what says how a step already sent ended, and settings with no yes in them.
 TAKEN = frozenset(
-    "screen.lock client.state computer.command.results computer.input.nack undo.prepared undo.restored undo.keep "
+    "screen.lock client.state computer.command.results computer.input.nack undo.prepared undo.restored reminder.answer undo.keep "
     "receipt.get task.dismiss task.finish live.stop ax.result memory.set routines.set providers.list ollama.cancel".split()
 )
 # Dropped without a word: these come by themselves, not from the user.
-QUIET = frozenset("media.frame.meta ax.elements draw.event task.continue confirm.reply drive.reply".split())
+QUIET = frozenset("media.frame.meta ax.elements screen.text draw.event task.continue confirm.reply drive.reply".split())
 QUESTIONS = frozenset({"confirm.request", "drive.request"})
 
 

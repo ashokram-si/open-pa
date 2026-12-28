@@ -31,7 +31,7 @@ from ..act.focus import (
 )
 from ..act.mapping import Mapping
 from ..clock import ActionTiming, SessionClock, timing_header
-from .. import draw
+from .. import draw, screen_text
 from ..capture.ring import shows_after
 from ..commands import (
     GUIDE_VERBS,
@@ -3462,6 +3462,17 @@ class Brain:
             or (self.frame_ready and frame is not None and not self.frame_ready(frame))
         )
 
+    can_read_text = False  # an app is there that reads the words in a frame (screen_text.py)
+
+    async def read_text(self, frame):
+        return None
+
+    def _reads_text_only(self) -> bool:
+        """The model of this turn gets no pictures."""
+        if (ask := getattr(self.provider, "text_only_next", None)) is not None:
+            return ask(acted=bool(self.acted))
+        return not getattr(self.provider, "supports_images", True)
+
     def _begin_route(self, elements: bool) -> None:
         """A provider that chooses per turn (routed.py, openrouter_free.py)
         does it now: its coordinates and pictures decide how the turn is
@@ -3491,7 +3502,10 @@ class Brain:
         # one is for another frame size.
         self.table = await self.elements.wait_for(frame.seq, frame.width, frame.height) if self.elements else None
         self._table_for = frame.seq
-        self._begin_route(bool(self.table))
+        seen = None
+        if self.can_read_text and screen_text.says_little(self.table) and self._reads_text_only():
+            seen = await self.read_text(frame)
+        self._begin_route(bool(self.table) or bool(screen_text.lines(seen, frame.width, frame.height)))
         # A new turn: lines that move focus have run, and client_focus() reads
         # their time against the client's reports instead.
         self._client_stale = False
@@ -3541,6 +3555,7 @@ class Brain:
             space=self.space,
             elements=table.lines(self.space) if table else None,
             elements_truncated=bool(table and table.truncated),
+            screen_text=screen_text.lines(seen, frame.width, frame.height, self.space),
             guide=self.cfg.guide,
             app_notes=self.app_notes.for_app(self.notes_app(), windows=resolve_platform(self.cfg.platform) == "windows")
             if self.app_notes
@@ -3556,6 +3571,7 @@ class Brain:
                 "app_notes": None,
                 "every_app_notes": None,
                 "elements": None,
+                "screen_text": None,
             }
         )
         self.feedback = []

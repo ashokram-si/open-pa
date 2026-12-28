@@ -182,6 +182,7 @@ final class AppState: ObservableObject {
     let ai: AISettings
     /// The macOS notification while the user is away (AwayNotice.swift).
     let away: AwayNotice
+    let reminders = Reminders()
     @Published var driveConsent: Bool {
         didSet {
             defaults.set(driveConsent, forKey: "driveConsent")
@@ -1429,6 +1430,7 @@ final class AppState: ObservableObject {
             if let self, let s, self.session === s { self.receipts.received(interrupted: tasks) }
         }
         s.startsAway = { LockWatch.isAway() }
+        if let reminders = reminders.taker { s.reminders = reminders }
         s.events.taskHold = { [weak self, weak s] h in
             if let self, let s, self.session === s { self.held(h) }
         }
