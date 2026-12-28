@@ -23,7 +23,7 @@ TAKEN = frozenset(
     "receipt.get task.dismiss task.finish live.stop ax.result memory.set routines.set providers.list ollama.cancel".split()
 )
 # Dropped without a word: these come by themselves, not from the user.
-QUIET = frozenset("media.frame.meta ax.elements draw.event task.continue confirm.reply drive.reply".split())
+QUIET = frozenset("media.frame.meta ax.elements screen.text draw.event task.continue confirm.reply drive.reply".split())
 QUESTIONS = frozenset({"confirm.request", "drive.request"})
 
 

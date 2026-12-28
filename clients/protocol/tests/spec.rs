@@ -202,6 +202,8 @@ fn client_payloads_round_trip_with_every_field() {
     check::<UndoPrepared>(&s, "UndoPrepared");
     check::<UndoRestored>(&s, "UndoRestored");
     check::<ReminderAnswer>(&s, "ReminderAnswer");
+    check::<ScreenTextLine>(&s, "ScreenTextLine");
+    check::<ScreenText>(&s, "ScreenText");
     check::<UndoRequest>(&s, "UndoRequest");
     check::<UndoTaskRef>(&s, "UndoTaskRef");
     check::<ScreenLock>(&s, "ScreenLock");

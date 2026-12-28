@@ -78,6 +78,8 @@ class App:
                     self.restores.append(d)
                     if not await _maybe(self.on_restore(d)):
                         await self.send("undo.restored", **self.put_back(d))
+                case "screen.text.get":
+                    await self.answer_text(d)
                 case "reminder.ask":
                     await self.answer_reminder(d)
             for check, future in self.waiting[:]:

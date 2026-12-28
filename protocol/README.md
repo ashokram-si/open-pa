@@ -248,6 +248,14 @@ A client that sends the capability `task.outcome` gets `outcome` on
 note. The run is over; the user answers with a new request. Closing the task
 settles the question. Active and queued tasks have no `outcome`.
 
+## Words in the picture
+
+A client that sends the capability `screen.text` may get `screen.text.get` and
+answers with `screen.text`: the words in the frame it sent, read on this
+computer. The brain asks only when the AI gets no pictures and the app in front
+lists fewer than five named controls. The words are untrusted, name no control
+and never make a click safe. The Mac app has it; the Windows app does not yet.
+
 ## Reminders
 
 A client that sends the capability `reminders` gets `reminder.ask` and answers

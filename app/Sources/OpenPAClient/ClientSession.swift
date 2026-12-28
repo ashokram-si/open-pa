@@ -1132,9 +1132,24 @@ public final class ClientSession {
         frames[f.seq] = f.mapping
         if frames.count > 64, let oldest = frames.keys.min() { frames[oldest] = nil }
         latest = f.mapping
+        lastShot = (f.seq, f.jpeg)
         events.frame(f)
         latestView = f.view
         refreshElements(seq: f.seq, mapping: f.mapping, coming: f.coming, view: f.view)
+    }
+
+    /// The newest picture as it was sent: what is hidden in it stays hidden here.
+    private var lastShot: (seq: UInt32, jpeg: Data)?
+    private let textWork = DispatchQueue(label: "openpa.screen-text", qos: .userInitiated)
+
+    func readText(_ r: ScreenTextGet) {
+        guard !stopped, !away, mayTalk, !privateUnbound, let shot = lastShot, shot.seq == r.frame_seq else {
+            return send(EventType.screenText, ScreenText(id: r.id, lines: []))
+        }
+        textWork.async { [weak self] in
+            let lines = ScreenTextReader.read(jpeg: shot.jpeg)
+            DispatchQueue.main.async { self?.send(EventType.screenText, ScreenText(id: r.id, lines: lines)) }
+        }
     }
 
     // MARK: element tables (ax.elements)
@@ -1504,6 +1519,8 @@ public final class ClientSession {
             prepareUndo(env)
         case EventType.undoRestore:
             restoreUndo(env)
+        case EventType.screenTextGet:
+            if let r = strict(ScreenTextGet.self, env) { readText(r) }
         case EventType.reminderAsk:
             remind(env)
         case EventType.undoReport:

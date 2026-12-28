@@ -1497,6 +1497,8 @@ class Session:
                 # Only the one open Drive ask: a stray or replayed reply answers nothing.
                 if self.drive_open is not None and d["request_id"] == self.drive_open:
                     self.resolve(self.drive_open, d["approved"] is True)
+            case "screen.text":
+                self.resolve("text:" + str(d["id"]), d)
             case "reminder.answer":
                 self.resolve("reminder:" + str(d["id"]), d)
             case "undo.prepared" | "undo.restored":

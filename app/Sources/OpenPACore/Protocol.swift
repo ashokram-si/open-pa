@@ -33,6 +33,7 @@ public enum EventType {
     public static let undoRestored = "undo.restored"
     /// How a reminder ended up in the system, or out of it.
     public static let reminderAnswer = "reminder.answer"
+    public static let screenText = "screen.text"
     public static let undoRequest = "undo.request"
     public static let undoKeep = "undo.keep"
     public static let taskAgain = "task.again"
@@ -84,6 +85,7 @@ public enum EventType {
     public static let undoPrepare = "undo.prepare"
     public static let undoRestore = "undo.restore"
     public static let reminderAsk = "reminder.ask"
+    public static let screenTextGet = "screen.text.get"
     public static let undoReport = "undo.report"
     public static let undoRecover = "undo.recover"
     public static let taskHold = "task.hold"
@@ -1294,6 +1296,28 @@ public struct UndoRestored: Codable, Equatable, Sendable {
     public init(id: String, outcome: String, now: JSONValue? = nil) { self.id = id; self.outcome = outcome; self.now = now }
 }
 
+/// Read the words in a frame that was sent (ScreenTextReader).
+public struct ScreenTextGet: Codable, Equatable, Sendable {
+    public var id: String
+    public var frame_seq: UInt32
+    public init(id: String, frameSeq: UInt32) { self.id = id; frame_seq = frameSeq }
+}
+
+public struct ScreenTextLine: Codable, Equatable, Sendable {
+    public var text: String
+    public var x: Int
+    public var y: Int
+    public var w: Int
+    public var h: Int
+    public init(text: String, x: Int, y: Int, w: Int, h: Int) { self.text = text; self.x = x; self.y = y; self.w = w; self.h = h }
+}
+
+public struct ScreenText: Codable, Equatable, Sendable {
+    public var id: String
+    public var lines: [ScreenTextLine]
+    public init(id: String, lines: [ScreenTextLine]) { self.id = id; self.lines = lines }
+}
+
 /// Give the system a reminder, or take it back (`do`: set or cancel).
 public struct ReminderAsk: Codable, Equatable, Sendable {
     public var id: String
@@ -1505,7 +1529,7 @@ public enum OpenPA {
     public static let liveVoiceOutput = false
     /// `focus.bundle`: every `ax_focus` names the app it was read in.
     /// `undo`: the old value is read before a change and can be put back.
-    public static let capabilities = ["ax.query", "ax.elements", "ax.front", "live", "focus.bundle", "undo", "providers", "task.outcome"] + (liveVoiceOutput ? ["voice.out"] : [])
+    public static let capabilities = ["ax.query", "ax.elements", "ax.front", "live", "focus.bundle", "undo", "providers", "task.outcome", "screen.text"] + (liveVoiceOutput ? ["voice.out"] : [])
     /// "What can I say?": only phrases that were measured (benchmarks/speech/README.md,
     /// SHOWN in more_sets.py). They need no model or key. The Windows app has the same.
     public static let sayExamples = [

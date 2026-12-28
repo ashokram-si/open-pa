@@ -167,6 +167,25 @@ pub enum Restored {
     Failed,
 }
 
+/// One line of words in a frame. The Windows app does not offer the capability
+/// `screen.text` yet.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ScreenTextLine {
+    pub text: String,
+    pub x: i64,
+    pub y: i64,
+    pub w: i64,
+    pub h: i64,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ScreenText {
+    pub id: String,
+    pub lines: Vec<ScreenTextLine>,
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Reminded {
