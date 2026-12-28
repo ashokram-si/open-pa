@@ -6,7 +6,7 @@ export const settings = (over: Partial<Settings> = {}): Settings => ({
   never_touch: [], tell_new_version: false, version_seen: '',
   language: '', onboarded: true, onboarding_step: 'agent', default_mode: 'dry-run',
   talk_shortcut: 'ctrl+space', undo_shortcut: 'ctrl+alt+shift+backspace', voice_on: false, voice_rate: 0.5, stt: '', stt_language: '', stt_words: '', auto_start_brain: true,
-  launch_at_login: false, consent_given: true, private_app: '', drive_consent: false, mic_device: '', ...over,
+  launch_at_login: false, away_notices: false, consent_given: true, private_app: '', drive_consent: false, mic_device: '', ...over,
 })
 
 export const route = (id: string, over: Partial<AiRoute> = {}): AiRoute => ({

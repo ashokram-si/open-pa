@@ -243,6 +243,13 @@ describe('SettingsView', () => {
     expect(api.settingsSet).toHaveBeenCalledWith({ never_touch: [] })
   })
 
+  it('a notification while away: off by default, one switch', async () => {
+    const { api, w } = mountIt()
+    expect(w.get<HTMLInputElement>('[data-testid="tell-away"]').element.checked).toBe(false)
+    await w.get('[data-testid="tell-away"]').setValue(true)
+    expect(api.settingsSet).toHaveBeenCalledWith({ away_notices: true })
+  })
+
   it('a new version: off by default, then one line with the address and Later', async () => {
     const { api, w } = mountIt()
     expect(w.get<HTMLInputElement>('[data-testid="tell-version"]').element.checked).toBe(false)

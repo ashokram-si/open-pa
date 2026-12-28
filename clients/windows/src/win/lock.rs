@@ -15,7 +15,7 @@ const LOCKED: i32 = 0;
 const FRESH: Duration = Duration::from_millis(100);
 
 /// None: the system does not say.
-fn is_away() -> Option<bool> {
+pub(super) fn is_away() -> Option<bool> {
     let (mut buf, mut len) = (PWSTR::null(), 0u32);
     // SAFETY: on success the system fills `buf` with `len` bytes, freed below.
     unsafe { WTSQuerySessionInformationW(None, WTS_CURRENT_SESSION, WTSSessionInfoEx, &mut buf, &mut len) }.ok()?;

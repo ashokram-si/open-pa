@@ -39,6 +39,8 @@ pub struct Settings {
     pub stt_words: String,
     pub auto_start_brain: bool,
     pub launch_at_login: bool,
+    /// A Windows notification when a task ends or waits while the user is away.
+    pub away_notices: bool,
     /// The user pressed "I understand" on what is sent. Needed before the first
     /// screen, also when everything stays on this computer. Each company gets
     /// its own yes, by name, in the AI list; the brain keeps and checks those.
@@ -78,6 +80,7 @@ impl Default for Settings {
             stt_words: String::new(),
             auto_start_brain: true,
             launch_at_login: false,
+            away_notices: false,
             consent_given: false,
             private_app: String::new(),
             mic_device: String::new(),
@@ -354,6 +357,7 @@ mod tests {
         assert!(!s.onboarded && s.auto_start_brain && !s.launch_at_login);
         assert!(!s.drive_consent, "Drive is off until the user allows it");
         assert!(!s.tell_new_version, "GitHub is not asked until the user says yes");
+        assert!(!s.away_notices);
         assert_eq!(s.talk_shortcut, "ctrl+space");
     }
 

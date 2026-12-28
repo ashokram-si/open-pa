@@ -21,6 +21,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::{Arc, Mutex};
 
 use openpa_app_core::ai::Ai;
+use openpa_app_core::away::{self, AwayNotice};
 use openpa_app_core::brain::{self, BrainManager, BrainStatus};
 use openpa_app_core::bridge::{AppError, Bridge, BridgeConfig, EventSink, MODES, TaskInfo};
 use openpa_app_core::forget;
@@ -90,6 +91,7 @@ pub(crate) struct App {
     pub(crate) history: History,
     pub(crate) ptt: Arc<Ptt>,
     pub(crate) voice: Arc<Voice>,
+    pub(crate) away: Arc<AwayNotice>,
     pub(crate) mic_label: &'static str,
     /// The popover's mode and app, for the talk key.
     pub(crate) context: Mutex<(String, Option<String>)>,
@@ -106,6 +108,7 @@ struct Sink {
     settings: SettingsStore,
     history: History,
     voice: Arc<Voice>,
+    away: Arc<AwayNotice>,
 }
 
 impl Sink {
@@ -126,6 +129,7 @@ impl EventSink for Sink {
             app.ptt.abort_task(task.id);
         }
         self.history.record(task);
+        self.away.task(task);
         let _ = self.app.emit_to(POPOVER, "task-changed", task);
         if task.state != openpa_app_core::bridge::TaskState::Running {
             self.settle();
@@ -190,6 +194,7 @@ impl EventSink for Sink {
     }
 
     fn overlay_changed(&self, m: &OverlayModel) {
+        self.away.asks(m.confirm.is_some());
         if let Some(app) = self.app.try_state::<Arc<App>>() {
             let mut asked = app.asked.lock().unwrap();
             match &m.confirm {
@@ -300,6 +305,7 @@ fn boot(app: State<'_, Arc<App>>, locale: Option<String>) -> Boot {
         .filter(|l| !l.is_empty())
         .map(|l| Lang::from_locale(&l))
         .unwrap_or(app.lang);
+    app.away.set_system_language(lang);
     // A start can hold the brain for up to a minute; never block the UI on it.
     let brain = match app.brain.try_lock() {
         Ok(mut b) => b.status(),
@@ -836,6 +842,8 @@ fn main() {
             };
             let mic_label = microphone.label();
             let voice = Arc::new(Voice::new(speaker));
+            let desktop = if fake { Box::new(away::Silent) } else { away::system() };
+            let away = AwayNotice::new(desktop, settings.clone(), lang);
             let bridge = Bridge::new(
                 BridgeConfig {
                     brain_url: url.clone(),
@@ -848,6 +856,7 @@ fn main() {
                     settings: settings.clone(),
                     history: history.clone(),
                     voice: voice.clone(),
+                    away: away.clone(),
                 }),
             );
             let state = Arc::new(App {
@@ -863,6 +872,7 @@ fn main() {
                 settings,
                 history,
                 voice,
+                away,
                 mic_label,
                 context: Mutex::new(("dry-run".into(), None)),
                 hotkey: Mutex::new(HotkeySupport::Global),

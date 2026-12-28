@@ -1,4 +1,4 @@
-//! OS side effects of a settings change: launch at login.
+//! OS side effects of a settings change: launch at login and notifications.
 
 use std::sync::Arc;
 
@@ -8,6 +8,13 @@ use openpa_app_core::settings::Settings;
 use crate::App;
 
 pub fn apply(app: &Arc<App>, before: &Settings, after: &Settings) {
+    if after.away_notices && !before.away_notices && !app.fake && app.away.refused() {
+        // The switch must say what is true.
+        let _ = app.settings.update(|s| s.away_notices = false);
+    }
+    if !after.away_notices {
+        app.away.clear();
+    }
     if before.launch_at_login == after.launch_at_login || app.fake {
         return;
     }
