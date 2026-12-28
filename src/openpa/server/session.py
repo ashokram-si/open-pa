@@ -16,7 +16,7 @@ from dataclasses import asdict, replace
 from io import BytesIO
 from pathlib import Path
 
-from .. import __version__, draw, instant, instant_files, instant_reminders, voice_routes
+from .. import __version__, draw, instant, instant_files, instant_reminders, instant_watch, voice_routes
 from ..app_notes import AppNotes
 from ..audio import heard as heard_text
 from ..audio import local_speech
@@ -41,7 +41,7 @@ from ..typed_text import scrub as scrub_typed
 from ..elements import ElementStore
 from ..types import Frame
 from ..undo import phrases
-from . import away, providers_api, reminders
+from . import away, providers_api, reminders, watching
 from .tool_calls import OwnTasks, ToolDoor, check_mode
 
 # The task path: the safety gate's rules, the planner loop, the speech and
@@ -650,6 +650,7 @@ class Session:
         self.ax_windows = []  # target window rects from the last ax.result, frame px
         self.ax_frame = None  # [w, h] of the frame those rects belong to
         self.elements = ElementStore()  # accessibility element tables (ax.elements)
+        self.watch = None  # the running watching.Watch
         # Acting modes: earlier tasks and how they ended, oldest first, so
         # "make it bigger" or "go back to the game" means something. Part of
         # the user's Memory: kept only while memory is on (memory.set with
@@ -1890,6 +1891,9 @@ class Session:
         task they asked for), and so are instant commands and routines (they
         run as themselves, now or never)."""
         self.here()
+        if user and self.watch is not None and text.strip() and self.job is not None:
+            self.watch.end()  # it only waits: what the user asks now goes first
+            await asyncio.wait([self.job])
         if user and key is None and provider is None and self.undo.wanted and (said := phrases.match(text)):
             return await self.undo_words(said, text, mode, decider)
         if (
@@ -1936,6 +1940,13 @@ class Session:
                 # Only the Mac client opens a "~/" path.
                 home=Path.home() if resolve_platform(self.platform) == "macos" else None,
             )
+            if intent is None and user:
+                try:
+                    intent = instant_watch.match(text)
+                except instant.InstantError as exc:  # run_watch says why
+                    intent = instant.Intent("watch", text=str(exc))
+                if intent is not None:
+                    return self.start_instant(text, intent, mode, decider, user=user, outside=outside)
             if intent is None and user and self.takes_reminders():
                 try:
                     intent = instant_reminders.match(text, datetime.now())
@@ -2073,6 +2084,11 @@ class Session:
             return False
         if provider is not None:
             return True
+        try:
+            if instant_watch.match(text) is not None:
+                return False
+        except instant.InstantError:
+            return False
         if self.takes_reminders():
             try:
                 if instant_reminders.match(text, datetime.now()) is not None:
@@ -2723,7 +2739,13 @@ class Session:
         # longer request ("Click" | "the blue one"): then it asks like any other.
         direct = user and not self.by_voice
         work = self.recorded_work(
-            lambda: self.run_reminder(t, intent) if intent.kind == "reminder" else self.run_instant(t, intent, decider),
+            lambda: (
+                self.run_reminder(t, intent)
+                if intent.kind == "reminder"
+                else self.run_watch(t, intent)
+                if intent.kind == "watch"
+                else self.run_instant(t, intent, decider)
+            ),
             text,
             user=user,
             direct=direct,
@@ -2772,6 +2794,44 @@ class Session:
             status = "error"
             await self.task_crashed(t, exc)
         finally:
+            if self.telemetry:
+                self._log_instant(intent.kind, status, ())
+        self.tasks.done(t.id)
+        self.current = None
+        await self.publish_tasks()
+        await self.label("Listening")
+
+    async def run_watch(self, t, intent):
+        """Look until the words are there or gone (watching.py). Nothing is touched."""
+        status = "stopped"
+        try:
+            self._log_task_start(t.id, instant=intent.kind)
+            await self.publish_tasks()
+            await self.label("Working")
+            if not intent.at:
+                raise instant.InstantError(intent.text)
+            await self.fresh(allow_held=True)
+            self.watch = watching.Watch(self, intent)
+
+            async def started(text):
+                await self.emit("say", text=text)
+
+            said = await self.watch.run(started)
+            self.tasks.note(said, t.id)
+            await self.emit("say", text=said)
+            status = "done"
+        except instant.InstantError as exc:
+            self.stopped.add(t.id)
+            self.tasks.note(str(exc), t.id)
+            await self.emit("error", code="instant", message=str(exc))
+        except asyncio.CancelledError:
+            await self._cancelled_job(t)
+            raise
+        except Exception as exc:
+            status = "error"
+            await self.task_crashed(t, exc)
+        finally:
+            self.watch = None
             if self.telemetry:
                 self._log_instant(intent.kind, status, ())
         self.tasks.done(t.id)

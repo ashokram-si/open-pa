@@ -3464,7 +3464,7 @@ class Brain:
 
     can_read_text = False  # an app is there that reads the words in a frame (screen_text.py)
 
-    async def read_text(self, frame):
+    async def read_screen_text(self, frame):
         return None
 
     def _reads_text_only(self) -> bool:
@@ -3504,7 +3504,7 @@ class Brain:
         self._table_for = frame.seq
         seen = None
         if self.can_read_text and screen_text.says_little(self.table) and self._reads_text_only():
-            seen = await self.read_text(frame)
+            seen = await self.read_screen_text(frame)
         self._begin_route(bool(self.table) or bool(screen_text.lines(seen, frame.width, frame.height)))
         # A new turn: lines that move focus have run, and client_focus() reads
         # their time against the client's reports instead.
