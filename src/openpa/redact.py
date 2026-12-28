@@ -14,6 +14,7 @@ import logging
 import os
 import re
 import sys
+import time
 from typing import Any, TextIO
 
 MARK = "[redacted]"
@@ -180,17 +181,37 @@ def configured_secrets() -> list[str]:
     return sorted((v for v in values if len(v) >= _MIN_SECRET_LEN), key=len, reverse=True)
 
 
+# macOS takes about 2.5 ms to answer, and every log line asks.
+_PROXY_AGE_S = 2.0
+_proxy_answer: tuple[float, object, list, dict] | None = None
+
+
+def _proxies() -> dict:
+    """The proxies in use. The answer counts for two seconds, and no longer
+    once a *_PROXY variable changes."""
+    global _proxy_answer
+    import urllib.request
+
+    ask = urllib.request.getproxies
+    env = sorted((k, v) for k, v in os.environ.items() if k.lower().endswith("_proxy"))
+    now, last = time.monotonic(), _proxy_answer
+    if last and last[1] is ask and last[2] == env and now - last[0] < _PROXY_AGE_S:
+        return last[3]
+    try:
+        found = ask()
+    except Exception:
+        return {}
+    _proxy_answer = (now, ask, env, found)
+    return found
+
+
 def proxy_passwords() -> list[str]:
     """Passwords in the proxies this process would use (the *_PROXY env vars,
     else the macOS system setting), raw and percent-decoded, so an error that
     quotes one outside a URL is still scrubbed."""
-    import urllib.request
     from urllib.parse import unquote, urlsplit
 
-    try:
-        proxies = urllib.request.getproxies()
-    except Exception:
-        return []
+    proxies = _proxies()
     out: set[str] = set()
     for url in proxies.values():
         try:

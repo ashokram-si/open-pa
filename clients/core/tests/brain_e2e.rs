@@ -971,7 +971,7 @@ mod undo {
     fn the_card_shows_the_new_name_and_why_it_asks() {
         let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
         let script = "clients/core/tests/undo_rename.txt";
-        let Some((card, data)) = file_card("rename", script, "Sort my Downloads folder") else {
+        let Some((card, data)) = file_card("rename", script, "Put my Downloads folder in order") else {
             return;
         };
         let shown = format!("{} | {} | {}", card.action, card.target, card.content);
