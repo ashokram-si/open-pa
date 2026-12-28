@@ -54,6 +54,7 @@ from ..undo.files import FileActions
 from ..undo.journal import is_busy
 from ..voice_routes import VoiceNotAllowed
 from ..undo.receipt import TaskHandler, TaskRecord
+from . import reminders
 
 log = logging.getLogger("openpa.undo")
 
@@ -1164,7 +1165,14 @@ class SessionUndo:
 
     def engine(self) -> UndoEngine:
         return UndoEngine(
-            self.journal, {"ui": self, "file": FileActions(self.journal, []), "task": TaskHandler()}, self.s.away.wait
+            self.journal,
+            {
+                "ui": self,
+                "file": FileActions(self.journal, []),
+                "task": TaskHandler(),
+                "reminder": reminders.ReminderHandler(self.s),
+            },
+            self.s.away.wait,
         )
 
     async def _restore(self, action: j.Action, expect: Any, value: Any) -> dict:

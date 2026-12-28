@@ -75,6 +75,8 @@ import Testing
         "UndoPrepared": { _ = try JSONDecoder().decode(UndoPrepared.self, from: $0) },
         "UndoRestore": { _ = try JSONDecoder().decode(UndoRestore.self, from: $0) },
         "UndoRestored": { _ = try JSONDecoder().decode(UndoRestored.self, from: $0) },
+        "ReminderAsk": { _ = try JSONDecoder().decode(ReminderAsk.self, from: $0) },
+        "ReminderAnswer": { _ = try JSONDecoder().decode(ReminderAnswer.self, from: $0) },
         "UndoRequest": { _ = try JSONDecoder().decode(UndoRequest.self, from: $0) },
         "ScreenLock": { _ = try JSONDecoder().decode(ScreenLock.self, from: $0) },
         "TaskHold": { _ = try JSONDecoder().decode(TaskHold.self, from: $0) },

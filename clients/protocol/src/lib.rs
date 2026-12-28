@@ -54,6 +54,7 @@ pub mod ev {
     /// Undo and receipts ([`crate::undo`]): only with the `undo` capability.
     pub const UNDO_PREPARED: &str = "undo.prepared";
     pub const UNDO_RESTORED: &str = "undo.restored";
+    pub const REMINDER_ANSWER: &str = "reminder.answer";
     pub const UNDO_REQUEST: &str = "undo.request";
     pub const UNDO_KEEP: &str = "undo.keep";
     pub const TASK_AGAIN: &str = "task.again";
@@ -94,6 +95,7 @@ pub mod ev {
     pub const OLLAMA_PROGRESS: &str = "ollama.progress";
     pub const UNDO_PREPARE: &str = "undo.prepare";
     pub const UNDO_RESTORE: &str = "undo.restore";
+    pub const REMINDER_ASK: &str = "reminder.ask";
     pub const UNDO_REPORT: &str = "undo.report";
     pub const UNDO_RECOVER: &str = "undo.recover";
     pub const TASK_HOLD: &str = "task.hold";
@@ -134,6 +136,7 @@ pub const CLIENT_TO_BRAIN: [&str; 36] = [
     ev::OLLAMA_CANCEL,
     ev::UNDO_PREPARED,
     ev::UNDO_RESTORED,
+    ev::REMINDER_ANSWER,
     ev::UNDO_REQUEST,
     ev::UNDO_KEEP,
     ev::TASK_AGAIN,
@@ -170,6 +173,7 @@ pub const BRAIN_TO_CLIENT: [&str; 31] = [
     ev::OLLAMA_PROGRESS,
     ev::UNDO_PREPARE,
     ev::UNDO_RESTORE,
+    ev::REMINDER_ASK,
     ev::UNDO_REPORT,
     ev::UNDO_RECOVER,
     ev::RECEIPT_SHOW,

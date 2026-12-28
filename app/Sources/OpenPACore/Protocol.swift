@@ -31,6 +31,8 @@ public enum EventType {
     /// value before an action, the answer to a restore, and what the user asks for.
     public static let undoPrepared = "undo.prepared"
     public static let undoRestored = "undo.restored"
+    /// How a reminder ended up in the system, or out of it.
+    public static let reminderAnswer = "reminder.answer"
     public static let undoRequest = "undo.request"
     public static let undoKeep = "undo.keep"
     public static let taskAgain = "task.again"
@@ -81,6 +83,7 @@ public enum EventType {
     public static let ollamaProgress = "ollama.progress"
     public static let undoPrepare = "undo.prepare"
     public static let undoRestore = "undo.restore"
+    public static let reminderAsk = "reminder.ask"
     public static let undoReport = "undo.report"
     public static let undoRecover = "undo.recover"
     public static let taskHold = "task.hold"
@@ -1289,6 +1292,31 @@ public struct UndoRestored: Codable, Equatable, Sendable {
     public var now: JSONValue?
 
     public init(id: String, outcome: String, now: JSONValue? = nil) { self.id = id; self.outcome = outcome; self.now = now }
+}
+
+/// Give the system a reminder, or take it back (`do`: set or cancel).
+public struct ReminderAsk: Codable, Equatable, Sendable {
+    public var id: String
+    public var `do`: String
+    public var reminder: String
+    /// Only for set: seconds since 1970, and the user's words ("" for a timer).
+    public var at: Double?
+    public var text: String?
+
+    public init(id: String, do what: String, reminder: String, at: Double? = nil, text: String? = nil) {
+        self.id = id
+        self.do = what
+        self.reminder = reminder
+        self.at = at
+        self.text = text
+    }
+}
+
+public struct ReminderAnswer: Codable, Equatable, Sendable {
+    public var id: String
+    /// set, cancelled, gone, refused or failed
+    public var outcome: String
+    public init(id: String, outcome: String) { self.id = id; self.outcome = outcome }
 }
 
 public struct UndoRequest: Codable, Equatable, Sendable {

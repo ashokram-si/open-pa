@@ -248,6 +248,14 @@ A client that sends the capability `task.outcome` gets `outcome` on
 note. The run is over; the user answers with a new request. Closing the task
 settles the question. Active and queued tasks have no `outcome`.
 
+## Reminders
+
+A client that sends the capability `reminders` gets `reminder.ask` and answers
+with `reminder.answer`. The system keeps and rings the reminder, because the
+app is connected only while a task runs. Every reminder is in the undo history,
+and undo sends `cancel`. If no answer comes, the brain sends `cancel` too. The
+Mac app has it; the Windows app does not yet.
+
 ### The settings connection
 
 `session.create` with `purpose: "settings"` (and the owner proof) opens a

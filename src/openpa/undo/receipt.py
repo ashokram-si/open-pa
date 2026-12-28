@@ -196,6 +196,10 @@ def describe(a: Action) -> str:
         return f"Copied {_name(src)} to {_folder(dst)}"
     if a.kind == "file.trash":
         return f"Moved {_name(src)} to the Trash"
+    if a.kind == "reminder.set":
+        at = time.strftime("%d %b %Y %H:%M", time.localtime(d.get("at", 0)))
+        what = d.get("text")
+        return f"Set a timer for {at}" if what == "" else f"Set a reminder for {at}: {what or '(hidden)'}"
     where = d.get("label") or d.get("role") or "the screen"
     app = f" in {d['app']}" if d.get("app") else ""
     if a.kind == "ui.type":
@@ -223,6 +227,8 @@ def _can_undo(a: Action) -> bool:
     # A screen change goes back only from a known new value; an app only when
     # it is known which copy was opened.
     d = a.data
+    if a.kind == "reminder.set":
+        return d.get("at", 0) > time.time()  # one that has rung can't be taken back
     if "restore" not in d:
         return True
     return "after" in d and (d["restore"] != "app" or d.get("target", {}).get("pid") is not None)

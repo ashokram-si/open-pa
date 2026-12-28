@@ -167,6 +167,25 @@ pub enum Restored {
     Failed,
 }
 
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Reminded {
+    Set,
+    Cancelled,
+    Gone,
+    Refused,
+    Failed,
+}
+
+/// How a reminder ended up in the system. The Windows app does not offer the
+/// capability `reminders` yet, so the brain never asks it.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ReminderAnswer {
+    pub id: String,
+    pub outcome: Reminded,
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct UndoRestored {

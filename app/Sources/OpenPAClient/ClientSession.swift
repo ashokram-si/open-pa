@@ -363,6 +363,7 @@ public final class ClientSession {
     /// What this client tells the brain it can do.
     var capabilities: [String] {
         var c = OpenPA.capabilities
+        if reminders != nil { c.append("reminders") }
         if overlay != nil {
             c.append("say.stream")  // the bubble shows a say line's words as they stream
             c.append("draw")
@@ -798,10 +799,14 @@ public final class ClientSession {
     private var _away = false
     /// Whether the user is away as the session opens. The app sets it.
     public var startsAway: () -> Bool = { false }
+    /// Gives a reminder to macOS or takes it back; the answer is an outcome of
+    /// `ReminderAnswer`. Nil: this client has no notifications.
+    public var reminders: ((ReminderAsk, @escaping (String) -> Void) -> Void)?
 
     /// How a step already sent ended, and what stops work or stays on this Mac.
     static let sentWhileAway: Set<String> = [
         EventType.screenLock, EventType.commandResults, EventType.inputNack, EventType.undoPrepared, EventType.undoRestored,
+        EventType.reminderAnswer,
         EventType.undoKeep, EventType.receiptGet, EventType.taskDismiss, EventType.taskFinish, EventType.liveStop,
     ]
     /// The brain knows what starts with `held:` ran nothing.
@@ -1499,6 +1504,8 @@ public final class ClientSession {
             prepareUndo(env)
         case EventType.undoRestore:
             restoreUndo(env)
+        case EventType.reminderAsk:
+            remind(env)
         case EventType.undoReport:
             if let r = strict(UndoReport.self, env) { events.undoReport(r) }
         case EventType.undoRecover:
@@ -1624,6 +1631,16 @@ public final class ClientSession {
         guard let command = command(of: r.cmd) else { return no("not_supported") }
         undo.prepare(id: r.id, command: command, element: element(of: r.cmd, command), point: globalPoint(command, r.cmd)) { [weak self] p in
             self?.send(EventType.undoPrepared, p)
+        }
+    }
+
+    /// A set needs the user's Mac as it was asked; a cancel is always taken.
+    func remind(_ env: Envelope) {
+        guard let r = strict(ReminderAsk.self, env) else { return }
+        func answer(_ out: String) { send(EventType.reminderAnswer, ReminderAnswer(id: r.id, outcome: out)) }
+        guard let reminders, r.do == "cancel" || (r.do == "set" && !stopped && !takeoverPending && !away) else { return answer("failed") }
+        reminders(r) { [weak self] out in
+            self?.send(EventType.reminderAnswer, ReminderAnswer(id: r.id, outcome: out))
         }
     }
 

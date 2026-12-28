@@ -57,7 +57,7 @@ Open PA needs an AI to plan a task. You choose which one, and nothing is sent to
 
 **The free models are a compromise.** The one that worked best in our test on 27 December 2026 belongs to a company that may keep what you send, including pictures of your screen, and train AI on it. Open PA asks for your yes first, and you can turn such models off ([privacy policy](PRIVACY.md)). Free models are also often busy: the next day the same model turned down 23 of our 30 requests ([results](benchmarks/models/FREE-MODELS.md)). It got 4 of 6 sample tasks right and guessed when it should have asked. The free models that don't train on it were too busy to answer or too weak: [what we saw](benchmarks/models/FREE-MODELS.md). It was a small test.
 
-**Some requests need no AI at all.** "Open Safari", "volume up" or "Rename scan.jpg in Downloads to Passport.jpg" run straight away, when a file with exactly that name is there.
+**Some requests need no AI at all.** "Open Safari", "volume up", "Remind me at 5 pm to call Ana" (Mac only so far) or "Rename scan.jpg in Downloads to Passport.jpg" run straight away, when a file with exactly that name is there.
 
 **A small model on your own computer works for simple requests.** With a 3.3 GB Ollama model and the network blocked, 19 of 20 spoken requests such as "Bring up the calculator" did the right thing in our simulated apps. It got only 6 of 13 longer tasks right: [all results](benchmarks/models/LOCAL-MODELS.md).
 

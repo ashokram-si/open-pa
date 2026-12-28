@@ -10,7 +10,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::undo::{By, UndoOutcome, UndoPrepared, UndoRequest, UndoRestored, UndoTaskRef};
+use crate::undo::{By, ReminderAnswer, UndoOutcome, UndoPrepared, UndoRequest, UndoRestored, UndoTaskRef};
 use crate::{BRAIN_TO_CLIENT, CLIENT_TO_BRAIN, Envelope, Mode, NackScope, ev};
 
 // ------------------------------------------------------------------ client -> brain
@@ -519,6 +519,7 @@ pub enum ClientEvent {
     OllamaCancel,
     UndoPrepared(UndoPrepared),
     UndoRestored(UndoRestored),
+    ReminderAnswer(ReminderAnswer),
     UndoRequest(UndoRequest),
     UndoKeep(UndoTaskRef),
     TaskAgain(UndoTaskRef),
@@ -574,6 +575,7 @@ impl ClientEvent {
             ev::OLLAMA_CANCEL => d::<Empty>(kind, data).map(|_| ClientEvent::OllamaCancel)?,
             ev::UNDO_PREPARED => ClientEvent::UndoPrepared(d(kind, data)?),
             ev::UNDO_RESTORED => ClientEvent::UndoRestored(d(kind, data)?),
+            ev::REMINDER_ANSWER => ClientEvent::ReminderAnswer(d(kind, data)?),
             ev::UNDO_REQUEST => ClientEvent::UndoRequest(d(kind, data)?),
             ev::UNDO_KEEP => ClientEvent::UndoKeep(d(kind, data)?),
             ev::TASK_AGAIN => ClientEvent::TaskAgain(d(kind, data)?),
@@ -618,6 +620,7 @@ impl ClientEvent {
             ClientEvent::OllamaCancel => ev::OLLAMA_CANCEL,
             ClientEvent::UndoPrepared(_) => ev::UNDO_PREPARED,
             ClientEvent::UndoRestored(_) => ev::UNDO_RESTORED,
+            ClientEvent::ReminderAnswer(_) => ev::REMINDER_ANSWER,
             ClientEvent::UndoRequest(_) => ev::UNDO_REQUEST,
             ClientEvent::UndoKeep(_) => ev::UNDO_KEEP,
             ClientEvent::TaskAgain(_) => ev::TASK_AGAIN,
