@@ -11,7 +11,7 @@
 
 use serde::Serialize;
 
-use crate::protocol::undo::{ActionClass, By, Receipt, UndoReport};
+use crate::protocol::undo::{ActionClass, By, Receipt, SaidPart, UndoReport};
 use crate::protocol::{HoldState, SpeechHeard};
 
 /// A drawing in display-local points.
@@ -133,6 +133,8 @@ pub struct Exact {
     pub action: String,
     pub target: String,
     pub content: String,
+    /// `action` sentence by sentence, for another language.
+    pub parts: Vec<SaidPart>,
 }
 
 /// The user's answer to a `Confirm`.

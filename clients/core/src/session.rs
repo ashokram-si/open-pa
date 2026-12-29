@@ -772,6 +772,7 @@ impl<T: Transport> Client<T> {
                         action: r.action.clone().unwrap_or_default(),
                         target: r.target.clone().unwrap_or_default(),
                         content: r.content.clone().unwrap_or_default(),
+                        parts: r.parts.clone(),
                     }),
                 });
             }

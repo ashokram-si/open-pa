@@ -76,7 +76,7 @@ none of them, and works as before. The design is in `docs/architecture.md`.
 |---|---|---|
 | `undo.prepare` / `undo.prepared` | brain asks | Before a line that may change something. Read only. Answer within 300 ms, or it counts as "can't be put back". It comes again with the same id after the user said yes, to check that nothing moved. |
 | `computer.commands` with `journal_id` | brain to client | The result then carries `undo`: `{id, outcome, after}`. For an app it opened also `target`, now with `pid` and `started`. |
-| `confirm.request` with `action_class`, `action`, `target`, `content` | brain to client | Show exactly this. |
+| `confirm.request` with `action_class`, `action`, `target`, `content` | brain to client | Show exactly this. A client in another language shows `parts` in place of `action`; the exact command in it stays as it is. |
 | `confirm.reply` with `by` | client to brain | `click`, `key` or `voice`. Missing counts as voice, which is not enough for `not_undoable`. |
 | `undo.request` | client to brain | `last`, or a whole `task`. A running task stops first. With `ask_old`, a change more than an hour old is asked about first. |
 | `undo.restore` / `undo.restored` | brain asks | Put `value` back only if the target is the same and its value equals `expect`. With `expect` equal to `value` it is only a check: write nothing. |

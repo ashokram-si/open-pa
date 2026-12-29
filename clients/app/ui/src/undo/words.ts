@@ -1,7 +1,7 @@
 // Every word the user reads about undo, made from what the brain's journal
 // says; nothing is taken from what the AI said it did. The same rules as the
 // Mac app's ReceiptModel.swift.
-import { format, lang, t } from '../i18n'
+import { format, lang, said, t } from '../i18n'
 import type { Receipt, ReceiptLine, ReceiptsModel, UndoReport } from '../types'
 
 export type Mark = 'done' | 'undone' | 'fixed' | 'not_done' | 'unclear'
@@ -94,7 +94,7 @@ export function kept(r: UndoReport): Kept[] {
     if (row.outcome !== 'conflict' && row.outcome !== 'unknown') continue
     const app = row.kind === 'ui.open' || row.kind === 'app'
     const version = (v: unknown) => (v === null || v === undefined ? null : shown(v, app))
-    const why = row.reason || t(row.outcome === 'conflict' ? 'undo.kept.changed' : 'undo.head.unsure.one')
+    const why = (row.reason && said(row.reason, row.say)) || t(row.outcome === 'conflict' ? 'undo.kept.changed' : 'undo.head.unsure.one')
     const k: Kept = { why, ours: version(row.ours), now: version(row.now), times: 1 }
     // The same reason again, with nothing to compare, is said once.
     const same = k.ours === null && k.now === null && out.find((o) => o.why === why && o.ours === null && o.now === null)
@@ -178,5 +178,5 @@ export function announce(m: ReceiptsModel): string {
 export function maybe(r: Receipt): string | null {
   const unclear = r.lines.filter((l) => l.state === 'unclear')
   if (!r.again || !unclear[0]) return null
-  return format(unclear.length > 1 ? 'undo.again.maybe.more' : 'undo.again.maybe', { what: unclear[0].text, n: unclear.length - 1 })
+  return format(unclear.length > 1 ? 'undo.again.maybe.more' : 'undo.again.maybe', { what: said(unclear[0].text, unclear[0].say), n: unclear.length - 1 })
 }

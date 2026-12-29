@@ -562,11 +562,23 @@
         "countdown_s": {"type": "number"},
         "action_class": {"$ref": "#/$defs/ActionClass", "description": "Only to a client with capability undo, as are the three below: the class the brain's fixed rules gave this action. not_undoable needs a click or a key. A button the rules do not know is sent as not_undoable too, in any language."},
         "action": {"type": "string", "description": "The exact action."},
+        "parts": {"type": "array", "items": {"$ref": "#/$defs/SaidPart"}, "description": "The sentences of action, which is their texts with \". \" between them. For a client that shows another language; absent from an older brain."},
         "target": {"type": "string", "description": "What it acts on."},
         "content": {"type": "string", "description": "What it types or opens; \"(hidden)\" for a secret."}
       },
       "examples": [{"confirm_id": "0004", "cmd_id": "0004", "summary": "press return (send)", "countdown_s": 60},
                    {"confirm_id": "0005", "cmd_id": "0005", "summary": "press \"Send\"", "countdown_s": 60, "action_class": "not_undoable", "action": "press \"Send\"", "target": "Send in Mail", "content": ""}]
+    },
+    "Said": {
+      "x-swift": "Said", "x-direction": "brain-to-client",
+      "description": "The same sentence by its key in clients/app/locales, with the values of its blanks. Values are names from the screen or the disk: show them as they are. A client that does not know the key shows the English text next to it.",
+      "type": "object", "required": ["key", "with"], "additionalProperties": false,
+      "properties": {"key": {"type": "string"}, "with": {"type": "object", "additionalProperties": {"type": "string"}}}
+    },
+    "SaidPart": {
+      "x-swift": "SaidPart", "x-direction": "brain-to-client",
+      "type": "object", "required": ["text"], "additionalProperties": false,
+      "properties": {"text": {"type": "string"}, "say": {"$ref": "#/$defs/Said"}}
     },
     "ActionClass": {"enum": ["no_effect", "undoable", "not_undoable", "unknown"]},
     "UndoValue": {"type": ["string", "boolean", "null"], "description": "A field's text, true or false for a checkbox or an app, or the chosen item's name."},
@@ -722,7 +734,7 @@
       "type": "object", "required": ["action", "kind", "outcome"], "additionalProperties": false,
       "properties": {
         "action": {"type": "string"}, "kind": {"type": "string"}, "outcome": {"enum": ["undone", "conflict", "not_possible", "unknown"]},
-        "reason": {"type": "string"}, "ours": {}, "now": {}
+        "reason": {"type": "string"}, "say": {"$ref": "#/$defs/Said", "description": "The reason, for another language."}, "ours": {}, "now": {}
       }
     },
     "UndoReport": {
@@ -738,7 +750,7 @@
     "ReceiptLine": {
       "x-swift": "ReceiptLine", "x-direction": "brain-to-client",
       "type": "object", "required": ["text", "state", "can_undo", "approved"], "additionalProperties": false,
-      "properties": {"text": {"type": "string"}, "state": {"enum": ["done", "undone", "not done", "unclear"]}, "can_undo": {"type": "boolean"}, "approved": {"type": "boolean"}}
+      "properties": {"text": {"type": "string"}, "state": {"enum": ["done", "undone", "not done", "unclear"]}, "can_undo": {"type": "boolean"}, "approved": {"type": "boolean"}, "say": {"$ref": "#/$defs/Said", "description": "The text, for another language."}}
     },
     "Receipt": {
       "x-swift": "Receipt", "x-direction": "brain-to-client",

@@ -365,6 +365,7 @@ mod tests {
             state,
             can_undo,
             approved: false,
+            say: None,
         }
     }
 

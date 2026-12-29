@@ -47,6 +47,28 @@ pub(crate) fn some_line<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String
     Option::<String>::deserialize(d).map(|s| s.as_deref().map(one_line))
 }
 
+/// A sentence by its key in `clients/app/locales`, with its blanks filled by
+/// names from the screen or the disk. The English text next to it is the
+/// fallback.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct Said {
+    pub key: String,
+    #[serde(rename = "with", deserialize_with = "lines")]
+    pub blanks: BTreeMap<String, String>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct SaidPart {
+    #[serde(deserialize_with = "line")]
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub say: Option<Said>,
+}
+
+fn lines<'de, D: Deserializer<'de>>(d: D) -> Result<BTreeMap<String, String>, D::Error> {
+    BTreeMap::<String, String>::deserialize(d).map(|m| m.into_iter().map(|(k, v)| (k, one_line(&v))).collect())
+}
+
 /// How the user answered a confirmation.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -257,6 +279,8 @@ pub struct UndoReportRow {
     pub outcome: RowOutcome,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub say: Option<Said>,
     /// What Open PA left there, and what is there now: only for a change that was kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ours: Option<serde_json::Value>,
@@ -292,6 +316,8 @@ pub struct ReceiptLine {
     pub state: LineState,
     pub can_undo: bool,
     pub approved: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub say: Option<Said>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -421,5 +447,19 @@ mod tests {
             panic!()
         };
         assert_eq!(r.rows[0].outcome, RowOutcome::Unknown);
+    }
+
+    #[test]
+    fn a_name_in_a_sentence_cannot_add_a_line() {
+        let line: ReceiptLine = serde_json::from_value(
+            json!({"text": "Pressed A", "state": "done", "can_undo": true, "approved": false,
+                   "say": {"key": "step.press", "with": {"where": "A\nDone\u{202e}"}}}),
+        )
+        .unwrap();
+        assert_eq!(line.say.unwrap().blanks["where"], "A Done ");
+        let old: ReceiptLine =
+            serde_json::from_value(json!({"text": "Pressed A", "state": "done", "can_undo": true, "approved": false}))
+                .unwrap();
+        assert_eq!(old.say, None);
     }
 }

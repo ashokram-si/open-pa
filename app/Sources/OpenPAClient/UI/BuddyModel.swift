@@ -108,7 +108,7 @@ public final class BuddyModel: ObservableObject {
         /// nil for an older brain, which names nothing: the pill shows its summary.
         public init?(_ r: ConfirmRequest) {
             guard r.action_class != nil else { return nil }
-            self.init(action: r.action.flatMap { $0.isEmpty ? nil : $0 } ?? r.summary, target: r.target ?? "", content: r.content ?? "",
+            self.init(action: r.shownAction.flatMap { $0.isEmpty ? nil : $0 } ?? r.summary, target: r.target ?? "", content: r.content ?? "",
                       cantBeUndone: r.cantBeUndone, acceptsVoice: r.acceptsVoice)
         }
     }

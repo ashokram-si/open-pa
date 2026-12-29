@@ -50,6 +50,7 @@ from ..typed_text import scrub as scrub_typed
 from ..elements import ElementStore
 from ..types import Frame
 from ..undo import phrases
+from ..undo.said import said
 from . import away, providers_api, reminders, watching
 from .tool_calls import OwnTasks, ToolDoor, check_mode
 
@@ -2024,8 +2025,11 @@ class Session:
         self.idle()
         maybe = ""
         if cut.unclear:
-            more = f" (and {len(cut.unclear) - 1} more)" if len(cut.unclear) > 1 else ""
-            maybe = f"Open PA can't tell if this already happened: {cut.unclear[0]}{more}"
+            first, more = cut.unclear[0], len(cut.unclear) - 1
+            text = "Open PA can't tell if this already happened: {what}"
+            maybe = said("ask.maybe", text, what=first)
+            if more:
+                maybe = said("ask.maybe.more", text + " (and {n} more)", what=first, n=more)
         t = self.tasks.add(cut.request)
         try:
             await self.start(cut.request, key=t.id, user=True, typed=cut.typed, again=maybe)

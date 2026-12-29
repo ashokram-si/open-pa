@@ -351,7 +351,7 @@ final class ReceiptModel: ObservableObject {
 
     /// Said before the user chooses: what may be done twice.
     static func mayHaveHappened(_ r: Receipt) -> String? {
-        let unclear = r.lines.filter { mark($0) == .unclear }.map(\.text)
+        let unclear = r.lines.filter { mark($0) == .unclear }.map(\.shown)
         guard r.again == true, let first = unclear.first else { return nil }
         let more = unclear.count > 1 ? " (and \(unclear.count - 1) more)" : ""
         return Words.say(more.isEmpty ? "undo.again.maybe" : "undo.again.maybe.more",
@@ -382,7 +382,7 @@ final class ReceiptModel: ObservableObject {
         }
     }
 
-    static func spoken(_ l: ReceiptLine) -> String { "\(l.text). \(words(mark(l)))\(l.approved ? ". \(Words.say("receipt.approved", "You said yes to this"))" : "")" }
+    static func spoken(_ l: ReceiptLine) -> String { "\(l.shown). \(words(mark(l)))\(l.approved ? ". \(Words.say("receipt.approved", "You said yes to this"))" : "")" }
 
     /// The red stamp: every change that was made is undone. Anything kept,
     /// final or unclear is still there, so then there is no stamp.
@@ -477,7 +477,7 @@ final class ReceiptModel: ObservableObject {
         for row in r.rows where ["conflict", "unknown"].contains(row.outcome) {
             let app = row.kind == "ui.open" || row.kind == "app"
             func version(_ v: JSONValue?) -> String? { v == nil || v == .null ? nil : shown(v, app: app) }
-            let why = row.reason.flatMap { $0.isEmpty ? nil : $0 } ?? (row.outcome == "conflict" ? Words.say("undo.kept.changed", "It changed since.") : Words.say("undo.head.unsure.one", "We can't tell if this was undone."))
+            let why = row.reason.flatMap { $0.isEmpty ? nil : Words.said($0, row.say) } ?? (row.outcome == "conflict" ? Words.say("undo.kept.changed", "It changed since.") : Words.say("undo.head.unsure.one", "We can't tell if this was undone."))
             let k = Kept(why: why, ours: version(row.ours), now: version(row.now))
             // The same reason again, with nothing to compare, is said once.
             if k.ours == nil, k.now == nil, let i = out.firstIndex(where: { $0.why == k.why && $0.ours == nil && $0.now == nil }) {

@@ -585,6 +585,9 @@ pub struct ConfirmRequest {
     pub target: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content: Option<String>,
+    /// The sentences of `action`, for a client in another language.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<undo::SaidPart>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

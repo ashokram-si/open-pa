@@ -116,7 +116,9 @@ def test_a_folder_the_user_did_not_name_asks(monkeypatch, tmp_path, home):
         a.yes = False
         got = await a.ask("Sort my Downloads folder", [['trash "~/Documents/tax.pdf"'], WROTE])
         (c,) = a.confirms
-        assert "tax.pdf is outside the folders you named." in c["summary"] and c["action"] == "Move to the Trash"
+        assert "tax.pdf is outside the folders you named." in c["summary"]
+        assert c["action"] == "Move to the Trash. tax.pdf is outside the folders you named"
+        assert [p["say"]["key"] for p in c["parts"]] == ["ask.file.trash", "ask.outside"]
         assert (home / "Documents" / "tax.pdf").exists() and got["outcome"] == "stopped" and not got["lines"]
         a.yes = True
         await a.ask("Sort my Downloads folder", [['trash "~/Documents/tax.pdf"'], WROTE])
