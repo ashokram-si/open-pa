@@ -137,7 +137,7 @@ struct LoginsPane: View {
 
     var body: some View {
         Form {
-            Section(header: FormHeader("Saved logins")) {
+            Section(header: FormHeader(L("Saved logins"))) {
                 Text(AppState.loginsExplained).font(T.callout).foregroundStyle(P.ink2)
                 if state.logins.isEmpty { Text("None yet.").font(T.callout).foregroundStyle(P.ink2) }
                 ForEach(state.logins, id: \.self) { l in
@@ -147,7 +147,7 @@ struct LoginsPane: View {
                     }
                 }
             }
-            Section(header: FormHeader("Add or replace one")) {
+            Section(header: FormHeader(L("Add or replace one"))) {
                 TextField("Site", text: $site, prompt: Text("example.com"))
                 TextField("User name", text: $user)
                 SecureField("Password", text: $password)

@@ -96,7 +96,7 @@ struct WakeSection: View {
     static let limits = "It never answers yes to a question. It uses some battery, and Bluetooth headphones can sound worse while their microphone is open."
 
     var body: some View {
-        Section(header: FormHeader("Hands-free")) {
+        Section(header: FormHeader(L("Hands-free"))) {
             Toggle("Listen for \u{201C}Open PA\u{201D}", isOn: Binding(get: { state.wakeOn }, set: { state.setWake($0) }))
             Text(Self.what).font(T.callout).foregroundStyle(P.ink2)
             Text(Self.limits).font(T.callout).foregroundStyle(P.ink2)
