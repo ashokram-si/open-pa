@@ -9,8 +9,8 @@ struct NeverTouchSection: View {
     @ViewState private var chosen = ""
     @ViewState private var running: [PasswordManagers.App] = []
 
-    static let always = "Always on the list: Open PA itself, 1Password, Bitwarden, KeePass, KeePassXC, Dashlane, LastPass, Proton Pass, Keychain Access, Passwords and password prompt windows."
-    static let explained = "Open PA never clicks, types or opens anything in these apps, whoever asks: the AI, a voice command or another program. Their windows are black in the picture and their buttons are not listed. Pop-ups of a browser extension are not covered."
+    static var always: String { L("Always on the list: Open PA itself, 1Password, Bitwarden, KeePass, KeePassXC, Dashlane, LastPass, Proton Pass, Keychain Access, Passwords and password prompt windows.") }
+    static var explained: String { L("Open PA never clicks, types or opens anything in these apps, whoever asks: the AI, a voice command or another program. Their windows are black in the picture and their buttons are not listed. Pop-ups of a browser extension are not covered.") }
 
     /// Running apps with a Dock icon that are not on the list yet.
     static func choices() -> [PasswordManagers.App] {
@@ -23,7 +23,7 @@ struct NeverTouchSection: View {
     }
 
     var body: some View {
-        Section(header: FormHeader("Apps Open PA never touches")) {
+        Section(header: FormHeader(L("Apps Open PA never touches"))) {
             Text(Self.explained).font(T.callout).foregroundStyle(P.ink2)
             Text(Self.always).font(T.callout).foregroundStyle(P.ink2)
             if state.neverTouchUnreadable {
@@ -40,7 +40,7 @@ struct NeverTouchSection: View {
         .onChange(of: state.neverTouch) { _, _ in running = Self.choices() }
     }
 
-    static let unreadable = "Your list of apps can't be read. Until you start a new one, Open PA does nothing in any app and its picture of your screen is black."
+    static var unreadable: String { L("Your list of apps can't be read. Until you start a new one, Open PA does nothing in any app and its picture of your screen is black.") }
 
     @ViewBuilder private var list: some View {
         ForEach(state.neverTouch, id: \.self) { app in

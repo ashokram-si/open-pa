@@ -42,7 +42,7 @@ final class SpeechModels: ObservableObject {
         } end: { [weak self] ok in
             // The command's explicit unavailable response has its own instructions.
             guard !ok, self?.available == true else { return }
-            self?.statusError = "The brain could not check models on this Mac."
+            self?.statusError = L("The brain could not check models on this Mac.")
         }
     }
 
@@ -144,11 +144,11 @@ struct SpeechRecognitionSection: View {
     @ObservedObject var models: SpeechModels
 
     var body: some View {
-        Section(header: FormHeader("Speech recognition")) {
+        Section(header: FormHeader(L("Speech recognition"))) {
             Picker("Understand speech with", selection: $state.speechModel) {
                 Text(SpeechChoice.thisMacName).tag(SpeechChoice.thisMac)
                 ForEach(LocalSpeechModel.all.filter { models.state($0.id) == .ready || $0.id == state.speechModel }) {
-                    Text($0.name + " (on this Mac)").tag($0.id)
+                    Text(L("\($0.name) (on this Mac)")).tag($0.id)
                 }
                 ForEach(HostedSpeech.all.filter { state.keyIsSaved($0.keyAccount) || $0.id == state.speechModel }) {
                     Text("\($0.company) (your voice is sent to \($0.company))").tag($0.id)
@@ -157,7 +157,7 @@ struct SpeechRecognitionSection: View {
             Text(SpeechChoice.note(state.speechModel)).font(T.callout).foregroundStyle(P.ink2)
             if let v = state.speechService {
                 AIConsentRow(id: v.id, receiver: v.receiver, accepted: v.accepted,
-                             what: "It hears what you say while you hold the talk keys.", ai: state.ai)
+                             what: L("It hears what you say while you hold the talk keys."), ai: state.ai)
             } else if HostedSpeech.named(state.speechModel) != nil, state.usesOwnBrain {
                 Text("Waiting for the brain. It asks for your yes here.").font(T.callout).foregroundStyle(P.ink2)
             }
@@ -166,7 +166,7 @@ struct SpeechRecognitionSection: View {
             }
         }
         .onAppear { models.refresh(); state.openAISettings() }
-        Section(header: FormHeader("Models on this Mac")) {
+        Section(header: FormHeader(L("Models on this Mac"))) {
             if models.available {
                 if models.needsRuntime {
                     Text("On-device speech is not part of this brain. OpenPA.dmg includes it; for a source install with Python 3.12 or 3.13, run in the Open PA folder: make app")
@@ -264,7 +264,7 @@ struct AppleSpeechFileRow: View {
             do {
                 try await AppleDictation.downloadFiles(locale) { p in Task { @MainActor in if progress != nil { progress = p } } }
             } catch {
-                if !Task.isCancelled { problem = "The download failed. Check the connection and try again." }
+                if !Task.isCancelled { problem = L("The download failed. Check the connection and try again.") }
             }
             progress = nil
             files = await AppleDictation.files(locale)

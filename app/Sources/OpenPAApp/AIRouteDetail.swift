@@ -46,39 +46,39 @@ struct AIRouteDetail: View {
                         .font(T.label).foregroundStyle(P.ink).labelStyle(.titleAndIcon)
                     Spacer()
                     if route.accepted && route.has_key {
-                        Button(ai.checking.contains(route.id) ? "Checking" : "Check") { ai.check(route.id) }
+                        Button(ai.checking.contains(route.id) ? L("Checking") : L("Check")) { ai.check(route.id) }
                             .disabled(ai.checking.contains(route.id))
-                            .obControl("Check the \(info.name) key", hint: "Asks \(info.name) whether the key still works. Sends no screen.")
+                            .obControl(L("Check the \(info.name) key"), hint: L("Asks \(info.name) whether the key still works. Sends no screen."))
                     }
                     Button("Replace") { form.beginReplacement() }
-                        .obControl("Replace the \(info.name) key", hint: "Paste a new key")
+                        .obControl(L("Replace the \(info.name) key"), hint: L("Paste a new key"))
                     Button("Remove") {
                         state.deleteKey(account)
                         state.keySaved(account: account)
                     }
-                    .obControl("Remove the \(info.name) key", hint: "Deletes it from your Keychain")
+                    .obControl(L("Remove the \(info.name) key"), hint: L("Deletes it from your Keychain"))
                 }
                 .buttonStyle(LinkButton(color: P.canopy))
             } else {
                 HStack(spacing: 8) {
                     Group {
                         if isStatic {
-                            OBFieldLook(text: "Paste your \(info.name) key", placeholder: true)
+                            OBFieldLook(text: L("Paste your \(info.name) key"), placeholder: true)
                         } else {
                             SecureField("Paste your \(info.name) key", text: $form.value)
                                 .textFieldStyle(.roundedBorder).onSubmit { checkAndSave(account) }.labelsHidden()
                         }
                     }
-                    .obControl("\(info.name) key", hint: "Kept in your Mac's Keychain, never in a file")
+                    .obControl(L("\(info.name) key"), hint: L("Kept in your Mac's Keychain, never in a file"))
                     Button(form.checking ? "Checking" : "Check and save") { checkAndSave(account) }
                         .buttonStyle(SecondaryButton())
                         .disabled(!form.draft.canSave || form.checking)
-                        .obControl("Check and save the \(info.name) key",
-                                   hint: "Asks \(info.name) whether the key works. Sends no screen and costs nothing.")
+                        .obControl(L("Check and save the \(info.name) key"),
+                                   hint: L("Asks \(info.name) whether the key works. Sends no screen and costs nothing."))
                 }
                 if let page = info.keyPage, let url = URL(string: page), route.id != "openrouter" {
-                    WebLink(title: "Get a key", url: url)
-                        .obControl("Get a \(info.name) key", hint: "Opens \(url.host ?? page) in your browser")
+                    WebLink(title: L("Get a key"), url: url)
+                        .obControl(L("Get a \(info.name) key"), hint: L("Opens \(url.host ?? page) in your browser"))
                 }
             }
             verdict(account)
@@ -87,7 +87,7 @@ struct AIRouteDetail: View {
 
     @ViewBuilder func verdict(_ account: String) -> some View {
         if form.phase == .saveFailed {
-            note("Could not save the key in your Keychain. Try again.", good: false)
+            note(L("Could not save the key in your Keychain. Try again."), good: false)
         } else if case .done(let v) = form.phase {
             note(v.message, good: v.saves)
             if !v.saves, form.draft.canSave {
@@ -95,7 +95,7 @@ struct AIRouteDetail: View {
                     if form.saveUnchecked(using: { state.saveKey($0, account) }) { state.keySaved(account: account) }
                 }
                 .buttonStyle(LinkButton(color: P.canopy))
-                .obControl("Save without checking", hint: "Keeps the key in your Keychain without asking \(info.name)")
+                .obControl(L("Save without checking"), hint: L("Keeps the key in your Keychain without asking \(info.name)"))
             }
         } else if let c = ai.checked[route.id], keySaved {
             note(c.message, good: c.status == "ok")
@@ -123,13 +123,13 @@ struct AIRouteDetail: View {
     // MARK: Address, model, tier
 
     var addressRow: some View {
-        AITextSetting(label: "Address", value: route.base_url ?? "", placeholder: "https://example.com/v1",
-                      hint: "The service's web address, from its own help pages") { ai.set(ProvidersSet(id: route.id, baseURL: $0)) }
+        AITextSetting(label: L("Address"), value: route.base_url ?? "", placeholder: "https://example.com/v1",
+                      hint: L("The service's web address, from its own help pages")) { ai.set(ProvidersSet(id: route.id, baseURL: $0)) }
     }
 
     @ViewBuilder var modelRow: some View {
-        AITextSetting(label: "Model", value: route.model, placeholder: "Model name", mono: true,
-                      hint: "The usual one is fine") { ai.set(ProvidersSet(id: route.id, model: $0)) }
+        AITextSetting(label: L("Model"), value: route.model, placeholder: L("Model name"), mono: true,
+                      hint: L("The usual one is fine")) { ai.set(ProvidersSet(id: route.id, model: $0)) }
         if !route.vision, !route.model.isEmpty {
             Text("This model can't see pictures. It gets the names of buttons and fields instead. If an app doesn't describe those, your Mac reads the words on your screen and sends them.")
                 .font(T.callout).foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true)
@@ -145,16 +145,16 @@ struct AIRouteDetail: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
                 Text("Google plan").font(T.label)
-                OBSegments(label: "Google plan", options: [("free", "Free"), ("paid", "Paid")],
+                OBSegments(label: L("Google plan"), options: [("free", "Free"), ("paid", "Paid")],
                            selection: Binding(get: { route.tier ?? (route.kind == "paid" ? "paid" : "free") },
                                               set: { ai.set(ProvidersSet(id: "gemini", tier: $0)) }))
             }
             if route.kind != "paid" {
                 Text("On the free plan, people at Google may read what you send. Don't use it with private screens. In the EEA, the UK and Switzerland, Google asks apps to use the paid plan.")
                     .font(T.callout).foregroundStyle(P.ink).fixedSize(horizontal: false, vertical: true)
-                OBSwitch(title: "I'm not in the EEA, the UK or Switzerland",
+                OBSwitch(title: L("I'm not in the EEA, the UK or Switzerland"),
                          isOn: Binding(get: { route.region_ok }, set: { ai.set(ProvidersSet(id: "gemini", regionOK: $0)) }),
-                         hint: "Needed before the free plan can be used")
+                         hint: L("Needed before the free plan can be used"))
             }
         }
     }
@@ -162,11 +162,11 @@ struct AIRouteDetail: View {
     /// The yes itself is the receiver row below; this only turns these models off.
     func trainingRow(_ on: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            OBSwitch(title: "Use free models that may train on what I send",
+            OBSwitch(title: L("Use free models that may train on what I send"),
                      isOn: Binding(get: { on }, set: { ai.set(ProvidersSet(id: route.id, training: $0)) }),
-                     hint: "Off: only free models whose company does not train on it. They are often busy.")
+                     hint: L("Off: only free models whose company does not train on it. They are often busy."))
             if let page = URL(string: AIList.privacyPage) {
-                WebLink(title: "Privacy policy", url: page).obControl("Privacy policy", hint: "Opens Open PA's privacy policy in your browser")
+                WebLink(title: L("Privacy policy"), url: page).obControl(L("Privacy policy"), hint: L("Opens Open PA's privacy policy in your browser"))
             }
         }
     }
@@ -175,8 +175,8 @@ struct AIRouteDetail: View {
 
     var spending: some View {
         VStack(alignment: .leading, spacing: 8) {
-            AIAmountSetting(label: "Most to spend in a day", value: route.usd_per_day,
-                            hint: "Open PA stops asking this AI once the day's estimate reaches it") {
+            AIAmountSetting(label: L("Most to spend in a day"), value: route.usd_per_day,
+                            hint: L("Open PA stops asking this AI once the day's estimate reaches it")) {
                 ai.set(ProvidersSet(id: route.id, usdPerDay: $0))
             }
             if route.usd_per_day == nil {
@@ -187,10 +187,10 @@ struct AIRouteDetail: View {
                     .font(T.callout).foregroundStyle(P.ink).fixedSize(horizontal: false, vertical: true)
             }
             if route.price_from != "list" || route.usd_in == nil {
-                AIAmountSetting(label: "Price for what is sent", value: route.usd_in, hint: "Dollars for one million tokens in") {
+                AIAmountSetting(label: L("Price for what is sent"), value: route.usd_in, hint: L("Dollars for one million tokens in")) {
                     ai.set(ProvidersSet(id: route.id, usdIn: $0))
                 }
-                AIAmountSetting(label: "Price for answers", value: route.usd_out, hint: "Dollars for one million tokens out") {
+                AIAmountSetting(label: L("Price for answers"), value: route.usd_out, hint: L("Dollars for one million tokens out")) {
                     ai.set(ProvidersSet(id: route.id, usdOut: $0))
                 }
             }
@@ -207,13 +207,13 @@ struct AIRouteDetail: View {
                     .font(T.callout).foregroundStyle(P.ink).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 Button("Check again") { state.checkChatGPTPlan() }.buttonStyle(LinkButton(color: P.canopy))
-                    .obControl("Check Codex again", hint: "Asks the Codex app whether you are signed in")
+                    .obControl(L("Check Codex again"), hint: L("Asks the Codex app whether you are signed in"))
             }
             ChatGPTSignInControls(state: state)
             if state.chatgptSignIn.usable, route.accepted {
-                Button(ai.checking.contains("codex") ? "Trying" : "Try it") { ai.check("codex", ask: true) }
+                Button(ai.checking.contains("codex") ? L("Trying") : L("Try it")) { ai.check("codex", ask: true) }
                     .buttonStyle(SecondaryButton()).disabled(ai.checking.contains("codex"))
-                    .obControl("Try ChatGPT", hint: "Sends one short question to ChatGPT, without your screen, to see that your plan has the model")
+                    .obControl(L("Try ChatGPT"), hint: L("Sends one short question to ChatGPT, without your screen, to see that your plan has the model"))
                 if let c = ai.checked["codex"] { note(c.message, good: c.status == "ok") }
             }
             Text("Codex runs with files, commands and web access turned off. Open PA never reads its sign-in.")
@@ -236,9 +236,9 @@ struct WebLink: View {
 /// How to get the free OpenRouter key, one step at a time.
 struct FreeKeySteps: View {
     let done: Bool
-    static let steps = ["Open openrouter.ai and make a free account.",
-                        "On the Keys page, press Create key. Give it any name.",
-                        "Copy the key, paste it below and press Check and save."]
+    static var steps: [String] { [L("Open openrouter.ai and make a free account."),
+                        L("On the Keys page, press Create key. Give it any name."),
+                        L("Copy the key, paste it below and press Check and save.")] }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -248,11 +248,11 @@ struct FreeKeySteps: View {
                         Text("\(i + 1).").font(T.label.monospacedDigit()).foregroundStyle(P.ink)
                         Text(text).font(T.body).foregroundStyle(P.ink).fixedSize(horizontal: false, vertical: true)
                     }
-                    .accessibilityElement(children: .ignore).obLabel("Step \(i + 1). \(text)")
+                    .accessibilityElement(children: .ignore).obLabel(L("Step \(i + 1). \(text)"))
                 }
                 if let page = AIList.info("openrouter")?.keyPage, let url = URL(string: page) {
-                    WebLink(title: "Open the Keys page", url: url)
-                        .obControl("Open the Keys page", hint: "Opens openrouter.ai in your browser")
+                    WebLink(title: L("Open the Keys page"), url: url)
+                        .obControl(L("Open the Keys page"), hint: L("Opens openrouter.ai in your browser"))
                 }
             }
             Text(AIList.freeModelsNote).font(T.callout).foregroundStyle(P.ink2)
@@ -274,19 +274,19 @@ struct AIConsentRow: View {
     var body: some View {
         if !leaves {
             Label("Your screen stays on this Mac. Nothing is sent.", systemImage: "lock.fill")
-                .font(T.label).foregroundStyle(P.ink).obLabel("Your screen stays on this Mac. Nothing is sent.")
+                .font(T.label).foregroundStyle(P.ink).obLabel(L("Your screen stays on this Mac. Nothing is sent."))
         } else {
             VStack(alignment: .leading, spacing: 6) {
                 Text(accepted ? "You allowed" : "Who receives it").font(T.caption).foregroundStyle(P.ink2)
                 Text(receiver).font(T.headline).foregroundStyle(P.ink).fixedSize(horizontal: false, vertical: true)
-                    .obLabel("\(accepted ? "You allowed" : "Who receives it"): \(receiver)")
+                    .obLabel(L("\(accepted ? "You allowed" : "Who receives it"): \(receiver)"))
                 Text(what).font(T.callout).foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true)
                 if accepted {
                     Button("Stop allowing") { ai.withdraw(id) }.buttonStyle(SecondaryButton())
-                        .obControl("Stop allowing \(receiver)", hint: "Nothing more is sent to it")
+                        .obControl(L("Stop allowing \(receiver)"), hint: L("Nothing more is sent to it"))
                 } else {
                     Button("Allow") { ai.allow(id, receiver: receiver) }.buttonStyle(PrimaryButton())
-                        .obControl("Allow \(receiver)", hint: what)
+                        .obControl(L("Allow \(receiver)"), hint: what)
                 }
             }
             .padding(10).frame(maxWidth: .infinity, alignment: .leading)
@@ -326,7 +326,7 @@ struct AITextSetting: View {
                 }
             }
             .frame(maxWidth: 260).obControl(label, hint: hint)
-            if changed { Button("Save", action: commit).obControl("Save \(label.lowercased())", hint: "Keeps the new value") }
+            if changed { Button("Save", action: commit).obControl(L("Save \(label.lowercased())"), hint: L("Keeps the new value")) }
         }
     }
 }
@@ -367,10 +367,10 @@ struct AIAmountSetting: View {
                         .font(T.mono).textFieldStyle(.roundedBorder).labelsHidden().onSubmit(commit)
                 }
             }
-            .frame(width: 80).obControl("\(label), in dollars", hint: hint)
+            .frame(width: 80).obControl(L("\(label), in dollars"), hint: hint)
             if let d = draft, Self.amount(d) != value {
                 Button("Save", action: commit).disabled(Self.amount(d) == nil)
-                    .obControl("Save \(label.lowercased())", hint: "Keeps the new amount")
+                    .obControl(L("Save \(label.lowercased())"), hint: L("Keeps the new amount"))
             }
         }
     }
@@ -397,28 +397,27 @@ struct OllamaSection: View {
                     Text(Self.blind).font(T.callout).foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true)
                 }
                 if a.status != "ok", let url = URL(string: "https://ollama.com/download") {
-                    WebLink(title: "Get Ollama", url: url)
-                        .obControl("Get Ollama", hint: "Opens ollama.com in your browser. Install it, open it, then press Look again.")
+                    WebLink(title: L("Get Ollama"), url: url)
+                        .obControl(L("Get Ollama"), hint: L("Opens ollama.com in your browser. Install it, open it, then press Look again."))
                 }
                 if let s = a.suggested, !s.installed, !ai.busy { suggestion(s) }
             } else {
-                Text(ai.checking.contains("ollama") ? "Looking for Ollama on this Mac" : "Not checked yet")
+                Text(ai.checking.contains("ollama") ? L("Looking for Ollama on this Mac") : L("Not checked yet"))
                     .font(T.callout).foregroundStyle(P.ink2)
             }
             if let d = ai.download { progress(d) }
             Button("Look again") { ai.check("ollama") }.buttonStyle(LinkButton(color: P.canopy))
                 .disabled(ai.checking.contains("ollama"))
-                .obControl("Look for Ollama again", hint: "Looks only on this Mac")
+                .obControl(L("Look for Ollama again"), hint: L("Looks only on this Mac"))
         }
         .onAppear { if answer == nil, !isStatic { ai.check("ollama") } }
     }
 
-    static let blind = "Open PA works from a picture of your screen, so a model that can't see pictures can't be used. "
-        + "Pick one that can, such as qwen3-vl."
+    static var blind: String { L("Open PA works from a picture of your screen, so a model that can't see pictures can't be used. Pick one that can, such as qwen3-vl.") }
 
     func modelRow(_ m: OllamaModel) -> some View {
         let picked = route.model == m.name
-        let detail = "\(Self.gb(m.size_gb))\(m.fits ? "" : ", too big for this Mac's memory")\(m.vision ? "" : ", can't see pictures")"
+        let detail = Self.gb(m.size_gb) + (m.fits ? "" : ", " + L("too big for this Mac's memory")) + (m.vision ? "" : ", " + L("can't see pictures"))
         return Button { ai.set(ProvidersSet(id: "ollama", model: m.name)) } label: {
             HStack(spacing: 8) {
                 Image(systemName: picked ? "largecircle.fill.circle" : "circle").foregroundStyle(picked ? P.canopy : P.ink3)
@@ -430,7 +429,7 @@ struct OllamaSection: View {
         }
         .buttonStyle(.plain)
         .disabled(!m.vision)
-        .obControl(m.name, hint: m.vision ? "Use this model. \(detail)" : Self.blind, value: picked ? "Selected" : "Not selected")
+        .obControl(m.name, hint: m.vision ? L("Use this model. \(detail)") : Self.blind, value: picked ? L("Selected") : L("Not selected"))
     }
 
     @ViewBuilder func suggestion(_ s: OllamaSuggestion) -> some View {
@@ -444,14 +443,14 @@ struct OllamaSection: View {
                         asking = nil
                     }
                     .buttonStyle(PrimaryButton())
-                    .obControl("Download \(s.name), \(Self.gb(s.size_gb))", hint: "You can cancel while it runs")
+                    .obControl(L("Download \(s.name), \(Self.gb(s.size_gb))"), hint: L("You can cancel while it runs"))
                     Button("Not now") { asking = nil }.buttonStyle(SecondaryButton())
-                        .obControl("Not now", hint: "Downloads nothing")
+                        .obControl(L("Not now"), hint: L("Downloads nothing"))
                 }
             }
         } else {
             Button("Download \(s.name) (\(Self.gb(s.size_gb)))") { asking = s }.buttonStyle(SecondaryButton())
-                .obControl("Download \(s.name), \(Self.gb(s.size_gb))", hint: "Asks once more before it starts")
+                .obControl(L("Download \(s.name), \(Self.gb(s.size_gb))"), hint: L("Asks once more before it starts"))
         }
     }
 
@@ -464,7 +463,7 @@ struct OllamaSection: View {
                     Spacer()
                     if let percent { Text(percent).font(T.mono.monospacedDigit()).foregroundStyle(P.ink2) }
                     Button("Cancel") { ai.cancelDownload() }.buttonStyle(LinkButton(color: P.canopy))
-                        .obControl("Cancel the download", hint: "Stops downloading \(d.model)")
+                        .obControl(L("Cancel the download"), hint: L("Stops downloading \(d.model)"))
                 }
                 AIBar(share: d.share ?? 0)
                 Text(d.doing).font(T.caption).foregroundStyle(P.ink2).lineLimit(1)

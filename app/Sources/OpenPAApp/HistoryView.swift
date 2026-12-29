@@ -1,4 +1,6 @@
+import OpenPACore
 import OpenPAClient
+import OpenPACore
 import SwiftUI
 
 /// History: tasks by day, each action with its six clocks
@@ -41,7 +43,9 @@ struct HistoryView: View {
         return visible.first { $0.id == selection } ?? visible.first { $0.state != "active" } ?? visible.first
     }
 
-    var body: some View {
+    var body: some View { screen.environment(\.locale, Words.screens) }
+
+    @ViewBuilder private var screen: some View {
         NavigationSplitView {
             List(selection: $selection) {
                 ForEach(groups, id: \.0) { g in
@@ -59,7 +63,7 @@ struct HistoryView: View {
             if let t = Self.detailTask(from: on(day), matching: state.historyQuery, selection: selection) {
                 detail(t)
             } else {
-                Text(Self.searchTerm(state.historyQuery).isEmpty ? "No tasks yet" : "No tasks match your search").font(T.body).foregroundStyle(P.ink2)
+                Text(Self.searchTerm(state.historyQuery).isEmpty ? L("No tasks yet") : L("No tasks match your search")).font(T.body).foregroundStyle(P.ink2)
             }
         }
         .tint(P.canopyFill)
@@ -113,7 +117,7 @@ struct HistoryView: View {
                     Button("Replay in Dry-run") { replay(t) }
                         .buttonStyle(SecondaryButton())
                         .disabled(notice != nil)
-                        .accessibilityHint(notice ?? "Plans this request again in Dry-run. Nothing is clicked or typed.")
+                        .accessibilityHint(notice ?? L("Plans this request again in Dry-run. Nothing is clicked or typed."))
                     Button("Copy log") {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(Self.copyLog(t), forType: .string)
@@ -133,16 +137,16 @@ struct HistoryView: View {
     /// Why a replay has to wait, or nil. It changes the mode, and that closes
     /// the session with every task in it (freefall 3244).
     func replayNotice(for task: TaskRecord) -> String? {
-        if task.titleIsRedacted { return "Only the length of this typing request was saved, so it can't be replayed." }
+        if task.titleIsRedacted { return L("Only the length of this typing request was saved, so it can't be replayed.") }
         if state.status == .connecting || !state.pendingText.isEmpty {
-            return "A request is waiting for Open PA to connect. Replay after it is done."
+            return L("A request is waiting for Open PA to connect. Replay after it is done.")
         }
         guard let session = state.brainSession else { return nil }
         let mine = TaskBook.run(session: session, task: "")
         let busy = state.tasks.contains {
             ($0.state == "active" || $0.state == "queued") && $0.run?.hasPrefix(mine) == true
         }
-        return busy ? "A task is running or waiting, and a replay would stop it. Replay after it is done." : nil
+        return busy ? L("A task is running or waiting, and a replay would stop it. Replay after it is done.") : nil
     }
 
     func replay(_ task: TaskRecord) {
@@ -165,7 +169,7 @@ struct HistoryView: View {
 
     func meta(_ t: TaskRecord, waited: Double) -> String {
         let cal = Calendar.current
-        let day = cal.isDateInToday(t.started) ? "Today" : cal.isDateInYesterday(t.started) ? "Yesterday"
+        let day = cal.isDateInToday(t.started) ? L("Today") : cal.isDateInYesterday(t.started) ? L("Yesterday")
             : t.started.formatted(.dateTime.day().month(.abbreviated))
         var s = "\(day) \(t.started.formatted(date: .omitted, time: .shortened)) · \(t.mode.capitalized) · \(t.steps.count) actions · \(String(format: "%.1f s", t.duration))"
         if waited > 0 { s += String(format: ", %.1f s of it waiting for you", waited / 1000) }

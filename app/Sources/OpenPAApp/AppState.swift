@@ -42,12 +42,12 @@ struct TaskRecord: Identifiable, Codable, Equatable {
 
     var historyStatus: (glyph: Step.Status, label: String) {
         switch state {
-        case "active": return (.active, "In progress")
-        case "queued": return (.todo, "Queued")
-        case "done": return needsAnswer == true ? (.waiting, "Needs an answer") : (.done, "Completed")
-        case "stopped": return (.failed, "Stopped")
-        case "interrupted": return (.failed, "Interrupted")
-        default: return (.todo, "Unknown status")
+        case "active": return (.active, L("In progress"))
+        case "queued": return (.todo, L("Queued"))
+        case "done": return needsAnswer == true ? (.waiting, L("Needs an answer")) : (.done, L("Completed"))
+        case "stopped": return (.failed, L("Stopped"))
+        case "interrupted": return (.failed, L("Interrupted"))
+        default: return (.todo, L("Unknown status"))
         }
     }
 }

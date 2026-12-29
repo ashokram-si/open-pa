@@ -569,7 +569,6 @@
   "undo.value.unknown": "(not known)",
   "approve.waiting": "Waiting for you",
   "approve.in": "in {s} s",
-  "mac.language.note": "The question box, the receipt, undo and the overview use this language. The other screens of the Mac app are in English for now.",
   "approve.no_voice": "A spoken yes doesn't count here. Use the buttons.",
   "step.mkdir": "Created the folder {name}",
   "step.rename": "Renamed {name} to {to}",
