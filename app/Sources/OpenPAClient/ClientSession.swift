@@ -1449,6 +1449,7 @@ public final class ClientSession {
         var s = ClientState(held: executor.held.names, frontmostApp: frontName, pointerX: p.x.rounded(), pointerY: p.y.rounded(),
                             axFocus: focus.map { ($0.role, $0.title) }, focusContext: focus?.context,
                             focusAfterCmd: lastFocusAfter, focusBundle: lastFocusBundle)
+        s.front_after_cmd = lastRanCmd  // `front` was read above, on this same turn of the main thread
         // Its bundle id under the same rule, and only while keys go to it:
         // the safety gate lets Return in a text area run only in a short list
         // of editor apps it names.

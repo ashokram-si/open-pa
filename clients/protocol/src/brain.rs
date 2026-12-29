@@ -218,6 +218,9 @@ pub struct ClientState {
     /// `focus.bundle` capability, the Mac app).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keys_bundle: Option<String>,
+    /// The last command that had finished when `frontmost_app` was read (the Mac app).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub front_after_cmd: Option<String>,
     pub pointer: Point,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drive_consent: Option<bool>,

@@ -423,3 +423,34 @@ def test_other_lines_never_carry_activate(monkeypatch):
             return c
 
     assert "activate" not in asyncio.run(run())
+
+
+# ---------------------------------------------------------------- how soon (OPA-mac-20)
+@pytest.mark.parametrize("name, after, in_front", [
+    ("Calculator", 0, True),  # read after the open: done at once, with nothing focused
+    ("Calculator", -1, False),  # read before it: proves nothing
+    ("Calculator", 5, False),  # names a command that was never sent
+    ("Calculator", None, False),  # an older Mac app does not say
+    ("Mail", 0, False),  # another app is in front
+])  # fmt: skip
+def test_a_report_read_after_the_open_ends_the_wait(monkeypatch, name, after, in_front):
+    as_brain_host(monkeypatch, "macos")
+
+    async def run():
+        async with client("background", decider="fake") as (ws, s):
+            await send(ws, "client.state", held=[], frontmost_app="Notes")
+            await send(ws, "input.text.append", text="open Calculator")
+            c = (await until(ws, "computer.commands"))["cmds"][0]
+            n = int(c["cmd_id"][2:])
+            more = {} if after is None else {"front_after_cmd": f"c_{n + after:012d}"}
+            await opened(ws, c)
+            began = asyncio.get_running_loop().time()
+            await send(ws, "client.state", held=[], frontmost_app=name, **more)
+            end = asyncio.create_task(end_of(ws))
+            await asyncio.wait([end], timeout=0.8)
+            assert end.done() == in_front
+            if in_front:
+                assert end.result()["state"] == "done" and asyncio.get_running_loop().time() - began < 0.5
+            end.cancel()
+
+    asyncio.run(run())

@@ -258,6 +258,13 @@ def clipped(pcm: bytes, rate: int) -> bool:
 
 # All that was heard of a short command, never one by itself.
 _NOTHING_SAID = frozenset("i oh uh um ah eh hm hmm".split())
+# Only a greeting: it asks for nothing. Often "Type good morning team" without
+# its first word, and an AI then guessed an app, typed it and pressed return.
+_GREETING = lazy(
+    r"^(?:(?:hello|hi|hey|good (?:morning|afternoon|evening|night)|hallo|goede?(?:morgen|middag|navond)|namaste|vanakkam)"
+    r"(?: \w+)?)$"
+)
+_GREETING_WORDS = frozenset(map(_norm, ("नमस्ते", "வணக்கம்")))  # as _norm leaves them, without marks
 
 
 def judge(
@@ -276,6 +283,8 @@ def judge(
     least = UNSURE if spoken_words.covered(text, language) else UNSURE_ELSEWHERE
     if (command := instant.match(text)) and command.kind == "type":
         least = max(least, UNSURE_TYPED)
+    if command is None and (_GREETING.match(_norm(text)) or _norm(text) in _GREETING_WORDS):
+        return "unsure"
     if _norm(text) in _NOTHING_SAID or (confidence is not None and confidence < least):
         return "unsure"
     return "run"

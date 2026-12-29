@@ -224,6 +224,27 @@ def test_a_whole_request_is_not_cut_short(text):
     assert not unfinished(text) and judge(text, 0.99) == "run"
 
 
+@pytest.mark.parametrize(
+    "text, status",
+    [
+        ("Hello", "unsure"),
+        ("Good morning team.", "unsure"),
+        ("Hi Ana", "unsure"),
+        ("Goedemorgen allemaal", "unsure"),
+        ("नमस्ते", "unsure"),
+        ("வணக்கம்", "unsure"),
+        ("Type good morning team", "run"),
+        ("Hello, open my notes", "run"),
+        ("Say hello to Ana in Messages", "run"),
+        ("Hey Open PA, scroll down", "run"),
+        ("Hey stop", "run"),
+        ("High contrast on", "run"),
+    ],
+)
+def test_a_greeting_alone_asks_for_nothing(text, status):
+    assert judge(text, 0.95) == status
+
+
 def test_an_unsure_transcript_is_asked_about_but_a_stop_never_is():
     assert judge("Send it to Bob", UNSURE - 0.01) == "unsure"
     assert judge("Send it to Bob", UNSURE) == "run"
