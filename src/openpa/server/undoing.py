@@ -55,7 +55,7 @@ from ..undo.files import FileActions
 from ..undo.journal import is_busy
 from ..voice_routes import VoiceNotAllowed
 from ..undo.receipt import TaskHandler, TaskRecord
-from ..undo.said import part, said
+from ..undo.said import part, said, say
 from . import reminders
 
 log = logging.getLogger("openpa.undo")
@@ -1354,12 +1354,19 @@ class SessionUndo:
         n = receipt.build(self.journal, action.task).can_undo if scope == "task" else 1
         what = "this" if n == 1 else f"{n} changes"
         newest = "" if n == 1 else "The newest: "
+        parts = [said("ask.undo.one", "Undo this")]
+        if n != 1:
+            parts = [said("ask.undo.many", "Undo {n} changes, starting with the newest", n=n)]
+        if when:
+            parts.append(said("ask.undo.from", "It is from {when}", when=when.removeprefix(" from ")))
+        parts = [part(t) for t in (*parts, receipt.describe(action))]
         yes = await self.s.request(
             key,
             "confirm.request",
             60,
             confirm_id=key,
             cmd_id=None,
+            parts=parts,  # English shows the summary
             summary=receipt.one_line(f"Undo {what}{when}? {newest}{receipt.describe(action)}", 400),
             countdown_s=60,
             action_class=j.UNDOABLE,
@@ -1373,27 +1380,32 @@ class SessionUndo:
 
     async def demo(self) -> None:
         """demo.start: each step as a sentence, then the receipt and the undo."""
-        from ..undo.demo import demo, moved_words, undone_words
+        from ..undo.demo import SAMPLES, demo, moved_words, undone_words
 
         s = self.s
         if self.journal is None:
             raise RuntimeError("the undo history can't be saved")
         task = None
+
+        async def tell(text: str) -> None:
+            how = say(text)
+            await s.emit("say", text=str(text), **({"say": how} if how else {}))
+
         async for step, detail in demo(self.journal):
             match step:
                 case "made":
-                    await s.emit("say", text="Here is a sample folder with 12 mixed files.")
+                    await tell(said("demo.made", "Here is a sample folder with {n} mixed files.", n=len(SAMPLES)))
                 case "plan":
-                    await s.emit("say", text=str(detail))
+                    await tell(detail)
                 case "moved":
-                    await s.emit("say", text=f"{moved_words(detail)} Now I undo everything.")
+                    await tell(moved_words(detail, then_undo=True))
                 case "receipt":
                     task = detail.task
                 case "undone":
                     n, stopped = detail["undone"], not detail["exact"]
                     await s.emit("undo.report", task=task or "none", undone=n, stopped=stopped, rows=[])
                     await self.show(task)
-                    await s.emit("say", text=undone_words(detail))
+                    await tell(undone_words(detail))
 
     def keep(self, task: str) -> None:
         self._answered(task)

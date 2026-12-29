@@ -735,7 +735,10 @@ impl<T: Transport> Client<T> {
             }
             BrainEvent::Say(s) => {
                 self.said.push(s.text.clone());
-                self.notify(UiEvent::Say { text: s.text.clone() });
+                self.notify(UiEvent::Say {
+                    text: s.text.clone(),
+                    say: s.say.clone(),
+                });
             }
             BrainEvent::Error(e) => {
                 // An app keeps this message in its history: typed text stays out, as in the log.

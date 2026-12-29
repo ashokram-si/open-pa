@@ -93,7 +93,7 @@ extension OnboardingView {
                 } else if case .failed(let why) = s {
                     Text(why).font(.callout).foregroundStyle(OB.ink).fixedSize(horizontal: false, vertical: true)
                 } else {
-                    Text(Words.screen(m.note)).font(.callout).foregroundStyle(OB.ink2).lineLimit(1)
+                    Text(Words.screen(m.note)).font(.callout).foregroundStyle(OB.ink2).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 }
             }
             .accessibilityElement(children: .combine)

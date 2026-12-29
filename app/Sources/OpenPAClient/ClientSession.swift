@@ -1549,7 +1549,7 @@ public final class ClientSession {
         case EventType.inkDraw:
             if let i = try? env.payload(InkDraw.self) { ink(i) }
         case EventType.say:
-            if let s = try? env.payload(SayEvent.self) { say(s.text) }
+            if let s = try? env.payload(SayEvent.self) { say(Words.said(s.text, s.say)) }
         case EventType.sayPartial:
             // Words of a say line still streaming: shown only, never spoken
             // or logged; the complete `say` does both, as before.

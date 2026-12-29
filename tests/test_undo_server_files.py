@@ -244,6 +244,8 @@ def test_the_demo_runs_with_no_model(monkeypatch, tmp_path, home):
         assert not a.hub.planner.seen and not a.hub.decider.calls and tree(home) == before
         shown = a.kinds("receipt.show")[-1]["receipt"]
         assert shown["local"] is True and len(shown["lines"]) == got["undone"]
+        said = [m["say"]["key"] for m in a.kinds("say")]
+        assert said == ["demo.made", "demo.plan", "demo.moved.now", "demo.undone"]
 
     go(monkeypatch, tmp_path, body)
 

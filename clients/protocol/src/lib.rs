@@ -593,6 +593,9 @@ pub struct ConfirmRequest {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct Say {
     pub text: String,
+    /// How another language says it: only on the brain's own sentences.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub say: Option<undo::Said>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

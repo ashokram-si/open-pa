@@ -16,6 +16,7 @@ from .engine import UndoEngine
 from .files import FileActions
 from .journal import DONE, Journal
 from .receipt import TASK, TaskHandler, TaskRecord, build
+from .said import said
 
 SAMPLES = [
     "Holiday 01.jpg", "Holiday 02.jpg", "Screenshot 2026-12-01.png", "Invoice March.pdf",
@@ -32,14 +33,32 @@ def snapshot(folder: Path) -> dict[str, tuple[bytes, int]]:
     }
 
 
-def moved_words(moved: dict[str, int]) -> str:
+def moved_words(moved: dict[str, int], then_undo: bool = False) -> str:
     """Counted like the receipt and the undo: a folder made is a change too."""
-    return f"Made {moved['folders']} folders and moved {moved['files']} files, {moved['changes']} changes in all."
+    if then_undo:
+        return said(
+            "demo.moved.now",
+            "Made {folders} folders and moved {files} files, {changes} changes in all. Now I undo everything.",
+            **moved,
+        )
+    return said("demo.moved", "Made {folders} folders and moved {files} files, {changes} changes in all.", **moved)
 
 
 def undone_words(undone: dict) -> str:
-    end = "Every file is back exactly as it was." if undone["exact"] else "Not everything went back."
-    return f"Undid {undone['undone']} changes. {end}"
+    n = undone["undone"]
+    if undone["exact"]:
+        return said("demo.undone", "Undid {n} changes. Every file is back exactly as it was.", n=n)
+    return said("demo.partly", "Undid {n} changes. Not everything went back.", n=n)
+
+
+def plan_words(todo: tidy.Plan) -> str:
+    """The plan in one sentence. Files left alone are named in English only."""
+    if todo.skipped or len(todo.moves) < 2:
+        return todo.as_text()
+    where = ", ".join(f"{name}: {n}" for name, n in todo.counts.items())
+    return said(
+        "demo.plan", "Move {n} files in {folder}. {where}.", n=len(todo.moves), folder=todo.folder.name, where=where
+    )
 
 
 async def demo(journal: Journal, parent: str | Path | None = None) -> AsyncIterator[tuple[str, object]]:
@@ -58,7 +77,7 @@ async def demo(journal: Journal, parent: str | Path | None = None) -> AsyncItera
         task = f"demo-{uuid.uuid4().hex[:12]}"
         files = FileActions(journal, [folder])
         todo = tidy.plan(folder)
-        yield "plan", todo.as_text()
+        yield "plan", plan_words(todo)
         record = TaskRecord(journal, task, "Tidy this folder", "none, fixed rules", local=True)
         tidy.run(files, task, todo)
         record.end("finished")

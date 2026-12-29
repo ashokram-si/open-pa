@@ -97,7 +97,7 @@ onBeforeUnmount(() => {
     </div>
     <div v-else-if="confirm" class="pill" role="alertdialog" aria-labelledby="pill-title" aria-describedby="pill-what" data-testid="pill">
       <h2 id="pill-title">{{ isConsent ? t('pill.consent.title') : t('pill.title') }}</h2>
-      <p id="pill-what" class="summary">{{ confirm.summary }}</p>
+      <p id="pill-what" class="summary">{{ saidAll(confirm.summary, confirm.exact?.parts) }}</p>
       <p class="muted">
         {{ expired ? t('pill.expired') : format('pill.countdown', { s: left }) }} <small>{{ t('pill.esc') }}</small>
       </p>

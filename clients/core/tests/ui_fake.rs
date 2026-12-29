@@ -198,7 +198,7 @@ fn labels_speech_errors_and_tasks_are_observed() {
     }
     let ev = events.borrow();
     assert!(matches!(&ev[0], UiEvent::Label { label, .. } if label == "Thinking"));
-    assert!(matches!(&ev[1], UiEvent::Say { text } if text == "hello"));
+    assert!(matches!(&ev[1], UiEvent::Say { text, .. } if text == "hello"));
     assert!(matches!(&ev[2], UiEvent::Error { code, .. } if code == "model"));
     assert!(matches!(&ev[3], UiEvent::Task { state, .. } if state == "done"));
 }

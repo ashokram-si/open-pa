@@ -974,7 +974,7 @@ impl Bridge {
             notices: true,
             observer: Some(Box::new(move |e: UiEvent| {
                 match &e {
-                    UiEvent::Say { text } => observer.sink.said(text),
+                    UiEvent::Say { text, .. } => observer.sink.said(text),
                     UiEvent::Stopped => {
                         stopped.store(true, Ordering::SeqCst);
                         observer.sink.speech_stop();

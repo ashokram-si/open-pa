@@ -646,5 +646,14 @@
   "ask.file.rename": "Naam wijzigen",
   "ask.file.copy": "Kopiëren",
   "ask.file.trash": "Naar de prullenmand verplaatsen",
-  "ask.file.tidy": "Een map opruimen"
+  "ask.file.tidy": "Een map opruimen",
+  "demo.made": "Hier is een voorbeeldmap met {n} verschillende bestanden.",
+  "demo.plan": "{n} bestanden verplaatsen in {folder}. {where}.",
+  "demo.moved": "{folders} mappen gemaakt en {files} bestanden verplaatst, samen {changes} wijzigingen.",
+  "demo.moved.now": "{folders} mappen gemaakt en {files} bestanden verplaatst, samen {changes} wijzigingen. Nu maak ik alles ongedaan.",
+  "demo.undone": "{n} wijzigingen ongedaan gemaakt. Elk bestand is weer precies zoals het was.",
+  "demo.partly": "{n} wijzigingen ongedaan gemaakt. Niet alles is teruggezet.",
+  "ask.undo.one": "Dit ongedaan maken",
+  "ask.undo.many": "{n} wijzigingen ongedaan maken, de nieuwste eerst",
+  "ask.undo.from": "Het is van {when}"
 }

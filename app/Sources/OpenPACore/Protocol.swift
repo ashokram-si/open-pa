@@ -1085,7 +1085,11 @@ public struct InkDraw: Codable, Equatable, Sendable {
     }
 }
 
-public struct SayEvent: Codable, Equatable, Sendable { public var text: String }
+public struct SayEvent: Codable, Equatable, Sendable {
+    public var text: String
+    /// How another language says it: only on the brain's own sentences.
+    public var say: Said?
+}
 
 /// `say.partial`: the words so far of a say line the model is still writing,
 /// or `withdrawn: true` when that line will not run.

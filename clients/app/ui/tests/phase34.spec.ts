@@ -355,11 +355,11 @@ describe('OnboardingView', () => {
     await go.trigger('click')
     expect(m.api.undoOpen).toHaveBeenCalledWith(true)
     const push = m.handlers.receipts as (x: unknown) => void
-    push({ ...emptyReceipts, available: true, working: 'demo', said: ['Here is a sample folder with 12 mixed files.'], rev: 2 })
+    push({ ...emptyReceipts, available: true, working: 'demo', said: [{ text: 'Here is a sample folder with 12 mixed files.' }], rev: 2 })
     await flushPromises()
     expect(w.get('.demo-lines').text()).toContain('12 mixed files')
     expect(w.get('[data-action="next"]').attributes('disabled')).toBeDefined()
-    push({ ...emptyReceipts, available: true, said: ['a', 'b'], report: { task: 't', undone: 19, stopped: false, rows: [] }, rev: 3 })
+    push({ ...emptyReceipts, available: true, said: [{ text: 'a' }, { text: 'b' }], report: { task: 't', undone: 19, stopped: false, rows: [] }, rev: 3 })
     await flushPromises()
     expect(w.text()).toContain('a receipt that says what changed')
     expect(w.get('[data-action="next"]').text()).toBe('Continue')

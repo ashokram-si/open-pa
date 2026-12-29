@@ -39,7 +39,7 @@ def test_every_sentence_is_in_every_language():
     assert len(calls) > 45
     for key, text in calls.items():
         assert TABLES["en"][key] == text
-    ours = [k for k in TABLES["en"] if k.startswith(("step.", "why.", "ask."))]
+    ours = [k for k in TABLES["en"] if k.startswith(("step.", "why.", "ask.", "demo."))]
     for key in ours:
         for code, table in TABLES.items():
             assert blanks(table[key]) == blanks(TABLES["en"][key]), (code, key)
@@ -69,3 +69,18 @@ def test_the_english_text_is_what_everyone_else_reads():
     assert text == "Title changed since." and json.dumps(text) == '"Title changed since."'
     assert say(text) == {"key": "why.changed", "with": {"name": "Title"}}
     assert say("plain") is None and part("plain.") == {"text": "plain"}
+
+
+def test_the_demo_says_each_step_by_its_key():
+    from openpa.undo.demo import SAMPLES, moved_words, plan_words, undone_words
+    from openpa.undo.tidy import Plan
+
+    moved = {"folders": 7, "files": 12, "changes": 19}
+    plan = Plan(Path("Messy"), [(Path("a"), Path("Pictures/a")), (Path("b"), Path("Music/b"))])
+    texts = [moved_words(moved), moved_words(moved, then_undo=True), plan_words(plan)]
+    texts += [undone_words({"undone": 19, "exact": exact}) for exact in (True, False)]
+    for text in texts:
+        assert isinstance(text, Said) and TABLES["en"][text.key].format(**text.blanks) == text
+    assert len(SAMPLES) == 12
+    plan.skipped = {"still in use": 1}  # these reasons are English only, so the whole sentence is
+    assert plan_words(plan) == plan.as_text() and say(plan_words(plan)) is None

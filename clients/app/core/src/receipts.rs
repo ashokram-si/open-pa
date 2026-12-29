@@ -7,7 +7,7 @@ use std::io::Write;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use openpa_client_core::protocol::undo::{LineState, Receipt, UndoReport};
+use openpa_client_core::protocol::undo::{LineState, Receipt, SaidPart, UndoReport};
 use openpa_client_core::runner::{UndoAsk, UndoError};
 use openpa_client_core::ui::UiEvent;
 use serde::Serialize;
@@ -74,7 +74,7 @@ pub struct ReceiptsModel {
     pub report: Option<UndoReport>,
     pub problem: Option<Problem>,
     /// What the demo said while it ran, for the first-run page.
-    pub said: Vec<String>,
+    pub said: Vec<SaidPart>,
     /// The brain is ours, so it keeps a journal for us.
     pub available: bool,
     /// The window is open.
@@ -207,7 +207,10 @@ impl ReceiptsModel {
                 }
                 self.visible |= !tasks.is_empty();
             }
-            UiEvent::Say { text } if self.working == Some(Working::Demo) => self.said.push(text.clone()),
+            UiEvent::Say { text, say } if self.working == Some(Working::Demo) => self.said.push(SaidPart {
+                text: text.clone(),
+                say: say.clone(),
+            }),
             _ => return false,
         }
         self.rev += 1;
@@ -623,13 +626,19 @@ mod tests {
 
     #[test]
     fn what_the_demo_says_is_kept_for_the_first_page() {
-        let say = |text: &str| UiEvent::Say { text: text.into() };
+        let say = |text: &str| UiEvent::Say {
+            text: text.into(),
+            say: None,
+        };
         let mut m = ReceiptsModel::default();
         assert!(!m.apply(&say("a task's words")));
         m.begin(&UndoAsk::Demo, false);
         assert!(m.apply(&say("Made 7 folders.")) && m.apply(&say("Undid it.")));
         m.end(&UndoAsk::Demo, Ok(()));
-        assert_eq!(m.said, ["Made 7 folders.", "Undid it."]);
+        assert_eq!(
+            m.said.iter().map(|s| s.text.as_str()).collect::<Vec<_>>(),
+            ["Made 7 folders.", "Undid it."]
+        );
         m.begin(&UndoAsk::Demo, false);
         assert!(m.said.is_empty());
     }
