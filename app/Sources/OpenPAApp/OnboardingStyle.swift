@@ -1,5 +1,6 @@
 import AppKit
 import OpenPAClient
+import OpenPACore
 import SwiftUI
 
 /// Onboarding look: big type, few colours, every text pair at least WCAG AA
@@ -84,14 +85,14 @@ extension View {
     @MainActor
     func obControl(_ label: String, hint: String, value: String? = nil) -> some View {
         if OBAccessibilityLog.recording { OBAccessibilityLog.entries.append(.init(label: label, hint: hint, control: true)) }
-        return accessibilityLabel(label).accessibilityHint(hint).accessibilityValue(value ?? "")
+        return accessibilityLabel(Words.screen(label)).accessibilityHint(Words.screen(hint)).accessibilityValue(value.map(Words.screen) ?? "")
     }
 
     /// Something VoiceOver reads that is not a control (a heading, a status).
     @MainActor
     func obLabel(_ label: String) -> some View {
         if OBAccessibilityLog.recording { OBAccessibilityLog.entries.append(.init(label: label, hint: nil, control: false)) }
-        return accessibilityLabel(label)
+        return accessibilityLabel(Words.screen(label))
     }
 }
 
@@ -155,7 +156,7 @@ struct OBSegments<V: Hashable>: View {
                 Button { selection = o.value } label: {
                     HStack(spacing: 5) {
                         if on { Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).accessibilityHidden(true) }
-                        Text(o.title).font(.system(.callout, weight: on ? .semibold : .regular))
+                        Text(Words.screen(o.title)).font(.system(.callout, weight: on ? .semibold : .regular))
                     }
                     .foregroundStyle(on ? OB.actionText : OB.ink)
                     .padding(.horizontal, 12).frame(minHeight: 30)
@@ -164,7 +165,7 @@ struct OBSegments<V: Hashable>: View {
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .obControl("\(label): \(o.title)", hint: "Choose \(o.title) for \(label.lowercased())",
+                .obControl("\(Words.screen(label)): \(Words.screen(o.title))", hint: L("Choose \(Words.screen(o.title)) for \(Words.screen(label).lowercased())"),
                            value: on ? "Selected" : "Not selected")
                 .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
             }
@@ -185,13 +186,13 @@ struct OBSwitch: View {
         Button { isOn.toggle() } label: {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.system(.body, weight: .semibold)).foregroundStyle(OB.ink)
+                    Text(Words.screen(title)).font(.system(.body, weight: .semibold)).foregroundStyle(OB.ink)
                     if let detail {
-                        Text(detail).font(.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
+                        Text(Words.screen(detail)).font(.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 Spacer(minLength: 8)
-                Text(isOn ? "On" : "Off").font(.system(.callout, weight: .semibold)).foregroundStyle(OB.ink2)
+                Text(isOn ? L("On") : L("Off")).font(.system(.callout, weight: .semibold)).foregroundStyle(OB.ink2)
                 ZStack(alignment: isOn ? .trailing : .leading) {
                     Capsule().fill(isOn ? OB.action : OB.line).frame(width: 38, height: 22)
                     Circle().fill(.white).frame(width: 18, height: 18).padding(2)
@@ -215,7 +216,7 @@ struct OBStatusTag: View {
     var body: some View {
         HStack(spacing: 5) {
             Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.system(size: 13, weight: .semibold))
-            Text(on ? onText : offText).font(.system(.callout, weight: .semibold))
+            Text(Words.screen(on ? onText : offText)).font(.system(.callout, weight: .semibold))
         }
         .foregroundStyle(on ? OB.ok : OB.ink2)
         .padding(.horizontal, 10).frame(minHeight: 26)

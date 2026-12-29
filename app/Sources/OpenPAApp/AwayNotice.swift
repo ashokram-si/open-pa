@@ -1,4 +1,5 @@
 import AppKit
+import OpenPACore
 import SwiftUI
 import UserNotifications
 
@@ -134,7 +135,7 @@ struct AwayNoticeSection: View {
     @ObservedObject var away: AwayNotice
 
     var body: some View {
-        Section(header: FormHeader("Notifications")) {
+        Section(header: FormHeader(L("Notifications"))) {
             Toggle(isOn: Binding(get: { away.isOn }, set: { away.set($0) })) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Tell me when I'm away")

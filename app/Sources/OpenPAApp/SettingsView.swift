@@ -123,10 +123,10 @@ struct SettingsView: View {
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Picker("Language", selection: $state.language) {
-                        ForEach(Words.languages, id: \.code) { Text($0.name).tag($0.code) }
+                        ForEach(Words.languages, id: \.code) { Text(Words.screen($0.name)).tag($0.code) }
                     }
                     if !state.language.isEmpty {
-                        Text(L("The privacy statements, setup and spoken commands are in English for now."))
+                        Text(L("The privacy statements and spoken commands are in English for now."))
                             .font(T.callout).foregroundStyle(P.ink2)
                         if ["hi", "ta"].contains(state.language) {
                             Text(Words.say("general.language.beta", "This translation is new and no native speaker has checked it yet."))
@@ -394,7 +394,7 @@ struct SettingsView: View {
                     state.voiceLanguage = code
                     state.brainSettingsChanged()
                 })) {
-                    ForEach(BrainLaunch.Voice.languages, id: \.code) { Text($0.name).tag($0.code) }
+                    ForEach(BrainLaunch.Voice.languages, id: \.code) { Text(Words.screen($0.name)).tag($0.code) }
                 }
                 Text("The language you speak. It goes to speech to text and tells the model how to read your request. Applies to the brain Open PA starts.")
                     .font(T.callout).foregroundStyle(P.ink2)

@@ -70,8 +70,8 @@ extension OnboardingView {
                         .foregroundStyle(open ? OB.actionText : OB.ink).frame(width: 30, height: 30)
                         .background(RoundedRectangle(cornerRadius: 8).fill(open ? OB.action : OB.surface))
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(c.title).font(.system(.body, weight: .semibold)).foregroundStyle(OB.ink)
-                        Text(c.line).font(.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
+                        Text(Words.screen(c.title)).font(.system(.body, weight: .semibold)).foregroundStyle(OB.ink)
+                        Text(Words.screen(c.line)).font(.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
                             .multilineTextAlignment(.leading)
                     }
                     Spacer(minLength: 6)
@@ -100,10 +100,10 @@ extension OnboardingView {
             } else {
                 Button("Use \(AIList.name(id))") { state.ai.use(id) }
                     .buttonStyle(OBSecondaryButton())
-                    .obControl("Use \(AIList.name(id))", hint: "Puts it first in your list. Nothing is sent until you allow it.")
+                    .obControl(L("Use \(AIList.name(id))"), hint: "Puts it first in your list. Nothing is sent until you allow it.")
             }
         } else if state.usesOwnBrain {
-            Text(state.brainNote ?? "Getting ready").font(.callout).foregroundStyle(OB.ink2)
+            Text(Words.screen(state.brainNote ?? "Getting ready")).font(.callout).foregroundStyle(OB.ink2)
         }
     }
 }
