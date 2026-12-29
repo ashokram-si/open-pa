@@ -126,7 +126,7 @@ struct SettingsView: View {
                         ForEach(Words.languages, id: \.code) { Text(Words.screen($0.name)).tag($0.code) }
                     }
                     if !state.language.isEmpty {
-                        Text(L("The privacy statements, setup and spoken commands are in English for now."))
+                        Text(L("The privacy statements and spoken commands are in English for now."))
                             .font(T.callout).foregroundStyle(P.ink2)
                         if ["hi", "ta"].contains(state.language) {
                             Text(Words.say("general.language.beta", "This translation is new and no native speaker has checked it yet."))

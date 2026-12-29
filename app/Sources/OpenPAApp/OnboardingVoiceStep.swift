@@ -24,7 +24,7 @@ extension OnboardingView {
                 Text("to talk, in any app.").font(.system(.title3, weight: .semibold)).foregroundStyle(OB.ink)
             }
             .accessibilityElement(children: .ignore)
-            .obLabel("Hold \(state.companion.talk.words) to talk, in any app. Change it in Settings > Shortcuts.")
+            .obLabel(L("Hold \(state.companion.talk.words) to talk, in any app. Change it in Settings > Shortcuts."))
 
             speechModelList
 
@@ -93,7 +93,7 @@ extension OnboardingView {
                 } else if case .failed(let why) = s {
                     Text(why).font(.callout).foregroundStyle(OB.ink).fixedSize(horizontal: false, vertical: true)
                 } else {
-                    Text(m.note).font(.callout).foregroundStyle(OB.ink2).lineLimit(1)
+                    Text(Words.screen(m.note)).font(.callout).foregroundStyle(OB.ink2).lineLimit(1)
                 }
             }
             .accessibilityElement(children: .combine)
@@ -109,21 +109,21 @@ extension OnboardingView {
         case .checking, .unavailable:
             if speech.available && !speech.needsRuntime && !isStatic { ProgressView().controlSize(.small) }
         case .missing, .failed:
-            Button(s == .missing ? "Download" : "Try again") { download(m) }
+            Button(s == .missing ? L("Download") : L("Try again")) { download(m) }
                 .buttonStyle(OBSecondaryButton())
                 .disabled(speech.working != nil || speech.needsRuntime || !speech.available)
-                .obControl("Download \(m.name)", hint: "Downloads \(m.size) once from Hugging Face, checks every file, then keeps your voice on this Mac")
+                .obControl(L("Download \(m.name)"), hint: "Downloads \(m.size) once from Hugging Face, checks every file, then keeps your voice on this Mac")
         case .downloading:
             Button("Cancel") { speech.cancel() }
                 .buttonStyle(OBSecondaryButton())
-                .obControl("Cancel download", hint: "Stops the \(m.name) download. The next try goes on where it stopped.")
+                .obControl("Cancel download", hint: L("Stops the \(m.name) download. The next try goes on where it stopped."))
         case .ready:
             if inUse {
-                OBStatusTag(on: true, onText: "In use").obLabel("\(m.name): in use")
+                OBStatusTag(on: true, onText: "In use").obLabel(L("\(m.name): in use"))
             } else {
                 Button("Use") { state.speechModel = m.id }
                     .buttonStyle(OBSecondaryButton())
-                    .obControl("Use \(m.name)", hint: "Already on this Mac. Turns your speech into text here.")
+                    .obControl(L("Use \(m.name)"), hint: "Already on this Mac. Turns your speech into text here.")
             }
         }
     }
@@ -149,7 +149,7 @@ extension OnboardingView {
             .accessibilityElement(children: .combine)
             Spacer(minLength: 8)
             if on {
-                OBStatusTag(on: true, onText: "In use").obLabel("macOS dictation: in use")
+                OBStatusTag(on: true, onText: "In use").obLabel(L("\(Words.screen("macOS dictation")): in use"))
             } else {
                 Button("Use") { state.speechModel = SpeechChoice.thisMac }
                     .buttonStyle(OBSecondaryButton())
@@ -174,6 +174,6 @@ struct OBProgressBar: View {
         .frame(height: 6)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Download progress")
-        .accessibilityValue("\(Int(value * 100)) percent")
+        .accessibilityValue(L("\(Int(value * 100)) percent"))
     }
 }

@@ -14,8 +14,8 @@ extension OnboardingView {
     }
 
     var demoPrimaryTitle: String {
-        if state.firstLookState == .running { return "Working" }
-        return demoOffered ? "Tidy and undo" : "Continue"
+        if state.firstLookState == .running { return L("Working") }
+        return demoOffered ? L("Tidy and undo") : L("Continue")
     }
 
     func startSampleDemo() {
@@ -55,7 +55,7 @@ extension OnboardingView {
     func demoLine<Lead: View>(_ text: String, @ViewBuilder lead: () -> Lead) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             lead().frame(width: 24, height: 24).background(Circle().fill(OB.card)).accessibilityHidden(true)
-            Text(text).font(.system(.title3)).foregroundStyle(OB.ink).fixedSize(horizontal: false, vertical: true)
+            Text(Words.screen(text)).font(.system(.title3)).foregroundStyle(OB.ink).fixedSize(horizontal: false, vertical: true)
                 .obLabel(text)
         }
     }
@@ -63,19 +63,19 @@ extension OnboardingView {
     @ViewBuilder var demoOutcome: some View {
         switch state.firstLookState {
         case .idle:
-            Text(demoOffered ? "It uses its own folder and removes it at the end. Your files are not touched. Nothing is sent to an AI service."
-                             : "The demo needs Open PA to start its own brain. You can go on without it.")
+            Text(demoOffered ? L("It uses its own folder and removes it at the end. Your files are not touched. Nothing is sent to an AI service.")
+                             : L("The demo needs Open PA to start its own brain. You can go on without it."))
                 .font(.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
         case .running:
             HStack(spacing: 8) {
                 if !isStatic, !reduceMotion { ProgressView().controlSize(.small) }
-                if state.firstLookLines.isEmpty { Text(state.brainNote ?? "Starting Open PA on this Mac").font(.callout).foregroundStyle(OB.ink2) }
+                if state.firstLookLines.isEmpty { Text(Words.screen(state.brainNote ?? "Starting Open PA on this Mac")).font(.callout).foregroundStyle(OB.ink2) }
             }
         case .done:
             Text("That is how every task ends: a receipt that says what changed, and a way back when a change can be undone.")
                 .font(.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
         case .failed(let why):
-            Label(why, systemImage: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(OB.ink)
+            Label(Words.screen(why), systemImage: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(OB.ink)
                 .fixedSize(horizontal: false, vertical: true).obLabel(why)
             if state.firstLookAvailable {
                 Button("Try again") { startSampleDemo() }

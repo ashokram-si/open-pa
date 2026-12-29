@@ -63,7 +63,9 @@ struct OnboardingView: View {
         OnboardingFlow.Facts(consentCovered: state.disclosureAccepted, permissionsGranted: allNeededGranted)
     }
 
-    var body: some View {
+    var body: some View { screen.environment(\.locale, Words.screens) }
+
+    private var screen: some View {
         ZStack {
             OB.surface
             stepPage
@@ -134,9 +136,9 @@ struct OnboardingView: View {
     var primaryTitle: String {
         switch flow.step {
         case .demo: return demoPrimaryTitle
-        case .share: return "I understand"
-        case .practice: return "Done"
-        default: return "Continue"
+        case .share: return L("I understand")
+        case .practice: return L("Done")
+        default: return L("Continue")
         }
     }
 
@@ -154,10 +156,10 @@ struct OnboardingView: View {
         case .demo where demoOffered: return "Open PA makes a sample folder, tidies it and undoes it. No AI, no key, no permission"
         case .share: return "Agrees to what is sent and to whom, then goes on. Nothing is sent before this."
         case .practice: return "Finishes setup. You can change all of this in Settings."
-        case .permissions: return "Goes to Voice"
+        case .permissions: return L("Goes to \(Words.screen("Voice"))")
         default:
             var f = flow
-            return f.next(facts) ? "Goes to \(f.step.name)" : "Goes to the next step"
+            return f.next(facts) ? L("Goes to \(Words.screen(f.step.name))") : L("Goes to the next step")
         }
     }
 
@@ -210,6 +212,7 @@ struct OnboardingView: View {
         HStack(spacing: 12) {
             Text("Open PA").font(.system(.title3, weight: .bold)).foregroundStyle(OB.ink)
                 .accessibilityHidden(true)
+            if !isStatic { languageMenu }
             Spacer()
             HStack(spacing: 2) {
                 ForEach(OnboardingTab.allCases, id: \.self) { tab in tabPill(tab) }
@@ -222,6 +225,15 @@ struct OnboardingView: View {
         }
     }
 
+    /// Before anything is read: this page is where most people first meet the app.
+    var languageMenu: some View {
+        Picker("Language", selection: $state.language) {
+            ForEach(Words.languages, id: \.code) { Text(Words.screen($0.name)).tag($0.code) }
+        }
+        .labelsHidden().fixedSize()
+        .obControl("Language", hint: "Changes the language of the app. Privacy statements stay in English for now.")
+    }
+
     func tabPill(_ tab: OnboardingTab) -> some View {
         let current = flow.step.tab == tab
         let done = flow.step.tab.map { tab.rawValue < $0.rawValue } ?? (flow.step == .practice)
@@ -231,7 +243,7 @@ struct OnboardingView: View {
             } else {
                 Text("\(tab.number)").font(.system(.callout, weight: .bold)).monospacedDigit()
             }
-            Text(tab.name).font(.system(.callout, weight: current ? .semibold : .medium))
+            Text(Words.screen(tab.name)).font(.system(.callout, weight: current ? .semibold : .medium))
         }
         .foregroundStyle(current ? OB.actionText : OB.ink2)
         .padding(.horizontal, 12).frame(minHeight: 28)
@@ -240,19 +252,19 @@ struct OnboardingView: View {
 
     var progressLabel: String {
         guard let tab = flow.step.tab else { return flow.step == .demo ? "Before the three steps: see it work" : "All three steps done. Practice, optional." }
-        return "Step \(tab.number) of \(OnboardingFlow.tabCount): \(tab.name)"
-            + (flow.step == .share ? ", what is sent" : "")
+        return L("Step \(tab.number) of \(OnboardingFlow.tabCount): \(Words.screen(tab.name))")
+            + (flow.step == .share ? ", " + L("what is sent") : "")
     }
 
     var header: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(copy.title)
+            Text(Words.screen(copy.title))
                 .font(.system(size: titleSize, weight: .bold)).tracking(-0.5)
                 .foregroundStyle(OB.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .obLabel(copy.title)
                 .accessibilityAddTraits(.isHeader)
-            Text(copy.subtitle)
+            Text(Words.screen(copy.subtitle))
                 .font(.system(size: subtitleSize))
                 .foregroundStyle(OB.ink2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -287,19 +299,19 @@ struct OnboardingView: View {
                 .buttonStyle(OBPrimaryButton())
                 .keyboardShortcut(.defaultAction)
                 .disabled(!primaryEnabled)
-                .obControl(primaryTitle, hint: primaryHint + ". Return also does this.")
+                .obControl(primaryTitle, hint: Words.screen(primaryHint) + ". " + L("Return also does this."))
         }
     }
 
     var skipHint: String {
-        if let target = flow.skipTarget(facts) { return "Keeps the defaults and goes to \(target.name)" }
+        if let target = flow.skipTarget(facts) { return L("Keeps the defaults and goes to \(Words.screen(target.name))") }
         return "Keeps the defaults and finishes setup"
     }
 
     var footerNote: String? {
         switch flow.step {
-        case .permissions: return "\(grantedCount) of \(neededCount) allowed"
-        case .practice where !flow.canFinish(facts): return "Agree to what is sent first"
+        case .permissions: return L("\(grantedCount) of \(neededCount) allowed")
+        case .practice where !flow.canFinish(facts): return L("Agree to what is sent first")
         default: return nil
         }
     }
@@ -385,7 +397,7 @@ struct OnboardingView: View {
             Text("App to share").font(.system(.callout, weight: .semibold)).foregroundStyle(OB.ink2)
             Group {
                 if isStatic {
-                    OBFieldLook(text: state.privateApp.isEmpty ? "Pick an app" : state.privateApp, placeholder: state.privateApp.isEmpty,
+                    OBFieldLook(text: state.privateApp.isEmpty ? L("Pick an app") : state.privateApp, placeholder: state.privateApp.isEmpty,
                                 menu: true).frame(width: 220)
                 } else {
                     Picker("App to share", selection: $state.privateApp) {
@@ -455,7 +467,7 @@ struct OnboardingView: View {
             }
         }
         if !allNeededGranted {
-            Text(Self.permissionsNote)
+            Text(Words.screen(Self.permissionsNote))
                 .font(.callout).foregroundStyle(OB.ink2).padding(.top, 12).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -465,7 +477,7 @@ struct OnboardingView: View {
         HStack(spacing: 12) {
             Image(systemName: p.icon).font(.system(size: 14, weight: .semibold)).foregroundStyle(OB.ink2)
                 .frame(width: 28).accessibilityHidden(true)
-            Text(p.name).font(.system(.body, weight: .semibold)).foregroundStyle(OB.ink)
+            Text(Words.screen(p.name)).font(.system(.body, weight: .semibold)).foregroundStyle(OB.ink)
             Spacer()
             OBStatusTag(on: true, onText: "Allowed")
         }
@@ -473,7 +485,7 @@ struct OnboardingView: View {
         .background(RoundedRectangle(cornerRadius: 12).fill(OB.card))
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(OB.ok, lineWidth: 1.5))
         .accessibilityElement(children: .ignore)
-        .obLabel("\(p.name): allowed")
+        .obLabel(L("\(Words.screen(p.name)): allowed"))
     }
 
     /// The open one has its reason, what works without it, and both answers;
@@ -488,14 +500,14 @@ struct OnboardingView: View {
         return HStack(spacing: 12) {
             Image(systemName: p.icon).font(.system(size: 14, weight: .semibold)).foregroundStyle(OB.ink2)
                 .frame(width: 28).accessibilityHidden(true)
-            Text(p.name).font(.system(.body, weight: .semibold)).foregroundStyle(OB.ink)
+            Text(Words.screen(p.name)).font(.system(.body, weight: .semibold)).foregroundStyle(OB.ink)
             Spacer()
-            Text(later ? "Not now" : "Next").font(.callout).foregroundStyle(OB.ink2)
-                .obLabel("\(p.name): \(later ? "you said not now" : "not allowed yet")")
+            Text(later ? L("Not now") : L("Next")).font(.callout).foregroundStyle(OB.ink2)
+                .obLabel(later ? L("\(Words.screen(p.name)): you said not now") : L("\(Words.screen(p.name)): not allowed yet"))
             if later {
                 Button("Change") { withAnimation(pageAnimation) { _ = permissionsLater.remove(i) } }
                     .buttonStyle(OBTextButton(accent: true))
-                    .obControl("Change \(p.name)", hint: "Shows the reason and the button again")
+                    .obControl(L("Change \(Words.screen(p.name))"), hint: "Shows the reason and the button again")
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 8)
@@ -508,24 +520,24 @@ struct OnboardingView: View {
         let isMic = i == OnboardingPermission.microphone.rawValue
         let isListen = i == OnboardingPermission.inputMonitoring.rawValue
         let button = isMic && mic.status == .notDetermined ? "Allow" : "Open Settings"
-        let settingsHint = i == 0 ? ControlPermission.settingsHint() : "Opens Privacy & Security > \(p.name). Turn on Open PA there."
+        let settingsHint = i == 0 ? ControlPermission.settingsHint() : L("Opens Privacy & Security > \(Words.screen(p.name)). Turn on Open PA there.")
         return HStack(alignment: .top, spacing: 14) {
             Image(systemName: p.icon).font(.system(size: 17, weight: .semibold)).foregroundStyle(OB.ink)
                 .frame(width: 40, height: 40)
                 .background(RoundedRectangle(cornerRadius: 10).fill(OB.surface))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 6) {
-                Text(p.name).font(.system(.title3, weight: .semibold)).foregroundStyle(OB.ink)
-                    .obLabel("\(p.name): not allowed yet")
-                Text(p.why).font(.callout).foregroundStyle(OB.ink).fixedSize(horizontal: false, vertical: true)
-                Text("Without it: \(p.without)").font(.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
-                    .obLabel("Without it: \(p.without)")
-                if isMic, let note = micNote { Text(note).font(.system(.callout, weight: .semibold)).foregroundStyle(OB.ink) }
+                Text(Words.screen(p.name)).font(.system(.title3, weight: .semibold)).foregroundStyle(OB.ink)
+                    .obLabel(L("\(Words.screen(p.name)): not allowed yet"))
+                Text(Words.screen(p.why)).font(.callout).foregroundStyle(OB.ink).fixedSize(horizontal: false, vertical: true)
+                Text(L("Without it: \(Words.screen(p.without))")).font(.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
+                    .obLabel(L("Without it: \(Words.screen(p.without))"))
+                if isMic, let note = micNote { Text(Words.screen(note)).font(.system(.callout, weight: .semibold)).foregroundStyle(OB.ink) }
                 if i == 0, let note = ControlPermission.note() {
                     Text(note).font(.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
                 }
                 HStack(spacing: 12) {
-                    Button(button) {
+                    Button(Words.screen(button)) {
                         if isMic {
                             Task { await mic.resolve { PermissionsModel.open(p.pane) } }
                         } else if isListen {
@@ -538,11 +550,11 @@ struct OnboardingView: View {
                     }
                     .buttonStyle(OBPrimaryButton())
                     .disabled(isMic && mic.requesting)
-                    .obControl(button == "Allow" ? "Allow \(p.name)" : "Open System Settings for \(p.name)",
+                    .obControl(button == "Allow" ? L("Allow \(Words.screen(p.name))") : L("Open System Settings for \(Words.screen(p.name))"),
                                hint: button == "Allow" ? "macOS asks you once" : settingsHint)
                     Button("Not now") { withAnimation(pageAnimation) { _ = permissionsLater.insert(i) } }
                         .buttonStyle(OBTextButton())
-                        .obControl("Not now: \(p.name)", hint: "Leaves it off and goes to the next one")
+                        .obControl(L("Not now: \(Words.screen(p.name))"), hint: "Leaves it off and goes to the next one")
                 }
                 .padding(.top, 4)
             }
@@ -569,24 +581,24 @@ struct OnboardingView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
                 Button { runGuide() } label: {
-                    Label(guide == .idle ? "Show me" : "Run again", systemImage: "play.fill").labelStyle(.titleAndIcon)
+                    Label(guide == .idle ? L("Show me") : L("Run again"), systemImage: "play.fill").labelStyle(.titleAndIcon)
                 }
                 .buttonStyle(OBSecondaryButton())
                 .disabled(guide.running)
                 .obControl(guide == .idle ? "Show me" : "Run again",
                            hint: "Open PA searches a practice directory in the picture above. Nothing on your Mac is touched.")
-                Text(guide.caption).font(.system(.body, weight: .medium)).foregroundStyle(OB.ink2)
-                    .obLabel("Practice: \(guide.caption)")
+                Text(Words.screen(guide.caption)).font(.system(.body, weight: .medium)).foregroundStyle(OB.ink2)
+                    .obLabel(L("Practice: \(Words.screen(guide.caption))"))
             }
             HStack(spacing: 10) {
-                Button(aiReady ? "Or try a dry run on your own screen" : "Or try \u{201C}\(AppState.instantDemoText)\u{201D} on your screen") {
+                Button(aiReady ? L("Or try a dry run on your own screen") : L("Or try \u{201C}\(AppState.instantDemoText)\u{201D} on your screen")) {
                     aiReady ? state.runDemo() : state.runInstantDemo()
                 }
                 .buttonStyle(OBTextButton(accent: true))
                 .disabled(!flow.maySend(facts) || state.demo == .running)
-                .obControl(aiReady ? "Try a dry run on your own screen" : "Try \(AppState.instantDemoText) on your screen",
+                .obControl(aiReady ? "Try a dry run on your own screen" : L("Try \(AppState.instantDemoText) on your screen"),
                            hint: "Dry run: Open PA looks and plans on your real screen, and clicks nothing. Uses the AI you picked.")
-                if let line = demoLine { Text(line).font(.callout).foregroundStyle(OB.ink2).lineLimit(2) }
+                if let line = demoLine { Text(Words.screen(line)).font(.callout).foregroundStyle(OB.ink2).lineLimit(2) }
             }
             HStack(spacing: 12) {
                 Text("Mode").font(.system(.callout, weight: .semibold)).foregroundStyle(OB.ink2)
@@ -622,7 +634,7 @@ struct OnboardingView: View {
     func safetyRow<Lead: View>(lead: Lead, text: String, spoken: String? = nil) -> some View {
         HStack(spacing: 12) {
             lead.frame(width: 78, alignment: .leading).accessibilityHidden(true)
-            Text(text).font(.system(.body, weight: .semibold)).foregroundStyle(OB.ink)
+            Text(Words.screen(text)).font(.system(.body, weight: .semibold)).foregroundStyle(OB.ink)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
@@ -638,7 +650,7 @@ struct OnboardingView: View {
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
                 if let open { OBKeycap(text: open.display) }
-                Text(open == nil ? fallback : "opens Open PA from any app, even when its menu-bar icon is hidden.")
+                Text(Words.screen(open == nil ? fallback : "opens Open PA from any app, even when its menu-bar icon is hidden."))
                     .font(.system(.body, weight: .semibold)).foregroundStyle(OB.ink)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -649,15 +661,15 @@ struct OnboardingView: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .obLabel((open.map { "Press \($0.words) to open Open PA from any app, even when its menu-bar icon is hidden." }
-                  ?? fallback) + (state.openShortcutNote.map { " " + $0 } ?? ""))
+        .obLabel((open.map { L("Press \($0.words) to open Open PA from any app, even when its menu-bar icon is hidden.") }
+                  ?? Words.screen(fallback)) + (state.openShortcutNote.map { " " + $0 } ?? ""))
     }
 
     var demoLine: String? {
         switch state.demo {
         case .idle: return nil
         case .running: return state.brainNote ?? "Planning on your screen"
-        case .done(let n, _): return state.demoInstant ? "Ran instantly. Dry run, nothing moved." : "Planned \(n) step\(n == 1 ? "" : "s"). Nothing was clicked."
+        case .done(let n, _): return state.demoInstant ? "Ran instantly. Dry run, nothing moved." : n == 1 ? L("Planned 1 step. Nothing was clicked.") : L("Planned \(n) steps. Nothing was clicked.")
         case .failed(let why): return why
         }
     }
@@ -681,7 +693,7 @@ struct OnboardingView: View {
             OB.sky(scheme)
             switch flow.step {
             case .demo, .agent, .voice: EmptyView()
-            case .share: ShareArt(recipients: state.shownRecipients, privateApp: state.captureMode == .app ? (state.sharedApp ?? "One app") : nil)
+            case .share: ShareArt(recipients: state.shownRecipients, privateApp: state.captureMode == .app ? (state.sharedApp ?? L("One app")) : nil)
             case .permissions: PermissionsArt(granted: Array(grants.prefix(3)))
             case .practice: PracticeStage(phase: guide)
             }
