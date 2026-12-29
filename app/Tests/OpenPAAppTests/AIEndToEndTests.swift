@@ -95,6 +95,9 @@ import Testing
         s.brain.logURL = home.appendingPathComponent("brain.log")
         var env = ProcessInfo.processInfo.environment.filter { !$0.key.hasSuffix("_API_KEY") }
         env["HOME"] = home.path
+        // This checkout's brain: a worktree's .venv can point at another one, and
+        // then a new message was only tried against the old brain (OPA-mac-17).
+        env["PYTHONPATH"] = Self.root + "/src"
         if let ai { env["OPENPA_OPENROUTER_BASE_URL"] = ai + "/api/v1" }
         s.brain.baseEnvironment = env
         s.autoStartBrain = true

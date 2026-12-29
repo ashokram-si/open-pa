@@ -191,11 +191,12 @@ extension UndoRequest {
 
 extension UndoReportRow {
     public init(from decoder: Decoder) throws {
-        let f = try StrictFields(decoder, only: ["action", "kind", "outcome", "reason", "ours", "now"])
+        let f = try StrictFields(decoder, only: ["action", "kind", "outcome", "reason", "say", "ours", "now"])
         action = try f.need("action")
         kind = try f.need("kind")
         outcome = try f.word("outcome", ["undone", "conflict", "not_possible", "unknown"])
         reason = try f.maybe("reason")
+        say = try f.maybe("say")
         ours = try f.maybe("ours")
         now = try f.maybe("now")
     }
@@ -213,17 +214,18 @@ extension UndoReport {
 
 extension ReceiptLine {
     public init(from decoder: Decoder) throws {
-        let f = try StrictFields(decoder, only: ["text", "state", "can_undo", "approved"])
+        let f = try StrictFields(decoder, only: ["text", "state", "can_undo", "approved", "say"])
         text = try f.need("text")
         state = try f.word("state", ["done", "undone", "not done", "unclear"])
         can_undo = try f.need("can_undo")
         approved = try f.need("approved")
+        say = try f.maybe("say")
     }
 }
 
 extension Receipt {
     public init(from decoder: Decoder) throws {
-        let f = try StrictFields(decoder, only: ["task", "request", "outcome", "provider", "local", "sent", "started", "lines", "can_undo", "file", "cost"])
+        let f = try StrictFields(decoder, only: ["task", "request", "outcome", "provider", "local", "sent", "started", "lines", "can_undo", "file", "cost", "again", "again_in"])
         task = try f.name("task")
         request = try f.need("request")
         outcome = try f.need("outcome")
@@ -235,6 +237,8 @@ extension Receipt {
         can_undo = try f.need("can_undo")
         file = try f.maybe("file")
         cost = try f.maybe("cost")
+        again = try f.maybe("again")
+        again_in = try f.maybe("again_in")
     }
 }
 

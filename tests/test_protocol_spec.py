@@ -436,3 +436,15 @@ def test_swift_codable_fields_agree_with_the_spec():
         if schema["x-direction"] == C2B:
             always = {f for f, (_, opt) in fields.items() if not opt}
             assert required <= always, f"{swift_name} may omit required {sorted(required - always)}"
+
+
+def test_the_strict_swift_readers_know_every_field():
+    """They refuse a whole message for one unknown field: a list that lags behind loses receipts and cut-off tasks."""
+    defs = json.loads((ROOT / "protocol/openpa-protocol.v1.json").read_text(encoding="utf-8"))["$defs"]
+    swift = (ROOT / "app/Sources/OpenPACore/UndoWire.swift").read_text(encoding="utf-8")
+    lists = re.findall(
+        r"extension (\w+) \{\n(?:(?!\nextension).)*?StrictFields\(decoder, only: \[([^\]]*)\]", swift, re.S
+    )
+    assert len(lists) >= 16
+    for name, fields in lists:
+        assert set(re.findall(r'"(\w+)"', fields)) == set(defs[name]["properties"]), name
