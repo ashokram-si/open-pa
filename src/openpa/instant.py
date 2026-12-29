@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import math
 import re
+from .lazy_re import lazy
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
@@ -57,40 +58,38 @@ PAGE_FRACTION = 0.85  # a page: this much of the frame height, so a little conte
 MAX_PAGES = 10
 
 # Words that make a phrase a task for the model rather than an instant command.
-_TASKY = re.compile(
+_TASKY = lazy(
     r"\b(and|then|in|into|on|onto|to|with|for|from|at|about|after|before|until|so|that|which|if)\b|[,;:!?]", re.I
 )
-_ARTICLE = re.compile(r"^(a|an|the|my|some|this|that|new)\b", re.I)
-_OPEN_NAME = re.compile(r"^[\w .'&+~/-]+$")
+_ARTICLE = lazy(r"^(a|an|the|my|some|this|that|new)\b", re.I)
+_OPEN_NAME = lazy(r"^[\w .'&+~/-]+$")
 # Folder names the client resolves itself (OpenTarget.folders): "applications
 # folder" means /Applications there, not ~/Applications.
 _CLIENT_FOLDERS = frozenset(
     "home|home folder|desktop|documents|downloads|pictures|music|movies|public|applications".split("|")
 )
-_POLITE = re.compile(rf"^(?:please\s+|(?:hey\s+)?{NAME}[,\s]+|can you\s+|could you\s+)+", re.I)
+_POLITE = lazy(rf"^(?:please\s+|(?:hey\s+)?{NAME}[,\s]+|can you\s+|could you\s+)+", re.I)
 # For trailing words (also app, folder and key below), match only the last
 # separator and strip the rest. On a miss, \s+ retries at every space in a run.
-_PLEASE_SUFFIX = re.compile(r"\splease[.!]*$", re.I)
-_FOR_ME = re.compile(r"\sfor\s+me[.!]*$", re.I)  # not after "type": those are words to type
+_PLEASE_SUFFIX = lazy(r"\splease[.!]*$", re.I)
+_FOR_ME = lazy(r"\sfor\s+me[.!]*$", re.I)  # not after "type": those are words to type
 # With re.I alone a dotless i counts as an i, and other letters likewise.
 _ASCII_I = re.I | re.A
-_SCROLL = re.compile(
+_SCROLL = lazy(
     r"^scroll\s+(up|down)(?:\s+(?:by\s+)?(\d{1,3})(?:\s+(?:times|notches|steps|(?P<lines>lines?)))?|\s+(a\s+(?:little\s+)?bit|a\s+little|a\s+lot|more))?$",
     _ASCII_I,
 )
 _NUM = {"a": 1, "one": 1, "1": 1, "two": 2, "three": 3, "four": 4, "five": 5}
-_PAGE_SCROLL = re.compile(
+_PAGE_SCROLL = lazy(
     r"^(?:scroll|go|move)\s+(up|down)\s+(?:by\s+)?"
     r"(?:(half)\s+(?:a\s+|of\s+a\s+)?|(a|one|two|three|four|five|\d{1,2})\s+(?:full\s+|whole\s+|entire\s+)?)"
     r"(?:page|screen)s?$",
     _ASCII_I,
 )
-_PAGE_KEY = re.compile(r"^page\s+(up|down)$", _ASCII_I)
-_ANOTHER_PAGE = re.compile(
-    r"^(?:another|one\s+more|next)\s+(?:full\s+)?(?:page|screen)$|^another(?:\s+one)?$", _ASCII_I
-)
-_TAB = re.compile(r"^(?:(?:go|switch)\s+to\s+)?(?:the\s+)?(next|previous|prev)\s+tab$", _ASCII_I)
-_SWITCH = re.compile(r"^switch\s+to\s+(.+)$", re.I)
+_PAGE_KEY = lazy(r"^page\s+(up|down)$", _ASCII_I)
+_ANOTHER_PAGE = lazy(r"^(?:another|one\s+more|next)\s+(?:full\s+)?(?:page|screen)$|^another(?:\s+one)?$", _ASCII_I)
+_TAB = lazy(r"^(?:(?:go|switch)\s+to\s+)?(?:the\s+)?(next|previous|prev)\s+tab$", _ASCII_I)
+_SWITCH = lazy(r"^switch\s+to\s+(.+)$", re.I)
 # "switch to <these>" is not an app: it stays with the model. Any other name
 # no app or folder has goes to the planner too (Session.switch_fallback).
 _NOT_AN_APP = frozenset(
@@ -99,8 +98,8 @@ _NOT_AN_APP = frozenset(
     | {"incognito", "fullscreen", "full", "split", "dark", "light", "english", "language", "keyboard", "layout"}
     | {"drive", "background", "guide", "private", "dry-run", "it", "this", "that", "them", "him", "her"}
 )
-_ZOOM = re.compile(r"^zoom\s+(in|out)$", _ASCII_I)
-_CLICK = re.compile(r"^(?:(double|right)[\s-]+)?click(?:\s+(?:here|there|it|that))?$", _ASCII_I)
+_ZOOM = lazy(r"^zoom\s+(in|out)$", _ASCII_I)
+_CLICK = lazy(r"^(?:(double|right)[\s-]+)?click(?:\s+(?:here|there|it|that))?$", _ASCII_I)
 # Common app shortcuts, English and Spanish, by exact phrasing only: anything
 # longer ("find Jev on this page", "go back to the inbox") goes to the model.
 # Each is one key chord, so nothing is typed and no text field is involved.
@@ -129,9 +128,7 @@ _SHORTCUT_PHRASES = {
     "hide": r"hide\s+(?:this|the)\s+app",
     "undo": r"undo(?:\s+(?:that|it|this))?|deshac(?:er|e)(?:\s+eso)?",
 }
-_SHORTCUT = re.compile(
-    "^(?:" + "|".join(f"(?P<{name}>{rx})" for name, rx in _SHORTCUT_PHRASES.items()) + ")$", _ASCII_I
-)
+_SHORTCUT = lazy("^(?:" + "|".join(f"(?P<{name}>{rx})" for name, rx in _SHORTCUT_PHRASES.items()) + ")$", _ASCII_I)
 # These keys mean something else outside a browser: cmd+r is Run in Xcode and
 # Reply in Mail, cmd+[ outdents in code editors, cmd+t opens the Fonts panel
 # in Mail, cmd+f finds in the source, not on a page. They run locally only
@@ -144,7 +141,7 @@ BROWSER_ONLY = frozenset({"find", "back", "forward", "reload", "new_tab", "close
 # One key on a Mac. On Windows the keys depend on the window's state, so the AI looks first.
 MAC_ONLY = frozenset({"minimize", "hide"})
 # Ctrl+C stops a program in a terminal, and the others mean something else there too.
-_TERMINAL = re.compile(r"terminal|iterm|powershell|console|cmd|kitty|alacritty|wezterm|ghostty|warp|mintty|putty|bash|ubuntu", re.I)  # fmt: skip
+_TERMINAL = lazy(r"terminal|iterm|powershell|console|cmd|kitty|alacritty|wezterm|ghostty|warp|mintty|putty|bash|ubuntu", re.I)  # fmt: skip
 _TERMINAL_KEYS = frozenset({"copy", "cut", "paste", "select_all", "save"})
 # Browser app names as the clients report them (macOS localizedName, the
 # Windows and Linux target's name), lowercased, without ".exe".
@@ -178,7 +175,7 @@ _BROWSER_NAMES = frozenset(
 )
 # Families with channels and editions: "Google Chrome Canary", "Firefox
 # Developer Edition", "Safari Technology Preview", "Microsoft Edge Beta".
-_BROWSER_FAMILY = re.compile(
+_BROWSER_FAMILY = lazy(
     r"^(?:google\s+chrome|chromium|microsoft\s+edge|mozilla\s+firefox|firefox|safari|brave(?:\s+browser)?|opera)"
     r"(?:\s.*)?$"
 )
@@ -209,7 +206,7 @@ def _shortcut_keys(name: str, platform: str | None) -> tuple[str, ...]:
     return ("cmd" if mac else "control", key)
 
 
-_REPEAT = re.compile(
+_REPEAT = lazy(
     r"^(?:(again|once\s+more|one\s+more\s+time|keep\s+going|keep\s+scrolling|scroll\s+more|more)"
     r"|((?:a\s+)?(?:little|tiny|bit|wee)(?:\s+bit)?\s+more))$",
     re.I,
@@ -220,32 +217,32 @@ _REPEAT = re.compile(
 # "mute", "pause" or "play", "turn it up" and "mute the call" stay with the AI:
 # they may mean a microphone, a download or the lights.
 _THE_SOUND = r"(?:the\s+|my\s+)?(?:volume|sound)"
-_VOLUME = re.compile(
+_VOLUME = lazy(
     rf"^(?:volume\s+(up|down)|turn\s+(up|down)\s+{_THE_SOUND}|turn\s+{_THE_SOUND}\s+(up|down)"
     rf"|(raise|increase|lower|decrease|reduce)\s+{_THE_SOUND}|make\s+it\s+(louder|quieter))"
     r"(?:\s+(a\s+(?:little\s+)?bit|a\s+little|a\s+lot))?$",
     _ASCII_I,
 )
-_MUTE = re.compile(r"^(un)?mute\s+(?:the\s+|my\s+)?(?:sound|volume|computer|speakers?)$", _ASCII_I)
+_MUTE = lazy(r"^(un)?mute\s+(?:the\s+|my\s+)?(?:sound|volume|computer|speakers?)$", _ASCII_I)
 _TUNE = r"(?:the\s+|this\s+)?(?:music|song|track|video|podcast)"
-_MEDIA = re.compile(
+_MEDIA = lazy(
     rf"^(?:(?P<playpause>(?:pause|resume|unpause)\s+{_TUNE}|play\s*/\s*pause)"
     r"|(?P<nexttrack>(?:play\s+)?(?:the\s+)?next\s+(?:song|track)|skip\s+(?:this\s+|the\s+)?(?:song|track))"
     r"|(?P<previoustrack>(?:play\s+|go\s+back\s+to\s+)?(?:the\s+)?previous\s+(?:song|track)))$",
     _ASCII_I,
 )
-_SCREENSHOT = re.compile(
+_SCREENSHOT = lazy(
     r"^(?:(?:take|make)\s+(?:a\s+)?)?screen\s?shot(?:\s+of\s+(?:the|my)\s+(?:whole\s+|entire\s+)?screen)?$", _ASCII_I
 )
 _LOUDER = {"up", "raise", "increase", "louder"}
 _STEPS = {"a lot": 5, "": 2}  # presses of the volume key; anything else asks for a bit: 1
 # "launch Safari": names as they are written, so "launch the campaign" is not one.
-_LAUNCH = re.compile(r"^[Ll]aunch\s+([A-Z][\w.]*(?:\s[A-Z][\w.]*){0,2})$")
+_LAUNCH = lazy(r"^[Ll]aunch\s+([A-Z][\w.]*(?:\s[A-Z][\w.]*){0,2})$")
 # "start the calculator app": only with the word app, so "start the timer" and
 # "run the tests" are not one (OPA-ai-69).
-_START = re.compile(r"^(?:launch|start|run)\s+((?:the\s+|my\s+)?[\w .&+-]+?\s(?:app|application))$", re.I)
+_START = lazy(r"^(?:launch|start|run)\s+((?:the\s+|my\s+)?[\w .&+-]+?\s(?:app|application))$", re.I)
 # "open my resume", "open the last file": a thing to look for, never an app or folder.
-_A_THING = re.compile(
+_A_THING = lazy(
     r"^(?:last|latest|newest|recent|next|previous|first|same|other)\b"
     r"|\b(?:file|document|screenshot|picture|photo|image|email|mail from|message|attachment|link|pdf|resume|receipt|"
     r"invoice|letter|report|presentation|spreadsheet)$",
@@ -284,8 +281,8 @@ def _quoted(s: str) -> str | None:
     return None
 
 
-_GO_TO = re.compile(r"(?:go\s+to|visit|take\s+me\s+to)\s+(?:the\s+)?(\S+?)(?:\s+(?:website|site))?", re.I)
-_SEARCH = re.compile(
+_GO_TO = lazy(r"(?:go\s+to|visit|take\s+me\s+to)\s+(?:the\s+)?(\S+?)(?:\s+(?:website|site))?", re.I)
+_SEARCH = lazy(
     r"(?:search\s+(?P<a>google|youtube)\s+for|(?P<b>google)(?:\s+for)?)\s+(?P<q>\S.*)"
     r"|(?:search\s+(?:for\s+)?|look\s+up\s+|find\s+)(?P<q2>\S.*?)\s+on\s+(?P<c>google|youtube)",
     re.I,
@@ -293,7 +290,7 @@ _SEARCH = re.compile(
 _SEARCH_AT = {"google": "https://www.google.com/search?q=", "youtube": "https://www.youtube.com/results?search_query="}
 # Google's other products ("google docs"), words that point at the screen, and
 # anything that goes on with a second step: the AI reads those.
-_NO_SEARCH = re.compile(
+_NO_SEARCH = lazy(
     r"^(?:chrome|docs?|drive|maps?|calendar|meet|photos?|sheets?|slides?|translate|earth|play|keep|home|search|accounts?|mail"
     r"|news|pixel|classroom|forms?|pay|wallet|lens|gemini|analytics|ads|cloud|workspace|voice|chat|scholar|fonts?"
     r"|assistant|store|tasks|contacts|results?)\b"

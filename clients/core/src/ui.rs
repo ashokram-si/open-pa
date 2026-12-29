@@ -11,7 +11,7 @@
 
 use serde::Serialize;
 
-use crate::protocol::undo::{ActionClass, By, Receipt, SaidPart, UndoReport};
+use crate::protocol::undo::{ActionClass, By, Receipt, Said, SaidPart, UndoReport};
 use crate::protocol::{HoldState, SpeechHeard};
 
 /// A drawing in display-local points.
@@ -60,6 +60,9 @@ pub enum UiEvent {
     },
     Say {
         text: String,
+        /// How another language says it; only on the brain's own sentences.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        say: Option<Said>,
     },
     Draw {
         op: DrawOp,

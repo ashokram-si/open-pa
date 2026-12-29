@@ -562,7 +562,7 @@
         "countdown_s": {"type": "number"},
         "action_class": {"$ref": "#/$defs/ActionClass", "description": "Only to a client with capability undo, as are the three below: the class the brain's fixed rules gave this action. not_undoable needs a click or a key. A button the rules do not know is sent as not_undoable too, in any language."},
         "action": {"type": "string", "description": "The exact action."},
-        "parts": {"type": "array", "items": {"$ref": "#/$defs/SaidPart"}, "description": "The sentences of action, which is their texts with \". \" between them. For a client that shows another language; absent from an older brain."},
+        "parts": {"type": "array", "items": {"$ref": "#/$defs/SaidPart"}, "description": "The sentences of action, which is their texts with \". \" between them. For a client that shows another language; absent from an older brain. The question about a spoken or old undo has no action: English shows the summary."},
         "target": {"type": "string", "description": "What it acts on."},
         "content": {"type": "string", "description": "What it types or opens; \"(hidden)\" for a secret."}
       },
@@ -808,8 +808,8 @@
     "Say": {
       "x-events": ["say"], "x-direction": "brain-to-client", "x-swift": "SayEvent",
       "type": "object", "required": ["text"], "additionalProperties": false,
-      "properties": {"text": {"type": "string"}},
-      "examples": [{"text": "This is a dry run."}]
+      "properties": {"text": {"type": "string"}, "say": {"$ref": "#/$defs/Said", "description": "The text, for another language. Only on sentences of Open PA's own."}},
+      "examples": [{"text": "This is a dry run."}, {"text": "Undid 19 changes. Every file is back exactly as it was.", "say": {"key": "demo.undone", "with": {"n": "19"}}}]
     },
     "SayPartial": {
       "x-events": ["say.partial"], "x-direction": "brain-to-client", "x-swift": "SayPartial",

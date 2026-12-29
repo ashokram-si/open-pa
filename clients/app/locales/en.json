@@ -646,5 +646,14 @@
   "ask.file.rename": "Rename",
   "ask.file.copy": "Copy",
   "ask.file.trash": "Move to the Trash",
-  "ask.file.tidy": "Tidy a folder"
+  "ask.file.tidy": "Tidy a folder",
+  "demo.made": "Here is a sample folder with {n} mixed files.",
+  "demo.plan": "Move {n} files in {folder}. {where}.",
+  "demo.moved": "Made {folders} folders and moved {files} files, {changes} changes in all.",
+  "demo.moved.now": "Made {folders} folders and moved {files} files, {changes} changes in all. Now I undo everything.",
+  "demo.undone": "Undid {n} changes. Every file is back exactly as it was.",
+  "demo.partly": "Undid {n} changes. Not everything went back.",
+  "ask.undo.one": "Undo this",
+  "ask.undo.many": "Undo {n} changes, starting with the newest",
+  "ask.undo.from": "It is from {when}"
 }

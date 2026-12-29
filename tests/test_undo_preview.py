@@ -92,7 +92,10 @@ def test_the_age_is_that_of_the_task_shown_not_of_the_newest(monkeypatch, tmp_pa
         end = a.until("error", code="undo")
         await a.send("undo.request", scope="task", task=first["task"], ask_old=True)
         await end
-        assert "Undo this from" in a.confirms[-1]["summary"]
+        asked = a.confirms[-1]
+        assert "Undo this from" in asked["summary"] and "action" not in asked
+        keys = [p["say"]["key"] for p in asked["parts"]]
+        assert keys[:2] == ["ask.undo.one", "ask.undo.from"] and keys[2].startswith("step.type")
 
     run(monkeypatch, tmp_path, body)
 

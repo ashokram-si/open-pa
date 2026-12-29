@@ -123,7 +123,7 @@ export interface ReceiptsModel {
   report: UndoReport | null
   problem: { code: 'dropped' | 'no_answer' | 'stopped' | 'unavailable' | 'refused' | 'busy' | 'no_preview'; detail: string | null } | null
   /** What the demo said while it ran. */
-  said: string[]
+  said: SaidPart[]
   available: boolean
   visible: boolean
   rev: number

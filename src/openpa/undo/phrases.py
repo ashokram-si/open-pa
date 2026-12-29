@@ -3,22 +3,21 @@
 from __future__ import annotations
 
 import re
+from ..lazy_re import lazy
 from typing import NamedTuple
 
-POLITE = re.compile(
-    r"^(?:(?:hey|ok|okay|please|can you|could you|por favor)[\s,]+)+|[\s,]+(?:please|now|por favor)$", re.I
-)
-LAST = re.compile(
+POLITE = lazy(r"^(?:(?:hey|ok|okay|please|can you|could you|por favor)[\s,]+)+|[\s,]+(?:please|now|por favor)$", re.I)
+LAST = lazy(
     r"undo(?:\s+(?:that|it|this|(?:the\s+)?last(?:\s+(?:one|thing|action|change|step))?))?|deshac(?:er|e)(?:\s+eso)?",
     re.I,
 )
-TASK = re.compile(
+TASK = lazy(
     r"undo\s+(?:everything|all(?:\s+of\s+(?:it|that|this))?|it\s+all|(?:the|that|this)\s+(?:whole\s+)?task|"
     r"(?:the|my)\s+last\s+task)|(?:roll\s*back|reverse)\s+(?:the|my)\s+last\s+task|desha(?:cer|z|ce)\s+todo",
     re.I,
 )
-RECEIPT = re.compile(r"(?:show|see|open|give)(?:\s+me)?(?:\s+(?:the|my|a))?(?:\s+last)?\s+receipt|receipt", re.I)
-IN_APP = re.compile(r"undo\s+(?:(?:that|it|this)\s+)?in\s+(?:the\s+|this\s+)?(?P<app>[\w][\w .+&-]{0,60})", re.I)
+RECEIPT = lazy(r"(?:show|see|open|give)(?:\s+me)?(?:\s+(?:the|my|a))?(?:\s+last)?\s+receipt|receipt", re.I)
+IN_APP = lazy(r"undo\s+(?:(?:that|it|this)\s+)?in\s+(?:the\s+|this\s+)?(?P<app>[\w][\w .+&-]{0,60})", re.I)
 
 
 class Said(NamedTuple):

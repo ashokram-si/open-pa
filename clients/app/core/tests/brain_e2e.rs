@@ -501,7 +501,7 @@ fn the_undo_buttons_run_the_demo_and_never_overlap_a_task() {
     let m = b.receipts();
     assert!(m.problem.is_none() && m.visible, "{m:?}");
     // The first page shows these sentences; the same on the Mac.
-    let said = m.said.join("\n");
+    let said = m.said.iter().map(|s| s.text.as_str()).collect::<Vec<_>>().join("\n");
     assert!(
         said.contains("Made 7 folders and moved 12 files, 19 changes in all."),
         "{said}"

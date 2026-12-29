@@ -7,6 +7,7 @@ Tokyo") goes to the AI. The sum is read back, so a misheard number shows.
 from __future__ import annotations
 
 import re
+from .lazy_re import lazy
 from datetime import datetime
 from typing import TYPE_CHECKING
 
@@ -17,18 +18,18 @@ if TYPE_CHECKING:
 
 _ASK = r"(?:what(?:'s|\s+is)|tell\s+me)\s+"
 _NOW = r"(?:\s+(?:now|right\s+now|today))?"
-TIME = re.compile(rf"what\s+time\s+is\s+it{_NOW}|{_ASK}the\s+time{_NOW}|the\s+time", re.I | re.A)
-DATE = re.compile(rf"(?:what\s+(?:day|date)\s+is\s+(?:it|today)|{_ASK}(?:the|today's)\s+date){_NOW}|today's\s+date", re.I | re.A)  # fmt: skip
+TIME = lazy(rf"what\s+time\s+is\s+it{_NOW}|{_ASK}the\s+time{_NOW}|the\s+time", re.I | re.A)
+DATE = lazy(rf"(?:what\s+(?:day|date)\s+is\s+(?:it|today)|{_ASK}(?:the|today's)\s+date){_NOW}|today's\s+date", re.I | re.A)  # fmt: skip
 # 1,500 and the Indian 1,20,000 are thousands; 1,5 is not read at all.
 _N = r"-?(?:\d{1,3}(?:,\d{2,3})*,\d{3}|\d{1,15})(?:\.\d{1,9})?"
 _OPS = {
     "+": r"\+|plus", "-": r"[-−–]|minus", "×": r"[x×*]|times|multiplied\s+by", "÷": r"[/÷]|divided\s+by|over",
 }  # fmt: skip
 _HEAD = r"(?:(?:what(?:'s|\s+is)|how\s+much\s+is|calculate|compute|work\s+out)\s+)?"
-SUM = re.compile(rf"{_HEAD}(?P<a>{_N})\s*(?P<op>{'|'.join(_OPS.values())})\s*(?P<b>{_N})\s*(?:=|equals)?", re.I | re.A)
-PERCENT = re.compile(rf"{_HEAD}(?P<a>{_N})\s*(?:%|percent|per\s+cent)\s+of\s+(?P<b>{_N})", re.I | re.A)
+SUM = lazy(rf"{_HEAD}(?P<a>{_N})\s*(?P<op>{'|'.join(_OPS.values())})\s*(?P<b>{_N})\s*(?:=|equals)?", re.I | re.A)
+PERCENT = lazy(rf"{_HEAD}(?P<a>{_N})\s*(?:%|percent|per\s+cent)\s+of\s+(?P<b>{_N})", re.I | re.A)
 # "9/11", "24/7", "2024-12": written this way they are more often a name or a date than a sum.
-_BARE = re.compile(r"\s*\d+\s*[-−–/]\s*\d+\s*")
+_BARE = lazy(r"\s*\d+\s*[-−–/]\s*\d+\s*")
 
 
 def _shown(n: Decimal) -> tuple[str, bool]:

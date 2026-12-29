@@ -22,6 +22,7 @@ The lists come from measured mishearings of generated speech
 from __future__ import annotations
 
 import re
+from ..lazy_re import lazy
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -48,40 +49,40 @@ _IT = r"(?:it|is|eat)"
 _LAST = r"(?:the )?last(?: one)?"
 _ALL = r"(?:every ?thing|all)"
 _UNDO = (
-    (re.compile(rf"^{_UNDO_SOUNDS}$"), "undo"),
-    (re.compile(rf"^{_UNDO_SOUNDS} {_THAT}$"), "undo that"),
-    (re.compile(rf"^{_UNDO_SOUNDS} {_IT}$"), "undo it"),
-    (re.compile(rf"^{_UNDO_SOUNDS} {_LAST}$"), "undo the last one"),
-    (re.compile(rf"^{_UNDO_SOUNDS} {_ALL}$"), "undo everything"),
+    (lazy(rf"^{_UNDO_SOUNDS}$"), "undo"),
+    (lazy(rf"^{_UNDO_SOUNDS} {_THAT}$"), "undo that"),
+    (lazy(rf"^{_UNDO_SOUNDS} {_IT}$"), "undo it"),
+    (lazy(rf"^{_UNDO_SOUNDS} {_LAST}$"), "undo the last one"),
+    (lazy(rf"^{_UNDO_SOUNDS} {_ALL}$"), "undo everything"),
     # Longer, and heard far more often (benchmarks/speech/README.md): what the app teaches.
-    (re.compile(rf"^(?:{_UNDO_SOUNDS}|roll(?:ed)? ?back|reverse) (?:the|my) last task$"), "undo the last task"),
+    (lazy(rf"^(?:{_UNDO_SOUNDS}|roll(?:ed)? ?back|reverse) (?:the|my) last task$"), "undo the last task"),
 )
 _WHOLE = {"undo everything", "undo the last task"}
 # The same misheard, or its keys let go too early.
-_MAYBE_TASK = re.compile(
+_MAYBE_TASK = lazy(
     r"^(?:roll(?:ed)? ?back|reverse)(?: to)?(?: (?:the|a|my))? last (?:tasks?|test|app)$"
     r"|^(?:roll(?:ed)? ?back|reverse)(?: (?:the|my))?(?: last)?$"
 )
 _CERTAIN = (
-    (re.compile(r"^(?:cancel|cansel|cancell|cancelled|cabsol|council|pancil|cancil|kansel)$"), "cancel"),
-    (re.compile(r"^(?:cansel|council|cabsol|cancil|pancil) that$"), "cancel that"),
-    (re.compile(r"^show (?:me )?(?:the |my )?(?:receipts?|received?|reseat|recede)$"), "show receipt"),
+    (lazy(r"^(?:cancel|cansel|cancell|cancelled|cabsol|council|pancil|cancil|kansel)$"), "cancel"),
+    (lazy(r"^(?:cansel|council|cabsol|cancil|pancil) that$"), "cancel that"),
+    (lazy(r"^show (?:me )?(?:the |my )?(?:receipts?|received?|reseat|recede)$"), "show receipt"),
 )
 _WHAT = rf"(?P<what>{_THAT}|{_IT}|{_LAST}|{_ALL})"
 # How an undo is misheard when nobody would ask for the words themselves: ask.
-_MAYBE_UNDO = re.compile(
+_MAYBE_UNDO = lazy(
     r"^(?:(?:oh|uh) )?(?:(?:i'll|i will|i'm|i|and|an|until|unto|under) (?:just )?(?:do|doing|due|you|new|knew)(?: it)?"
     rf"|(?:i )?knew|a new|a little|until|unto|under|new) {_WHAT}$"
     r"|^(?:oh |uh )?(?:i'll |i |and |an )(?:do|knew)$|^(?:un|and|an) ?(?:do|new|due)$"
 )
 # These are also requests or answers, so they are one only just after a task.
-_MAYBE_JUST_DONE = re.compile(
+_MAYBE_JUST_DONE = lazy(
     rf"^(?:(?:oh|uh) )?(?:do|don't do|i don't do|another|and|no) {_WHAT}$|^(?:i|a|an|and|until|i don't do|{_IT} is)$"
 )
 # "And do that": the same sounds, and people say it. A recognizer that wrote
 # this makes another one's "undo" a question.
-_AND_DO = re.compile(rf"^(?:and|until|unto) (?:(?:do|you) )?{_WHAT}$")
-_MAYBE_CANCEL = re.compile(r"^(?:capsule|cancer|pencil|candle|cattle|cadle|castle|counsel|tensile)(?: that)?$")
+_AND_DO = lazy(rf"^(?:and|until|unto) (?:(?:do|you) )?{_WHAT}$")
+_MAYBE_CANCEL = lazy(r"^(?:capsule|cancer|pencil|candle|cattle|cadle|castle|counsel|tensile)(?: that)?$")
 
 
 @dataclass(frozen=True)
@@ -149,18 +150,18 @@ def control(text: str, busy: bool = False, also: Sequence[str] = (), just_done: 
 # request of their own. "Hi", "time", "like" and "please" are too common for this.
 _SOUNDS_LIKE = (
     (
-        re.compile(
+        lazy(
             r"^(?:(?:please|fleece) )?(?:tight|tite|tipe?|tipo|taipe|kype|hype|thai|tai|ty|tie|todd|tide|tired) (?!(?:is|was|has|will|can|did|said)\b)(.+)$"
         ),
         "type",
     ),
-    (re.compile(r"^(?:(?:please|place|praise|present) )?return$"), "press return"),
-    (re.compile(r"^(?:presenter|present(?: her)?|press cent(?:er|re)|prisoner)$"), "press enter"),
-    (re.compile(r"^(?:press|rest) (?:time|tap|tag|term|10|ten)$"), "press tab"),
-    (re.compile(r"^(?:presse|praise) escape$"), "press escape"),
-    (re.compile(r"^next (?:time|tap|tag)$"), "next tab"),
-    (re.compile(r"^(?:face|phase|fades?|paint) down$"), "page down"),
-    (re.compile(r"^value up$"), "volume up"),
+    (lazy(r"^(?:(?:please|place|praise|present) )?return$"), "press return"),
+    (lazy(r"^(?:presenter|present(?: her)?|press cent(?:er|re)|prisoner)$"), "press enter"),
+    (lazy(r"^(?:press|rest) (?:time|tap|tag|term|10|ten)$"), "press tab"),
+    (lazy(r"^(?:presse|praise) escape$"), "press escape"),
+    (lazy(r"^next (?:time|tap|tag)$"), "next tab"),
+    (lazy(r"^(?:face|phase|fades?|paint) down$"), "page down"),
+    (lazy(r"^value up$"), "volume up"),
 )
 
 
@@ -192,11 +193,11 @@ _OPEN_END = frozenset(
 )
 # These end a question ("who is this from") but not a command.
 _OPEN_END_COMMAND = frozenset("to for with from of at into onto as if about between".split())
-_QUESTION = re.compile(r"^(?:what|who|where|when|which|why|how|whose|is|are|was|were|do|does|did|can|could)\b")
+_QUESTION = lazy(r"^(?:what|who|where|when|which|why|how|whose|is|are|was|were|do|does|did|can|could)\b")
 
 
 # A command that still needs its object, place or content.
-_OPEN_REQUEST = re.compile(
+_OPEN_REQUEST = lazy(
     r"^(?:please )?(?:"
     r"(?:open|close|search for|find|move|drag|rename|delete|remove|create|write|turn(?: on| off)?|take|put|set|send|remind me|tell|add|change|"
     r"make|print|share|forward|reply that)"
@@ -210,7 +211,7 @@ _OPEN_REQUEST = re.compile(
     r")$"
 )
 # "the third", with no thing named, and a second command that has only begun.
-_OPEN_WORDS = re.compile(
+_OPEN_WORDS = lazy(
     r"\b(?:the|my) (?:next|previous|first|second|third|fourth|fifth|new|other)$"
     r"|\b(?:to|and) (?:call|email|text|message|send|open|close|buy|turn|turn on|turn off|move|delete|put|make|create|write|tell)$"
     r"|\b(?:i|we|you|it|they|he|she|that) (?:will|would|can|could|should)(?: be| not)?$|\b(?:i'll|i'm|i am|we'll|we're)$"

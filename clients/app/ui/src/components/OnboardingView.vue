@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { voiceStays } from '../ai'
 import type { Api } from '../api'
 import { asAppError } from '../api'
-import { format, t } from '../i18n'
+import { format, said, t } from '../i18n'
 import type { AiView, BrainStatus, OnboardingStepName, OnboardingView, PermissionRow, ReceiptsModel, SettingsView, TaskInfo } from '../types'
 import { arrive } from '../motion/motion'
 import { emptyReceipts } from '../types'
@@ -125,7 +125,7 @@ onBeforeUnmount(() => {
         <li v-for="k in ['make', 'sort', 'undo']" :key="k">{{ t('onb.demo.' + k) }}</li>
       </ol>
       <ul v-else class="demo-lines" aria-live="polite">
-        <li v-for="(line, i) in demo.said" :key="i">{{ line }}</li>
+        <li v-for="(line, i) in demo.said" :key="i">{{ said(line.text, line.say) }}</li>
       </ul>
       <p v-if="demoState === 'failed'" class="error" role="alert">{{ demoWhy }}</p>
       <p v-else-if="demoState === 'done'">{{ t('onb.demo.done') }}</p>

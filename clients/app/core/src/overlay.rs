@@ -122,7 +122,7 @@ impl OverlayModel {
                 });
                 self.next_id += 1;
             }
-            UiEvent::Say { text } => self.say = Some(text.clone()),
+            UiEvent::Say { text, .. } => self.say = Some(text.clone()),
             UiEvent::Error { message, .. } => self.error = Some(message.clone()),
             UiEvent::Confirm {
                 confirm_id,
@@ -280,7 +280,10 @@ mod tests {
             label: "Working".into(),
             detail: None,
         });
-        m.apply(&UiEvent::Say { text: "on it".into() });
+        m.apply(&UiEvent::Say {
+            text: "on it".into(),
+            say: None,
+        });
         assert_eq!((m.state, m.say.as_deref()), (CompanionState::Working, Some("on it")));
         m.apply(&UiEvent::Task {
             state: "done".into(),

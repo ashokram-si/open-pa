@@ -8,6 +8,7 @@ back. The check runs on this computer, has an end time and never acts
 from __future__ import annotations
 
 import re
+from .lazy_re import lazy
 
 from .instant import _FOR_ME, _PLEASE_SUFFIX, _POLITE, InstantError, Intent
 from .instant_reminders import _DUR, _duration, _form
@@ -24,7 +25,7 @@ _COMES = r"(?:appears?|shows?\s+up|pops?\s+up|comes?\s+up|(?:is|are)(?=\s+on\s+(
 _GOES = r"(?:disappears?|goes\s+away|go\s+away|(?:is|are)\s+gone|vanish(?:es)?)"
 _FOR = rf"(?:\s*,?\s+(?:in|within|for|during)\s+(?:the\s+next\s+)?(?P<dur>{_DUR}))"
 WATCH = _form(rf"{_ASK}\s+(?P<what>.+?)\s+(?:(?P<comes>{_COMES})|(?P<goes>{_GOES})){_ON}?{_FOR}?")
-QUOTED = re.compile(r"[\"“”'‘](?P<q>.+)[\"“”'’]")
+QUOTED = lazy(r"[\"“”'‘](?P<q>.+)[\"“”'’]")
 NAMED = _form(r"(?:the\s+)?(?:words?|text|message)\s+(?P<q>.+)")
 # "the download", "a new email": what is meant, not what is written.
 MEANT = _form(r"(?:the|a|an|my|his|her|their|our|your|it|this|that|these|those|something|anything|someone|any|new)\b.*")

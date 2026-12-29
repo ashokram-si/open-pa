@@ -47,6 +47,25 @@ enum WordsFiles {
         }
     }
 
+    /// The demo and the question about a spoken undo (OPA-oth-2).
+    @Test(arguments: ["en", "nl", "hi", "ta"]) func theDemoAndTheUndoQuestionFollowTheLanguage(_ code: String) throws {
+        let said = try JSONDecoder().decode(SayEvent.self, from: Data(#"{"text":"Undid 19 changes.","say":{"key":"demo.undone","with":{"n":"19"}}}"#.utf8))
+        let asked = try JSONDecoder().decode(ConfirmRequest.self, from: Data(#"""
+        {"confirm_id":"1","cmd_id":null,"summary":"Undo this? Created the folder Music","countdown_s":60,"action_class":"undoable",
+         "parts":[{"text":"Undo this","say":{"key":"ask.undo.one","with":{}}},{"text":"Created the folder Music","say":{"key":"step.mkdir","with":{"name":"Music"}}}]}
+        """#.utf8))
+        let t = WordsFiles.table(code)
+        try Words.$testing.withValue(t) {
+            let line = Words.said(said.text, said.say), ask = try #require(BuddyModel.ConfirmAsk(asked)).action
+            if code == "en" {
+                #expect(line == "Undid 19 changes." && ask == asked.summary)
+            } else {
+                #expect(line == t.texts["demo.undone"]!.replacingOccurrences(of: "{n}", with: "19"))
+                #expect(ask.contains(t.texts["ask.undo.one"]!) && ask.contains("Music") && !ask.contains("Created"))
+            }
+        }
+    }
+
     @Test(arguments: ["nl", "hi", "ta"]) func whatCannotBeUndoneIsSaidSo(_ code: String) throws {
         let t = WordsFiles.table(code)
         try Words.$testing.withValue(t) {
