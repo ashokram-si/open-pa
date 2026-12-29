@@ -55,6 +55,7 @@ from ..undo.files import FileActions
 from ..undo.journal import is_busy
 from ..voice_routes import VoiceNotAllowed
 from ..undo.receipt import TaskHandler, TaskRecord
+from ..undo.said import part, said
 from . import reminders
 
 log = logging.getLogger("openpa.undo")
@@ -67,16 +68,16 @@ RESTORE_S = 8.0  # an app may take a few seconds to quit
 MAX_VALUE = 100_000
 OLD_S = 3600  # a spoken "undo" of something older asks first
 HIDDEN = "(hidden)"
-HIDDEN_TO = "It sends something secret to {}, which you didn't mention."
-HIDDEN_NAME = "It holds something secret, and names something you didn't mention."
+HIDDEN_NAME = said("ask.hidden_name", "It holds something secret, and names something you didn't mention.")
 OURS = ("open pa", "openpa")
 NOTHING_SENT = (MissingSTTKey, AudioTooLong, SpeechOff, VoiceNotAllowed)
 OWN_URL = ("openai-compatible", "openai", "gemini")  # gemini-live, openai-responses... use the same address
 SAME_URL = {"decisions": "openai", "realtime": "openai", "jev": "typesafe"}
-CANT = "this can't be undone"
-UNSURE = "I can't tell if this can be undone"
-NOT_SAVED = "its old value could not be saved, so this can't be undone"
-NOT_KNOWN_BUTTON = "I don't know what this does, so it needs a click or a key press"
+CANT = said("ask.cant", "this can't be undone")
+UNSURE = said("ask.unsure", "I can't tell if this can be undone")
+NOT_SAVED = said("ask.not_saved", "its old value could not be saved, so this can't be undone")
+SECRET = said("ask.secret", "it holds a secret that is never saved, so this can't be undone")
+NOT_KNOWN_BUTTON = said("ask.unknown_button", "I don't know what this does, so it needs a click or a key press")
 NO_VOICE_UNKNOWN = NOT_KNOWN_BUTTON + ". A spoken yes is not enough. Nothing was done."
 NO_VOICE = "This can't be undone, so it needs a click or a key press. A spoken yes is not enough. Nothing was done."
 PICKS = {"menuitem", "listitem", "option"}  # choosing one can put its name somewhere
@@ -880,7 +881,11 @@ class SessionUndo:
                 old = {v for _, v, _ in b.news(before)}
                 found += [n for n in b.news(before + text) if n[1] not in old]
         if line.secret:  # say where it goes, not what it is
-            found = [(k, v, HIDDEN_TO.format(where(v)) if k in ("site", "sent") else HIDDEN_NAME) for k, v, _ in found]
+            to = "It sends something secret to {name}, which you didn't mention."
+            found = [
+                (k, v, said("ask.hidden_to", to, name=where(v)) if k in ("site", "sent") else HIDDEN_NAME)
+                for k, v, _ in found
+            ]
         app = (seen.get("target") or {}).get("app") or ""
         if not self._start_apps and app and app.casefold() not in OURS:
             self._start_apps = {app.casefold()}  # our own window hid it when the task started
@@ -944,7 +949,7 @@ class SessionUndo:
             return
         line.row = row.id
         if row.klass != line.klass:
-            line.klass, line.why = row.klass, "it holds a secret that is never saved, so this can't be undone"
+            line.klass, line.why = row.klass, SECRET
 
     def _print(self, line: Line) -> str:
         """What a yes covers: action, target, content and screen."""
@@ -982,18 +987,20 @@ class SessionUndo:
         # scores; this is about what can't be put back.
         return Verdict("confirm", "; ".join(why), v.risk, v.decision_ms, v.backend, force=True)
 
-    def fields(self, cmd, cmd_id: str) -> dict[str, str]:
+    def fields(self, cmd, cmd_id: str) -> dict[str, Any]:
         """What the app shows of the exact action (confirm.request)."""
         line = self.line(cmd_id)
         if line is None:
             return {}
         content = HIDDEN if line.secret else line.content[:2000]
-        action = {"type": "Type", "el_type": "Type", "open": "Open"}.get(cmd.verb) or describe_command(cmd)
+        type_, open_ = said("ask.type", "Type"), said("ask.open", "Open")
+        action = {"type": type_, "el_type": type_, "open": open_}.get(cmd.verb) or describe_command(cmd)
         # A card may show only these, so the reasons are part of the action.
-        action = ". ".join([action, *(w.rstrip(".") for w in self.reasons(line))])
+        parts = [part(x) for x in (action, *self.reasons(line))]
+        action = ". ".join(p["text"] for p in parts)
         # An app offers a spoken yes for every class but this one.
         klass = j.FINAL if line.hand else line.klass
-        return dict(action_class=klass, action=action, target=line.where, content=content)
+        return dict(action_class=klass, action=action, parts=parts, target=line.where, content=content)
 
     async def approve(self, cmd_id: str, by: str | None) -> bool:
         """The user said yes. False when this yes does not count."""
@@ -1197,7 +1204,9 @@ class SessionUndo:
         d = action.data
         what = receipt.one_line(d.get("label") or d.get("app") or "It")
         if "after" not in d or "target" not in d:
-            raise Conflict(f"{what}: its new value isn't known, so it was left as it is.")
+            raise Conflict(
+                said("why.no_value", "{name}: its new value isn't known, so it was left as it is.", name=what)
+            )
         # A newer task worked there. Its value may even be the same one, and
         # quitting an app would throw the newer work away with its way back.
         ours = self.touches(action)
@@ -1206,7 +1215,13 @@ class SessionUndo:
             and any(overlap(a, b) for a in ours for b in self.touches(x))
             for x in self.journal.since(action)
         ):  # fmt: skip
-            raise Conflict(f"{what} has a newer change of mine, so it was left as it is. Undo that one first.")
+            raise Conflict(
+                said(
+                    "why.newer",
+                    "{name} has a newer change of mine, so it was left as it is. Undo that one first.",
+                    name=what,
+                )
+            )
         # Also when both values are equal: then the app only looks. It may have
         # shown the change after it said there was none.
         reply = await self._restore(action, d["after"], d["before"])
@@ -1215,11 +1230,11 @@ class SessionUndo:
             case "undone":
                 return
             case "conflict":
-                raise Conflict(f"{what} changed since.", d["after"], now)
+                raise Conflict(said("why.changed", "{name} changed since.", name=what), d["after"], now)
             case "gone":
-                raise Conflict(f"{what} isn't there any more.", d["after"], None)
+                raise Conflict(said("why.gone", "{name} isn't there any more.", name=what), d["after"], None)
             case "failed" if now is not None and now == d["after"]:
-                raise Conflict(f"{what} would not change back.", d["after"], now)
+                raise Conflict(said("why.stuck", "{name} would not change back.", name=what), d["after"], now)
         raise RuntimeError("The app didn't say what happened.")
 
     def touches(self, action: j.Action) -> list[tuple]:
@@ -1289,7 +1304,7 @@ class SessionUndo:
             if busy:
                 return HELD
             return "There is nothing of mine to undo."
-        rows = [{k: v for k, v in r.__dict__.items() if v is not None and v != ""} for r in report.rows]
+        rows = [r.as_dict() for r in report.rows]
         self._answered(report.task)
         await s.emit("undo.report", task=report.task, undone=report.undone, stopped=report.stopped, rows=rows)
         await self.show(report.task)

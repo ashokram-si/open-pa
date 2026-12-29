@@ -973,6 +973,29 @@ public struct SafetyEvent: Codable, Equatable, Sendable {
     public var withdrawn: Bool?
 }
 
+/// Names for the blanks of a sentence.
+public typealias SaidBlanks = [String: String]
+
+/// A sentence by its key in clients/app/locales, with names for its blanks.
+/// The English text next to it is the fallback.
+public struct Said: Codable, Equatable, Sendable {
+    public var key: String
+    public var with: SaidBlanks
+    public init(key: String, with: SaidBlanks = [:]) {
+        self.key = key
+        self.with = with
+    }
+}
+
+public struct SaidPart: Codable, Equatable, Sendable {
+    public var text: String
+    public var say: Said?
+    public init(text: String, say: Said? = nil) {
+        self.text = text
+        self.say = say
+    }
+}
+
 public struct ConfirmRequest: Codable, Equatable, Sendable {
     public var confirm_id: String
     public var cmd_id: String?
@@ -985,6 +1008,16 @@ public struct ConfirmRequest: Codable, Equatable, Sendable {
     public var action: String?
     public var target: String?
     public var content: String?
+    /// The sentences of `action`, for another language. Nil: an older brain.
+    public var parts: [SaidPart]?
+    /// `action` in the picked language; the exact command in it stays as it is.
+    public var shownAction: String? {
+        guard !Words.isEnglish, let parts, !parts.isEmpty else { return action }
+        return parts.map { p in
+            let s = Words.said(p.text, p.say)
+            return s.hasSuffix(".") || s.hasSuffix("।") ? String(s.dropLast()) : s
+        }.joined(separator: ". ")
+    }
     /// A spoken yes counts only when the brain said the class, and only for
     /// an action that is not "can't be undone": a voice can come from a video.
     public var acceptsVoice: Bool { action_class.map { ["undoable", "unknown", "no_effect"].contains($0) } ?? false }
@@ -1370,6 +1403,7 @@ public struct UndoReportRow: Codable, Equatable, Sendable {
     /// undone, conflict, not_possible or unknown
     public var outcome: String
     public var reason: String?
+    public var say: Said?
     /// What Open PA left there, and what is there now.
     public var ours: JSONValue?
     public var now: JSONValue?
@@ -1404,6 +1438,9 @@ public struct ReceiptLine: Codable, Equatable, Sendable {
     public var state: String
     public var can_undo: Bool
     public var approved: Bool
+    public var say: Said?
+    /// The text in the picked language.
+    public var shown: String { Words.said(text, say) }
 
     public init(text: String, state: String, canUndo: Bool, approved: Bool = false) {
         self.text = text

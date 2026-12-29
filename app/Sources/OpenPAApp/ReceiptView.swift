@@ -198,7 +198,7 @@ struct ReceiptLines: View {
     private func row(_ l: ReceiptLine) -> some View {
         let m = ReceiptModel.mark(l)
         return VStack(alignment: .leading, spacing: 1) {
-            Text(l.text).font(T.body).strikethrough(m == .undone).fixedSize(horizontal: false, vertical: true)
+            Text(l.shown).font(T.body).strikethrough(m == .undone).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 6) {
                 Text(ReceiptModel.words(m)).font(T.callout.weight(m == .done ? .regular : .semibold))
                     .foregroundStyle(m == .undone ? Paper.stamp : m == .done || m == .notDone ? Paper.ink2 : Paper.ink)

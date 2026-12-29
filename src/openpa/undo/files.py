@@ -26,6 +26,7 @@ from typing import Any
 from . import osfile
 from .engine import Conflict
 from .journal import DONE, FAILED, RUNNING, UNDOABLE, UNKNOWN, Action, Journal
+from .said import said
 
 SECRET_FILE = re.compile(
     r"(^\.env(\..+)?$|\.(pem|key|pfx|p12|kdbx|keychain(-db)?)$|^id_(rsa|dsa|ecdsa|ed25519)"
@@ -270,27 +271,37 @@ class FileActions:
             dst = self._inside(d["dst"], roots["dst"])
             now = identity(dst)
             if not same(d.get("after"), now):
-                raise Conflict(f"{dst.name} was moved or replaced.", d.get("after"), now)
+                raise Conflict(
+                    said("why.replaced", "{name} was moved or replaced.", name=dst.name), d.get("after"), now
+                )
             try:
                 if os.listdir(dst) == [".DS_Store"] and not (dst / ".DS_Store").is_dir():
                     os.unlink(dst / ".DS_Store")  # Finder writes it when someone looks at the folder
                 os.rmdir(dst)  # only ever removes an empty folder
             except OSError as e:
                 if e.errno in (errno.ENOTEMPTY, errno.EEXIST) or getattr(e, "winerror", 0) == 145:
-                    raise Conflict(f"{dst.name} has new files in it.", "empty", "not empty") from e
+                    raise Conflict(
+                        said("why.new_files", "{name} has new files in it.", name=dst.name), "empty", "not empty"
+                    ) from e
                 raise
             return
         if action.kind == "file.copy":
             dst = self._inside(d["dst"], roots["dst"])
             now = identity(dst)
             if not same(d.get("after"), now):
-                raise Conflict(f"{dst.name} changed since it was copied.", d.get("after"), now)
+                raise Conflict(
+                    said("why.copy_changed", "{name} changed since it was copied.", name=dst.name), d.get("after"), now
+                )
             if osfile.has_bin(dst):
                 _to_trash(dst, now)
                 return
             src = self._inside(d["src"], roots["src"])
             if not same(d["before"], identity(src)) or not osfile.same_bytes(src, dst):
-                raise Conflict(f"{src.name} changed, so its copy is the only one left.", d["before"], identity(src))
+                raise Conflict(
+                    said("why.only_copy", "{name} changed, so its copy is the only one left.", name=src.name),
+                    d["before"],
+                    identity(src),
+                )
             os.unlink(dst)  # every byte of it is still in the original
             return
         # Move, rename and trash all go back to where they came from.
@@ -299,7 +310,11 @@ class FileActions:
         if place is None and action.kind == "file.trash":
             place = osfile.find_trashed(src, d["before"])  # the journal did not keep it: it looked like a secret
             if place is None:
-                raise Conflict(f"{src.name} is in the Trash, but I can't tell which one it is.", d["before"], None)
+                raise Conflict(
+                    said("why.which_trash", "{name} is in the Trash, but I can't tell which one it is.", name=src.name),
+                    d["before"],
+                    None,
+                )
         if osfile.elsewhere(place):
             raise Refused(ELSEWHERE)
         dst = Path(place) if action.kind == "file.trash" else self._inside(place, roots["dst"])
@@ -307,11 +322,15 @@ class FileActions:
         now = identity(dst)
         # The Trash keeps the item itself, so another one of that name is not it.
         if not same(want, now):
-            raise Conflict(f"{src.name} changed or moved since.", want, now)
+            raise Conflict(said("why.moved", "{name} changed or moved since.", name=src.name), want, now)
         if not src.parent.is_dir():
-            raise Conflict(f"The folder {src.parent.name} is gone.", str(src.parent), None)
+            raise Conflict(
+                said("why.folder_gone", "The folder {name} is gone.", name=src.parent.name), str(src.parent), None
+            )
         if identity(src) is not None and not osfile.case_only(dst, src):
-            raise Conflict(f"Something else is now called {src.name}.", None, identity(src))
+            raise Conflict(
+                said("why.taken", "Something else is now called {name}.", name=src.name), None, identity(src)
+            )
         part = str(src.parent / part_name())
         _relocate(dst, src, now, part)
         if action.kind == "file.trash":

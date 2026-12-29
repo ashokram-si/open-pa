@@ -144,6 +144,7 @@ def test_a_screenshot_is_on_the_receipt(monkeypatch, tmp_path, ok):
             await a.look()
             receipt = (await shown)["receipt"]
         (line,) = receipt["lines"]
+        assert line.pop("say") == {"key": "step.screenshot", "with": {}}
         assert line == {"text": "Took a screenshot of the whole screen", "state": "done" if ok else "not done",
                         "can_undo": False, "approved": False}  # fmt: skip
         assert not a.confirms

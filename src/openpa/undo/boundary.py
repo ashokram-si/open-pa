@@ -17,6 +17,7 @@ from urllib.parse import unquote_plus
 from ..open_sites import SITES
 from ..tlds import TLDS
 from .osfile import elsewhere
+from .said import said
 
 EMAIL = re.compile(r"[\w.+'-]+@[\w-]+(?:\.[\w-]+)+")
 PHONE = re.compile(r"(?<![\w.])\+?\d(?:[\s().-]?\d){6,14}(?![\w])")
@@ -165,7 +166,7 @@ class Boundary:
         wanted = plain(name).removesuffix(".app").strip()
         if wanted in self.apps or self._said(wanted):
             return ""
-        return f"You didn't mention {name}."
+        return said("ask.not_named", "You didn't mention {name}.", name=name)
 
     def _said(self, app: str) -> bool:
         short = next((app[len(m) :] for m in MAKERS if app.startswith(m)), app)
@@ -176,11 +177,11 @@ class Boundary:
 
     def folder(self, path: str | Path) -> str:
         if elsewhere(path):
-            return f"{Path(path).name} is on another computer."
+            return said("ask.elsewhere", "{name} is on another computer.", name=Path(path).name)
         real = Path(path).expanduser().resolve()
         if any(real == f or real.is_relative_to(f) for f in (x.resolve() for x in self.folders if not elsewhere(x))):
             return ""
-        return f"{real.name} is outside the folders you named."
+        return said("ask.outside", "{name} is outside the folders you named.", name=real.name)
 
     def content(self, text: str) -> str:
         """Typed text may only name people and sites the user named."""
@@ -193,17 +194,25 @@ class Boundary:
         clean, out = plain(text), {}
         for found in EMAIL.findall(clean) + HANDLE.findall(clean):
             if found not in self.people:
-                out[found] = ("person", found, f"You didn't mention {found}.")
+                out[found] = ("person", found, said("ask.not_named", "You didn't mention {name}.", name=found))
         for found in _phones(clean):
             if _digits(found) not in self.people:
                 found = found.strip()
-                out[_digits(found)] = ("person", found, f"You didn't mention the number {found}.")
+                out[_digits(found)] = (
+                    "person",
+                    found,
+                    said("ask.number", "You didn't mention the number {name}.", name=found),
+                )
         for link in links(clean):
             host = _host(link)
             if not self._site_ok(host):
-                out[host] = ("site", host, f"You didn't mention {host}.")
+                out[host] = ("site", host, said("ask.not_named", "You didn't mention {name}.", name=host))
             elif self._carries(link, host):
-                out[link] = ("sent", link, f"This address sends {host} something you didn't mention.")
+                out[link] = (
+                    "sent",
+                    link,
+                    said("ask.sends", "This address sends {name} something you didn't mention.", name=host),
+                )
         return list(out.values())
 
     def _carries(self, link: str, host: str) -> bool:

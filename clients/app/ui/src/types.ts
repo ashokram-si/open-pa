@@ -57,11 +57,23 @@ export interface ConfirmView {
   summary: string
   countdown_s: number
   /** The exact action, from a brain that keeps the undo journal. */
-  exact?: { class: 'no_effect' | 'undoable' | 'not_undoable' | 'unknown'; action: string; target: string; content: string } | null
+  exact?: { class: 'no_effect' | 'undoable' | 'not_undoable' | 'unknown'; action: string; target: string; content: string; parts?: SaidPart[] } | null
+}
+
+/** A sentence by its key, with names for its blanks. The English text stays the fallback. */
+export interface Said {
+  key: string
+  with: Record<string, string>
+}
+
+export interface SaidPart {
+  text: string
+  say?: Said
 }
 
 export interface ReceiptLine {
   text: string
+  say?: Said
   state: 'done' | 'undone' | 'not done' | 'unclear'
   can_undo: boolean
   approved: boolean
@@ -97,7 +109,7 @@ export interface UndoReport {
   task: string
   undone: number
   stopped: boolean
-  rows: { action: string; kind: string; outcome: 'undone' | 'conflict' | 'not_possible' | 'unknown'; reason?: string | null; ours?: unknown; now?: unknown }[]
+  rows: { action: string; kind: string; outcome: 'undone' | 'conflict' | 'not_possible' | 'unknown'; reason?: string | null; say?: Said | null; ours?: unknown; now?: unknown }[]
 }
 
 /** The receipt window's state (openpa-app-core `receipts.rs`). */

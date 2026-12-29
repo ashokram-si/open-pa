@@ -50,6 +50,12 @@ public enum Words {
         return .english
     }
 
+    /// What the brain says, in the picked language; else its own English text.
+    public static func said(_ text: String, _ how: Said?) -> String {
+        guard !isEnglish, let how else { return text }
+        return say(how.key, text, how.with)
+    }
+
     /// The text for `key`, with its `{name}` blanks filled; else the English one.
     public static func say(_ key: String, _ english: @autoclosure () -> String, _ blanks: [String: String] = [:]) -> String {
         guard let text = table.texts[key], !text.isEmpty else { return english() }

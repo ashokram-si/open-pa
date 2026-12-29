@@ -68,6 +68,37 @@ enum WordsFiles {
         }
     }
 
+    /// OPA-oth-19: what the brain says, in the picked language.
+    @Test func stepsReasonsAndQuestionsAreTranslated() throws {
+        let json = #"""
+        {"confirm_id": "1", "cmd_id": null, "summary": "s", "countdown_s": 60, "action_class": "not_undoable",
+         "action": "press #12 (button \"Send\"). this can't be undone. New words", "target": "Send in Mail", "content": "",
+         "parts": [{"text": "press #12 (button \"Send\")"}, {"text": "this can't be undone", "say": {"key": "ask.cant", "with": {}}},
+                   {"text": "New words", "say": {"key": "ask.from_a_newer_brain", "with": {}}}]}
+        """#
+        let ask = try JSONDecoder().decode(ConfirmRequest.self, from: Data(json.utf8))
+        #expect(ask.shownAction == ask.action)  // English: exactly what the brain wrote
+        var typed = ReceiptLine(text: "Typed 6 characters into {app} in Notes", state: "done", canUndo: true)
+        typed.say = Said(key: "step.type.many.in", with: ["n": "6", "where": "{app}", "app": "Notes"])
+        for code in ["nl", "hi", "ta"] {
+            let t = WordsFiles.table(code)
+            try Words.$testing.withValue(t) {
+                let shown = try #require(ask.shownAction)
+                #expect(shown == #"press #12 (button "Send"). \#(t.texts["ask.cant"]!). New words"#)
+                #expect(BuddyModel.ConfirmAsk(ask)?.action == shown)
+                #expect(typed.shown.contains("{app}") && typed.shown.contains("Notes") && !typed.shown.contains("Typed"))
+                var broken = typed
+                broken.say?.with["n"] = nil
+                #expect(broken.shown == broken.text)
+                let row = UndoReportRow(action: "a", kind: "ui.type", outcome: "conflict", reason: "Title changed since.")
+                var known = row
+                known.say = Said(key: "why.changed", with: ["name": "Title"])
+                let why = ReceiptModel.kept(UndoReport(task: "t", undone: 0, stopped: true, rows: [row, known])).map(\.why)
+                #expect(why[0] == "Title changed since." && why[1] != why[0] && why[1].contains("Title"))
+            }
+        }
+    }
+
     /// The overview page gets the picked language, and only a code of ours.
     @Test func theOverviewSpeaksItToo() {
         Words.$testing.withValue(WordsFiles.table("ta")) {

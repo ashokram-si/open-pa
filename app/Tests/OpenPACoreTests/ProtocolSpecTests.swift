@@ -87,6 +87,8 @@ import Testing
         "UndoReportRow": { _ = try JSONDecoder().decode(UndoReportRow.self, from: $0) },
         "UndoReport": { _ = try JSONDecoder().decode(UndoReport.self, from: $0) },
         "ReceiptLine": { _ = try JSONDecoder().decode(ReceiptLine.self, from: $0) },
+        "Said": { _ = try JSONDecoder().decode(Said.self, from: $0) },
+        "SaidPart": { _ = try JSONDecoder().decode(SaidPart.self, from: $0) },
         "ReceiptFile": { _ = try JSONDecoder().decode(ReceiptFile.self, from: $0) },
         "Receipt": { _ = try JSONDecoder().decode(Receipt.self, from: $0) },
         "ReceiptCost": { _ = try JSONDecoder().decode(ReceiptCost.self, from: $0) },

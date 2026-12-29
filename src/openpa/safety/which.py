@@ -10,6 +10,7 @@ import re
 import unicodedata
 
 from ..commands import element_name, element_names, element_role
+from ..undo.said import said
 
 # Things picked by what they are called: "Ana Lopez" and "Ana Ruiz" both fit "Ana".
 ITEMS = {"row", "cell", "listitem", "list item", "option", "treeitem", "tree item", "outlinerow", "outline row",
@@ -41,7 +42,7 @@ _CHANGES = re.compile(
     r"note|append|remove|delete|clear|reply|answer|send|draft|translate|rewrite|sort|format|move|copy|convert|calculate|"
     r"ask|search|look up|find)\w*\b"
 )
-ONLY_ASKED = "You asked a question, and this would change the text here"
+ONLY_ASKED = said("ask.only_asked", "You asked a question, and this would change the text here")
 
 
 def only_asks(request: str) -> bool:
@@ -133,7 +134,13 @@ def unsure_which(table, el: dict | None, request: str) -> str:
         if _words(element_name(o)) & more and all(_far(el, o) < _far(other, o) for other in others):
             return ""
     near = min(rest, key=lambda o: _far(el, o), default=None)
-    place = f"next to {_quote(element_name(near))}" if near else "at the place Open PA picked"
     if named:
-        return f"There are {len(others) + 1} controls called {_quote(name)} here. This is the one {place}"
-    return f"{_quote(name)} and {_quote(element_name(others[0]))} both fit what you asked for. This is {_quote(name)}"
+        many, same = (
+            dict(n=len(others) + 1, name=_quote(name)),
+            "There are {n} controls called {name} here. This is the one ",
+        )
+        if near:
+            return said("ask.same.near", same + "next to {near}", **many, near=_quote(element_name(near)))
+        return said("ask.same", same + "at the place Open PA picked", **many)
+    both = "{name} and {other} both fit what you asked for. This is {name}"
+    return said("ask.both", both, name=_quote(name), other=_quote(element_name(others[0])))

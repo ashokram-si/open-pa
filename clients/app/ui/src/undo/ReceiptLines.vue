@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { format, t } from '../i18n'
+import { format, said, t } from '../i18n'
 import { arrive } from '../motion/motion'
 import type { ReceiptLine } from '../types'
 import { mark, markWords } from './words'
@@ -23,7 +23,7 @@ const scrolls = computed(() => open.value && props.lines.length > FITS + 1)
     <button v-if="folded" type="button" class="link" @click="open = true">{{ format('receipt.more', { n: lines.length - FITS }) }}</button>
     <ul ref="list" class="lines" :class="{ scrolls }" :tabindex="scrolls ? 0 : undefined">
       <li v-for="(l, i) in shown" :key="i" :class="'mark-' + mark(l)">
-        <span class="what">{{ l.text }}</span>
+        <span class="what">{{ said(l.text, l.say) }}</span>
         <span class="sr">. </span>
         <span class="mark">{{ markWords(mark(l)) }}</span>
         <span v-if="l.approved" class="soft"><span class="sr">. </span>{{ t('receipt.approved') }}</span>

@@ -373,6 +373,7 @@ def test_a_newer_value_is_kept_and_shown(monkeypatch, tmp_path):
         report = await undo(a, "task")
         assert report["stopped"] and report["undone"] == 1
         assert report["rows"][0] | {"action": ""} == {
+            "say": {"key": "why.changed", "with": {"name": "Body"}},
             "action": "", "kind": "ui.type", "outcome": "conflict", "reason": "Body changed since.",
             "ours": "two", "now": "two, and mine",
         }  # fmt: skip

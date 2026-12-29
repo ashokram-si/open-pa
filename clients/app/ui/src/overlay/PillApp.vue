@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api as realApi, type Api } from '../api'
-import { format, t } from '../i18n'
+import { format, saidAll, t } from '../i18n'
 import { useFit } from '../undo/useFit'
 import { useOverlayModel } from './useModel'
 
@@ -46,7 +46,7 @@ const final = computed(() => confirm.value?.exact?.class === 'not_undoable')
 /** Every detail on a card; a plain question without any stays a pill. */
 const card = computed(() => {
   const e = confirm.value?.exact
-  return e && (final.value || e.target || e.content) ? { ...e, action: e.action || confirm.value!.summary } : null
+  return e && (final.value || e.target || e.content) ? { ...e, action: saidAll(e.action, e.parts) || confirm.value!.summary } : null
 })
 // Long text scrolls, so all of it can be read; nothing is cut away.
 const scrolls = (text: string) => text.length > 220 || text.split('\n').length > 5

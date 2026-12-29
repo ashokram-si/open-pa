@@ -11,6 +11,7 @@ from typing import Any
 
 from ..redact import redact, scrub_long_tokens
 from .journal import DONE, FAILED, KEPT, NO_EFFECT, PREPARED, RUNNING, UNDOABLE, UNDONE, Action, Journal
+from .said import Said, said, say
 
 TASK = "task.info"
 NOT_KNOWN = "not known"
@@ -89,6 +90,13 @@ class Line:
     state: str  # done | undone | not done | unclear
     can_undo: bool
     approved: bool
+    say: dict[str, Any] | None = None  # the text in another language (said.py)
+
+    def as_dict(self) -> dict[str, Any]:
+        out = dict(self.__dict__)
+        if self.say is None:
+            del out["say"]
+        return out
 
 
 @dataclass
@@ -113,7 +121,7 @@ class Receipt:
         return sum(x.can_undo for x in self.lines)
 
     def as_dict(self) -> dict[str, Any]:
-        out = {**self.__dict__, "lines": [x.__dict__ for x in self.lines], "can_undo": self.can_undo}
+        out = {**self.__dict__, "lines": [x.as_dict() for x in self.lines], "can_undo": self.can_undo}
         del out["holds"]
         if self.cost is None:
             del out["cost"]
@@ -187,38 +195,62 @@ def describe(a: Action) -> str:
     d = a.data
     src, dst = d.get("src"), d.get("dst")
     if a.kind == "file.mkdir":
-        return f"Created the folder {_name(dst)}"
+        return said("step.mkdir", "Created the folder {name}", name=_name(dst))
     if a.kind == "file.move":
         if src and dst and Path(src).parent == Path(dst).parent:
-            return f"Renamed {_name(src)} to {_name(dst)}"
-        return f"Moved {_name(src)} to {_folder(dst)}"
+            return said("step.rename", "Renamed {name} to {to}", name=_name(src), to=_name(dst))
+        return said("step.move", "Moved {name} to {to}", name=_name(src), to=_folder(dst))
     if a.kind == "file.copy":
-        return f"Copied {_name(src)} to {_folder(dst)}"
+        return said("step.copy", "Copied {name} to {to}", name=_name(src), to=_folder(dst))
     if a.kind == "file.trash":
-        return f"Moved {_name(src)} to the Trash"
+        return said("step.trash", "Moved {name} to the Trash", name=_name(src))
     if a.kind == "reminder.set":
         at = time.strftime("%d %b %Y %H:%M", time.localtime(d.get("at", 0)))
         what = d.get("text")
-        return f"Set a timer for {at}" if what == "" else f"Set a reminder for {at}: {what or '(hidden)'}"
-    where = d.get("label") or d.get("role") or "the screen"
-    app = f" in {d['app']}" if d.get("app") else ""
+        if what == "":
+            return said("step.timer", "Set a timer for {at}", at=at)
+        return said("step.reminder", "Set a reminder for {at}: {what}", at=at, what=what or "(hidden)")
+    where, app = d.get("label") or d.get("role"), d.get("app")
+    if a.kind == "ui.open":
+        return said("step.open", "Opened {name}", name=app or where) if app or where else "Opened the screen"
+    if a.kind == "ui.drag":
+        return said("step.drag.in", "Dragged in {app}", app=app) if app else said("step.drag", "Dragged")
+    if a.kind == "ui.copy":
+        return said("step.picture", "Copied a picture to the clipboard")
+    if a.kind == SCREENSHOT:
+        return said("step.screenshot", "Took a screenshot of the whole screen")
+    if a.kind == "ui.key":
+        keys = d.get("keys") or "keys"
+        if app:
+            return said("step.keys.in", "Pressed {keys} in {app}", keys=keys, app=app)
+        return said("step.keys", "Pressed {keys}", keys=keys)
+    at = _place(where, app)
     if a.kind == "ui.type":
         # The length, never the words: they may be private.
         n = d.get("typed")
         if n is None:
-            return f"Typed into {where}{app}"
-        return f"Typed {n} character{'' if n == 1 else 's'} into {where}{app}"
-    if a.kind == "ui.open":
-        return f"Opened {d.get('app') or where}"
-    if a.kind == "ui.drag":
-        return f"Dragged{app}"
-    if a.kind == "ui.copy":
-        return "Copied a picture to the clipboard"
-    if a.kind == SCREENSHOT:
-        return "Took a screenshot of the whole screen"
-    if a.kind == "ui.key":
-        return f"Pressed {d.get('keys') or 'keys'}{app}"
-    return f"{'Set' if a.klass == UNDOABLE else 'Pressed'} {where}{app}"
+            return _in(at, "step.type", "Typed into")
+        if n == 1:
+            return _in(at, "step.type.one", "Typed 1 character into")
+        return _in(at, "step.type.many", "Typed {n} characters into", n=n)
+    if a.klass == UNDOABLE:
+        return _in(at, "step.set", "Set")
+    return _in(at, "step.press", "Pressed")
+
+
+def _place(where: str | None, app: str | None) -> dict[str, str]:
+    return {k: v for k, v in (("where", where), ("app", app)) if v}
+
+
+def _in(at: dict[str, str], key: str, did: str, **more: Any) -> Said:
+    """What was done to a control: "Pressed Send in Mail"."""
+    if "where" not in at:
+        key, did = key + ".screen", did + " the screen"
+    else:
+        did += " {where}"
+    if "app" in at:
+        key, did = key + ".in", did + " in {app}"
+    return said(key, did, **at, **more)
 
 
 def _can_undo(a: Action) -> bool:
@@ -285,5 +317,8 @@ def build(journal: Journal, task: str) -> Receipt:
         text = describe(a)
         if a.state == FAILED and kind == "files" and a.data.get("why"):
             text += f": {a.data['why']}"
-        receipt.lines.append(Line(one_line(text, 400), state, _can_undo(a), bool(a.data.get("approved"))))
+        shown, how = one_line(text, 400), say(text)
+        if how:  # the same names, as clean as in the line itself
+            how["with"] = {k: one_line(v, 400) for k, v in how["with"].items()}
+        receipt.lines.append(Line(shown, state, _can_undo(a), bool(a.data.get("approved")), how))
     return receipt

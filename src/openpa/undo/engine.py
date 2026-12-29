@@ -22,10 +22,15 @@ from .journal import (
     Action,
     Journal,
 )
+from .said import said, say
 
 CONFLICT, NOT_POSSIBLE = "conflict", "not_possible"
-LAST_IS_FINAL = 'The last change can\'t be undone. Say "undo everything" to undo what came before it.'
-KEPT_TOO = "A newer change to the same thing was kept, so this was kept too."
+LAST_IS_FINAL = said(
+    "why.last_final", 'The last change can\'t be undone. Say "undo everything" to undo what came before it.'
+)
+KEPT_TOO = said("why.kept_too", "A newer change to the same thing was kept, so this was kept too.")
+NOT_SURE = said("why.not_sure", "We can't tell if this happened.")
+FINAL_TOO = said("why.final", "This can't be undone.")
 
 
 @dataclass
@@ -36,6 +41,11 @@ class RowResult:
     reason: str = ""
     ours: Any = None  # what we left there
     now: Any = None  # what is there now
+
+    def as_dict(self) -> dict[str, Any]:
+        out = {k: v for k, v in self.__dict__.items() if v is not None and v != ""}
+        how = say(self.reason)
+        return {**out, "say": how} if how else out
 
 
 @dataclass
@@ -115,7 +125,7 @@ class UndoEngine:
             if action.state in (FAILED, UNDONE, KEPT) or action.klass == NO_EFFECT:
                 continue
             if action.state == UNKNOWN:
-                report.rows.append(RowResult(action.id, action.kind, UNKNOWN, "We can't tell if this happened."))
+                report.rows.append(RowResult(action.id, action.kind, UNKNOWN, NOT_SURE))
                 report.stopped = True
                 if limit is not None:
                     break
@@ -129,7 +139,7 @@ class UndoEngine:
                     report.rows.append(RowResult(action.id, action.kind, NOT_POSSIBLE, LAST_IS_FINAL))
                     report.stopped = True
                     break
-                report.rows.append(RowResult(action.id, action.kind, NOT_POSSIBLE, "This can't be undone."))
+                report.rows.append(RowResult(action.id, action.kind, NOT_POSSIBLE, FINAL_TOO))
                 continue
             things = self._touches(action)
             if any(overlap(a, b) for a in things for b in kept):

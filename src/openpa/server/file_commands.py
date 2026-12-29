@@ -21,6 +21,7 @@ from ..undo.approval import HANDS, fingerprint
 from ..undo.files import ELSEWHERE, FileActions, Refused, identity
 from ..undo.osfile import elsewhere
 from ..undo.receipt import one_line
+from ..undo.said import part, said
 from . import tool_guard
 
 ACTION = {
@@ -130,6 +131,7 @@ async def _ask(brain, undo, verb, args, summary, why, shown, paths, now, by_hand
     s, key = brain.executor.s, uuid.uuid4().hex
     names = [args["to"]] if verb == "rename" else []
     plan = [summary] if verb == "tidy" else []
+    parts = [part(x) for x in (said(f"ask.file.{verb}", ACTION[verb]), *why)]
     await s.label("Waiting for you")
     yes = await s.request(
         key,
@@ -140,10 +142,11 @@ async def _ask(brain, undo, verb, args, summary, why, shown, paths, now, by_hand
         summary=one_line(" ".join([summary, *why]), 4000),
         countdown_s=60,
         action_class=j.UNDOABLE,
-        action=ACTION[verb],
-        # A card may show only these: with the new name, the plan and the reasons.
+        # A card may show only these: with the reasons, the new name and the plan.
+        action=". ".join(p["text"] for p in parts),
+        parts=parts,
         target=one_line(" to ".join([*(_short(p) for p in paths), *names]), 4000),
-        content=one_line(" ".join([*plan, *why]), 4000),
+        content=one_line(" ".join(plan), 4000),
     )
     await s.label("Working")
     by = undo.confirm_by.pop(key, None) or "voice"
