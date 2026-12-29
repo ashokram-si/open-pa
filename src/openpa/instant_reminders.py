@@ -9,6 +9,7 @@ not ring. The app gives the reminder to the system (server/reminders.py).
 from __future__ import annotations
 
 import re
+from .lazy_re import LazyPattern, lazy
 from datetime import datetime, timedelta
 
 from .instant import _FOR_ME, _PLEASE_SUFFIX, _POLITE, InstantError, Intent
@@ -36,8 +37,8 @@ _CLOCK = rf"(?:noon|midnight|{_NUM}(?:[:.]\d\d|\s+{_NUM})?(?:\s*o'?clock)?(?:\s*
 _WHEN = rf"(?:in\s+{_DUR}|(?:{_DAY}\s+)?at\s+{_CLOCK}|at\s+{_CLOCK}\s+{_DAY})"
 
 
-def _form(pattern: str) -> re.Pattern:
-    return re.compile(pattern, re.I | re.A)
+def _form(pattern: str) -> LazyPattern:
+    return lazy(pattern, re.I | re.A)
 
 
 _START = r"(?:remind\s+me|(?:set|add|create|make)\s+(?:a|me\s+a)\s+reminder(?:\s+for\s+me)?)"
@@ -149,6 +150,8 @@ def match(text: str, now: datetime) -> Intent | None:
     with what is missing. `now` is the local time, without a time zone."""
     if not isinstance(text, str) or "\n" in text.strip() or len(text) > 400:
         return None
+    if not any(word in text.casefold() for word in ("remind", "timer")):
+        return None  # most requests: the patterns below need not even be built
     s = _POLITE.sub("", text.strip()).replace("’", "'")
     for tail in (_PLEASE_SUFFIX, _FOR_ME):
         if m := tail.search(s):

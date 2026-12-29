@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import os
 import re
+from .lazy_re import LazyPattern, lazy
 from pathlib import Path
 
 from .commands import quote
@@ -40,11 +41,11 @@ _THE = r"(?:(?:the|my)\s+)?(?:(?:file|folder)\s+)?"
 _KIND = rf"(?:all\s+)?(?:of\s+)?(?:the\s+|my\s+)?(?P<kind>{'|'.join(ENDINGS)})s?(?:\s+files)?"
 _NEW = r"(?:a\s+|the\s+)?(?:new\s+)?folder\s+(?:called|named)\s+(?P<new>.+)"
 
-ODD = re.compile(r"[\x00-\x1f\\\"“”]")  # a name a quoted line could read another way
+ODD = lazy(r"[\x00-\x1f\\\"“”]")  # a name a quoted line could read another way
 
 
-def _form(pattern: str) -> re.Pattern:
-    return re.compile(pattern, re.I | re.A)
+def _form(pattern: str) -> LazyPattern:
+    return lazy(pattern, re.I | re.A)
 
 
 TRASH = [
