@@ -63,11 +63,13 @@ struct SettingsView: View {
     /// The app whose notes Remove is about to delete (asks first).
     @ViewState var removeNotesApp: String?
 
-    var body: some View {
+    var body: some View { screen.environment(\.locale, Words.screens) }
+
+    @ViewBuilder private var screen: some View {
         NavigationSplitView {
             List(Pane.allCases, selection: $state.settingsPane) { p in
                 Label {
-                    Text(p.rawValue).font(T.body)
+                    Text(Words.screen(p.rawValue)).font(T.body)
                 } icon: {
                     Image(systemName: p.icon.0).font(.system(size: 10, weight: .semibold)).foregroundStyle(.white)
                         .frame(width: 20, height: 20)
@@ -93,7 +95,7 @@ struct SettingsView: View {
             .formStyle(.grouped)
             .toggleStyle(CanopySwitch())
             .safeAreaInset(edge: .top, spacing: 0) {
-                Text((state.settingsPane ?? .general).rawValue).font(T.title).foregroundStyle(P.ink)
+                Text(Words.screen((state.settingsPane ?? .general).rawValue)).font(T.title).foregroundStyle(P.ink)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 8).background(.bar)
             }
@@ -104,7 +106,7 @@ struct SettingsView: View {
 
     var general: some View {
         Form {
-            Section(header: FormHeader("Behaviour")) {
+            Section(header: FormHeader(L("Behaviour"))) {
                 LabeledContent("Input mode") {
                     ModeSegments(mode: state.modePick, driveAllowed: state.driveConsent).frame(width: 320)
                 }
@@ -124,7 +126,7 @@ struct SettingsView: View {
                         ForEach(Words.languages, id: \.code) { Text($0.name).tag($0.code) }
                     }
                     if !state.language.isEmpty {
-                        Text(Words.say("mac.language.note", "The question box, the receipt and undo use this language. The other screens are in English for now."))
+                        Text(L("The privacy statements, setup and spoken commands are in English for now."))
                             .font(T.callout).foregroundStyle(P.ink2)
                         if ["hi", "ta"].contains(state.language) {
                             Text(Words.say("general.language.beta", "This translation is new and no native speaker has checked it yet."))
@@ -135,7 +137,7 @@ struct SettingsView: View {
                 Toggle("Show the pointer while Open PA works", isOn: $state.showBuddy)
                 Toggle("Keep it beside my cursor when idle", isOn: $state.followCursor)
             }
-            Section(header: FormHeader("Drawing on screen")) {
+            Section(header: FormHeader(L("Drawing on screen"))) {
                 Toggle(isOn: $state.drawingOn) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Let Open PA draw on my screen")
@@ -161,7 +163,7 @@ struct SettingsView: View {
             AwayNoticeSection(away: state.away)
             safetySection
             brainSection
-            Section(header: FormHeader("Setup")) {
+            Section(header: FormHeader(L("Setup"))) {
                 LabeledContent("Onboarding") {
                     Button("Run onboarding again") { state.runOnboarding() }
                         .accessibilityHint("Opens the first-run setup from the start. Your settings and consent stay.")
@@ -171,7 +173,7 @@ struct SettingsView: View {
     }
 
     var safetySection: some View {
-        Section(header: FormHeader("Safety")) {
+        Section(header: FormHeader(L("Safety"))) {
             Toggle(isOn: $state.confirmRisky) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Ask before sending, deleting, paying or entering a password")
@@ -193,16 +195,16 @@ struct SettingsView: View {
             LabeledContent("Stop") { Text("Esc twice, always on").foregroundStyle(P.ink2) }
             VStack(alignment: .leading, spacing: 4) {
                 Picker("Pointer tolerance", selection: $state.pointerTolerance) {
-                    ForEach(PointerTolerance.allCases, id: \.self) { Text($0.title).tag($0) }
+                    ForEach(PointerTolerance.allCases, id: \.self) { Text(Words.screen($0.title)).tag($0) }
                 }
                 .pickerStyle(.segmented)
-                Text(state.pointerTolerance.note + " Used in Drive and Dry-run.").font(T.callout).foregroundStyle(P.ink2)
+                Text(Words.screen(state.pointerTolerance.note) + " " + L("Used in Drive and Dry-run.")).font(T.callout).foregroundStyle(P.ink2)
             }
         }
     }
 
     var brainSection: some View {
-        Section(header: FormHeader("Brain")) {
+        Section(header: FormHeader(L("Brain"))) {
             LabeledContent("Brain") {
                 HStack(spacing: 8) {
                     statusDot
@@ -239,10 +241,10 @@ struct SettingsView: View {
     var statusDot: some View {
         let (text, color): (String, Color) = {
             switch state.status {
-            case .connected: return ("Connected", P.landed)
-            case .connecting: return ("Connecting", P.hold)
-            case .unreachable: return ("Not reachable", P.cutaway)
-            case .off: return ("Not connected", P.ink3)
+            case .connected: return (L("Connected"), P.landed)
+            case .connecting: return (L("Connecting"), P.hold)
+            case .unreachable: return (L("Not reachable"), P.cutaway)
+            case .off: return (L("Not connected"), P.ink3)
             }
         }()
         return HStack(spacing: 5) {
@@ -262,7 +264,7 @@ struct SettingsView: View {
 
     var privacy: some View {
         Form {
-            Section(header: FormHeader("What leaves your Mac")) {
+            Section(header: FormHeader(L("What leaves your Mac"))) {
                 Picker("Share", selection: $state.captureMode) {
                     Text("Whole screen").tag(CaptureMode.screen)
                     Text("Private mode: one app").tag(CaptureMode.app)
@@ -275,8 +277,8 @@ struct SettingsView: View {
                 }
                 Text(state.sendingText + ".").font(T.callout).foregroundStyle(P.ink2)
                 Text(state.captureMode == .screen
-                     ? "Every window on the display you are using streams to the model while Open PA runs, plus your voice and the text of the app you are using: names of buttons and what is in the fields you can see."
-                     : "Only that app's windows are sent; everything else is blacked out, and Open PA reads and acts in that app only.")
+                     ? L("Every window on the display you are using streams to the model while Open PA runs, plus your voice and the text of the app you are using: names of buttons and what is in the fields you can see.")
+                     : L("Only that app's windows are sent; everything else is blacked out, and Open PA reads and acts in that app only."))
                     .font(T.callout).foregroundStyle(P.ink2)
                 if state.companion.memoryEnabled {
                     Text(state.shownRecipients.isEmpty ? Disclosure.memoryLocal : Disclosure.memorySent)
@@ -287,7 +289,7 @@ struct SettingsView: View {
                         .font(T.callout).foregroundStyle(P.ink2)
                 }
             }
-            Section(header: FormHeader("What the model sees")) {
+            Section(header: FormHeader(L("What the model sees"))) {
                 Toggle("Let the model see Open PA", isOn: $state.letModelSeeOpenPA)
                 Text("Off: the buddy, pills and popover are hidden from screen capture.").font(T.callout).foregroundStyle(P.ink2)
             }
@@ -307,15 +309,15 @@ struct SettingsView: View {
 
     var shortcuts: some View {
         Form {
-            Section(header: FormHeader("Keys")) {
+            Section(header: FormHeader(L("Keys"))) {
                 LabeledContent("Push to talk (hold)") {
-                    ShortcutRecorder(name: "Push to talk (hold)", current: state.companion.talk, others: [state.companion.stop, state.companion.open, state.companion.undo, state.companion.dictate],
+                    ShortcutRecorder(name: L("Push to talk (hold)"), current: state.companion.talk, others: [state.companion.stop, state.companion.open, state.companion.undo, state.companion.dictate],
                                      clearable: false) { s in
                         if let s { state.companion.talk = s }
                     }
                 }
                 LabeledContent("Type what I say (hold)") {
-                    ShortcutRecorder(name: "Type what I say (hold)", current: state.companion.dictate,
+                    ShortcutRecorder(name: L("Type what I say (hold)"), current: state.companion.dictate,
                                      others: [state.companion.talk, state.companion.stop, state.companion.open, state.companion.undo],
                                      clearable: true) { s in
                         state.companion.dictate = s
@@ -325,14 +327,14 @@ struct SettingsView: View {
                 Text("Your words go into the field you are in, instead of being run as a task. Needs On this Mac in Settings > Voice. Never into a password field, and undo takes them out again.")
                     .font(T.callout).foregroundStyle(P.ink2)
                 LabeledContent("Open the command box") {
-                    ShortcutRecorder(name: "Open the command box", current: state.companion.open, others: [state.companion.talk, state.companion.stop, state.companion.undo, state.companion.dictate],
+                    ShortcutRecorder(name: L("Open the command box"), current: state.companion.open, others: [state.companion.talk, state.companion.stop, state.companion.undo, state.companion.dictate],
                                      clearable: true) { s in
                         state.companion.open = s
                     }
                 }
                 if let note = state.openShortcutNote { Text(note).font(T.callout).foregroundStyle(P.cutaway) }
                 LabeledContent("Undo the last task") {
-                    ShortcutRecorder(name: "Undo the last task", current: state.companion.undo,
+                    ShortcutRecorder(name: L("Undo the last task"), current: state.companion.undo,
                                      others: [state.companion.talk, state.companion.stop, state.companion.open, state.companion.dictate], clearable: true) { s in
                         state.companion.undo = s
                     }
@@ -342,7 +344,7 @@ struct SettingsView: View {
                     .font(T.callout).foregroundStyle(P.ink2)
                 LabeledContent("Stop everything") { Keycap(text: "Esc Esc") }
                 LabeledContent("Also stop with") {
-                    ShortcutRecorder(name: "Also stop with", current: state.companion.stop, others: [state.companion.talk, state.companion.open, state.companion.undo, state.companion.dictate],
+                    ShortcutRecorder(name: L("Also stop with"), current: state.companion.stop, others: [state.companion.talk, state.companion.open, state.companion.undo, state.companion.dictate],
                                      clearable: true) { s in
                         state.companion.stop = s
                     }
@@ -362,7 +364,7 @@ struct SettingsView: View {
 
     var voice: some View {
         Form {
-            Section(header: FormHeader("Voice")) {
+            Section(header: FormHeader(L("Voice"))) {
                 Picker("Microphone", selection: Binding(get: { state.companion.microphoneUID ?? "" },
                                                         set: { state.companion.microphoneUID = $0.isEmpty ? nil : $0 })) {
                     Text("System default").tag("")
@@ -375,7 +377,7 @@ struct SettingsView: View {
                 Text("The microphone opens while you hold the talk keys, and stays open while Live is on. A chosen microphone that is unplugged falls back to the system default.")
                     .font(T.callout).foregroundStyle(P.ink2)
             }
-            Section(header: FormHeader("Speech to text")) {
+            Section(header: FormHeader(L("Speech to text"))) {
                 Toggle(isOn: Binding(get: { state.voiceLocal }, set: { on in state.setVoiceLocal(on) })) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Voice stays on this Mac")
@@ -409,7 +411,7 @@ struct SettingsView: View {
     }
 
     @ViewBuilder var spokenReplies: some View {
-        Section(header: FormHeader("Spoken replies")) {
+        Section(header: FormHeader(L("Spoken replies"))) {
             Toggle(isOn: $state.voiceOn) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Speak replies")
@@ -445,7 +447,7 @@ struct SettingsView: View {
     @ViewState var launchNote: String?
 
     var startupSection: some View {
-        Section(header: FormHeader("Startup")) {
+        Section(header: FormHeader(L("Startup"))) {
             Toggle("Open Open PA at login", isOn: Binding(get: { launchAtLogin }, set: { on in
                 state.loginItem.set(on)
                 launchAtLogin = state.loginItem.isOn
@@ -478,7 +480,7 @@ struct SettingsView: View {
     @ViewState var memoryContents = MemoryStore.Contents()
 
     var memorySection: some View {
-        Section(header: FormHeader("Memory")) {
+        Section(header: FormHeader(L("Memory"))) {
             Toggle(isOn: $state.companion.memoryEnabled) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Remember my recent tasks and preferences")
@@ -486,8 +488,8 @@ struct SettingsView: View {
                         .font(T.callout).foregroundStyle(P.ink2)
                     let omitted = state.companion.memoryEnabled ? MemoryStore.omittedFromContext(memoryContents) : 0
                     if omitted > 0 {
-                        Text(omitted == 1 ? "1 saved entry does not fit in the summary. It stays saved here."
-                             : "\(omitted) saved entries do not fit in the summary. They stay saved here.")
+                        Text(omitted == 1 ? L("1 saved entry does not fit in the summary. It stays saved here.")
+                             : L("\(omitted) saved entries do not fit in the summary. They stay saved here."))
                             .font(T.callout).foregroundStyle(P.ink2)
                     }
                 }
@@ -515,7 +517,7 @@ struct SettingsView: View {
     /// Per-app notes (#143): the brain keeps them and sends an app's notes
     /// only while that app is the one Open PA works in or the one in front.
     var appNotesSection: some View {
-        Section(header: FormHeader("Notes")) {
+        Section(header: FormHeader(L("Notes"))) {
             Text("What the model should keep in mind, in every app or in one, such as how to sign emails in your mail app. Notes for every app go along with each request. An app's notes are sent only with requests while that app is the one Open PA works in or the one in front, never for other apps. They never turn confirmations off.")
                 .font(T.callout).foregroundStyle(P.ink2)
             Text(Disclosure.appNotesLine(recipient: state.notesRecipient)).font(T.callout).foregroundStyle(P.ink2)
@@ -585,9 +587,9 @@ struct SettingsView: View {
                     }
                 }
             }
-            Section(header: FormHeader("Something not working?")) {
+            Section(header: FormHeader(L("Something not working?"))) {
                 HStack {
-                    Button("Copy a report") { reportNote = state.pasteboard.write(state.diagnosticReport()) ? "Copied" : "Could not copy" }
+                    Button("Copy a report") { reportNote = state.pasteboard.write(state.diagnosticReport()) ? L("Copied") : L("Could not copy") }
                     if let reportNote { Text(reportNote).font(T.caption).foregroundStyle(P.ink2) }
                 }
                 Text(DiagnosticReport.contents).font(T.callout).foregroundStyle(P.ink2)
@@ -603,10 +605,10 @@ struct PermissionsSection: View {
     @ViewState private var returns = 0
 
     var body: some View {
-        Section(header: FormHeader("Permissions")) {
+        Section(header: FormHeader(L("Permissions"))) {
             let _ = returns  // read them again after each return to the app
             let granted = state.currentPermissions()
-            permissionRow("Screen Recording", granted.screenRecordingWorks) {
+            permissionRow(L("Screen Recording"), granted.screenRecordingWorks) {
                 PermissionsModel.open("Privacy_ScreenCapture")
             }
             permissionRow(ControlPermission.name(), granted.accessibility) {
@@ -618,8 +620,8 @@ struct PermissionsSection: View {
             if let stale = InputReadiness.staleGrantNote(granted) {
                 Text(stale).font(T.callout).foregroundStyle(P.ink2)
             }
-            permissionRow("Microphone", mic.status == .authorized,
-                          button: mic.status == .notDetermined ? "Allow" : "Open") {
+            permissionRow(L("Microphone"), mic.status == .authorized,
+                          button: mic.status == .notDetermined ? L("Allow") : L("Open")) {
                 Task { await mic.resolve { PermissionsModel.open("Privacy_Microphone") } }
             }
             .disabled(mic.requesting)
@@ -631,7 +633,7 @@ struct PermissionsSection: View {
         }
     }
 
-    func permissionRow(_ name: String, _ ok: Bool, button: String = "Open", action: @escaping () -> Void) -> some View {
+    func permissionRow(_ name: String, _ ok: Bool, button: String = L("Open"), action: @escaping () -> Void) -> some View {
         LabeledContent(name) {
             HStack {
                 Image(systemName: ok ? "checkmark.circle.fill" : "circle").foregroundStyle(ok ? P.landed : P.ink3)

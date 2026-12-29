@@ -63,18 +63,18 @@ extension AppState {
 extension InputMode {
     var title: String {
         switch self {
-        case .dryRun: return "Dry-run"
-        case .background: return "Background"
-        case .drive: return "Drive"
-        case .guide: return "Guide"
+        case .dryRun: return L("Dry-run")
+        case .background: return L("Background")
+        case .drive: return L("Drive")
+        case .guide: return L("Guide")
         }
     }
     var note: String {
         switch self {
-        case .dryRun: return "Shows what it would do. Nothing is clicked."
-        case .background: return "Acts in your apps while you keep working. Your pointer stays put."
-        case .drive: return "Uses your real mouse and keyboard. Move to take over."
-        case .guide: return "Explains, points and draws. You do the clicking; it never acts."
+        case .dryRun: return L("Shows what it would do. Nothing is clicked.")
+        case .background: return L("Acts in your apps while you keep working. Your pointer stays put.")
+        case .drive: return L("Uses your real mouse and keyboard. Move to take over.")
+        case .guide: return L("Explains, points and draws. You do the clicking; it never acts.")
         }
     }
 }

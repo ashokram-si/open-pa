@@ -28,7 +28,7 @@ struct ModelsView: View {
                 rows(list)
                 voice(list)
             } else {
-                Text(state.brainNote ?? "Loading your AI list").font(T.callout).foregroundStyle(P.ink2)
+                Text(state.brainNote ?? L("Loading your AI list")).font(T.callout).foregroundStyle(P.ink2)
             }
             if state.usesOwnBrain { Text("Keys stay in your Mac's Keychain. Open PA gives its brain only the keys of the AIs you allowed. They are never in a file, a log or a message.")
                 .font(T.callout).foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true) }
@@ -43,7 +43,7 @@ struct ModelsView: View {
         VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Your AIs, in order").font(T.headline).foregroundStyle(P.ink)
-                    .obLabel("Your AIs, in order").accessibilityAddTraits(.isHeader)
+                    .obLabel(L("Your AIs, in order")).accessibilityAddTraits(.isHeader)
                 Text("Open PA asks the first one that is ready. If it can't start a request, the next one you allowed is asked. Drag to change the order, or select a row and press Option with an arrow key.")
                     .font(T.callout).foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true)
             }
@@ -67,8 +67,8 @@ struct ModelsView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 6) {
                                 Text(name).font(T.headline).foregroundStyle(P.ink)
-                                if inUse { AITag(text: "In use", strong: true) }
-                                if !r.leaves_computer { AITag(text: "On this Mac") }
+                                if inUse { AITag(text: L("In use"), strong: true) }
+                                if !r.leaves_computer { AITag(text: L("On this Mac")) }
                             }
                             Text(line(r)).font(T.callout).foregroundStyle(P.ink2)
                                 .fixedSize(horizontal: false, vertical: true).multilineTextAlignment(.leading)
@@ -81,19 +81,19 @@ struct ModelsView: View {
                 }
                 .buttonStyle(.plain)
                 .focused($focused, equals: r.id)
-                .obControl("\(place + 1) of \(count): \(name). \(line(r))", hint: "Shows its settings. Option and an arrow key moves it.",
-                           value: isOpen ? "Open" : "Closed")
+                .obControl("\(place + 1) of \(count): \(name). \(line(r))", hint: L("Shows its settings. Option and an arrow key moves it."),
+                           value: isOpen ? L("Open") : L("Closed"))
                 Toggle(isOn: Binding(get: { r.enabled }, set: { ai.turn(r.id, on: $0) })) { EmptyView() }
-                    .toggleStyle(AISwitch()).obControl("Use \(name)", hint: "Turns this AI on or off in your list", value: r.enabled ? "On" : "Off")
+                    .toggleStyle(AISwitch()).obControl(L("Use \(name)"), hint: L("Turns this AI on or off in your list"), value: r.enabled ? L("On") : L("Off"))
             }
             if isOpen {
                 HStack(spacing: 10) {
-                    Text(r.id == "openrouter" ? "" : AIList.info(r.id)?.about ?? "").font(T.callout).foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true)
+                    Text(r.id == "openrouter" ? "" : Words.screen(AIList.info(r.id)?.about ?? "")).font(T.callout).foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 4)
                     Button { ai.move(r.id, by: -1) } label: { Image(systemName: "arrow.up") }.disabled(place == 0)
-                        .obControl("Move \(name) up", hint: "It is asked earlier")
+                        .obControl(L("Move \(name) up"), hint: L("It is asked earlier"))
                     Button { ai.move(r.id, by: 1) } label: { Image(systemName: "arrow.down") }.disabled(place == count - 1)
-                        .obControl("Move \(name) down", hint: "It is asked later")
+                        .obControl(L("Move \(name) down"), hint: L("It is asked later"))
                 }
                 AIRouteDetail(state: state, route: r)
             }
@@ -115,17 +115,17 @@ struct ModelsView: View {
 
     /// What the row says: ready, off, or what is missing, and what is left today.
     func line(_ r: AIRoute) -> String {
-        guard r.enabled else { return "Off. \(AIList.info(r.id)?.about ?? "")" }
+        guard r.enabled else { return L("Off. \(Words.screen(AIList.info(r.id)?.about ?? ""))") }
         let account = AIList.info(r.id)?.keyAccount
         let status: String
         if r.ready {
-            status = "Ready"
+            status = L("Ready")
         } else if r.needs_key, let account, !state.keyIsSaved(account) {
-            status = "Needs a key"
+            status = L("Needs a key")
         } else if r.leaves_computer, !r.accepted {
-            status = "Waiting for you to allow it"
+            status = L("Waiting for you to allow it")
         } else if r.needs_key, !r.has_key {
-            status = "Getting ready"  // the brain restarts with the key
+            status = L("Getting ready")  // the brain restarts with the key
         } else {
             status = r.status
         }
@@ -142,20 +142,20 @@ struct ModelsView: View {
     @ViewBuilder func voice(_ list: ProvidersState) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Voice services").font(T.headline).foregroundStyle(P.ink)
-                .obLabel("Voice services").accessibilityAddTraits(.isHeader)
+                .obLabel(L("Voice services")).accessibilityAddTraits(.isHeader)
             Text(voices(list).isEmpty
-                 ? "None is used. Your voice is turned into text on this Mac. To use a company, pick it in Settings > Voice."
-                 : "A company gets your voice only when you pick it in Settings > Voice and allow it here.")
+                 ? L("None is used. Your voice is turned into text on this Mac. To use a company, pick it in Settings > Voice.")
+                 : L("A company gets your voice only when you pick it in Settings > Voice and allow it here."))
                 .font(T.callout).foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true)
             ForEach(voices(list)) { v in
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
-                        Text(v.job == "live" ? "Live" : "Speech to text").font(T.label).foregroundStyle(P.ink)
+                        Text(v.job == "live" ? L("Live") : L("Speech to text")).font(T.label).foregroundStyle(P.ink)
                         Spacer()
                         if v.requests_today > 0 { Text("\(v.requests_today) today").font(T.caption).foregroundStyle(P.ink2) }
                     }
                     AIConsentRow(id: v.id, receiver: v.receiver, accepted: v.accepted,
-                                 what: v.job == "live" ? "It hears your voice and sees your screen while Live is on." : "It hears what you say while you hold the talk keys.",
+                                 what: v.job == "live" ? L("It hears your voice and sees your screen while Live is on.") : L("It hears what you say while you hold the talk keys."),
                                  ai: ai)
                 }
             }
@@ -178,13 +178,13 @@ struct ActiveAICard: View {
                 .font(.system(size: 14)).foregroundStyle(missing ? P.hold : P.canopy).frame(width: 20).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text("AI in use").font(T.caption).foregroundStyle(P.ink2)
-                Text(own ? ai.activeLine : "Chosen by the other brain").font(T.headline).foregroundStyle(P.ink)
+                Text(own ? ai.activeLine : L("Chosen by the other brain")).font(T.headline).foregroundStyle(P.ink)
                 if let r {
-                    Text(r.leaves_computer ? "Your screen goes to \(r.receiver)." : "Your screen stays on this Mac.")
+                    Text(r.leaves_computer ? "Your screen goes to \(r.receiver)." : L("Your screen stays on this Mac."))
                         .font(T.callout).foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true)
                     if let use = AIList.usageLine(r) { Text(use).font(T.callout).foregroundStyle(P.ink2) }
                 } else if own {
-                    Text(AINextCard.words(AIList.next(ai.list, keySaved: state.keyIsSaved)) ?? "Turn one on below.")
+                    Text(AINextCard.words(AIList.next(ai.list, keySaved: state.keyIsSaved)) ?? L("Turn one on below."))
                         .font(T.callout).foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -204,10 +204,10 @@ struct AINextCard: View {
 
     static func words(_ n: AIList.Next?) -> String? {
         switch n {
-        case .setUp?: return "Set up an AI to get work done. A free OpenRouter key is the quickest. Simple commands like \u{201C}scroll down\u{201D} work without one."
+        case .setUp?: return L("Set up an AI to get work done. A free OpenRouter key is the quickest. Simple commands like \u{201C}scroll down\u{201D} work without one.")
         case .allow(let id, let receiver)?:
-            return "\(AIList.name(id)) is waiting for your yes. If you allow it, your screen and what you ask go to: \(receiver)."
-        case .fix(let id, let why)?: return "\(AIList.name(id)) is not ready. \(why)"
+            return L("\(AIList.name(id)) is waiting for your yes. If you allow it, your screen and what you ask go to: \(receiver).")
+        case .fix(let id, let why)?: return L("\(AIList.name(id)) is not ready. \(why)")
         case nil: return nil
         }
     }
@@ -223,12 +223,12 @@ struct AINextCard: View {
             HStack(spacing: 10) {
                 if case .allow(let id, let receiver) = next {
                     Button("Allow") { state.ai.allow(id, receiver: receiver) }.buttonStyle(PrimaryButton())
-                        .obControl("Allow \(receiver)", hint: "Your screen and what you ask go to it while it works")
+                        .obControl(L("Allow \(receiver)"), hint: L("Your screen and what you ask go to it while it works"))
                     Button("Other AIs") { openSettings() }.buttonStyle(LinkButton())
-                        .obControl("Other AIs", hint: "Opens Settings, Models")
+                        .obControl(L("Other AIs"), hint: L("Opens Settings, Models"))
                 } else {
                     Button("Set up your AI") { openSettings() }.buttonStyle(PrimaryButton())
-                        .obControl("Set up your AI", hint: "Opens Settings, Models")
+                        .obControl(L("Set up your AI"), hint: L("Opens Settings, Models"))
                 }
             }
         }

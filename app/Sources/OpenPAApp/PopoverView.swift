@@ -28,7 +28,9 @@ struct PopoverView: View {
         return host
     }
 
-    var body: some View {
+    var body: some View { screen.environment(\.locale, Words.screens) }
+
+    @ViewBuilder private var screen: some View {
         VStack(spacing: 0) {
             header.padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 10)
             if let note = state.brainNote, state.status != .connected {
@@ -109,12 +111,12 @@ struct PopoverView: View {
 
     var statusText: (String, Color) {
         switch state.status {
-        case .off: return ("Not connected", P.ink3)
-        case .connecting: return ("Connecting", P.hold)
-        case .unreachable: return ("Not reachable", P.cutaway)
+        case .off: return (L("Not connected"), P.ink3)
+        case .connecting: return (L("Connecting"), P.hold)
+        case .unreachable: return (L("Not reachable"), P.cutaway)
         case .connected:
             let s = state.menuBarActivity.displayLabel
-            return s == .idle ? ("Ready", P.landed) : (s.word, s.dot)
+            return s == .idle ? (L("Ready"), P.landed) : (s.word, s.dot)
         }
     }
 
@@ -181,7 +183,7 @@ struct PopoverView: View {
             .foregroundStyle(P.ink2).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .obControl("AI in use: \(state.usesOwnBrain ? state.ai.activeLine : "chosen by the other brain")", hint: "Opens Settings, Models")
+        .obControl(L("AI in use: \(state.usesOwnBrain ? state.ai.activeLine : "chosen by the other brain")"), hint: L("Opens Settings, Models"))
     }
 
     var askField: some View {
@@ -282,7 +284,7 @@ struct PopoverView: View {
                     Text(error).font(T.caption).foregroundStyle(P.cutaway)
                         .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                 } else {
-                    Text(state.live ? (state.liveDetail ?? "Listening and watching") : "Talk while it watches and acts")
+                    Text(state.live ? (state.liveDetail ?? "Listening and watching") : L("Talk while it watches and acts"))
                         .font(T.caption).foregroundStyle(P.ink2).lineLimit(1)
                 }
             }
@@ -305,7 +307,7 @@ struct PopoverView: View {
     /// The latest answer in words: copy it, or type it into the field you were in.
     func answerCard(_ text: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            SectionHeader(text: state.answerIsProblem ? "What happened" : "Answer",
+            SectionHeader(text: state.answerIsProblem ? L("What happened") : L("Answer"),
                           trailing: AnyView(Button("Dismiss") { state.answer = nil }.buttonStyle(LinkButton())))
             Text(text).font(T.body).foregroundStyle(P.ink).textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
@@ -330,7 +332,7 @@ struct PopoverView: View {
     func now(_ t: TaskRecord) -> some View {
         TimelineView(.periodic(from: .now, by: 0.25)) { ctx in
             VStack(alignment: .leading, spacing: 8) {
-                SectionHeader(text: "Now")
+                SectionHeader(text: L("Now"))
                 VStack(alignment: .leading, spacing: 0) {
                     HStack {
                         Text(t.title).font(T.headline).foregroundStyle(P.ink).lineLimit(1)
@@ -386,7 +388,7 @@ struct PopoverView: View {
 
     var recent: some View {
         VStack(alignment: .leading, spacing: 6) {
-            SectionHeader(text: "Recent", trailing: AnyView(Button("See all", action: openHistory).buttonStyle(LinkButton())))
+            SectionHeader(text: L("Recent"), trailing: AnyView(Button("See all", action: openHistory).buttonStyle(LinkButton())))
             if state.recent.isEmpty {
                 Text("Nothing yet. Ask for something above.").font(T.callout).foregroundStyle(P.ink2).frame(height: 26)
             }
@@ -474,7 +476,7 @@ struct SayExamples: View {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text("\u{201C}\(e.say)\u{201D}").font(T.callout).foregroundStyle(P.ink)
                     Spacer(minLength: 4)
-                    Text(e.does).font(T.caption).foregroundStyle(P.ink2)
+                    Text(Words.screen(e.does)).font(T.caption).foregroundStyle(P.ink2)
                 }
                 .accessibilityElement(children: .combine)
             }
@@ -501,7 +503,7 @@ struct HeardRow: View {
             }
             Spacer(minLength: 0)
             if heard.heard != nil {
-                Button(heard.text.hasPrefix("undo") ? "Undo" : "Yes") { state.answerHeard() }.buttonStyle(LinkButton())
+                Button(heard.text.hasPrefix("undo") ? L("Undo") : L("Yes")) { state.answerHeard() }.buttonStyle(LinkButton())
                     .accessibilityHint("Does what the question asks.")
             }
             if heard.status == .run || state.draft != (heard.heard ?? heard.text) {

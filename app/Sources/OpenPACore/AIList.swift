@@ -75,9 +75,9 @@ public enum AIList {
 
     /// "Ollama, on this computer" or "OpenRouter"; what is missing when none is ready.
     public static func activeLine(_ list: ProvidersState?) -> String {
-        guard list != nil else { return "AI not set up yet" }
-        guard let r = active(list) else { return "No AI is ready" }
-        return r.leaves_computer ? name(r.id) : "\(name(r.id)), on this computer"
+        guard list != nil else { return L("AI not set up yet") }
+        guard let r = active(list) else { return L("No AI is ready") }
+        return r.leaves_computer ? name(r.id) : L("\(name(r.id)), on this computer")
     }
 
     /// Who may receive the screen now: every AI that is on and allowed, since
@@ -107,9 +107,9 @@ public enum AIList {
 
     /// "38 of 50 requests left today", "$0.12 of $2.00 used today", or nil.
     public static func usageLine(_ r: AIRoute) -> String? {
-        if let left = requestsLeft(r), let all = r.requests_per_day { return "\(left) of \(all) requests left today" }
-        if r.kind == "paid", let limit = r.usd_per_day { return "\(usd(r.usd_today)) of \(usd(limit)) used today" }
-        return r.requests_today > 0 ? "\(r.requests_today) request\(r.requests_today == 1 ? "" : "s") today" : nil
+        if let left = requestsLeft(r), let all = r.requests_per_day { return L("\(left) of \(all) requests left today") }
+        if r.kind == "paid", let limit = r.usd_per_day { return L("\(usd(r.usd_today)) of \(usd(limit)) used today") }
+        return r.requests_today > 0 ? (r.requests_today == 1 ? L("1 request today") : L("\(r.requests_today) requests today")) : nil
     }
 
     public static func usd(_ v: Double) -> String {
@@ -158,7 +158,7 @@ public enum AIList {
         guard let list, active(list) == nil else { return nil }
         guard let r = list.routes.first(where: \.enabled) else { return .setUp }
         let key = info(r.id)?.keyAccount
-        if r.needs_key, let key, !keySaved(key) { return r.id == "openrouter" ? .setUp : .fix(id: r.id, why: "\(name(r.id)) needs a key.") }
+        if r.needs_key, let key, !keySaved(key) { return r.id == "openrouter" ? .setUp : .fix(id: r.id, why: L("\(name(r.id)) needs a key.")) }
         if r.leaves_computer, !r.accepted { return .allow(id: r.id, receiver: r.receiver) }
         return .fix(id: r.id, why: r.status)
     }

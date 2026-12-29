@@ -745,7 +745,7 @@
         "task": {"type": "string", "minLength": 1}, "undone": {"type": "integer", "minimum": 0}, "stopped": {"type": "boolean"},
         "rows": {"type": "array", "items": {"$ref": "#/$defs/UndoReportRow"}}
       },
-      "examples": [{"task": "3", "undone": 0, "stopped": true, "rows": [{"action": "9f2c", "kind": "ui.type", "outcome": "conflict", "reason": "Title changed since.", "ours": "Hi Ana", "now": "Hi Bob"}]}]
+      "examples": [{"task": "3", "undone": 0, "stopped": true, "rows": [{"action": "9f2c", "kind": "ui.type", "outcome": "conflict", "reason": "Title changed or moved since.", "say": {"key": "why.moved", "with": {"name": "Title"}}, "ours": "Hi Ana", "now": "Hi Bob"}]}]
     },
     "ReceiptLine": {
       "x-swift": "ReceiptLine", "x-direction": "brain-to-client",
@@ -783,7 +783,7 @@
       "description": "When a task ends, after an undo, and as the answer to receipt.get and undo.preview.",
       "type": "object", "required": ["receipt"], "additionalProperties": false,
       "properties": {"receipt": {"$ref": "#/$defs/Receipt"}},
-      "examples": [{"receipt": {"task": "3", "request": "Fill in the title", "outcome": "finished", "provider": "Ollama", "local": true, "sent": {"requests": 2, "screenshots": 2}, "started": 1.5, "lines": [{"text": "Typed 6 characters into Title in Notes", "state": "done", "can_undo": true, "approved": false}], "can_undo": 1}},
+      "examples": [{"receipt": {"task": "3", "request": "Fill in the title", "outcome": "finished", "provider": "Ollama", "local": true, "sent": {"requests": 2, "screenshots": 2}, "started": 1.5, "lines": [{"text": "Typed 6 characters into Title in Notes", "state": "done", "can_undo": true, "approved": false, "say": {"key": "step.type.many.in", "with": {"n": "6", "where": "Title", "app": "Notes"}}}], "can_undo": 1}},
                    {"receipt": {"task": "3", "request": "Fill in the title", "outcome": "finished", "provider": "Ollama", "local": true, "sent": {"requests": 2, "screenshots": 2}, "started": 1.5, "lines": [{"text": "Typed 6 characters into Title in Notes", "state": "done", "can_undo": true, "approved": false}], "can_undo": 1, "cost": {"usd": 0.0012, "reported": 1, "plan": 0, "unknown": 1}, "file": {"name": "Open PA receipt 2026-07-01 09.30.txt", "text": "Open PA receipt\n", "holds": ["text"]}}}]
     },
     "UndoRecover": {
@@ -791,7 +791,8 @@
       "description": "After session.created, when a task was cut off by a crash or a quit: its receipts as they really stand. The user answers with undo.request (scope task) or undo.keep.",
       "type": "object", "required": ["tasks"], "additionalProperties": false,
       "properties": {"tasks": {"type": "array", "items": {"$ref": "#/$defs/Receipt"}}},
-      "examples": [{"tasks": []}]
+      "examples": [{"tasks": []},
+                   {"tasks": [{"task": "4", "request": "Tidy my notes", "outcome": "interrupted", "provider": "Ollama", "local": true, "sent": null, "started": 1.5, "lines": [{"text": "Typed into Title", "state": "done", "can_undo": true, "approved": false}], "can_undo": 1, "again": true, "again_in": {"mode": "background", "app": ""}}]}]
     },
     "InkDraw": {
       "x-events": ["ink.draw"], "x-direction": "brain-to-client", "x-swift": "InkDraw",

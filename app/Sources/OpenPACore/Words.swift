@@ -30,6 +30,19 @@ public enum Words {
     public static var isEnglish: Bool { table.code.isEmpty }
     public static var locale: Locale { isEnglish ? .autoupdatingCurrent : Locale(identifier: table.code) }
 
+    /// The language of the app's own screens. English is named outright, or a
+    /// Mac set to Hindi would switch by itself.
+    public static var screens: Locale {
+        Locale(identifier: isEnglish ? "en_\(Locale.current.region?.identifier ?? "US")" : table.code)
+    }
+
+    /// The screens' texts for the picked language (<code>.lproj, made by
+    /// bundle.sh from app/Resources/Screens), or the app itself for English.
+    static var screenBundle: Bundle {
+        guard !isEnglish, let path = Bundle.main.path(forResource: table.code, ofType: "lproj") else { return .main }
+        return Bundle(path: path) ?? .main
+    }
+
     public static func use(_ t: Table) { picked.withLock { $0 = t } }
 
     /// The app's own Resources, else the repo it was built from.
@@ -68,4 +81,18 @@ public enum Words {
         }
         return out + rest
     }
+}
+
+extension Words {
+    /// A text kept in a list (an AI's description, a page's name), in the picked language.
+    public static func screen(_ english: String) -> String {
+        screenBundle.localizedString(forKey: english, value: english, table: nil)
+    }
+}
+
+/// A screen text that is built as a plain String, in the picked language; the
+/// English one when it is missing. `Text("…")` needs no help: it follows
+/// `Words.screens` in the environment.
+public func L(_ text: String.LocalizationValue) -> String {
+    String(localized: text, bundle: Words.screenBundle, locale: Words.screens)
 }

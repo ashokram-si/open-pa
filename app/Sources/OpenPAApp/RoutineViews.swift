@@ -28,7 +28,7 @@ struct RoutineOffer: View {
                     TextField("Name", text: $name, prompt: Text("weekly report")).textFieldStyle(.roundedBorder).onSubmit(save)
                     Button("Save", action: save).buttonStyle(PaperButton(strong: true)).accessibilityLabel("Save the routine")
                 }
-                Text(problem ?? "Say or type \u{201C}run\u{201D} and the name. It works in \(plan.target), and risky steps still ask.")
+                Text(problem ?? L("Say or type \u{201C}run\u{201D} and the name. It works in \(plan.target), and risky steps still ask."))
                     .font(T.caption).foregroundStyle(problem == nil ? P.ink2 : P.cutaway).fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -44,16 +44,16 @@ struct RoutinesPane: View {
     @ObservedObject var state: AppState
     @ViewState private var deleting: SavedRoutine?
 
-    static let empty = "None yet. Turn on Private mode for one app, run a task there, then choose Save as a routine under the result."
-    static let timed = "At its time a routine runs only while you are signed in with the screen unlocked, in Background mode and in Private mode for its app. It stops at the first question. A missed time is skipped, never made up later."
+    static var empty: String { L("None yet. Turn on Private mode for one app, run a task there, then choose Save as a routine under the result.") }
+    static var timed: String { L("At its time a routine runs only while you are signed in with the screen unlocked, in Background mode and in Private mode for its app. It stops at the first question. A missed time is skipped, never made up later.") }
 
     var body: some View {
         Form {
-            Section(header: FormHeader("Your routines")) {
+            Section(header: FormHeader(L("Your routines"))) {
                 if state.routines.isEmpty { Text(Self.empty).font(T.callout).foregroundStyle(P.ink2) }
                 ForEach(state.routines) { row($0) }
             }
-            Section(header: FormHeader("At a set time")) { Text(Self.timed).font(T.callout).foregroundStyle(P.ink2) }
+            Section(header: FormHeader(L("At a set time"))) { Text(Self.timed).font(T.callout).foregroundStyle(P.ink2) }
         }
         .confirmationDialog("Delete \u{201C}\(deleting?.name ?? "")\u{201D}?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
             Button("Delete", role: .destructive) {

@@ -124,6 +124,8 @@ make_app() {
     # The words of the question box, the receipt and undo (Words.swift).
     mkdir -p "$app/Contents/Resources/Words"
     for l in nl hi ta; do cp "../clients/app/locales/$l.json" "$app/Contents/Resources/Words/$l.json"; done
+    # The words of the other screens, as macOS wants them.
+    python3 scripts/screen-words.py "$app/Contents/Resources"
     # The licence and the notices of the projects Open PA is built from.
     mkdir -p "$app/Contents/Resources/Licences"
     cp -R ../LICENSE ../NOTICE ../THIRD_PARTY_NOTICES.md ../LICENSES "$app/Contents/Resources/Licences/"

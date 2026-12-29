@@ -27,6 +27,8 @@ enum Shots {
             app.appearance = NSAppearance(named: argv[i + 1] == "dark" ? .darkAqua : .aqua)
         }
         let state = sample()
+        if let i = argv.firstIndex(of: "--language"), i + 1 < argv.count { state.language = argv[i + 1] }
+        if let i = argv.firstIndex(of: "--pane"), i + 1 < argv.count { state.settingsPane = SettingsView.Pane(rawValue: argv[i + 1]) }
         let w: NSWindow
         switch name {
         case "popover", "popover-setup", "popover-live-error":
@@ -70,6 +72,12 @@ enum Shots {
             // Window id for `screencapture -l` (captures only this window).
             if let i = argv.firstIndex(of: "--frame-file"), i + 1 < argv.count {
                 try? String(w.windowNumber).write(toFile: argv[i + 1], atomically: true, encoding: .utf8)
+            }
+            // The window draws itself, so this needs no Screen Recording permission.
+            if let i = argv.firstIndex(of: "--png"), i + 1 < argv.count, let v = w.contentView,
+               let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+                v.cacheDisplay(in: v.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: argv[i + 1]))
             }
             print("window \(w.windowNumber) \(s)")
         }
