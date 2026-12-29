@@ -307,6 +307,25 @@ import Testing
         #expect(after["frames_held"] == nil)
     }
 
+    /// The app in front is named together with the last finished command, so
+    /// the brain sees at once that an app it opened is there (OPA-mac-20).
+    @Test func theFrontAppIsReportedWithTheLastFinishedCommand() {
+        var cfg = SessionConfig()
+        cfg.captureEnabled = false
+        cfg.inputTap = false
+        let s = ClientSession(config: cfg)
+        var sent: [Envelope] = []
+        s.connection.sentTap = { sent.append($0) }
+        func after() -> JSONValue? {
+            s.publishState(force: true)
+            guard case .object(let o) = sent.last(where: { $0.type == EventType.clientState })?.data else { return .bool(false) }
+            return o["front_after_cmd"]
+        }
+        #expect(after() == nil)
+        s.lastRanCmd = "c_000000000007"
+        #expect(after() == .string("c_000000000007"))
+    }
+
     @Test func aCappedScanIsLoggedOncePerApp() {
         let (m, box) = mask { _ in .none }
         m.scan = { _ in .init(rects: [], capped: true) }

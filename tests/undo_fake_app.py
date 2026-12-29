@@ -40,6 +40,7 @@ class App:
         self.button = {"role": "AXButton", "label": "Next"}  # what a click lands on
         self.facts = {}  # over the ones a field would give
         self.running = {"Notes"}
+        self.ran = None  # the last command that finished here
         self.pids = {}  # name: (process number, start time) of a copy opened here
         self.app = "Notes"
         self.events, self.sent, self.confirms, self.prepared, self.restores = [], [], [], [], []
@@ -160,6 +161,7 @@ class App:
 
     async def do(self, c, ok=True, error=None, outcome="done"):
         after = self.run(c) if ok else None
+        self.ran = c["cmd_id"]
         await self.look()
         await self.result(c, ok, error, outcome if ok else "failed", after)
         await self.state()
@@ -241,6 +243,8 @@ class App:
     async def state(self, app=None, **more):
         self.app = app or self.app
         more.setdefault("ax_focus", {"role": "AXTextField", "title": self.focus})
+        if self.ran:
+            more.setdefault("front_after_cmd", self.ran)
         await self.send("client.state", held=[], frontmost_app=self.app, pointer={"x": 1, "y": 1}, **more)
 
     def kinds(self, name):

@@ -350,6 +350,8 @@ async def phrase(clip, undo, spec, engine, planner, base_url, folder) -> dict:
                 row["heard"] = heard[0] if heard else ""
             if a.sent:
                 row["to_action_ms"] = round((a.acted - at) * 1000, 1)
+                # From the end of the words (the keys come up) to the action.
+                row["spoken_to_action_ms"] = round((clip.get("ms") or 0) + row["to_action_ms"], 1)
             row["end"] = end and end["type"]
             row["lines"] = [c["line"] for c in a.sent]
             row["did"] = did(a, want)
@@ -442,6 +444,7 @@ def summary(rows: list[dict], clips: list[dict]) -> dict:
             undo_quiet_question=f"{sum(r['undo'] == 'quiet question' for r in tried)} of {len(tried)}",
             undone_after_a_yes=share((r for r in tried if r["undo"] != "missed"), "undone"),
             text_or_sound_to_action_ms=ms(r.get("to_action_ms") for r in some if r["did"]),
+            end_of_speech_to_action_ms=ms(r.get("spoken_to_action_ms") for r in some if r["did"]),
             to_receipt_ms=ms(r.get("receipt_ms") for r in some if r["did"]),
             undo_words_to_question_ms=ms(r.get("to_question_ms") for r in some),
             yes_to_undone_ms=ms(r.get("undo_ms") for r in some),

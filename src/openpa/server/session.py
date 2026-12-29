@@ -190,7 +190,8 @@ _SCRUBBED_KINDS = frozenset(
 )
 _SCRUBBED_FIELDS = frozenset({"error", "status", "task", "log"})
 # Every property of ClientState in protocol/openpa-protocol.v1.json. The state
-# is kept for the whole session and goes to the planner, so nothing else is.
+# is kept for the whole session and goes to the planner, so nothing else is
+# (nor front_after_cmd, which only times the report: Session.front_serial).
 CLIENT_STATE_KEYS = frozenset(
     {
         "ax_focus",
@@ -560,6 +561,7 @@ class Session:
         self.asked = set()
         self.state = {}
         self.state_t = 0.0  # monotonic time of the last client.state
+        self.front_serial = 0  # the last command that had finished when that report read the front app
         # When a client.state first named another front app (name or bundle
         # id): its ax_focus, and the next ones for FRONT_STALE_S, may still be
         # the focus read in the app before (SessionBrain.client_focus).
@@ -1473,6 +1475,9 @@ class Session:
                 self.state.pop("frames_held_since", None)
                 self.state.update({k: v for k, v in d.items() if k in CLIENT_STATE_KEYS})
                 self.state_t = time.monotonic()
+                from .dispatch import _cmd_serial
+
+                self.front_serial = _cmd_serial(d.get("front_after_cmd"))
                 front_now = (self.state.get("frontmost_app"), self.state.get("frontmost_bundle"))
                 if front_before is not None and front_now != front_before:
                     self.front_changed_t = self.state_t
@@ -2662,6 +2667,13 @@ class Session:
         loop = asyncio.get_running_loop()
         end = loop.time() + self.INSTANT_FRONT_WAIT_S
         while True:
+            # The app it opened, named by a report read after the open: no need
+            # to wait for the focus too. Any other name proves nothing yet, an
+            # app takes a moment to come forward.
+            if 0 < getattr(self, "focus_moved_serial", 0) <= self.front_serial <= self.serial:
+                named = self.state.get("frontmost_app")
+                if isinstance(named, str) and same_app(opened, named):
+                    return None
             front = self.front_after_open()
             if front is not None:
                 if same_app(opened, front):

@@ -789,6 +789,8 @@ public struct ClientState: Codable, Equatable, Sendable {
     public var frontmost_app: String?
     /// The bundle id of the app `frontmost_app` names, under the same rule.
     public var frontmost_bundle: String? = nil
+    /// cmd_id of the last command that had finished when `frontmost_app` was read.
+    public var front_after_cmd: String? = nil
     /// The bundle id of the app a key line would go to now (capability
     /// `focus.bundle`): in Background mode the app last acted on, which may
     /// be behind. The brain counts `ax_focus` only when its `bundle` is this.

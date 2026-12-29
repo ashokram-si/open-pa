@@ -255,7 +255,8 @@ def test_the_brain_keeps_only_declared_client_state(monkeypatch):
     )
     from openpa.server.session import CLIENT_STATE_KEYS
 
-    assert CLIENT_STATE_KEYS == set(schema["$defs"]["ClientState"]["properties"])
+    # front_after_cmd only times the report; the planner never sees it.
+    assert CLIENT_STATE_KEYS == set(schema["$defs"]["ClientState"]["properties"]) - {"front_after_cmd"}
 
 
 @pytest.mark.parametrize("as_json", [False, True])
